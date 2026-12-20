@@ -96,7 +96,8 @@ test('Los cuatro jeeps pueden salir en línea recta los primeros 48 metros', () 
       if (Math.abs(v.x - garages[v.id].x) > 48 && v.speed === 25) break;
     }
     assert.ok(Math.abs(v.x - garages[v.id].x) > 48, 'Bloqueo de salida en jeep ' + v.id);
-    assert.equal(maxSpeed, 25);
+    // El empuje cae con la velocidad: a los 48 m ya supera los 80 km/h.
+    assert.ok(maxSpeed > 22.5, 'Velocidad baja en jeep ' + v.id + ': ' + maxSpeed);
   }
 });
 

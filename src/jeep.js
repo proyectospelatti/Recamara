@@ -180,12 +180,30 @@ export function tilt(v) {
 export function updateJeep(obj, v, dt, steer = 0) {
   obj.visible = v.hp > 0;
   if (!obj.visible) return;
-  let [pitch, roll] = tilt(v);
-  obj.position.set(v.x, v.y + 0.018, v.z);
-  obj.rotation.set(pitch, v.yaw, roll, 'YXZ');
+  let [pitch, roll] = tilt(v),
+    u = obj.userData;
+  // Suspensión: la carrocería sigue al terreno con algo de retardo, se hunde al acelerar o
+  // frenar y se inclina hacia afuera en las curvas.
+  const speed = v.speed || 0,
+    accel = u.speed === undefined || dt <= 0 ? 0 : (speed - u.speed) / dt;
+  u.speed = speed;
+  const lean = T.MathUtils.clamp(steer * speed * speed * 0.00042, -0.07, 0.07);
+  const squat = T.MathUtils.clamp(accel * 0.0045, -0.05, 0.05);
+  if (u.pitch === undefined) Object.assign(u, { pitch, roll, y: v.y });
+  const k = 1 - Math.exp(-dt * 7);
+  u.pitch += (pitch + squat - u.pitch) * k;
+  u.roll += (roll + lean - u.roll) * k;
+  u.y += (v.y - u.y) * (1 - Math.exp(-dt * 16));
+  obj.position.set(v.x, u.y + 0.018, v.z);
+  obj.rotation.set(u.pitch, v.yaw, u.roll, 'YXZ');
   for (let m of obj.children) {
-    if (m.name === 'wheel') m.rotation.x -= (v.speed * dt) / 0.46;
+    if (m.name === 'wheel') {
+      m.rotation.order = 'YXZ';
+      m.rotation.x -= (speed * dt) / 0.46;
+      // Las ruedas delanteras (z negativo) doblan con el volante.
+      if (m.position.z < 0) m.rotation.y = -steer * 0.5;
+    }
     if (m.name === 'helm')
-      m.rotation.set(-0.39, 0, T.MathUtils.lerp(m.rotation.z, -steer * 0.71, 1 - Math.exp(-dt * 9)));
+      m.rotation.set(-0.39, 0, T.MathUtils.lerp(m.rotation.z, -steer * 1.9, 1 - Math.exp(-dt * 14)));
   }
 }

@@ -177,17 +177,26 @@ export function clearVehicle(v, x, z, yaw, vehicles = []) {
 export function stepVehicle(v, input, dt, vehicles = []) {
   if (v.hp <= 0 || dt <= 0) return v;
   const f = clamp(input.f || 0, -1, 1),
-    steer = clamp(input.s || 0, -1, 1);
+    want = clamp(input.s || 0, -1, 1);
   const n = max(1, Math.ceil(dt / DT - 1e-7)),
     slice = dt / n;
   for (let i = 0; i < n; ++i) {
-    if (f) v.speed = clamp(v.speed + f * slice * (f * v.speed < 0 ? 19 : 6.5), -7.5, 25);
-    else v.speed = Math.sign(v.speed) * max(0, abs(v.speed) - slice * (8 + abs(v.speed) * 0.25));
+    // El volante gira hacia lo pedido de forma gradual y vuelve solo al centro.
+    const steer = v.steer || 0,
+      rate = (want && want * steer >= 0 ? 3.2 : 5.5) * slice;
+    v.steer = abs(want - steer) <= rate ? want : steer + Math.sign(want - steer) * rate;
+    const s = abs(v.speed);
+    if (f && f * v.speed < 0) v.speed += f * slice * 14; // freno
+    else if (f > 0) v.speed = min(25, v.speed + f * slice * (9 - 0.2 * s)); // el empuje cae con la velocidad
+    else if (f < 0) v.speed = max(-7.5, v.speed + f * slice * 4.5);
+    else v.speed = Math.sign(v.speed) * max(0, s - slice * (1.6 + 0.05 * s)); // freno motor y rodadura
     if (abs(v.speed) < 0.001) {
       v.speed = 0;
       break;
     }
-    const turn = steer * slice * clamp(v.speed / 4, -1, 1) * (1.82 - abs(v.speed) * 0.024);
+    // Modelo de bicicleta: distancia entre ejes de 2.8 m y menos ángulo de volante a más velocidad.
+    const angle = (v.steer * 0.6) / (1 + 0.06 * s + 0.006 * s * s);
+    const turn = ((v.speed * Math.tan(angle)) / 2.8) * slice;
     if (turn && clearVehicle(v, v.x, v.z, v.yaw - turn, vehicles)) v.yaw -= turn;
     const x = v.x - sin(v.yaw) * v.speed * slice,
       z = v.z - cos(v.yaw) * v.speed * slice;

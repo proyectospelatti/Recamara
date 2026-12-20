@@ -62,6 +62,15 @@ function moveJoy(e) {
   joy = [Math.abs(x) < 0.12 ? 0 : x, Math.abs(y) < 0.12 ? 0 : -y];
   j.firstElementChild.style.transform = 'translate(' + x * r * 0.83 + 'px,' + y * r * 0.83 + 'px)';
 }
+// El navegador no emite pointerdown/pointerup al apretar un segundo botón del mouse (acorde):
+// solo un pointermove con e.buttons cambiado. Por eso se lee siempre la máscara completa.
+function mouseButtons(e) {
+  const fire = !!(e.buttons & 1),
+    aim = !!(e.buttons & 2);
+  if (fire && !ctl.fire) tap.fire = true;
+  ctl.fire = fire;
+  if (aim !== right) right = ctl.ads = aim;
+}
 function closeMap() {
   $('mapPanel').hidden = true;
 }
@@ -129,12 +138,7 @@ export function bind(pause) {
       }
     } else if (!document.pointerLockElement && document.pointerLockElement !== undefined) {
       lock();
-    } else if (e.button === 0) {
-      ctl.fire = true;
-      tap.fire = true;
-    } else if (e.button === 2) {
-      right = ctl.ads = true;
-    }
+    } else mouseButtons(e);
     try {
       $('game').setPointerCapture(id);
     } catch {}
@@ -147,7 +151,10 @@ export function bind(pause) {
       look(e.clientX - p.x, e.clientY - p.y);
       p.x = e.clientX;
       p.y = e.clientY;
-    } else if (document.pointerLockElement && e.pointerType === 'mouse') look(e.movementX, e.movementY);
+    } else if (document.pointerLockElement && e.pointerType === 'mouse') {
+      mouseButtons(e);
+      look(e.movementX, e.movementY);
+    }
   });
   function up(e) {
     let id = e.pointerId;
@@ -157,11 +164,11 @@ export function bind(pause) {
       $('joystick').firstElementChild.style.transform = '';
     }
     let p = drag.get(id);
-    if (p?.shoot || (e.pointerType === 'mouse' && e.button === 0)) {
+    if (p?.shoot) {
       ctl.fire = false;
       $('shoot').classList.remove('active');
     }
-    if (e.button === 2 && right) right = ctl.ads = false;
+    if (e.pointerType === 'mouse') mouseButtons(e);
     drag.delete(id);
   }
   window.addEventListener('pointercancel', up);

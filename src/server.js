@@ -48,6 +48,7 @@ const newVehicle = (g, id) => ({
   id,
   y: height(g.x, g.z),
   speed: 0,
+  steer: 0,
   hp: JEEP_HP,
   seats: [null, null],
   respawn: 0,
@@ -215,7 +216,7 @@ export class Match {
     });
     Object.assign(c, {
       input: idle(p),
-      pending: null,
+      queue: [],
       lastInput: this.time,
       spawned: this.time,
       shot: 0,
@@ -265,8 +266,9 @@ export class Match {
       return;
     c.serial = m.seq;
     c.lastInput = this.time;
-    const old = c.pending;
-    c.pending = {
+    // Cada mensaje es un paso de 1/30 s del cliente. Se aplican en orden, uno por paso del
+    // servidor, para que la predicción del cliente coincida y no haya correcciones bruscas.
+    c.queue.push({
       seq: m.seq,
       f: axis(m.f),
       s: axis(m.s),
@@ -275,11 +277,17 @@ export class Match {
       sprint: m.sprint === true,
       crouch: m.crouch === true,
       ads: m.ads === true,
-      jump: m.jump === true || !!old?.jump,
-      reload: m.reload === true || !!old?.reload,
-      use: m.use === true || !!old?.use,
-      fire: m.fire === true || !!old?.fire,
-    };
+      jump: m.jump === true,
+      reload: m.reload === true,
+      use: m.use === true,
+      fire: m.fire === true,
+    });
+    // Si la red acumula demasiados, se descarta el más viejo sin perder sus acciones únicas.
+    while (c.queue.length > 3) {
+      const old = c.queue.shift(),
+        next = c.queue[0];
+      for (const k of ['jump', 'reload', 'use', 'fire']) next[k] ||= old[k];
+    }
   }
   unseat(p) {
     const v = this.vehicles[p.vehicle];
@@ -514,9 +522,8 @@ export class Match {
     }
     for (const c of this.clients.values()) {
       const p = c.p;
-      if (c.pending) {
-        c.input = c.pending;
-        c.pending = null;
+      if (c.queue.length) {
+        c.input = c.queue.shift();
         p.seq = c.input.seq;
       } else if (this.time - c.lastInput > 0.3) c.input = idle(p);
       if (p.hp <= 0) {

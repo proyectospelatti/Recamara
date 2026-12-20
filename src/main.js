@@ -105,6 +105,7 @@ let ws = null,
   expected = -1,
   ping = 0;
 let car = null,
+  carFrom = null,
   lastVAngle = 0,
   actual = V(),
   zoom = 0,
@@ -136,7 +137,7 @@ function leave(msg = '') {
   wipe();
   document.exitPointerLock?.();
   id = -1;
-  state = me = car = null;
+  state = me = car = carFrom = null;
   history = [];
   seq = 0;
   expected = -1;
@@ -319,6 +320,7 @@ function sync(s) {
   car = p.vehicle < 0 ? null : { ...s.vehicles[p.vehicle] };
   if (switchSeat) {
     history = [];
+    carFrom = null;
     ctl.ads = ctl.fire = ctl.crouch = false;
     $('ads').classList.remove('active');
     $('crouch').classList.remove('active');
@@ -330,7 +332,7 @@ function sync(s) {
     hideHands();
     if (car && me.seat === 0) drivingHands(vehicles[car.id].getObjectByName('helm'));
     if (car) {
-      lastVAngle = car.yaw;
+      lastVAngle = carState[car.id]?.yaw ?? car.yaw;
       note(me.seat ? '4×4  /  PASAJERO' : '4×4  /  CONDUCTOR');
     }
     actual.set(p.x, p.y + eyeHeight(p), p.z);
@@ -372,19 +374,40 @@ function tick() {
   ws.send(JSON.stringify(m));
   history.push(m);
   if (history.length > 30) history.shift();
+  carFrom = car && me.seat === 0 ? { ...car } : null;
   predict(m);
 }
+// Posición del jeep propio entre el paso de simulación anterior y el actual.
+function ride() {
+  if (!carFrom) return car;
+  const a = min(1, lag / DT),
+    r = { ...car };
+  for (let k of ['x', 'y', 'z', 'speed', 'steer']) r[k] = mix(carFrom[k] || 0, car[k] || 0, a);
+  r.yaw = lerpAngle(carFrom.yaw, car.yaw, a);
+  return r;
+}
 function animatePlayers(t, dt) {
-  let f = 1 - Math.exp(-dt * 15);
+  let f = 1 - Math.exp(-dt * 15),
+    age = min(0.12, (performance.now() - stamp) / 1000);
   for (let s of state.vehicles) {
+    const driving = car?.id === s.id && me.seat === 0;
+    let target = driving ? ride() : { ...s };
+    if (!driving && s.hp > 0 && s.speed) {
+      // Los estados llegan 15 veces por segundo: se proyecta el avance desde el último.
+      target.x = s.x - sin(s.yaw) * s.speed * age;
+      target.z = s.z - cos(s.yaw) * s.speed * age;
+      target.y = height(target.x, target.z);
+    }
     let d = carState[s.id];
-    if (!d || dist(d, s) > 6 || car?.id === s.id) d = carState[s.id] = { ...(car?.id === s.id ? car : s) };
+    if (!d || dist(d, target) > 6 || (d.hp <= 0 && s.hp > 0)) d = carState[s.id] = { ...target };
     else {
-      for (let k of ['x', 'y', 'z', 'speed']) d[k] = mix(d[k], s[k], f);
-      d.yaw = lerpAngle(d.yaw, s.yaw, f);
+      // Al conducir se sigue la predicción casi al instante. Las correcciones del servidor se absorben.
+      const k = driving ? 1 - Math.exp(-dt * 24) : car?.id === s.id ? 1 - Math.exp(-dt * 20) : f;
+      for (let key of ['x', 'y', 'z', 'speed', 'steer']) d[key] = mix(d[key] || 0, target[key] || 0, k);
+      d.yaw = lerpAngle(d.yaw, target.yaw, k);
       d.hp = s.hp;
     }
-    updateJeep(vehicles[s.id], d, dt, car?.id === s.id ? history.at(-1)?.s || 0 : 0);
+    updateJeep(vehicles[s.id], d, dt, d.steer || 0);
   }
   for (let p of state.players) {
     const o = others.get(p.id);
@@ -468,8 +491,10 @@ function match(t, dt) {
       .applyQuaternion(obj.quaternion)
       .add(obj.position);
     if (me.seat === 0) {
-      ctl.yaw += car.yaw - lastVAngle;
-      lastVAngle = car.yaw;
+      // La mirada acompaña el giro que se ve en pantalla, no el paso de simulación.
+      const seen = carState[car.id]?.yaw ?? car.yaw;
+      ctl.yaw += Math.atan2(sin(seen - lastVAngle), cos(seen - lastVAngle));
+      lastVAngle = seen;
     }
   } else {
     actual.lerp(V(me.x, me.y + eyeHeight(me), me.z), 1 - Math.exp(-dt * 23));
