@@ -23,6 +23,14 @@ import concreto1 from './sonidos/casquillo-concreto-1.mp3';
 import concreto2 from './sonidos/casquillo-concreto-2.mp3';
 import concreto3 from './sonidos/casquillo-concreto-3.mp3';
 import concreto4 from './sonidos/casquillo-concreto-4.mp3';
+import madera1 from './sonidos/casquillo-madera-1.mp3';
+import madera2 from './sonidos/casquillo-madera-2.mp3';
+import madera3 from './sonidos/casquillo-madera-3.mp3';
+import madera4 from './sonidos/casquillo-madera-4.mp3';
+import pasto1 from './sonidos/casquillo-pasto-1.mp3';
+import pasto2 from './sonidos/casquillo-pasto-2.mp3';
+import pasto3 from './sonidos/casquillo-pasto-3.mp3';
+import pasto4 from './sonidos/casquillo-pasto-4.mp3';
 import fusil from './sonidos/disparo-fusil.mp3';
 import tanque from './sonidos/disparo-tanque.mp3';
 import recarga from './sonidos/recarga-tanque.mp3';
@@ -61,10 +69,8 @@ let a = null,
   lastDirt = -1,
   wallHits = [],
   lastWall = -1,
-  casingHits = [],
-  lastCasing = -1,
-  concreteHits = [],
-  lastConcrete = -1,
+  casingSets = { metal: [], concrete: [], wood: [], grass: [] },
+  lastCasing = {},
   rifleShot = null,
   tankShot = null,
   tankReload = null,
@@ -306,6 +312,7 @@ const GEAR_LEN = [10.5, 6.8];
 function loadSamples() {
   const hits = [tierra1, tierra2, tierra3, pared1, pared2, pared3, pared4];
   hits.push(casquillo1, casquillo2, casquillo3, casquillo4, concreto1, concreto2, concreto3, concreto4);
+  hits.push(madera1, madera2, madera3, madera4, pasto1, pasto2, pasto3, pasto4);
   hits.forEach((bytes, i) => {
     try {
       const p = a.decodeAudioData(
@@ -314,8 +321,10 @@ function loadSamples() {
           const s = trim(buf);
           if (s && i < 3) dirtHits[i] = s;
           else if (s && i < 7) wallHits[i - 3] = s;
-          else if (s && i < 11) casingHits[i - 7] = s;
-          else if (s) concreteHits[i - 11] = s;
+          else if (s && i < 11) casingSets.metal[i - 7] = s;
+          else if (s && i < 15) casingSets.concrete[i - 11] = s;
+          else if (s && i < 19) casingSets.wood[i - 15] = s;
+          else if (s) casingSets.grass[i - 19] = s;
         },
         () => {},
       );
@@ -547,24 +556,16 @@ export function impact(kind, pos) {
     voice({ pos, dur: 0.08, freq: 480, filter: 'lowpass', vol: 0.45, ref: 4 });
   }
 }
-// Casquillo que cae sobre metal: una de las cuatro grabaciones del latón rebotando en chapa,
-// al azar sin repetir la anterior. pos nula es el propio (se oye de cerca, sin panorama).
-export function casingMetal(pos = null) {
+// Casquillo que cae sobre metal, concreto, madera o pasto: una de las cuatro grabaciones del latón
+// rebotando en ese material, al azar sin repetir la anterior. pos nula es el propio.
+export function casing(on, pos = null) {
   if (pos && far(pos) > 25) return;
-  const ready = casingHits.map((s, i) => (s ? i : -1)).filter((i) => i >= 0 && i !== lastCasing);
+  const set = casingSets[on] || [],
+    ready = set.map((s, i) => (s ? i : -1)).filter((i) => i >= 0 && i !== lastCasing[on]);
   if (!ready.length) return tink(pos);
   const i = ready[Math.floor(random() * ready.length)];
-  lastCasing = i;
-  sample(casingHits[i], pos, pos ? rnd(0.3, 0.4) : rnd(0.22, 0.3), rnd(0.92, 1.08), 2, { wet: 0.02 });
-}
-// Casquillo que cae sobre concreto (pisos y techos de las construcciones), igual que en metal.
-export function casingConcrete(pos = null) {
-  if (pos && far(pos) > 25) return;
-  const ready = concreteHits.map((s, i) => (s ? i : -1)).filter((i) => i >= 0 && i !== lastConcrete);
-  if (!ready.length) return tink(pos);
-  const i = ready[Math.floor(random() * ready.length)];
-  lastConcrete = i;
-  sample(concreteHits[i], pos, pos ? rnd(0.3, 0.4) : rnd(0.22, 0.3), rnd(0.92, 1.08), 2, { wet: 0.02 });
+  lastCasing[on] = i;
+  sample(set[i], pos, pos ? rnd(0.3, 0.4) : rnd(0.22, 0.3), rnd(0.92, 1.08), 2, { wet: 0.02 });
 }
 export function tink(pos = null) {
   const f = rnd(4800, 6400);

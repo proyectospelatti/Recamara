@@ -1,7 +1,7 @@
 // Efectos de combate: fogonazos, trazadoras, impactos por material, humo, chispas,
 // casquillos, marcas de bala y la explosión del 4×4. Todo en pocas llamadas de dibujo.
 import * as T from 'three';
-import { height, solids } from './map.js';
+import { height, solids, roadDistance } from './map.js';
 import { kindOf } from './shared.js';
 import { touch } from './controls.js';
 import * as audio from './sound.js';
@@ -277,6 +277,23 @@ class System {
 }
 
 // ---------- Casquillos de latón ----------
+// De qué es la parte de arriba de cada construcción, para el ruido del casquillo al caer.
+// Lo que no figura es concreto o piedra.
+const FLOOR = {
+  case: 'wood',
+  barn: 'wood',
+  tower: 'wood',
+  mill: 'wood',
+  pole: 'wood',
+  container: 'metal',
+  hangar: 'metal',
+  silo: 'metal',
+  radio: 'metal',
+  mast: 'metal',
+  bags: 'soft',
+  hay: 'soft',
+  tree: 'soft',
+};
 class Shells {
   constructor(scene, size) {
     const geo = new T.CylinderGeometry(0.0048, 0.0048, 0.045, 7).rotateZ(PI / 2);
@@ -323,24 +340,30 @@ class Shells {
             c.hits++;
             c.p.y = top;
             c.v.set(c.v.x * 0.5, abs(c.v.y) * 0.4, c.v.z * 0.5);
-            audio.casingMetal(c.loud ? null : c.p);
+            audio.casing('metal', c.loud ? null : c.p);
             break;
           }
-        // ¿Cae sobre el techo o el piso de una construcción? Desde ahí ese es su suelo.
+        // ¿Cae sobre el techo o el piso de una construcción? Desde ahí ese es su suelo, y el
+        // material dice cómo suena.
         if (c.floor === undefined)
           for (const b of solids) {
             const top = b.y + b.h;
             if (before < top || c.p.y >= top) continue;
             if (abs(c.p.x - b.x) > b.w / 2 || abs(c.p.z - b.z) > b.d / 2) continue;
             c.floor = top + 0.005;
+            c.on = FLOOR[b.kind] || 'concrete';
             break;
           }
         c.r.addScaledVector(c.s, dt);
         const h = max(height(c.p.x, c.p.z) + 0.005, c.floor ?? -1e9);
         if (c.p.y < h) {
           c.p.y = h;
-          // Sobre concreto, las grabaciones del latón contra el piso; en la tierra, el tintineo.
-          if (c.hits++ === 0) c.floor !== undefined ? audio.casingConcrete(c.loud ? null : c.p) : audio.tink(c.loud ? null : c.p);
+          // Sobre concreto, madera, metal o pasto, las grabaciones del latón; en el ripio de los
+          // caminos y en bolsas o fardos, el tintineo.
+          if (c.hits++ === 0) {
+            const on = c.on || (roadDistance(c.p.x, c.p.z) < 3.2 ? 'soft' : 'grass');
+            on !== 'soft' ? audio.casing(on, c.loud ? null : c.p) : audio.tink(c.loud ? null : c.p);
+          }
           c.v.set(c.v.x * 0.45, abs(c.v.y) * 0.32, c.v.z * 0.45);
           c.s.multiplyScalar(0.5);
           if (abs(c.v.y) < 0.35) {

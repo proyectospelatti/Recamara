@@ -81,7 +81,7 @@ function add(kind, x, z, w, d, h, variant = 0, pad = 0.25) {
     g = height(x, z);
   const y =
     min(g, height(x - a, z - b), height(x + a, z - b), height(x - a, z + b), height(x + a, z + b)) - 0.09;
-  const o = { x, z, w, d, y, h: h + g - y };
+  const o = { x, z, w, d, y, h: h + g - y, kind };
   solids.push(o);
   objects.push({ ...o, kind, variant, phase: rand() });
   return true;
