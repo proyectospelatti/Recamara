@@ -1,19 +1,27 @@
 // Sonido casi todo sintetizado. Las excepciones son el disparo del fusil, el cañón del
 // tanque con su recarga, el equipo que golpetea al trotar y al correr, el arma al llevarla
 // a la cara para apuntar, el soldado al agacharse, el gatillo
-// sin balas y las balas que pegan en un vehículo, que usan grabaciones reales (src/sonidos). Todo pasa por un bus seco y un bus de eco
+// sin balas, el proyectil de tanque que pasa cerca, el seguro y la explosión de la granada y las balas que pegan en la tierra o en un vehículo, que usan grabaciones reales (src/sonidos). Todo pasa por un bus seco y un bus de eco
 // (reverberación del valle) y termina en un compresor. Los sonidos del mundo son 3D,
 // llegan con el retraso de la velocidad del sonido y se apagan con la distancia.
 import metal1 from './sonidos/impacto-metal-1.mp3';
 import metal2 from './sonidos/impacto-metal-2.mp3';
 import metal3 from './sonidos/impacto-metal-3.mp3';
 import metal4 from './sonidos/impacto-metal-4.mp3';
+import tierra1 from './sonidos/impacto-tierra-1.mp3';
+import tierra2 from './sonidos/impacto-tierra-2.mp3';
+import tierra3 from './sonidos/impacto-tierra-3.mp3';
 import fusil from './sonidos/disparo-fusil.mp3';
 import tanque from './sonidos/disparo-tanque.mp3';
 import recarga from './sonidos/recarga-tanque.mp3';
 import apuntar from './sonidos/apuntar.mp3';
 import agacharse from './sonidos/agacharse.mp3';
 import sinBalas from './sonidos/sin-balas.mp3';
+import proyectil from './sonidos/proyectil-tanque.mp3';
+import granada from './sonidos/granada.mp3';
+import seguro from './sonidos/seguro-granada.mp3';
+import seguro2 from './sonidos/seguro-granada-2.mp3';
+import vozCargado from './sonidos/voz-cargado.mp3';
 import equipoTrotar from './sonidos/equipo-trotar.mp3';
 import equipoCorrer from './sonidos/equipo-correr.mp3';
 const SPEED_OF_SOUND = 343;
@@ -37,12 +45,19 @@ let a = null,
   stepTimer = 0,
   metalHits = [],
   lastMetal = -1,
+  dirtHits = [],
+  lastDirt = -1,
   rifleShot = null,
   tankShot = null,
   tankReload = null,
   aimSound = null,
   crouchSound = null,
   drySound = null,
+  shellSound = null,
+  grenadeSound = null,
+  pinSound = null,
+  pinSound2 = null,
+  loadedVoice = null,
   lastAim = -1,
   gearLoops = [],
   lastOwn = null;
@@ -270,6 +285,19 @@ function trim(buf, lead = 0.02) {
 // que dura la grabación.
 const GEAR_LEN = [10.5, 6.8];
 function loadSamples() {
+  [tierra1, tierra2, tierra3].forEach((bytes, i) => {
+    try {
+      const p = a.decodeAudioData(
+        bytes.slice().buffer,
+        (buf) => {
+          const s = trim(buf);
+          if (s) dirtHits[i] = s;
+        },
+        () => {},
+      );
+      p?.catch?.(() => {});
+    } catch {}
+  });
   [equipoTrotar, equipoCorrer].forEach((bytes, i) => {
     try {
       const p = a.decodeAudioData(
@@ -284,11 +312,11 @@ function loadSamples() {
       p?.catch?.(() => {});
     } catch {}
   });
-  [metal1, metal2, metal3, metal4, fusil, tanque, recarga, apuntar, agacharse, sinBalas].forEach((bytes, i) => {
+  [metal1, metal2, metal3, metal4, fusil, tanque, recarga, apuntar, agacharse, sinBalas, proyectil, granada, seguro, seguro2, vozCargado].forEach((bytes, i) => {
     try {
       const done = (buf) => {
         // El de apuntar empieza suave (la tela y el arma que suben): se conserva el comienzo.
-        const s = trim(buf, i === 7 ? 0.002 : 0.02);
+        const s = trim(buf, i === 7 || i === 10 ? 0.002 : 0.02);
         if (!s) return;
         if (i < 4) metalHits[i] = s;
         else if (i === 4) rifleShot = s;
@@ -296,7 +324,19 @@ function loadSamples() {
         else if (i === 6) tankReload = s;
         else if (i === 7) aimSound = s;
         else if (i === 8) crouchSound = s;
-        else drySound = s;
+        else if (i === 9) drySound = s;
+        else if (i === 11) grenadeSound = s;
+        else if (i === 12) pinSound = s;
+        else if (i === 13) pinSound2 = s;
+        else if (i === 14) loadedVoice = s;
+        else {
+          // El proyectil se acerca, pasa y se aleja: se guarda cuándo pasa (el pico).
+          const d = buf.getChannelData(0),
+            from = Math.floor(s.start * buf.sampleRate);
+          let at = from;
+          for (let k = from; k < d.length; k++) if (abs(d[k]) > abs(d[at])) at = k;
+          shellSound = { ...s, peak: (at - from) / buf.sampleRate };
+        }
       };
       const p = a.decodeAudioData(bytes.slice().buffer, done, () => {});
       p?.catch?.(() => {});
@@ -306,13 +346,16 @@ function loadSamples() {
 // Reproduce una grabación en un punto del mundo, con el mismo viaje que el resto:
 // retraso por distancia, aire que apaga los agudos, panorama 3D y eco del valle.
 // Sin pos suena en primera persona, en estéreo y sin panorama.
-// o: { at (retraso en segundos), wet, cut (segundos que dura como máximo), lowpass (tope de agudos) }
+// o: { at (retraso en segundos), skip (segundos que se saltea del comienzo), wet,
+//      cut (segundos que dura como máximo), lowpass (tope de agudos) }
 function sample(s, pos, vol, rate, ref, o = {}) {
   if (!a || !active || !dry || !s) return null;
   if (voices > (mobile ? 36 : 72) * 1.3) return false;
   const d = far(pos),
     t = a.currentTime + (o.at || 0) + d / SPEED_OF_SOUND,
-    len = min(s.dur, o.cut ?? s.dur) / rate;
+    skip = o.skip || 0,
+    len = (min(s.dur, o.cut ?? s.dur) - skip) / rate;
+  if (len <= 0.05) return false;
   const src = a.createBufferSource();
   src.buffer = s.buf;
   src.playbackRate.value = rate;
@@ -336,7 +379,7 @@ function sample(s, pos, vol, rate, ref, o = {}) {
   node.connect(send).connect(bus.combat.wet);
   voices++;
   src.onended = () => voices--;
-  src.start(t, s.start, len * rate);
+  src.start(t, s.start + skip, len * rate);
   return { choke, t };
 }
 function panner3d(pos, ref) {
@@ -361,6 +404,15 @@ function metalHit(pos) {
   const i = ready[Math.floor(random() * ready.length)];
   lastMetal = i;
   return sample(metalHits[i], pos, rnd(0.5, 0.66), rnd(0.9, 1.1), 5) !== null;
+}
+// Bala contra la tierra: una de las tres grabaciones al azar, nunca la misma dos veces
+// seguidas, con un poco de cambio de tono y de volumen en cada una.
+function dirtHit(pos) {
+  const ready = dirtHits.map((s, i) => (s ? i : -1)).filter((i) => i >= 0 && i !== lastDirt);
+  if (!ready.length) return false;
+  const i = ready[Math.floor(random() * ready.length)];
+  lastDirt = i;
+  return sample(dirtHits[i], pos, rnd(0.42, 0.56), rnd(0.9, 1.1), 4) !== null;
 }
 
 // ---------- Armas ----------
@@ -415,6 +467,19 @@ export function aim() {
   lastAim = a.currentTime;
   sample(aimSound, null, rnd(0.5, 0.58), rnd(0.97, 1.03), 1, { wet: 0.02 });
 }
+// Proyectil de tanque que pasa cerca: el silbido grave que se acerca y se aleja, con el
+// momento más fuerte justo cuando pasa. pos = punto más cercano, at = cuándo pasa,
+// closeness = 0 (a 12 m) a 1 (rozando).
+export function shellby(pos, at, closeness) {
+  if (!a || !shellSound) return;
+  lastCombat = a.currentTime;
+  const lead = shellSound.peak;
+  sample(shellSound, pos, 0.5 + 0.6 * closeness, rnd(0.96, 1.04), 6, {
+    at: max(0, at - lead),
+    skip: max(0, lead - at),
+    wet: 0.06,
+  });
+}
 // Agacharse: ropa y equipo que se acomodan. pos nula es el propio; los demás se oyen de cerca.
 export function crouch(pos = null) {
   if (pos && far(pos) > 25) return;
@@ -430,6 +495,8 @@ export function flyby(pos, at, closeness) {
 export function impact(kind, pos) {
   if (far(pos) > 140) return;
   if (kind === 'dirt') {
+    if (dirtHit(pos)) return;
+    // Si las grabaciones todavía no se cargaron, queda el sonido sintetizado.
     voice({ pos, dur: 0.13, freq: 700, filter: 'lowpass', vol: 0.5, ref: 4 });
     voice({ pos, tone: true, dur: 0.07, freq: 95, to: 45, vol: 0.4, ref: 4 });
   } else if (kind === 'stone') {
@@ -562,15 +629,22 @@ export function explosion(pos) {
   voice({ at: rnd(0.9, 1.4), dur: 1.4, freq: 300, filter: 'lowpass', vol: 0.25, pan: rnd(-0.7, 0.7), wet: 0.8 });
 }
 
-// Granada: estampido seco y grave, onda, tierra que cae y eco largo del valle.
+// Granada: la grabación de la explosión en 3D, con retraso por distancia y el aire que
+// apaga los agudos de lejos; encima, tierra que cae y eco largo del valle.
 export function grenade(pos) {
   lastCombat = a ? a.currentTime : 0;
-  voice({ pos, dur: 0.06, freq: 1600, filter: 'highpass', vol: 1.2, ref: 20, wet: 0.3 });
-  voice({ pos, tone: true, dur: 0.9, freq: 95, to: 28, vol: 1.3, ref: 20, wet: 0.5 });
-  voice({ pos, dur: 0.6, freq: 1100, sweep: 200, filter: 'lowpass', vol: 1.1, ref: 20, wet: 0.6, attack: 0.003 });
+  const played = sample(grenadeSound, pos, rnd(0.95, 1.05), rnd(0.94, 1.04), 20, { wet: 0.3 });
+  if (played === null) synthGrenade(pos);
+  if (played === false) return;
   for (let i = 0; i < 9; i++)
     voice({ pos, at: rnd(0.35, 1.4), dur: rnd(0.04, 0.09), freq: rnd(600, 1800), filter: 'lowpass', vol: rnd(0.05, 0.14), ref: 10 });
   voice({ at: rnd(0.6, 1.0), dur: 1.2, freq: 350, filter: 'lowpass', vol: 0.22, pan: rnd(-0.8, 0.8), wet: 0.8 });
+}
+// Granada sintetizada: la de antes, mientras se carga la grabación.
+function synthGrenade(pos) {
+  voice({ pos, dur: 0.06, freq: 1600, filter: 'highpass', vol: 1.2, ref: 20, wet: 0.3 });
+  voice({ pos, tone: true, dur: 0.9, freq: 95, to: 28, vol: 1.3, ref: 20, wet: 0.5 });
+  voice({ pos, dur: 0.6, freq: 1100, sweep: 200, filter: 'lowpass', vol: 1.1, ref: 20, wet: 0.6, attack: 0.003 });
 }
 // Cañón del blindado: la grabación del tanque, en primera persona si lo dispara uno y en
 // 3D para los demás, con retraso por distancia. Si todavía no cargó, el sintetizado.
@@ -583,6 +657,8 @@ export function cannon(pos, own) {
   if (played === false) return;
   voice({ at: rnd(0.5, 0.8), dur: 1.4, freq: 420, filter: 'lowpass', vol: 0.3, pan: rnd(-0.8, 0.8), wet: 0.9 });
   voice({ at: rnd(1.3, 1.8), dur: 1.6, freq: 300, filter: 'lowpass', vol: 0.16, pan: rnd(-0.9, 0.9), wet: 1 });
+  // Quien va en el tanque oye al cargador avisar que el cañón está listo.
+  if (own) sample(loadedVoice, null, rnd(0.55, 0.62), 1, 1, { at: 1.55, wet: 0.02 });
   // Recarga: la grabación arranca tras el tiro y el cierre de la recámara cae cuando el
   // cañón vuelve a estar listo (1,5 s). Los demás la oyen solo de cerca.
   if (own || far(p) < 80) {
@@ -603,8 +679,13 @@ function synthCannon(p, v) {
   voice({ pos: p, tone: true, dur: 0.5, freq: 42, to: 18, vol: 1.2 * v, ref: 30, wet: 0.2 });
   voice({ pos: p, dur: 1.2, freq: 760, sweep: 160, filter: 'lowpass', vol: 1.3 * v, ref: 30, wet: 0.7, attack: 0.003 });
 }
-// Seguro y palanca al lanzar.
+// Seguro y palanca al lanzar: el anillo al sacar el seguro apenas empieza el lanzamiento,
+// junto con el chasquido metálico del pasador, y medio segundo después la palanca que salta
+// cuando la granada sale de la mano.
 export function pin() {
+  const played = sample(pinSound, null, rnd(0.55, 0.62), rnd(0.97, 1.03), 1, { wet: 0.03 });
+  sample(pinSound2, null, rnd(0.4, 0.46), rnd(0.97, 1.03), 1, { wet: 0.03 });
+  if (played !== null) return;
   voice({ dur: 0.04, freq: 4200, q: 3, vol: 0.35, wet: 0.02 });
   voice({ at: 0.18, tone: true, type: 'triangle', dur: 0.08, freq: 3100, to: 2600, vol: 0.12, wet: 0.03 });
 }

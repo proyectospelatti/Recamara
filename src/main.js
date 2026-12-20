@@ -416,6 +416,19 @@ function onEvent(m) {
     if (obj) fireArmor(obj);
     fx.cannon(m, cam);
     audio.cannon({ x: m.x, y: m.y, z: m.z }, mine);
+    // ¿El proyectil pasó cerca? Silbido que llega a lo más fuerte justo al pasar.
+    if (!mine && me && me.hp > 0) {
+      const a = V(m.x, m.y, m.z),
+        ray = V(m.tx, m.ty, m.tz).sub(a),
+        len = ray.length();
+      ray.divideScalar(len || 1);
+      const s = cam.position.clone().sub(a).dot(ray);
+      if (s > 8 && s < len + 6) {
+        const near = a.addScaledVector(ray, s),
+          gap = near.distanceTo(cam.position);
+        if (gap < 12) audio.shellby(near, s / CANNON.speed, 1 - gap / 12);
+      }
+    }
     const d = Math.hypot(m.x - cam.position.x, m.z - cam.position.z);
     shake = max(shake, mine ? 1.6 : 1.1 * (1 - d / 45));
   }
