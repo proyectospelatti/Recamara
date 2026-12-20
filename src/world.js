@@ -511,6 +511,74 @@ function architecture() {
       gradient.addColorStop(0.77, '#201e1300');
       gradient.addColorStop(1, '#47362695');
       box(gradient, 0, 0, 256, 256);
+      // Manchas grandes y suaves de revoque envejecido.
+      for (let i = 0; i < 26; i++) {
+        const x = rand() * 256,
+          y = rand() * 256,
+          r = 14 + rand() * 40,
+          g = c.createRadialGradient(x, y, 0, x, y, r);
+        g.addColorStop(0, rand() < 0.5 ? '#6e5c3e1c' : '#fff6e214');
+        g.addColorStop(1, '#00000000');
+        box(g, x - r, y - r, 2 * r, 2 * r);
+      }
+      // Humedad que sube del suelo, con borde irregular.
+      c.fillStyle = '#4a4a3446';
+      c.beginPath();
+      c.moveTo(0, 256);
+      for (let x = 0; x <= 256; x += 8) c.lineTo(x, 214 - 18 * noise(x * 0.05, 3.1) - 9 * rand());
+      c.lineTo(256, 256);
+      c.fill();
+      c.fillStyle = '#3d4a2c2e';
+      c.beginPath();
+      c.moveTo(0, 256);
+      for (let x = 0; x <= 256; x += 6) c.lineTo(x, 236 - 10 * noise(x * 0.09, 7.3) - 5 * rand());
+      c.lineTo(256, 256);
+      c.fill();
+      // Chorreaduras de lluvia bajo el alero.
+      for (let i = 0; i < 55; i++) {
+        const x = rand() * 256,
+          l = 20 + rand() ** 2 * 120,
+          g = c.createLinearGradient(0, 10, 0, 10 + l);
+        g.addColorStop(0, '#3b2f1f40');
+        g.addColorStop(1, '#3b2f1f00');
+        box(g, x, 10, 1.5 + rand() * 3, l);
+      }
+      // Revoque caído que deja ver piedra y ladrillo.
+      for (let i = 0; i < 5; i++) {
+        const x = 15 + rand() * 220,
+          y = 70 + rand() * 160,
+          w = 14 + rand() * 26,
+          h = 8 + rand() * 16;
+        c.save();
+        c.beginPath();
+        for (let a = 0; a < 12; a++) {
+          const q = (a / 12) * tau,
+            k = 0.7 + rand() * 0.45;
+          c.lineTo(x + cos(q) * w * k, y + sin(q) * h * k);
+        }
+        c.closePath();
+        c.fillStyle = '#7d6a55';
+        c.fill();
+        c.clip();
+        for (let by = y - h; by < y + h; by += 5)
+          for (let bx = x - w - ((by / 5) % 2) * 5; bx < x + w; bx += 10)
+            box(rand() < 0.5 ? '#9b5a3c' : '#a88f70', bx + 0.6, by + 0.6, 8.8, 3.8);
+        c.restore();
+        c.strokeStyle = '#fffaf0aa';
+        c.lineWidth = 1.2;
+        c.stroke();
+      }
+      // Fisuras finas.
+      for (let i = 0; i < 7; i++) {
+        let x = rand() * 256,
+          y = 30 + rand() * 180;
+        c.strokeStyle = '#3e3324a0';
+        c.lineWidth = 0.9;
+        c.beginPath();
+        c.moveTo(x, y);
+        for (let k = 0; k < 8; k++) c.lineTo((x += (rand() - 0.5) * 12), (y += 3 + rand() * 6));
+        c.stroke();
+      }
     } else if (t === 2 || t === 14) {
       const slate = t === 14;
       box(slate ? '#292c31' : '#583523', 0, 0, 256, 256);
@@ -520,7 +588,25 @@ function architecture() {
           box('#f5cf9b66', x, y, 2.5, 14);
           box('rgba(23,14,8,' + rand() * 0.31 + ')', x, y, 8, 16);
           box('#ffddab73', x, y + 13, 8, 1);
+          // Algunas tejas cambiadas (más nuevas o más oscuras).
+          const r = rand();
+          if (r < 0.05) box(slate ? '#757d85aa' : '#c86b44aa', x, y, 7.5, 14);
+          else if (r < 0.1) box('#1c120a55', x, y, 7.5, 14);
         }
+      // Musgo y líquenes en manchas, más hacia abajo del techo.
+      for (let i = 0; i < 40; i++) {
+        const x = rand() * 256,
+          y = 60 + rand() ** 0.7 * 196,
+          r = 6 + rand() * 18,
+          g = c.createRadialGradient(x, y, 0, x, y, r);
+        g.addColorStop(0, slate ? '#7f8a5277' : '#6d7a3c70');
+        g.addColorStop(0.6, slate ? '#7f8a5233' : '#6d7a3c30');
+        g.addColorStop(1, '#00000000');
+        box(g, x - r, y - r, 2 * r, 2 * r);
+      }
+      for (let i = 0; i < 160; i++) box(rand() < 0.6 ? '#c9c27c99' : '#e2ddb088', rand() * 256, rand() * 256, 1 + rand() * 2.5, 1 + rand() * 2);
+      // Lavado de lluvia: canales verticales levemente más oscuros.
+      for (let x = 0; x < 256; x += 8) if (rand() < 0.3) box('#1a100820', x, 0, 8, 256);
     } else if (t === 3) {
       box('#796d5a', 0, 0, 256, 256);
       for (let y = 0; y < 256; y += 37) {
@@ -529,9 +615,14 @@ function architecture() {
           box('#c1b8a3', x, y, w - 1, 33);
           box('#e9dcc9', x, y, w - 1, 2);
           box('rgba(54,44,30,' + rand() * 0.46 + ')', x, y, w - 1, 33);
+          if (rand() < 0.22) box('#56653a55', x + rand() * w * 0.5, y + 20, w * 0.5, 13);
           x += w;
         }
       }
+      const moss = c.createLinearGradient(0, 180, 0, 256);
+      moss.addColorStop(0, '#3f4d2a00');
+      moss.addColorStop(1, '#3f4d2a66');
+      box(moss, 0, 180, 256, 76);
     } else if (t === 4 || t === 13) {
       for (let x = 0; x < 256; x += 14) {
         box('#989894', x, 0, 14, 256);
