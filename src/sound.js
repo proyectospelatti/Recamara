@@ -1,13 +1,16 @@
 // Sonido casi todo sintetizado. Las excepciones son el disparo del fusil, el cañón del
 // tanque con su recarga, el equipo que golpetea al trotar y al correr, el arma al llevarla
 // a la cara para apuntar, el soldado al agacharse, el gatillo
-// sin balas, el proyectil de tanque que pasa cerca y las balas que pegan en un vehículo, que usan grabaciones reales (src/sonidos). Todo pasa por un bus seco y un bus de eco
+// sin balas, el proyectil de tanque que pasa cerca y las balas que pegan en la tierra o en un vehículo, que usan grabaciones reales (src/sonidos). Todo pasa por un bus seco y un bus de eco
 // (reverberación del valle) y termina en un compresor. Los sonidos del mundo son 3D,
 // llegan con el retraso de la velocidad del sonido y se apagan con la distancia.
 import metal1 from './sonidos/impacto-metal-1.mp3';
 import metal2 from './sonidos/impacto-metal-2.mp3';
 import metal3 from './sonidos/impacto-metal-3.mp3';
 import metal4 from './sonidos/impacto-metal-4.mp3';
+import tierra1 from './sonidos/impacto-tierra-1.mp3';
+import tierra2 from './sonidos/impacto-tierra-2.mp3';
+import tierra3 from './sonidos/impacto-tierra-3.mp3';
 import fusil from './sonidos/disparo-fusil.mp3';
 import tanque from './sonidos/disparo-tanque.mp3';
 import recarga from './sonidos/recarga-tanque.mp3';
@@ -38,6 +41,8 @@ let a = null,
   stepTimer = 0,
   metalHits = [],
   lastMetal = -1,
+  dirtHits = [],
+  lastDirt = -1,
   rifleShot = null,
   tankShot = null,
   tankReload = null,
@@ -272,6 +277,19 @@ function trim(buf, lead = 0.02) {
 // que dura la grabación.
 const GEAR_LEN = [10.5, 6.8];
 function loadSamples() {
+  [tierra1, tierra2, tierra3].forEach((bytes, i) => {
+    try {
+      const p = a.decodeAudioData(
+        bytes.slice().buffer,
+        (buf) => {
+          const s = trim(buf);
+          if (s) dirtHits[i] = s;
+        },
+        () => {},
+      );
+      p?.catch?.(() => {});
+    } catch {}
+  });
   [equipoTrotar, equipoCorrer].forEach((bytes, i) => {
     try {
       const p = a.decodeAudioData(
@@ -375,6 +393,15 @@ function metalHit(pos) {
   lastMetal = i;
   return sample(metalHits[i], pos, rnd(0.5, 0.66), rnd(0.9, 1.1), 5) !== null;
 }
+// Bala contra la tierra: una de las tres grabaciones al azar, nunca la misma dos veces
+// seguidas, con un poco de cambio de tono y de volumen en cada una.
+function dirtHit(pos) {
+  const ready = dirtHits.map((s, i) => (s ? i : -1)).filter((i) => i >= 0 && i !== lastDirt);
+  if (!ready.length) return false;
+  const i = ready[Math.floor(random() * ready.length)];
+  lastDirt = i;
+  return sample(dirtHits[i], pos, rnd(0.42, 0.56), rnd(0.9, 1.1), 4) !== null;
+}
 
 // ---------- Armas ----------
 // Disparo propio (pos nula) o de otro soldado. Suena la grabación del fusil, con un
@@ -456,6 +483,8 @@ export function flyby(pos, at, closeness) {
 export function impact(kind, pos) {
   if (far(pos) > 140) return;
   if (kind === 'dirt') {
+    if (dirtHit(pos)) return;
+    // Si las grabaciones todavía no se cargaron, queda el sonido sintetizado.
     voice({ pos, dur: 0.13, freq: 700, filter: 'lowpass', vol: 0.5, ref: 4 });
     voice({ pos, tone: true, dur: 0.07, freq: 95, to: 45, vol: 0.4, ref: 4 });
   } else if (kind === 'stone') {
