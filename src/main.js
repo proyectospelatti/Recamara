@@ -265,7 +265,6 @@ function leave(msg = '') {
   lasers.clear();
   worn = -1;
   scopeView = 0;
-  $('scope').style.opacity = 0;
   for (const mesh of grenadeMeshes.values()) scene.remove(mesh);
   grenadeMeshes.clear();
   shake = 0;
@@ -775,6 +774,9 @@ function beamOf(gun, ip, o, p) {
 }
 // Mira 2×: cuánto se ve el ocular (0 a 1) y el campo visual al apuntar.
 let scopeView = 0;
+const scopeCam = new T.PerspectiveCamera(17, 1, 0.06, 1800),
+  scopeTarget = new T.WebGLRenderTarget(touch ? 384 : 640, touch ? 384 : 640, { depthBuffer: true });
+scopeTarget.texture.colorSpace = T.SRGBColorSpace;
 const ownEye = V(),
   ownHit = V();
 let aimWas = false,
@@ -885,7 +887,8 @@ function match(t, dt) {
     mark.style.setProperty('--load', 1 - Math.min(1, (d.cool || 0) / CANNON.reload));
   }
   const adsFov = settings.fov * 0.49;
-  cam.fov = mix(settings.fov + 3 * dash, scoped ? scopeFov(adsFov) : adsFov, zoom);
+  // Con la mira 2× la vista de alrededor acerca poco: el aumento está dentro de la lente.
+  cam.fov = mix(settings.fov + 3 * dash, scoped ? settings.fov * 0.66 : adsFov, zoom);
   cam.updateProjectionMatrix();
   world.update(
     t,
@@ -927,36 +930,45 @@ function match(t, dt) {
   wasThrowing = me.throwing || 0;
   $('tossCount').textContent = me.grenades ?? 0;
   $('toss').classList.toggle('empty', !me.grenades);
-  // Láser propio: sale de la lente (posición del cuadro anterior del arma, relativa a la cámara)
-  // y marca donde va la bala; al correr o recargar sigue al cañón.
+  // Láser propio: sale de la lente y va siempre por donde apunta el arma, cuadro a cuadro
+  // (también mientras vuelve a su lugar después de correr o recargar). La dirección del arma
+  // en primera persona se pasa a la vista del mundo con el mismo punto de fuga en pantalla.
   const beam = shoot && !!(me.kit & LASER) && ctl.beam;
   laserOn(drawGun.gun, beam);
   if (beam) {
     fpToWorld(drawGun.laser, ownEye);
-    if (scopeView > 0.5) ownEye.copy(cam.position).add(V(0, -0.12, 0).applyQuaternion(cam.quaternion));
-    gunDir.copy(drawGun.laserDir).applyQuaternion(cam.quaternion);
-    aimDir.set(0, 0, -1).applyQuaternion(cam.quaternion);
-    const low = max(+run * (1 - zoom), me.reload > 0 ? 1 : 0, me.throwing > 0 ? 1 : 0);
-    aimDir.lerp(gunDir, low).normalize();
+    const d = drawGun.laserDir,
+      k = Math.tan((cam.fov * PI) / 360) / Math.tan((drawGun.fov * PI) / 360);
+    if (d.z < -0.2) aimDir.set((d.x / -d.z) * k, (d.y / -d.z) * k, -1);
+    else aimDir.copy(d);
+    aimDir.normalize().applyQuaternion(cam.quaternion);
     const reach = laserRay(ownEye.x, ownEye.y, ownEye.z, aimDir.x, aimDir.y, aimDir.z, 300, bodies(id));
     ownHit.copy(ownEye).addScaledVector(aimDir, reach);
-    lasers.set('own', ownEye, ownHit, 1 - 0.85 * scopeView, cam, true);
+    lasers.set('own', ownEye, ownHit, 1, cam, true);
   }
   lasers.sweep();
   fx.update(dt, cam);
   renderer.clear();
   renderer.render(scene, cam);
-  // Al llegar al ocular se pasa a la vista a través de la mira.
-  scopeView = scoped && shoot ? T.MathUtils.smoothstep(zoom, 0.72, 0.97) : 0;
-  const lens = $('scope');
-  lens.style.opacity = scopeView;
+  // Mira 2×: una segunda cámara con el doble de aumento que el punto rojo se dibuja en una
+  // textura que se ve solo dentro del ocular. Las sombras ya están calculadas en este cuadro.
+  scopeView = scoped && shoot ? T.MathUtils.smoothstep(zoom, 0.45, 0.92) : 0;
+  drawGun.scope.on = scopeView;
   if (scopeView > 0) {
-    const r = drawGun.recoil || { y: 0, p: 0, z: 0 },
-      grow = 1 + 0.55 * (1 - scopeView);
-    lens.style.transform =
-      'translate(' + (r.y * 3).toFixed(2) + 'vh,' + (-r.p * 9 + r.z * 6).toFixed(2) + 'vh) scale(' + grow.toFixed(3) + ')';
+    scopeCam.position.copy(cam.position);
+    scopeCam.quaternion.copy(cam.quaternion);
+    scopeCam.fov = scopeFov(adsFov);
+    scopeCam.updateProjectionMatrix();
+    const shadows = renderer.shadowMap.autoUpdate;
+    renderer.shadowMap.autoUpdate = false;
+    renderer.setRenderTarget(scopeTarget);
+    renderer.clear();
+    renderer.render(scene, scopeCam);
+    renderer.setRenderTarget(null);
+    renderer.shadowMap.autoUpdate = shadows;
+    drawGun.scope.map = scopeTarget.texture;
   }
-  if (shoot && scopeView < 0.96)
+  if (shoot)
     drawGun(
       renderer,
       aspect,

@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { parts, label, group, rad, V } from './parts.js';
-import { fitKit, SUPP, LASER } from './kit.js';
+import { fitKit, scopeLensMaterial, SUPP, LASER, SCOPE } from './kit.js';
 const k = 0x1a1d1c,
   d = 0x303331,
   g = 0x51554e,
@@ -386,6 +386,9 @@ export function firstPerson() {
     // Peso al apuntar: respiración, un paso que se siente al caminar apuntando y el acomodo.
     rig.position.x += 0.0016 * bx + 0.0014 * w * ads;
     rig.position.y += 0.0022 * by + 0.0026 * Math.abs(w) * ads * moving - 0.02 * settle;
+    // Con la mira 2× el ojo se acerca al ocular: la mira se ve grande, en 3D, y alrededor
+    // sigue el resto de la pantalla.
+    rig.position.z += eyeIn * ads;
     // Desde la cadera el cañón apunta a la mira del centro: su eje cruza el centro de la
     // pantalla a unos 25 m. Antes estaba girado 9° a la izquierda y apenas hacia abajo.
     rig.rotation.set(
@@ -428,6 +431,10 @@ export function firstPerson() {
     blaze.intensity = fire > 0.55 ? (quiet ? 0.25 : 1.6) * fire * fire : 0;
     flash.updateWorldMatrix(true, false);
     flash.getWorldPosition(draw.muzzle);
+    if (lens) {
+      lens.material.uniforms.map.value = draw.scope.map;
+      lens.material.uniforms.uOn.value = draw.scope.on;
+    }
     if (gun.userData.kit & LASER) {
       eye ??= gun.getObjectByName('laserEye');
       eye.getWorldPosition(draw.laser);
@@ -440,11 +447,19 @@ export function firstPerson() {
   draw.fov = cam.fov;
   // Accesorios: el láser informa dónde está su lente y hacia dónde apunta el arma.
   let quiet = false,
-    eye = null;
+    eye = null,
+    lens = null,
+    eyeIn = 0;
+  const lensMat = scopeLensMaterial();
   draw.kit = (kit) => {
     fitKit(gun, kit);
     quiet = !!(kit & SUPP);
+    eyeIn = kit & SCOPE ? 0.14 : 0;
+    lens = kit & SCOPE ? gun.getObjectByName('scopeLens') : null;
+    if (lens) lens.material = lensMat;
   };
+  // Imagen de la mira 2×: textura y cuánto se ve (0 = vidrio oscuro, 1 = ojo en el ocular).
+  draw.scope = { map: null, on: 0 };
   draw.gun = gun;
   draw.laser = new T.Vector3();
   draw.laserDir = new T.Vector3(0, 0, -1);

@@ -165,8 +165,8 @@ function scope(detail) {
   b(k, [0, 0.168, -0.02], [0.036, 0.014, 0.074], null, r ? 0.003 : 0);
   b(d, [0, 0.194, -0.02], [0.046, 0.046, 0.086], null, r);
   rod(d, [0, 0.194, -0.058], [0, 0.194, -0.118], 0.0235, 0.0305, n);
-  rod(d, [0, 0.194, 0.018], [0, 0.194, 0.062], 0.0215, 0.0205, n);
-  ring(k, [0, 0.194, 0.062], 0.0205, 0.0042, undefined, n);
+  rod(d, [0, 0.194, 0.018], [0, 0.194, 0.062], 0.0225, 0.024, n);
+  ring(k, [0, 0.194, 0.062], 0.0238, 0.0042, undefined, n);
   ring(k, [0, 0.194, -0.118], 0.0305, 0.0032, undefined, n);
   // Torretas de elevación y deriva
   rod(g, [0, 0.214, -0.031], [0, 0.231, -0.031], 0.0115, 0.0115, detail ? 20 : 8);
@@ -192,7 +192,10 @@ function scope(detail) {
   fiber.position.set(0, 0.2185, 0.004);
   root.add(fiber);
   root.add(lens(0.0275, -0.1185, -1));
-  root.add(lens(0.0175, 0.0625, 1, 0.92));
+  // Ocular: en primera persona muestra la imagen aumentada (scopeLens en rifle.js).
+  const eyepiece = lens(0.0205, 0.0628, 1, 0.92);
+  eyepiece.name = 'scopeLens';
+  root.add(eyepiece);
   if (detail) {
     const txt = label('2 × 32', '#c9c1a1', 'bold 50px monospace');
     txt.position.set(-0.0242, 0.194, -0.02);
@@ -400,4 +403,56 @@ export function makeLasers(scene) {
       for (const o of list.values()) o.beam.visible = o.dot.visible = false;
     },
   };
+}
+
+// ---------- Ocular de la mira 2× ----------
+// Muestra la imagen aumentada (otra cámara dibujada en una textura) con el retículo,
+// viñeta en el borde y el vidrio oscuro cuando el ojo no está en el ocular.
+export function scopeLensMaterial() {
+  return new T.ShaderMaterial({
+    uniforms: { map: { value: null }, uOn: { value: 0 } },
+    vertexShader: `
+varying vec2 vUv;
+void main() {
+  vUv = uv;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}`,
+    fragmentShader: `
+uniform sampler2D map;
+uniform float uOn;
+varying vec2 vUv;
+float seg(vec2 p, vec2 a, vec2 b) {
+  vec2 pa = p - a, ba = b - a;
+  return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0));
+}
+void main() {
+  vec2 p = vUv - 0.5;
+  float r = length(p) * 2.0;
+  vec3 c = uOn > 0.001 ? texture2D(map, vUv).rgb : vec3(0.0);
+  // Viñeta del tubo y el anillo de aberración en el borde
+  c *= smoothstep(1.0, 0.68, r);
+  c += vec3(0.16, 0.06, 0.22) * smoothstep(0.82, 0.97, r) * smoothstep(1.0, 0.95, r) * 0.6;
+  // Retículo: postes gruesos afuera, hilos finos adentro y marcas de distancia abajo
+  float ink = 0.0;
+  ink = max(ink, step(abs(p.y), 0.0028) * step(0.055, abs(p.x)));
+  ink = max(ink, step(abs(p.y), 0.011) * step(0.3, abs(p.x)));
+  ink = max(ink, step(abs(p.x), 0.0028) * step(p.y, -0.06));
+  ink = max(ink, step(abs(p.x), 0.011) * step(0.3, p.y));
+  ink = max(ink, step(abs(p.x), 0.0028) * step(0.055, p.y));
+  for (int i = 0; i < 3; i++) {
+    float y = -0.11 - 0.055 * float(i), w = 0.045 - 0.01 * float(i);
+    ink = max(ink, step(abs(p.y - y), 0.0028) * step(abs(p.x), w));
+  }
+  c = mix(c, vec3(0.012), ink * 0.95);
+  // Chevrón iluminado en el centro
+  float d = min(seg(p, vec2(0.0), vec2(-0.034, -0.042)), seg(p, vec2(0.0), vec2(0.034, -0.042)));
+  vec3 red = vec3(1.0, 0.22, 0.07);
+  c = mix(c, red * 1.25, smoothstep(0.0075, 0.0035, d) * uOn);
+  c += red * exp(-d * 90.0) * 0.35 * uOn;
+  // Sin el ojo en el ocular: vidrio oscuro con un reflejo
+  vec3 glass = vec3(0.02, 0.025, 0.04) + vec3(0.55, 0.5, 0.45) * smoothstep(0.08, 0.0, abs(length(p - vec2(-0.08, 0.1)) - 0.24)) * step(p.x, -0.05) * 0.18;
+  gl_FragColor = vec4(mix(glass, c, uOn), 1.0);
+  #include <colorspace_fragment>
+}`,
+  });
 }
