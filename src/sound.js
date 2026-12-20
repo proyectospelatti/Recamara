@@ -1,5 +1,5 @@
 // Sonido casi todo sintetizado. Las excepciones son el disparo del fusil, el cañón del
-// tanque con su recarga y las balas que pegan en un vehículo, que usan grabaciones reales (src/sonidos). Todo pasa por un bus seco y un bus de eco
+// tanque con su recarga, el equipo que golpetea al trotar y al correr y las balas que pegan en un vehículo, que usan grabaciones reales (src/sonidos). Todo pasa por un bus seco y un bus de eco
 // (reverberación del valle) y termina en un compresor. Los sonidos del mundo son 3D,
 // llegan con el retraso de la velocidad del sonido y se apagan con la distancia.
 import metal1 from './sonidos/impacto-metal-1.mp3';
@@ -9,6 +9,8 @@ import metal4 from './sonidos/impacto-metal-4.mp3';
 import fusil from './sonidos/disparo-fusil.mp3';
 import tanque from './sonidos/disparo-tanque.mp3';
 import recarga from './sonidos/recarga-tanque.mp3';
+import equipoTrotar from './sonidos/equipo-trotar.mp3';
+import equipoCorrer from './sonidos/equipo-correr.mp3';
 const SPEED_OF_SOUND = 343;
 const { random, min, max, abs, hypot, exp, sin, cos, PI } = Math;
 const rnd = (x, y) => x + random() * (y - x);
@@ -33,6 +35,7 @@ let a = null,
   rifleShot = null,
   tankShot = null,
   tankReload = null,
+  gearLoops = [],
   lastOwn = null;
 export let active = true;
 // Volúmenes por categoría: combate (armas, impactos, motores, pasos), ambiente y avisos.
@@ -49,7 +52,8 @@ export function volumes(s) {
   }
 }
 const L = { x: 0, y: 0, z: 0 };
-const engines = new Map();
+const engines = new Map(),
+  gears = new Map();
 
 // ---------- Arranque ----------
 function impulse(seconds) {
@@ -252,7 +256,25 @@ function trim(buf) {
   // Todos suenan parejo: se lleva cada grabación al mismo pico.
   return { buf, start, dur: end - start, gain: 0.9 / max(peak, 0.05) };
 }
+// Los ruidos del equipo son bucles (0 trotar, 1 correr): se usan enteros, sin recortar.
+// El mp3 puede traer unas muestras de relleno al principio; el bucle salta esas y dura lo
+// que dura la grabación.
+const GEAR_LEN = [10.5, 6.8];
 function loadSamples() {
+  [equipoTrotar, equipoCorrer].forEach((bytes, i) => {
+    try {
+      const p = a.decodeAudioData(
+        bytes.slice().buffer,
+        (buf) => {
+          const n = Math.round(GEAR_LEN[i] * buf.sampleRate),
+            skip = buf.length - n >= 1105 ? 1105 : 0;
+          gearLoops[i] = { buf, start: skip / buf.sampleRate, len: GEAR_LEN[i] };
+        },
+        () => {},
+      );
+      p?.catch?.(() => {});
+    } catch {}
+  });
   [metal1, metal2, metal3, metal4, fusil, tanque, recarga].forEach((bytes, i) => {
     try {
       const done = (buf) => {
@@ -559,6 +581,81 @@ export function pin() {
   voice({ at: 0.18, tone: true, type: 'triangle', dur: 0.08, freq: 3100, to: 2600, vol: 0.12, wet: 0.03 });
 }
 
+// ---------- Equipo al trotar y al correr ----------
+// Correíllas, cargadores y hebillas que golpetean al moverse. pace: 0 quieto (o agachado,
+// apuntando, en un vehículo), 1 trotar, 2 correr; al pasar de uno a otro las dos grabaciones
+// se cruzan. id 'me' es el propio (en primera persona); los demás suenan en 3D y de cerca.
+const GEAR_VOL = [
+  [0.4, 0.42], // propio: trotar, correr
+  [0.7, 0.75], // otros
+];
+function gearLayer(i, out) {
+  const l = gearLoops[i],
+    src = a.createBufferSource(),
+    gain = a.createGain();
+  src.buffer = l.buf;
+  src.loop = true;
+  src.loopStart = l.start;
+  src.loopEnd = l.start + l.len;
+  src.playbackRate.value = rnd(0.97, 1.03);
+  gain.gain.value = 0;
+  src.connect(gain).connect(out);
+  // Cada uno arranca en otro punto de la grabación para que no suenen iguales.
+  src.start(a.currentTime, l.start + random() * l.len);
+  return { src, gain };
+}
+export function gear(id, pos, pace) {
+  if (!a || !dry || !gearLoops[0] || !gearLoops[1]) return;
+  const near = !pos || far(pos) < 40;
+  let g = gears.get(id);
+  if (!g) {
+    if (!pace || !near) return;
+    let out = a.createGain(),
+      p = null;
+    if (pos) {
+      p = a.createPanner();
+      p.panningModel = mobile ? 'equalpower' : 'HRTF';
+      p.distanceModel = 'inverse';
+      p.refDistance = 3;
+      p.rolloffFactor = 1.2;
+      out.connect(p).connect(bus.combat.dry);
+    } else out.connect(bus.combat.dry);
+    g = { p, layers: [gearLayer(0, out), gearLayer(1, out)] };
+    gears.set(id, g);
+  }
+  const t = a.currentTime,
+    v = GEAR_VOL[pos ? 1 : 0],
+    on = near ? pace : 0;
+  g.layers.forEach((l, i) => {
+    const up = on === i + 1;
+    l.gain.gain.setTargetAtTime(up ? v[i] : 0, t, up ? 0.12 : 0.18);
+  });
+  g.seen = t;
+  if (on) g.on = t;
+  if (g.p && pos) {
+    if (g.p.positionX) {
+      g.p.positionX.setTargetAtTime(pos.x, t, 0.03);
+      g.p.positionY.setTargetAtTime(pos.y + 1, t, 0.03);
+      g.p.positionZ.setTargetAtTime(pos.z, t, 0.03);
+    } else g.p.setPosition(pos.x, pos.y + 1, pos.z);
+  }
+}
+// Los que dejaron de moverse hace rato o ya no están se apagan del todo.
+function sweepGear(t) {
+  for (const [id, g] of gears) {
+    if (t - (g.on ?? 0) > 1.5 || t - g.seen > 0.5) {
+      for (const l of g.layers) l.gain.gain.setTargetAtTime(0, t, 0.05);
+      if (t - (g.on ?? 0) > 1.8 || t - g.seen > 0.8) {
+        for (const l of g.layers)
+          try {
+            l.src.stop(t + 0.3);
+          } catch {}
+        gears.delete(id);
+      }
+    }
+  }
+}
+
 // ---------- Motores ----------
 const GEARS = [0, 6, 12, 18.5, 25.01],
   ARMOR_GEARS = [0, 4, 8.5, 13.01];
@@ -673,6 +770,7 @@ export function engine(id, pos, speed, on, throttle, kind = 0, ty = 0) {
 }
 export function silence() {
   if (!a) return;
+  for (const g of gears.values()) for (const l of g.layers) l.gain.gain.setTargetAtTime(0, a.currentTime, 0.05);
   for (const e of engines.values()) {
     e.body.gain.setTargetAtTime(0, a.currentTime, 0.05);
     e.roadGain.gain.setTargetAtTime(0, a.currentTime, 0.05);
@@ -683,6 +781,7 @@ export function silence() {
 export function update() {
   if (!a || !wind) return;
   const t = a.currentTime;
+  sweepGear(t);
   if (t > nextGust) {
     nextGust = t + rnd(2, 6);
     wind.gain.setTargetAtTime(rnd(0.025, 0.085), t, rnd(0.8, 2));

@@ -652,6 +652,9 @@ function animatePlayers(t, dt) {
       }
       root.userData.footfall = 0;
     }
+    // Equipo que golpetea al trotar (1) o al correr (2).
+    const free = p.moving && p.ground && !v && p.hp > 0 && near < 40;
+    audio.gear(p.id, ip, !free ? 0 : p.sprint ? 2 : p.crouch || p.ads ? 0 : 1);
     let flashNode = root.getObjectByName('flash');
     if (flashNode) flashNode.visible = o.fire > 0.62;
   }
@@ -826,6 +829,7 @@ function match(t, dt) {
     }
     crashSpeed[s.id] = d.speed;
   }
+  audio.gear('me', null, run ? 2 : moving && !me.crouch && !me.ads ? 1 : 0);
   audio.heart(me.hp);
   audio.update();
   if (!car && me.hp > 0) {
