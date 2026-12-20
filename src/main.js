@@ -20,6 +20,20 @@ const roster = new Map(),
 let clock = null;
 const serverNow = () => performance.now() / 1000 + (clock ?? 0);
 const renderTime = () => serverNow() - INTERP;
+// Recarga y lanzamiento de granada: el servidor manda el tiempo que falta solo 15 veces por
+// segundo, y dibujar ese valor tal cual hacía que la animación avanzara a saltos. Se guarda en
+// qué momento del reloj del servidor termina cada una y el avance se calcula en cada cuadro.
+const ends = new Map();
+function track(key, left, time) {
+  if (left > 0) ends.set(key, time + left);
+  // Si se cortó antes de tiempo (muerte, subir a un vehículo) se olvida; si terminó sola, la
+  // animación llega al final por su cuenta.
+  else if ((ends.get(key) ?? 0) > time + 0.1) ends.delete(key);
+}
+function progress(key, total, now) {
+  const left = (ends.get(key) ?? 0) - now;
+  return left > 0 && left < total ? 1 - left / total : 0;
+}
 // Posición interpolada de un jugador o vehículo para el momento rt.
 function sample(kind, key, rt) {
   if (!snaps.length) return null;
@@ -178,6 +192,7 @@ let car = null,
   airborne = false,
   stride = 0,
   bob = 0,
+  dash = 0,
   shake = 0,
   wasThrowing = 0,
   nextPing = 0,
@@ -205,6 +220,7 @@ function leave(msg = '') {
   state = me = car = carFrom = null;
   roster.clear();
   snaps.length = 0;
+  ends.clear();
   clock = null;
   history = [];
   seq = 0;
@@ -452,6 +468,10 @@ function sync(s) {
     grenades: new Map((s.grenades || []).map((g) => [g.id, g])),
   });
   while (snaps.length > 30) snaps.shift();
+  for (const q of s.players) {
+    track('r' + q.id, q.reload, s.time);
+    track('t' + q.id, q.throwing, s.time);
+  }
   state = s;
   me = { ...p };
   car = p.vehicle < 0 ? null : { ...s.vehicles[p.vehicle] };
@@ -635,10 +655,10 @@ function animatePlayers(t, dt) {
       pitch: ip.pitch,
       back,
       low: o.low,
-      toss: p.throwing > 0 ? 1 - p.throwing / 0.6 : 0,
+      toss: progress('t' + p.id, 0.6, serverNow()),
       steer: v ? v.steer || 0 : 0,
       crouch: o.crouch,
-      reload: p.reload > 0 ? 1 - p.reload / WEAPONS[0].reload : 0,
+      reload: progress('r' + p.id, WEAPONS[0].reload, serverNow()),
       fire: o.fire,
       dead: o.dead,
       strafe,
@@ -686,8 +706,11 @@ function match(t, dt) {
     if (Math.floor(stride) > Math.floor(before))
       audio.footstep(null, surfaceAt(me.x, me.y, me.z), run ? 2 : me.crouch ? 0 : 1);
   } else stride = Math.round(stride);
-  const amp = (run ? 0.052 : me.crouch ? 0.018 : 0.03) * (1 - zoom);
+  const amp = mix(me.crouch ? 0.018 : 0.03, 0.052, dash) * (1 - zoom);
   bob = mix(bob, moving ? 1 : 0, 1 - Math.exp(-dt * 8));
+  // Entrar o salir del pique se mezcla, igual que el arma: si no, el bamboleo y el campo de
+  // visión cambiaban de golpe en un cuadro.
+  dash = mix(dash, +run, 1 - Math.exp(-dt * 9));
   const walk = (Math.abs(sin(PI * stride)) - 0.5) * amp * 2 * bob,
     sway = sin(PI * stride) * amp * bob;
   if (armored) {
@@ -740,7 +763,7 @@ function match(t, dt) {
     mark.classList.toggle('ready', !(d.cool > 0.05));
     mark.style.setProperty('--load', 1 - Math.min(1, (d.cool || 0) / CANNON.reload));
   }
-  cam.fov = mix(settings.fov + (run ? 3 : 0), settings.fov * 0.49, zoom);
+  cam.fov = mix(settings.fov + 3 * dash, settings.fov * 0.49, zoom);
   cam.updateProjectionMatrix();
   world.update(
     t,
@@ -794,11 +817,12 @@ function match(t, dt) {
       +run,
       +moving,
       flash,
-      me.reload > 0 ? 1 - me.reload / 2.4 : 0,
+      progress('r' + id, WEAPONS[0].reload, serverNow()),
       ctl.look,
-      me.throwing > 0 ? 1 - me.throwing / 0.6 : 0,
+      progress('t' + id, 0.6, serverNow()),
+      ctl.lift,
     );
-  ctl.look = 0;
+  ctl.look = ctl.lift = 0;
   // Sonido: oyente en la cámara, motores, latidos con poca vida y ambiente.
   audio.listen(cam);
   for (const s of state.vehicles) {
