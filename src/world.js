@@ -204,11 +204,15 @@ function landTexture() {
         }
       const track = 1 - smooth((abs((s < 4 ? s : t) - 0.85 + grain * 0.17) - 0.11) * 3);
       const straw = smooth((A * 0.77 + B * 0.36 + C * 0.22 - 0.44) * 2.44);
+      // Prados más verdes y húmedos en las hondonadas, que cortan el amarillo parejo.
+      const lush = smooth((noise(x * 0.011 + 31, z * 0.011 - 7) * 0.8 + B * 0.3 - 0.6) * 3.2) * (1 - straw * 0.7);
+      const pebble = F > 0.93 ? 0.8 : F < 0.05 ? 1.12 : 1;
       const f = 0.93 + (A - 0.5) * 0.27 + (B - 0.5) * 0.21 + grain * 0.15;
       const dry = 0.89 + 0.17 * B + grain * 0.15 + (track * 0.087 - 0.055) * dirt;
-      data[k] = mix((99 + 61 * straw) * f, 182 * dry, dirt);
-      data[k + 1] = mix((113 + 27 * straw) * f, 154 * dry, dirt);
-      data[k + 2] = mix((51 + 21 * straw) * f, 119 * dry, dirt);
+      const ruts = 1 - track * 0.16;
+      data[k] = mix(mix(99 + 61 * straw, 88, lush * 0.75) * f, 163 * dry * ruts * pebble, dirt);
+      data[k + 1] = mix(mix(113 + 27 * straw, 112, lush * 0.75) * f, 132 * dry * ruts * pebble, dirt);
+      data[k + 2] = mix(mix(51 + 21 * straw, 50, lush * 0.75) * f, 96 * dry * ruts * pebble, dirt);
       data[k + 3] = 255 * dirt;
     }
   }
@@ -253,7 +257,7 @@ function ground(scene) {
       vec3 patches=texture2D(detail,tile.yx*.17,-.65).rgb;
       vec3 fine=texture2D(detail,tile.yx*3.52).rgb;
       float intensity=mix(grains.r,grains.g,biome.a);
-      float brightness=.97+(intensity-.5)*1.72+.86*(fine.b-.5)+.72*(patches.r-.5);
+      float brightness=.97+((intensity-.5)*1.72+.86*(fine.b-.5))*(1.-.38*biome.a)+.72*(patches.r-.5);
       diffuseColor.rgb*=biome.rgb*max(.14,brightness);
     `,
       );
@@ -1121,8 +1125,9 @@ function tuftTexture() {
     const l = (53 + rnd() ** 1.5 * 174) * (1 - abs(x - 128) / 223);
     const g = c.createLinearGradient(x, 252, x, 256 - l);
     g.addColorStop(0, '#3c3a1d');
-    g.addColorStop(0.52, rnd() > 0.3 ? '#81843b' : '#a6924c');
-    g.addColorStop(1, rnd() > 0.23 ? '#b7b563' : '#d8c888');
+    const green = rnd() < 0.45;
+    g.addColorStop(0.52, green ? '#5f7a2e' : rnd() > 0.3 ? '#81843b' : '#a6924c');
+    g.addColorStop(1, green ? '#93a849' : rnd() > 0.23 ? '#b7b563' : '#cdbd7e');
     c.fillStyle = g;
     c.beginPath();
     c.moveTo(x - 1.7, 256);
@@ -1130,11 +1135,50 @@ function tuftTexture() {
     c.quadraticCurveTo(x + dx * 0.41, 256 - l * 0.63, x + 2.8, 256);
     c.fill();
     if (l > 144 && rnd() < 0.57) {
-      c.fillStyle = '#d8c183';
+      c.fillStyle = rnd() < 0.5 ? '#bba36a' : '#a99a62';
       c.beginPath();
-      c.ellipse(x + dx, 256 - l, 1.6, 8, dx * 0.013, 0, tau);
+      c.ellipse(x + dx, 256 - l, 1.4, 6.5, dx * 0.013, 0, tau);
       c.fill();
     }
+  }
+  return texture(c);
+}
+// Flores silvestres: tallos finos con cabezas blancas, amarillas, lilas y alguna amapola.
+function flowerTexture() {
+  const c = paint(256),
+    rnd = seeded(5521),
+    heads = ['#e9e4d2', '#e2dcc4', '#e9e4d2', '#d4b845', '#c9a93a', '#9488b4', '#b4513a'];
+  for (let i = 0; i < 34; i++) {
+    const x = 30 + rnd() * 196,
+      l = 70 + rnd() * 150,
+      dx = (x - 128) * 0.25 + 20 * (rnd() - 0.5);
+    c.strokeStyle = rnd() < 0.5 ? '#5d7330' : '#4b6128';
+    c.lineWidth = 1.6;
+    c.beginPath();
+    c.moveTo(x, 256);
+    c.quadraticCurveTo(x + dx * 0.3, 256 - l * 0.6, x + dx, 256 - l);
+    c.stroke();
+    for (let k = 0; k < 2; k++) {
+      c.fillStyle = '#56702d';
+      c.beginPath();
+      c.ellipse(x + dx * 0.2 + (k ? 6 : -6), 256 - l * (0.25 + k * 0.2), 7, 2.2, k ? -0.6 : 0.6, 0, tau);
+      c.fill();
+    }
+    const col = heads[floor(rnd() * heads.length)],
+      r = col === '#b4513a' ? 5.5 : 3 + rnd() * 2.5,
+      hx = x + dx,
+      hy = 256 - l;
+    c.fillStyle = col;
+    for (let p = 0; p < 6; p++) {
+      const a = (p / 6) * tau;
+      c.beginPath();
+      c.ellipse(hx + cos(a) * r * 0.6, hy + sin(a) * r * 0.45, r * 0.55, r * 0.38, a, 0, tau);
+      c.fill();
+    }
+    c.fillStyle = col === '#b4513a' ? '#2a1d14' : '#c99a2a';
+    c.beginPath();
+    c.arc(hx, hy, r * 0.28, 0, tau);
+    c.fill();
   }
   return texture(c);
 }
@@ -1162,7 +1206,7 @@ function cards(count, spread = false) {
   g.computeVertexNormals();
   return g;
 }
-function plants(tex, time) {
+function plants(tex, time, sway = 0) {
   const m = new T.MeshLambertMaterial({ map: tex, alphaTest: 0.405, side: T.DoubleSide, vertexColors: true });
   m.onBeforeCompile = (s) => {
     s.fragmentShader = s.fragmentShader.replace(
@@ -1172,7 +1216,25 @@ function plants(tex, time) {
       normal=normalize(normal*.18 + mat3(viewMatrix)*vec3(0.,1.,0.));
     `,
     );
-    if (!time) {
+    if (sway) {
+      // Copas que se mecen con el viento: más arriba, más movimiento; cada árbol con su fase.
+      s.uniforms.tuftTime = time;
+      s.vertexShader =
+        'uniform float tuftTime;\n' +
+        s.vertexShader.replace(
+          '#include <begin_vertex>',
+          `
+        #include <begin_vertex>
+        float ph=dot(instanceMatrix[3].xz,vec2(.13,.21));
+        float gust=.6+.4*sin(tuftTime*.37+instanceMatrix[3].x*.02);
+        float hy=transformed.y*transformed.y;
+        transformed.x+=${sway.toFixed(3)}*hy*gust*sin(tuftTime*1.13+ph);
+        transformed.z+=${(sway * 0.6).toFixed(3)}*hy*gust*sin(tuftTime*.91+ph*1.7);
+        transformed.xz+=.006*transformed.y*sin(tuftTime*4.3+position.x*9.+position.z*7.+ph);
+      `,
+        );
+    }
+    if (!time || sway) {
       // Suppress the narrow, edge-on slivers of a crown when the camera
       // looks directly along one of its cards.
       s.fragmentShader = s.fragmentShader.replace(
@@ -1182,7 +1244,7 @@ function plants(tex, time) {
         #include <alphatest_fragment>
       `,
       );
-    } else {
+    } else if (!sway) {
       s.uniforms.tuftTime = time;
       s.vertexShader =
         'uniform float tuftTime;\n' +
@@ -1197,7 +1259,7 @@ function plants(tex, time) {
         );
     }
   };
-  m.customProgramCacheKey = () => (time ? 'grass' : 'leaf');
+  m.customProgramCacheKey = () => (sway ? 'leaf' + sway : time ? 'grass' : 'leaf');
   return m;
 }
 function vegetation(scene, mobile) {
@@ -1263,6 +1325,7 @@ function vegetation(scene, mobile) {
       }
     }
   }
+  const time = { value: 0 };
   const green = cards(3, true),
     low = cards(2),
     pine = leaves(1),
@@ -1270,7 +1333,8 @@ function vegetation(scene, mobile) {
   for (const [k, group] of groups.entries()) {
     const shape = k === 0 || k === 5 ? green : k >= 3 ? low : slim;
     const tex = k === 1 || k === 4 ? pine : k === 5 ? leaves(0, 832) : leaves(k);
-    const stand = new T.InstancedMesh(shape, plants(tex), group.length);
+    // Árboles y arbustos cercanos se mecen; el cinturón lejano de bosque queda quieto (más barato).
+    const stand = new T.InstancedMesh(shape, plants(tex, time, [0.05, 0.03, 0.045, 0.07, 0, 0.05][k]), group.length);
     group.forEach((tree, i) => {
       const { x, z, y, h } = tree;
       const w =
@@ -1314,14 +1378,17 @@ function vegetation(scene, mobile) {
   rock.castShadow = rock.receiveShadow = true;
   scene.add(rock);
 
-  const time = { value: 0 },
-    N = mobile ? 23 : 29,
+  const N = mobile ? 23 : 29,
     step = 20 / N;
   const tufts = new T.InstancedMesh(low, plants(tuftTexture(), time), 4 * N * N);
   tufts.receiveShadow = true;
   tufts.frustumCulled = false;
   tufts.instanceMatrix.setUsage(T.DynamicDrawUsage);
   scene.add(tufts);
+  const flowers = new T.InstancedMesh(low, plants(flowerTexture(), time), N * N);
+  flowers.frustumCulled = false;
+  flowers.instanceMatrix.setUsage(T.DynamicDrawUsage);
+  scene.add(flowers);
   let lastX, lastZ;
   return (t, p) => {
     time.value = t;
@@ -1330,7 +1397,8 @@ function vegetation(scene, mobile) {
     if (u === lastX && v === lastZ) return;
     lastX = u;
     lastZ = v;
-    let n = 0;
+    let n = 0,
+      m = 0;
     for (let i = u - N + 2; i < u + N + 2; i++)
       for (let j = v - N + 2; j < v + N + 2; j++) {
         const seed = (i & 255) + 256 * (j & 255);
@@ -1351,10 +1419,21 @@ function vegetation(scene, mobile) {
           h = 0.22 + 0.37 * a + 0.29 * noise(x * 0.26, z * 0.26);
         const w = 0.67 + b * 0.83;
         instance(tufts, n, x, height(x, z) - 0.106, z, w, h, w, b * 13);
-        tint.setRGB(0.68 + a * 0.41, 0.75 + a * 0.37, 0.69 + b * 0.44);
+        // Matas más verdes donde el prado es húmedo, más secas en las lomas.
+        const wet = smooth((noise(x * 0.011 + 31, z * 0.011 - 7) - 0.45) * 3);
+        tint.setRGB((0.68 + a * 0.41) * (1 - 0.22 * wet), (0.75 + a * 0.37) * (1 + 0.05 * wet), (0.69 + b * 0.44) * (1 - 0.25 * wet));
         tufts.setColorAt(n++, tint);
+        // Manchones de flores en algunas zonas del prado.
+        if (m < N * N && dist > 4.5 && noise(x * 0.07 - 5, z * 0.07 + 9) > 0.66 && field[seed ^ 2731] > 0.62) {
+          const f = 0.28 + field[seed ^ 913] * 0.22;
+          instance(flowers, m, x + 0.4, height(x, z) - 0.05, z - 0.3, f * 1.1, f, f * 1.1, a * 9);
+          flowers.setColorAt(m++, tint.setScalar(0.9 + b * 0.2));
+        }
       }
     tufts.count = n;
+    flowers.count = m;
+    flowers.instanceMatrix.needsUpdate = true;
+    if (flowers.instanceColor) flowers.instanceColor.needsUpdate = true;
     tufts.instanceMatrix.needsUpdate = true;
     if (tufts.instanceColor) tufts.instanceColor.needsUpdate = true;
   };
