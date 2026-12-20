@@ -1,5 +1,6 @@
 // Sonido casi todo sintetizado. Las excepciones son el disparo del fusil, el cañón del
-// tanque con su recarga, el equipo que golpetea al trotar y al correr y las balas que pegan en un vehículo, que usan grabaciones reales (src/sonidos). Todo pasa por un bus seco y un bus de eco
+// tanque con su recarga, el equipo que golpetea al trotar y al correr, el arma al llevarla
+// a la cara para apuntar y las balas que pegan en un vehículo, que usan grabaciones reales (src/sonidos). Todo pasa por un bus seco y un bus de eco
 // (reverberación del valle) y termina en un compresor. Los sonidos del mundo son 3D,
 // llegan con el retraso de la velocidad del sonido y se apagan con la distancia.
 import metal1 from './sonidos/impacto-metal-1.mp3';
@@ -9,6 +10,7 @@ import metal4 from './sonidos/impacto-metal-4.mp3';
 import fusil from './sonidos/disparo-fusil.mp3';
 import tanque from './sonidos/disparo-tanque.mp3';
 import recarga from './sonidos/recarga-tanque.mp3';
+import apuntar from './sonidos/apuntar.mp3';
 import equipoTrotar from './sonidos/equipo-trotar.mp3';
 import equipoCorrer from './sonidos/equipo-correr.mp3';
 const SPEED_OF_SOUND = 343;
@@ -35,6 +37,8 @@ let a = null,
   rifleShot = null,
   tankShot = null,
   tankReload = null,
+  aimSound = null,
+  lastAim = -1,
   gearLoops = [],
   lastOwn = null;
 export let active = true;
@@ -238,7 +242,7 @@ function voice(o) {
 // ---------- Grabaciones ----------
 // Los mp3 van dentro del juego (sin descargas). Se decodifican una sola vez al arrancar
 // el audio y se recorta el silencio del principio y del final de cada uno.
-function trim(buf) {
+function trim(buf, lead = 0.02) {
   const rate = buf.sampleRate,
     n = buf.length,
     chans = [];
@@ -246,7 +250,7 @@ function trim(buf) {
   const loud = (i, th) => chans.some((d) => abs(d[i]) > th);
   let s = 0,
     e = n - 1;
-  while (s < n && !loud(s, 0.02)) s++;
+  while (s < n && !loud(s, lead)) s++;
   while (e > s && !loud(e, 0.004)) e--;
   if (s >= n) return null;
   const start = max(0, s - Math.floor(0.002 * rate)) / rate,
@@ -275,15 +279,17 @@ function loadSamples() {
       p?.catch?.(() => {});
     } catch {}
   });
-  [metal1, metal2, metal3, metal4, fusil, tanque, recarga].forEach((bytes, i) => {
+  [metal1, metal2, metal3, metal4, fusil, tanque, recarga, apuntar].forEach((bytes, i) => {
     try {
       const done = (buf) => {
-        const s = trim(buf);
+        // El de apuntar empieza suave (la tela y el arma que suben): se conserva el comienzo.
+        const s = trim(buf, i === 7 ? 0.002 : 0.02);
         if (!s) return;
         if (i < 4) metalHits[i] = s;
         else if (i === 4) rifleShot = s;
         else if (i === 5) tankShot = s;
-        else tankReload = s;
+        else if (i === 6) tankReload = s;
+        else aimSound = s;
       };
       const p = a.decodeAudioData(bytes.slice().buffer, done, () => {});
       p?.catch?.(() => {});
@@ -393,6 +399,14 @@ function synthShot(pos, quiet) {
   const echo = own ? 0.13 : 0.09;
   voice({ at: rnd(0.42, 0.75), dur: 0.45, freq: 700, filter: 'lowpass', vol: echo, pan: rnd(-0.8, 0.8), wet: 0.5, pos: null });
   voice({ at: rnd(1.0, 1.5), dur: 0.6, freq: 480, filter: 'lowpass', vol: echo * 0.5, pan: rnd(-0.9, 0.9), wet: 0.6 });
+}
+// Llevar el arma a la cara para apuntar (clic derecho o botón de apuntar). Suena al
+// empezar a apuntar, acompañando la subida del arma; no se repite si se suelta y se vuelve
+// a apuntar enseguida.
+export function aim() {
+  if (!a || a.currentTime - lastAim < 0.3) return;
+  lastAim = a.currentTime;
+  sample(aimSound, null, rnd(0.5, 0.58), rnd(0.97, 1.03), 1, { wet: 0.02 });
 }
 // Bala que pasa cerca: chasquido supersónico y silbido. pos = punto más cercano, at = cuándo pasa.
 export function flyby(pos, at, closeness) {

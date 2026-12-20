@@ -659,6 +659,7 @@ function animatePlayers(t, dt) {
     if (flashNode) flashNode.visible = o.fire > 0.62;
   }
 }
+let aimWas = false;
 function match(t, dt) {
   if (t * 1000 - stamp > 12000) {
     leave('Sin respuesta del servidor. Volvé a conectarte.');
@@ -679,6 +680,9 @@ function match(t, dt) {
     armored = car?.kind === 1,
     shoot = me.hp > 0 && me.seat !== 0 && !armored;
   zoom = mix(zoom, +(ctl.ads && shoot && !me.reload), 1 - Math.exp(-dt * 16));
+  // Sonido del arma que sube a la cara al empezar a apuntar.
+  if (ctl.ads && shoot && !me.reload && !aimWas) audio.aim();
+  aimWas = ctl.ads && shoot && !me.reload;
   fall = mix(fall, me.hp > 0 ? 0 : 1, 1 - Math.exp(-dt * 5));
   // Pasos propios: misma cadencia que la animación de los soldados. La cámara baja en cada
   // pisada y el sonido sale justo en ese momento.
