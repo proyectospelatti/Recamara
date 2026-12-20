@@ -1,15 +1,49 @@
-let a,
-  mix,
+// Sonido sintetizado: sin archivos de audio. Todo pasa por un bus seco y un bus de eco
+// (reverberación del valle) y termina en un compresor. Los sonidos del mundo son 3D,
+// llegan con el retraso de la velocidad del sonido y se apagan con la distancia.
+const SPEED_OF_SOUND = 343;
+const { random, min, max, abs, hypot, exp, sin, cos, PI } = Math;
+const rnd = (x, y) => x + random() * (y - x);
+const sat = (x) => max(0, min(1, x));
+
+let a = null,
+  out,
+  dry,
+  wet,
   noiseBuf,
-  motor,
-  engine,
-  step = 0;
+  mobile = false,
+  voices = 0,
+  wind,
+  windFilter,
+  nextGust = 0,
+  nextBird = 0,
+  lastCombat = -99,
+  nextBeat = 0,
+  stepTimer = 0;
 export let active = true;
-export function toggle() {
-  active = !active;
-  bootSound();
-  if (mix) mix.gain.value = active ? 0.59 : 0;
-  return active;
+const L = { x: 0, y: 0, z: 0 };
+const engines = new Map();
+
+// ---------- Arranque ----------
+function impulse(seconds) {
+  // Valle abierto: primeros rebotes en casas y lomas, y una cola larga que se apaga.
+  const rate = a.sampleRate,
+    n = Math.floor(seconds * rate),
+    buf = a.createBuffer(2, n, rate);
+  for (let ch = 0; ch < 2; ch++) {
+    const d = buf.getChannelData(ch);
+    let lp = 0;
+    for (let i = 0; i < n; i++) {
+      const t = i / rate;
+      lp += (random() * 2 - 1 - lp) * (0.25 + 0.5 * exp(-t * 2)); // la cola se oscurece
+      d[i] = lp * exp(-t * 2.6) * (t < 0.012 ? t / 0.012 : 1) * 0.6;
+    }
+    for (const [t, g] of [[0.07, 0.5], [0.13, 0.32], [0.21, 0.26], [0.36, 0.2], [0.58, 0.14], [0.92, 0.09]]) {
+      const i = Math.floor((t + (ch ? 0.011 : 0)) * rate);
+      for (let k = 0; k < 220 && i + k < n; k++) d[i + k] += (random() * 2 - 1) * g * exp(-k / 50);
+    }
+  }
+  return buf;
 }
 export function bootSound() {
   try {
@@ -18,92 +52,398 @@ export function bootSound() {
       return;
     }
     a = new AudioContext();
-    mix = a.createGain();
-    mix.connect(a.destination);
-    mix.gain.value = active ? 0.59 : 0;
+    mobile = matchMedia('(pointer: coarse)').matches;
+    const comp = a.createDynamicsCompressor();
+    comp.threshold.value = -14;
+    comp.knee.value = 12;
+    comp.ratio.value = 5;
+    comp.attack.value = 0.003;
+    comp.release.value = 0.2;
+    // Limitador final: nada pasa de 0 dB aunque se junten muchos disparos.
+    const limit = a.createDynamicsCompressor();
+    limit.threshold.value = -2;
+    limit.knee.value = 0;
+    limit.ratio.value = 20;
+    limit.attack.value = 0.001;
+    limit.release.value = 0.08;
+    out = a.createGain();
+    out.gain.value = active ? 0.72 : 0;
+    out.connect(comp).connect(limit).connect(a.destination);
+    dry = a.createGain();
+    dry.connect(out);
+    const verb = a.createConvolver();
+    verb.buffer = impulse(mobile ? 1.6 : 2.6);
+    wet = a.createGain();
+    wet.gain.value = 0.55;
+    wet.connect(verb).connect(out);
     noiseBuf = a.createBuffer(1, a.sampleRate * 2, a.sampleRate);
-    let data = noiseBuf.getChannelData(0);
-    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
-    let wind = a.createBufferSource(),
-      filter = a.createBiquadFilter(),
-      g = a.createGain();
-    wind.buffer = noiseBuf;
-    wind.loop = true;
-    filter.frequency.value = 435;
-    g.gain.value = 0.057;
-    wind.connect(filter).connect(g).connect(mix);
-    wind.start();
-    motor = a.createOscillator();
-    motor.type = 'sawtooth';
-    engine = a.createGain();
-    engine.gain.value = 0;
-    let low = a.createBiquadFilter();
-    low.frequency.value = 186;
-    motor.connect(low).connect(engine).connect(mix);
-    motor.start();
+    const data = noiseBuf.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = random() * 2 - 1;
+    // Viento con ráfagas
+    const src = a.createBufferSource();
+    src.buffer = noiseBuf;
+    src.loop = true;
+    windFilter = a.createBiquadFilter();
+    windFilter.frequency.value = 420;
+    windFilter.Q.value = 0.6;
+    wind = a.createGain();
+    wind.gain.value = 0.045;
+    src.connect(windFilter).connect(wind).connect(dry);
+    src.start();
   } catch {}
 }
-function pulse(delay, dur, volume, freq, noise = true, to = 60, pan = 0) {
-  if (!a || !active || !mix) return;
-  let t = a.currentTime + delay,
-    g = a.createGain(),
-    s = noise ? a.createBufferSource() : a.createOscillator();
-  if (noise) {
-    s.buffer = noiseBuf;
-    let f = a.createBiquadFilter();
-    f.frequency.value = freq;
-    f.Q.value = 0.3;
-    s.connect(f).connect(g);
+export function toggle() {
+  active = !active;
+  bootSound();
+  if (out) out.gain.setTargetAtTime(active ? 0.72 : 0, a.currentTime, 0.05);
+  return active;
+}
+
+// ---------- Oyente ----------
+export function listen(cam) {
+  if (!a) return;
+  L.x = cam.position.x;
+  L.y = cam.position.y;
+  L.z = cam.position.z;
+  const e = cam.matrixWorld.elements,
+    l = a.listener,
+    t = a.currentTime;
+  const f = [-e[8], -e[9], -e[10]],
+    u = [e[4], e[5], e[6]];
+  if (l.positionX) {
+    l.positionX.setTargetAtTime(L.x, t, 0.01);
+    l.positionY.setTargetAtTime(L.y, t, 0.01);
+    l.positionZ.setTargetAtTime(L.z, t, 0.01);
+    l.forwardX.setTargetAtTime(f[0], t, 0.01);
+    l.forwardY.setTargetAtTime(f[1], t, 0.01);
+    l.forwardZ.setTargetAtTime(f[2], t, 0.01);
+    l.upX.setTargetAtTime(u[0], t, 0.01);
+    l.upY.setTargetAtTime(u[1], t, 0.01);
+    l.upZ.setTargetAtTime(u[2], t, 0.01);
   } else {
-    s.frequency.setValueAtTime(freq, t);
-    s.frequency.exponentialRampToValueAtTime(to, t + dur);
-    s.connect(g);
+    l.setPosition?.(L.x, L.y, L.z);
+    l.setOrientation?.(...f, ...u);
   }
+}
+const far = (p) => (p ? hypot(p.x - L.x, (p.y ?? L.y) - L.y, p.z - L.z) : 0);
+
+// ---------- Voz genérica ----------
+// o: { at, pos, vol, wet, dur, attack, noise | tone, freq, to, q, filter, type, pan }
+function voice(o) {
+  if (!a || !active || !dry) return;
+  const d = far(o.pos);
+  if (o.pos && d > (o.range ?? 600)) return;
+  if (voices > (mobile ? 36 : 72) && (o.vol || 1) < 0.5) return;
+  const t = a.currentTime + (o.at || 0) + (o.pos ? d / SPEED_OF_SOUND : 0);
+  const dur = o.dur;
+  let src;
+  if (o.tone) {
+    src = a.createOscillator();
+    src.type = o.type || 'sine';
+    src.frequency.setValueAtTime(o.freq, t);
+    if (o.to) src.frequency.exponentialRampToValueAtTime(max(1, o.to), t + dur);
+  } else {
+    src = a.createBufferSource();
+    src.buffer = noiseBuf;
+    src.playbackRate.value = o.rate || 1;
+  }
+  let node = src;
+  if (o.filter !== false) {
+    const f = a.createBiquadFilter();
+    f.type = o.filter || (o.tone ? 'lowpass' : 'bandpass');
+    // El aire se come los agudos con la distancia.
+    const air = o.pos ? 600 + 17000 * exp(-d / 110) : 20000;
+    const fq = o.tone ? 18000 : o.freq;
+    f.frequency.setValueAtTime(min(fq, f.type === 'highpass' ? fq : air), t);
+    if (o.sweep) f.frequency.exponentialRampToValueAtTime(min(o.sweep, air), t + dur);
+    f.Q.value = o.q ?? (o.tone ? 0.5 : 0.7);
+    node = node.connect(f);
+  }
+  const g = a.createGain(),
+    vol = max(0.0002, (o.vol ?? 1) * rnd(0.88, 1.08));
   g.gain.setValueAtTime(0.0001, t);
-  g.gain.linearRampToValueAtTime(Math.max(0.001, volume), t + 0.002);
+  g.gain.linearRampToValueAtTime(vol, t + (o.attack || 0.002));
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  if (pan && a.createStereoPanner) {
-    let p = a.createStereoPanner();
-    p.pan.value = pan;
-    g.connect(p).connect(mix);
-  } else g.connect(mix);
-  if (noise) s.start(t, Math.random() * 0.8);
-  else s.start(t);
-  s.stop(t + dur + 0.01);
+  node = node.connect(g);
+  if (o.pos) {
+    const p = a.createPanner();
+    p.panningModel = mobile ? 'equalpower' : 'HRTF';
+    p.distanceModel = 'inverse';
+    p.refDistance = o.ref || 10;
+    p.rolloffFactor = 0.9;
+    p.maxDistance = 3000;
+    if (p.positionX) {
+      p.positionX.value = o.pos.x;
+      p.positionY.value = o.pos.y ?? L.y;
+      p.positionZ.value = o.pos.z;
+    } else p.setPosition(o.pos.x, o.pos.y ?? L.y, o.pos.z);
+    node = node.connect(p);
+  } else if (o.pan && a.createStereoPanner) {
+    const p = a.createStereoPanner();
+    p.pan.value = o.pan;
+    node = node.connect(p);
+  }
+  node.connect(dry);
+  const send = (o.wet ?? 0.12) + (o.pos ? 0.45 * sat(d / 280) : 0);
+  if (send > 0.01) {
+    const s = a.createGain();
+    s.gain.value = send;
+    node.connect(s).connect(wet);
+  }
+  voices++;
+  src.onended = () => voices--;
+  src.start(t, o.tone ? 0 : random() * 1.6);
+  src.stop(t + dur + 0.02);
 }
-export function report(distance, pan, blast = false) {
-  let v = Math.min(1, 16 / (distance + 12)),
-    f = blast ? 0.55 : 1;
-  pulse(0, 0.24 / f, v * 1.4, 6400 * v + 250, true, 0, pan);
-  pulse(0, 0.22 / f, 0.76 * v, 172 * f, false, 42 * f, pan);
-  pulse(0.034, 0.69, v * 0.94, 660, true, 0, pan);
-  pulse(0.134, 0.52, 0.17 * v, 1700, true, 0, -pan);
-  pulse(0.074, 0.11, 0.22 * v, 3150);
+
+// ---------- Armas ----------
+// Disparo propio (pos nula) o de otro soldado. Cada tiro varía un poco.
+export function shot(pos = null) {
+  const own = !pos,
+    d = far(pos),
+    k = rnd(0.93, 1.07),
+    v = own ? 0.72 : 1.15;
+  lastCombat = a ? a.currentTime : 0;
+  if (own || d < 160) voice({ pos, dur: 0.05 + rnd(0, 0.02), freq: 2600 * k, filter: 'highpass', vol: 0.85 * v, wet: 0.2, q: 0.5 });
+  voice({ pos, tone: true, dur: 0.16, freq: 150 * k, to: 38, vol: 0.95 * v, wet: 0.1, ref: 14 });
+  voice({ pos, dur: 0.26 * k, freq: 1250 * k, filter: 'lowpass', vol: 0.65 * v, wet: 0.35, q: 0.4 });
+  if (own) voice({ at: 0.012, dur: 0.035, freq: 4300 * k, q: 3, vol: 0.22, wet: 0.02 }); // cerrojo
+  if (!own && d > 140) voice({ pos, dur: 0.34, freq: 520 * k, filter: 'lowpass', vol: 0.8, wet: 0.5, ref: 25 }); // "pop" lejano
+  // Eco del valle: rebotes en las lomas con retardo y pan al azar.
+  const echo = own ? 0.13 : 0.09;
+  voice({ at: rnd(0.42, 0.75), dur: 0.45, freq: 700, filter: 'lowpass', vol: echo, pan: rnd(-0.8, 0.8), wet: 0.5, pos: null });
+  voice({ at: rnd(1.0, 1.5), dur: 0.6, freq: 480, filter: 'lowpass', vol: echo * 0.5, pan: rnd(-0.9, 0.9), wet: 0.6 });
 }
-export function tink() {
-  pulse(0, 0.05, 0.05, 5600, false, 5200);
-  pulse(0.09, 0.04, 0.025, 6100, false, 5800);
+// Bala que pasa cerca: chasquido supersónico y silbido. pos = punto más cercano, at = cuándo pasa.
+export function flyby(pos, at, closeness) {
+  lastCombat = a ? a.currentTime : 0;
+  const v = 0.35 + 0.65 * closeness;
+  voice({ pos, at, dur: 0.028, freq: 3800, filter: 'highpass', vol: 1.1 * v, wet: 0.08, ref: 3 });
+  voice({ pos, at, dur: 0.2, freq: 3400, sweep: 1100, q: 5, vol: 0.45 * v, wet: 0.05, ref: 3, attack: 0.01 });
 }
-export function ricochet(v) {
-  pulse(0, 0.32, 0.07 * v, 3200 + Math.random() * 1500, false, 900);
-  pulse(0, 0.06, 0.18 * v, 4200);
+export function impact(kind, pos) {
+  if (far(pos) > 140) return;
+  if (kind === 'dirt') {
+    voice({ pos, dur: 0.13, freq: 700, filter: 'lowpass', vol: 0.5, ref: 4 });
+    voice({ pos, tone: true, dur: 0.07, freq: 95, to: 45, vol: 0.4, ref: 4 });
+  } else if (kind === 'stone') {
+    voice({ pos, dur: 0.06, freq: 2600, q: 1.5, vol: 0.55, ref: 4 });
+    voice({ pos, at: 0.02, dur: 0.22, freq: 1500, filter: 'lowpass', vol: 0.18, ref: 4 });
+  } else if (kind === 'metal') {
+    voice({ pos, tone: true, type: 'triangle', dur: 0.3, freq: rnd(2100, 2900), to: rnd(1700, 2100), vol: 0.22, ref: 5 });
+    voice({ pos, dur: 0.03, freq: 5200, filter: 'highpass', vol: 0.5, ref: 5 });
+    if (random() < 0.35) voice({ pos, tone: true, type: 'sawtooth', at: 0.02, dur: 0.38, freq: rnd(3000, 4200), to: 800, vol: 0.07, ref: 6 });
+  } else if (kind === 'flesh') {
+    voice({ pos, dur: 0.08, freq: 480, filter: 'lowpass', vol: 0.45, ref: 4 });
+  }
+}
+export function tink(pos = null) {
+  const f = rnd(4800, 6400);
+  voice({ pos, tone: true, type: 'triangle', dur: 0.05, freq: f, to: f * 0.92, vol: 0.06, ref: 2, wet: 0.02, range: 25 });
+  voice({ pos, tone: true, type: 'triangle', at: rnd(0.07, 0.12), dur: 0.04, freq: f * 1.08, to: f, vol: 0.03, ref: 2, wet: 0.02, range: 25 });
+}
+// Recarga por etapas, al ritmo de los 2.4 s del AR-4.
+export function reload(pos = null) {
+  const o = { pos, ref: 3, wet: 0.04 };
+  voice({ ...o, at: 0.3, dur: 0.03, freq: 3200, q: 2, vol: 0.4 }); // botón del cargador
+  voice({ ...o, at: 0.36, dur: 0.14, freq: 1500, q: 1.2, vol: 0.22, sweep: 900 }); // sale el cargador
+  voice({ ...o, at: 1.32, dur: 0.05, freq: 850, filter: 'lowpass', vol: 0.55 }); // entra
+  voice({ ...o, at: 1.33, dur: 0.02, freq: 4200, filter: 'highpass', vol: 0.4 });
+  voice({ ...o, at: 1.92, dur: 0.1, freq: 2300, q: 1.5, vol: 0.3, sweep: 1600 }); // tira la manija
+  voice({ ...o, at: 2.03, dur: 0.035, freq: 2700, q: 2.5, vol: 0.5 }); // cierra el cerrojo
+  voice({ ...o, at: 2.05, dur: 0.05, freq: 600, filter: 'lowpass', vol: 0.3 });
+}
+export function empty() {
+  voice({ dur: 0.03, freq: 3600, q: 3, vol: 0.3, wet: 0.02 });
+}
+
+// ---------- Cuerpo y pasos ----------
+// surface: 'grass' | 'gravel'. kind: 0 agachado, 1 caminar, 2 correr.
+export function footstep(pos, surface, kind) {
+  const v = [0.35, 0.6, 0.95][kind] * (pos ? 1.3 : 0.5);
+  const o = { pos, ref: 3, wet: 0.03, range: 45 };
+  if (surface === 'gravel') {
+    voice({ ...o, dur: 0.12, freq: rnd(1700, 2600), q: 0.9, vol: 0.5 * v });
+    voice({ ...o, at: rnd(0.01, 0.03), dur: 0.03, freq: rnd(3500, 5500), q: 3, vol: 0.25 * v });
+    voice({ ...o, at: rnd(0.04, 0.07), dur: 0.025, freq: rnd(3000, 5000), q: 3, vol: 0.18 * v });
+  } else {
+    voice({ ...o, dur: 0.1, freq: rnd(900, 1300), filter: 'lowpass', vol: 0.45 * v });
+    voice({ ...o, at: 0.01, dur: 0.14, freq: rnd(3000, 4200), q: 0.8, vol: 0.12 * v }); // pasto
+  }
+  voice({ ...o, tone: true, dur: 0.07, freq: 110, to: 55, vol: 0.25 * v });
+}
+export function land() {
+  voice({ dur: 0.12, freq: 600, filter: 'lowpass', vol: 0.5, wet: 0.03 });
+  voice({ tone: true, dur: 0.1, freq: 90, to: 40, vol: 0.4, wet: 0 });
+}
+export function soundStep(t, moving, run, surface = 'grass', crouch = false) {
+  if (!moving) {
+    stepTimer = 0;
+    return;
+  }
+  if (t < stepTimer) return;
+  stepTimer = t + (run ? 0.29 : crouch ? 0.5 : 0.36);
+  footstep(null, surface, run ? 2 : crouch ? 0 : 1);
+}
+
+// ---------- Avisos ----------
+export function hitMarker(head, kill) {
+  voice({ dur: 0.04, freq: 5200, filter: 'highpass', vol: 0.3, wet: 0 });
+  voice({ tone: true, type: 'triangle', dur: 0.06, freq: 1900, to: 1700, vol: 0.12, wet: 0 });
+  if (head) voice({ tone: true, type: 'triangle', at: 0.03, dur: 0.22, freq: 2800, to: 2750, vol: 0.12, wet: 0.05 });
+  if (kill) {
+    voice({ tone: true, type: 'triangle', at: 0.08, dur: 0.12, freq: 880, vol: 0.14, wet: 0.05 });
+    voice({ tone: true, type: 'triangle', at: 0.17, dur: 0.18, freq: 1320, vol: 0.12, wet: 0.08 });
+  }
+}
+export function hurt() {
+  voice({ tone: true, dur: 0.16, freq: 120, to: 55, vol: 0.7, wet: 0 });
+  voice({ dur: 0.1, freq: 420, filter: 'lowpass', vol: 0.5, wet: 0 });
+}
+export function heart(hp) {
+  if (!a || hp <= 0 || hp >= 35) return;
+  const t = a.currentTime;
+  if (t < nextBeat) return;
+  nextBeat = t + 60 / (72 + (35 - hp) * 1.6);
+  const v = 0.25 + 0.4 * (1 - hp / 35);
+  voice({ tone: true, dur: 0.1, freq: 58, to: 40, vol: v, wet: 0 });
+  voice({ tone: true, at: 0.17, dur: 0.09, freq: 52, to: 38, vol: v * 0.7, wet: 0 });
 }
 export function beep(up = true) {
-  pulse(0, 0.14, 0.13, up ? 740 : 430, false, up ? 955 : 280);
-  if (up) pulse(0.087, 0.12, 0.085, 955, false, 1024);
+  voice({ tone: true, type: 'triangle', dur: 0.14, freq: up ? 740 : 430, to: up ? 955 : 280, vol: 0.13, wet: 0.08 });
+  if (up) voice({ tone: true, type: 'triangle', at: 0.087, dur: 0.12, freq: 955, to: 1024, vol: 0.085, wet: 0.08 });
 }
 export function click() {
-  pulse(0, 0.079, 0.45, 3300);
-  pulse(0.056, 0.13, 0.3, 1320);
+  reload(null);
 }
-export function soundStep(t, moving, run, speed) {
-  if (!a || !engine) return;
-  engine.gain.setTargetAtTime(speed == null ? 0 : 0.135, a.currentTime, 0.09);
-  motor.frequency.setTargetAtTime(36 + Math.abs(speed || 0) * 3.6, a.currentTime, 0.08);
-  if (moving && t > step) {
-    step = t + (run ? 0.275 : 0.377);
-    pulse(0, 0.168, 0.345, 630);
-    pulse(0.024, 0.18, 0.082, 2350);
-    pulse(0, 0.128, 0.07, 135, false, 51);
+
+// ---------- Explosión ----------
+export function explosion(pos) {
+  lastCombat = a ? a.currentTime : 0;
+  voice({ pos, tone: true, dur: 1.7, freq: 72, to: 22, vol: 1.4, ref: 30, wet: 0.5 });
+  voice({ pos, dur: 1.1, freq: 900, sweep: 180, filter: 'lowpass', vol: 1.2, ref: 30, wet: 0.6, attack: 0.004 });
+  voice({ pos, dur: 0.09, freq: 1800, filter: 'highpass', vol: 0.9, ref: 30 });
+  for (let i = 0; i < 14; i++)
+    voice({ pos, at: rnd(0.3, 2.3), dur: rnd(0.03, 0.08), freq: rnd(1800, 5200), q: 2, vol: rnd(0.06, 0.18), ref: 15 });
+  voice({ at: rnd(0.9, 1.4), dur: 1.4, freq: 300, filter: 'lowpass', vol: 0.25, pan: rnd(-0.7, 0.7), wet: 0.8 });
+}
+
+// ---------- Motores ----------
+const GEARS = [0, 6, 12, 18.5, 25.01];
+function engineVoice() {
+  const o1 = a.createOscillator(),
+    o2 = a.createOscillator(),
+    rumble = a.createBufferSource(),
+    tires = a.createBufferSource();
+  o1.type = 'sawtooth';
+  o2.type = 'square';
+  rumble.buffer = tires.buffer = noiseBuf;
+  rumble.loop = tires.loop = true;
+  const mixer = a.createGain(),
+    sub = a.createGain(),
+    grit = a.createGain(),
+    lp = a.createBiquadFilter(),
+    shaper = a.createWaveShaper(),
+    body = a.createGain(),
+    road = a.createBiquadFilter(),
+    roadGain = a.createGain(),
+    panner = a.createPanner();
+  sub.gain.value = 0.5;
+  grit.gain.value = 0.35;
+  const curve = new Float32Array(256);
+  for (let i = 0; i < 256; i++) {
+    const x = i / 128 - 1;
+    curve[i] = Math.tanh(x * 2.2);
+  }
+  shaper.curve = curve;
+  lp.type = 'lowpass';
+  lp.Q.value = 2.2;
+  rumble.playbackRate.value = 0.25;
+  const rumbleLp = a.createBiquadFilter();
+  rumbleLp.frequency.value = 160;
+  road.type = 'bandpass';
+  road.frequency.value = 500;
+  road.Q.value = 0.5;
+  body.gain.value = 0;
+  roadGain.gain.value = 0;
+  o1.connect(mixer);
+  o2.connect(sub).connect(mixer);
+  rumble.connect(rumbleLp).connect(grit).connect(mixer);
+  mixer.connect(shaper).connect(lp).connect(body);
+  tires.connect(road).connect(roadGain);
+  panner.panningModel = mobile ? 'equalpower' : 'HRTF';
+  panner.distanceModel = 'inverse';
+  panner.refDistance = 6;
+  panner.rolloffFactor = 1;
+  body.connect(panner);
+  roadGain.connect(panner);
+  panner.connect(dry);
+  const send = a.createGain();
+  send.gain.value = 0.12;
+  panner.connect(send).connect(wet);
+  for (const s of [o1, o2, rumble, tires]) s.start();
+  return { o1, o2, lp, body, roadGain, panner, last: 0, load: 0 };
+}
+// Llamar en cada cuadro por cada 4×4. on: tiene a alguien a bordo o se mueve.
+export function engine(id, pos, speed, on, throttle) {
+  if (!a || !dry) return;
+  let e = engines.get(id);
+  if (!e) {
+    if (!on || far(pos) > 300) return;
+    engines.set(id, (e = engineVoice()));
+  }
+  const t = a.currentTime,
+    s = abs(speed || 0);
+  let g = 0;
+  while (g < GEARS.length - 2 && s >= GEARS[g + 1]) g++;
+  const frac = sat((s - GEARS[g]) / (GEARS[g + 1] - GEARS[g]));
+  const rpm = s < 0.3 ? 0 : 0.18 + 0.82 * frac; // 0 = ralentí
+  e.load += ((throttle ?? 0) - e.load) * 0.15;
+  const f = 26 + 58 * rpm;
+  e.o1.frequency.setTargetAtTime(f, t, 0.06);
+  e.o2.frequency.setTargetAtTime(f * 0.5, t, 0.06);
+  e.lp.frequency.setTargetAtTime(260 + 900 * e.load + 700 * rpm, t, 0.08);
+  e.body.gain.setTargetAtTime(on ? 0.05 + 0.045 * e.load + 0.02 * rpm : 0, t, on ? 0.08 : 0.4);
+  e.roadGain.gain.setTargetAtTime(sat(s / 20) * 0.18, t, 0.1);
+  const p = e.panner;
+  if (p.positionX) {
+    p.positionX.setTargetAtTime(pos.x, t, 0.03);
+    p.positionY.setTargetAtTime(pos.y + 0.8, t, 0.03);
+    p.positionZ.setTargetAtTime(pos.z, t, 0.03);
+  } else p.setPosition(pos.x, pos.y + 0.8, pos.z);
+}
+export function silence() {
+  if (!a) return;
+  for (const e of engines.values()) {
+    e.body.gain.setTargetAtTime(0, a.currentTime, 0.05);
+    e.roadGain.gain.setTargetAtTime(0, a.currentTime, 0.05);
   }
 }
+
+// ---------- Ambiente: ráfagas de viento y pájaros cuando hay calma ----------
+export function update() {
+  if (!a || !wind) return;
+  const t = a.currentTime;
+  if (t > nextGust) {
+    nextGust = t + rnd(2, 6);
+    wind.gain.setTargetAtTime(rnd(0.025, 0.085), t, rnd(0.8, 2));
+    windFilter.frequency.setTargetAtTime(rnd(280, 720), t, 1.2);
+  }
+  if (t > nextBird && t - lastCombat > 18) {
+    nextBird = t + rnd(4, 12);
+    const ang = rnd(0, PI * 2),
+      dist = rnd(35, 110),
+      pos = { x: L.x + cos(ang) * dist, y: L.y + rnd(4, 12), z: L.z + sin(ang) * dist };
+    const base = rnd(2400, 3600),
+      notes = 2 + Math.floor(random() * 4);
+    for (let i = 0; i < notes; i++)
+      voice({ pos, tone: true, type: 'triangle', at: i * rnd(0.07, 0.12), dur: rnd(0.05, 0.09), freq: base * rnd(0.9, 1.1), to: base * rnd(1.2, 1.5), vol: 0.5, ref: 4, wet: 0.2 });
+  }
+}
+
+// Compatibilidad con llamadas anteriores
+export function report(distance, pan, blast = false) {
+  if (blast) explosion({ x: L.x + distance, y: L.y, z: L.z });
+  else shot(distance ? { x: L.x + distance, y: L.y, z: L.z } : null);
+}
+export function ricochet() {}

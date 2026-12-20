@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { makeSoldier } from './soldier.js';
 import { makeWorld } from './world.js';
-import { height, bases, vehicles as garages } from './map.js';
+import { height, bases, vehicles as garages, roadDistance } from './map.js';
 import { stepVehicle, stepPlayer, eyeHeight, DT, WEAPONS } from './shared.js';
 import { V, shadow } from './parts.js';
 import { rifle, firstPerson } from './rifle.js';
@@ -116,6 +116,7 @@ let car = null,
   fall = 0,
   lag = 0,
   lastTime = 0,
+  airborne = false,
   nextPing = 0,
   error = '',
   timer;
@@ -154,7 +155,8 @@ function leave(msg = '') {
   $('game').hidden = $('dialog').hidden = $('mapPanel').hidden = true;
   $('enter').disabled = false;
   $('status').textContent = msg;
-  audio.soundStep(0, false, false, null);
+  audio.soundStep(0, false, false);
+  audio.silence();
 }
 function pause() {
   if (!$('dialog').hidden) {
@@ -248,25 +250,27 @@ function onEvent(m) {
       flash = 1;
       raise = min(raise + 0.016, 0.055);
       ctl.pitch = min(1.38, ctl.pitch + 0.0035);
-      audio.report(0, 0);
+      audio.shot(null);
     } else {
       let other = others.get(m.id);
       if (other) {
         other.fire = 1;
         other.shotAt = performance.now() * 0.001;
       }
-      let d = Math.hypot(m.x - cam.position.x, m.z - cam.position.z);
-      if (d < 260)
-        audio.report(
-          d,
-          Math.max(
-            -1,
-            Math.min(
-              1,
-              ((m.x - cam.position.x) * cos(ctl.yaw) - (m.z - cam.position.z) * sin(ctl.yaw)) / max(1, d),
-            ),
-          ),
-        );
+      audio.shot({ x: m.x, y: m.y, z: m.z });
+      // ¿La bala pasó cerca de mi cabeza? Chasquido y silbido antes de oír el disparo.
+      if (me && me.hp > 0) {
+        const a = V(m.x, m.y, m.z),
+          ray = V(m.tx, m.ty, m.tz).sub(a),
+          len = ray.length();
+        ray.divideScalar(len || 1);
+        const s = cam.position.clone().sub(a).dot(ray);
+        if (s > 3 && s < len + 3) {
+          const near = a.addScaledVector(ray, s),
+            gap = near.distanceTo(cam.position);
+          if (gap < 5) audio.flyby(near, s / 850, 1 - gap / 5);
+        }
+      }
     }
     const own = m.id === id;
     let muzzle = null,
@@ -290,8 +294,9 @@ function onEvent(m) {
     fx.shot(m, own, muzzle, cam, state ? state.players.filter((p) => p.id !== id) : [], seen, eject);
   }
   if (m.kind === 'destroy') fx.explode(m, cam);
-  if (m.kind === 'hit' || m.kind === 'capture' || m.kind === 'start') audio.beep();
-  if (m.kind === 'hurt') audio.beep(false);
+  if (m.kind === 'hit') audio.hitMarker(m.head, m.kill);
+  if (m.kind === 'capture' || m.kind === 'start') audio.beep();
+  if (m.kind === 'hurt') audio.hurt();
   if (m.kind === 'reset' || (m.kind === 'team' && m.id === id)) expected = -1;
 }
 function predict(m) {
@@ -368,7 +373,7 @@ function sync(s) {
       scene.add(root);
       root.position.set(q.x, q.y, q.z);
       root.rotation.y = q.yaw;
-      others.set(q.id, { root, team: q.team, fire: 0, crouch: 0, dead: 0, low: 1, tx: 0, tz: -1, shotAt: -9 });
+      others.set(q.id, { root, team: q.team, fire: 0, crouch: 0, dead: 0, low: 1, tx: 0, tz: -1, shotAt: -9, stepAt: 0, reloading: false });
     }
 }
 function tick() {
@@ -451,6 +456,17 @@ function animatePlayers(t, dt) {
       root.rotation.set(0, lerpAngle(root.rotation.y, p.yaw, f), 0);
     }
     root.getObjectByName('shade').visible = !v;
+    // Pasos y recarga de los demás, con sonido 3D.
+    const near = dist(me, p);
+    if (p.hp > 0 && p.moving && !v && near < 45) {
+      if (t > o.stepAt) {
+        const kind = p.sprint ? 2 : p.crouch ? 0 : 1;
+        o.stepAt = t + [0.5, 0.36, 0.29][kind];
+        audio.footstep({ x: p.x, y: p.y + 0.05, z: p.z }, roadDistance(p.x, p.z) < 3.2 ? 'gravel' : 'grass', kind);
+      }
+    } else o.stepAt = t + 0.1;
+    if (p.reload > 0 && !o.reloading && near < 40) audio.reload({ x: p.x, y: p.y + 1.2, z: p.z });
+    o.reloading = p.reload > 0;
     // Arma baja salvo al apuntar, disparar hace poco o ir en el 4×4.
     const aiming = p.ads || t - o.shotAt < 1.8 || !!v;
     o.low = mix(o.low, aiming ? 0 : 1, 1 - Math.exp(-dt * (aiming ? 12 : 3)));
@@ -542,10 +558,29 @@ function match(t, dt) {
       ctl.look,
     );
   ctl.look = 0;
+  // Sonido: oyente en la cámara, motores, latidos con poca vida y ambiente.
+  audio.listen(cam);
+  for (const s of state.vehicles) {
+    const d = carState[s.id];
+    if (!d) continue;
+    const mine = car?.id === s.id && me.seat === 0,
+      occupied = s.seats.some((x) => x !== null);
+    const throttle = mine ? Math.abs(history.at(-1)?.f || 0) : occupied && Math.abs(d.speed) > 0.5 ? 0.55 : 0.15;
+    audio.engine(s.id, d, d.speed, s.hp > 0 && (occupied || Math.abs(d.speed) > 0.3), throttle);
+  }
+  audio.heart(me.hp);
+  audio.update();
+  if (!car && me.hp > 0) {
+    if (!me.ground) airborne = true;
+    else if (airborne) {
+      airborne = false;
+      audio.land();
+    }
+  }
   flash = max(0, flash - dt * 9);
   raise *= Math.exp(-dt * 12);
   hud(state, me, cam, ping, zoom);
-  audio.soundStep(t, moving, run, car?.speed);
+  audio.soundStep(t, moving && !car, run, roadDistance(me.x, me.z) < 3.2 ? 'gravel' : 'grass', me.crouch);
 }
 let frames = 0,
   since = 0;

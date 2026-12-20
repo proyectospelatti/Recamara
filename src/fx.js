@@ -307,7 +307,7 @@ class Shells {
         const h = height(c.p.x, c.p.z) + 0.005;
         if (c.p.y < h) {
           c.p.y = h;
-          if (c.hits++ === 0 && c.loud) audio.tink();
+          if (c.hits++ === 0) audio.tink(c.loud ? null : c.p);
           c.v.set(c.v.x * 0.45, abs(c.v.y) * 0.32, c.v.z * 0.45);
           c.s.multiplyScalar(0.5);
           if (abs(c.v.y) < 0.35) {
@@ -506,6 +506,7 @@ export function makeFx(scene) {
     return null;
   }
   function impact(p, dir, hit, camPos) {
+    audio.impact(hit.kind, hit.kind === 'dirt' ? { x: p.x, y: hit.y, z: p.z } : p);
     const n = hit.n,
       near = p.distanceTo(camPos),
       far = near > 140;
@@ -535,7 +536,7 @@ export function makeFx(scene) {
       for (let i = 0; i < many(far ? 4 : 12); i++)
         glow.add({ pos: p, vel: cone(bounce, 0.65).multiplyScalar(rnd(5, 16)), life: rnd(0.2, 0.55), size: [0.028, 0.016], stretch: 0.35, color: 0xffc070, frame: STREAK, grav: 9.8, bounce: 0.35, cool: 1 });
       dust.add({ pos: p, vel: n.clone().multiplyScalar(0.8), life: 0.9, size: [0.1, 0.6], color: 0x6e6a62, alpha: 0.35, frame: SMOKE, drag: 2 });
-      if (near < 30) audio.ricochet(min(1, 8 / (near + 4)));
+
     } else if (hit.kind === 'flesh') {
       dust.add({ pos: p, vel: dir.clone().multiplyScalar(1.2), life: 0.35, size: [0.1, 0.42], color: 0x6e1912, alpha: 0.55, frame: SMOKE, drag: 4 });
       for (let i = 0; i < many(5); i++)
@@ -578,7 +579,7 @@ export function makeFx(scene) {
     for (let i = 0; i < many(22); i++)
       dust.add({ pos: p.clone().add(V(0, 1, 0)), vel: V(rnd(-1, 1), rnd(0.4, 1.4), rnd(-1, 1)).normalize().multiplyScalar(rnd(4, 13)), life: rnd(1.2, 2.4), size: [rnd(0.06, 0.16), 0.06], color: 0x1d1b18, alpha: 1, frame: SMOKE, grav: 9.8, bounce: 0.3, spin: rnd(-8, 8), curve: 0.2 });
     holes.add(V(p.x, height(p.x, p.z), p.z), UP, 5.5, 0.85);
-    if (near < 400) audio.report(near, 0, true);
+    audio.explosion(p);
   }
 
   let shotCount = 0;
