@@ -70,7 +70,38 @@ function rubber() {
     }
   }
   wheelGeo = end();
+  // Cubiertas con tierra seca pegada
+  const c = wheelGeo.geometry.attributes.color,
+    dirt = new T.Color(0x7a6a50),
+    col = new T.Color();
+  for (let i = 0; i < c.count; i++) {
+    col.setRGB(c.getX(i), c.getY(i), c.getZ(i)).lerp(dirt, 0.3);
+    c.setXYZ(i, col.r, col.g, col.b);
+  }
   return wheelGeo;
+}
+// Barro salpicado en la parte baja y polvo sobre las superficies horizontales.
+function weather(geo) {
+  const p = geo.attributes.position,
+    c = geo.attributes.color,
+    n = geo.attributes.normal,
+    mud = new T.Color(0x4a3c2c),
+    dry = new T.Color(0x9a845f),
+    dust = new T.Color(0xb3a079),
+    col = new T.Color();
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i),
+      y = p.getY(i),
+      z = p.getZ(i);
+    const splash = 0.5 + 0.5 * Math.sin(x * 9.1 + z * 4.3) * Math.cos(z * 7.7 - x * 3.1);
+    const low = Math.min(1, Math.max(0, (1.02 - y) / 0.55)) * (0.55 + 0.45 * splash);
+    const top = n ? Math.max(0, n.getY(i)) ** 3 * 0.22 : 0;
+    col.setRGB(c.getX(i), c.getY(i), c.getZ(i));
+    const fleck = Math.sin(x * 31 + y * 17) * Math.sin(z * 23 - y * 29) > 0.55 ? 1 : 0;
+    col.lerp(dry, 0.55 * low).lerp(mud, 0.5 * low * fleck).lerp(dust, top);
+    c.setXYZ(i, col.r, col.g, col.b);
+  }
+  c.needsUpdate = true;
 }
 export function jeep(team) {
   if (cache[team]) return cache[team].clone();
@@ -156,7 +187,9 @@ export function jeep(team) {
     if (z < 0) plate.rotation.y = Math.PI;
     v.add(plate);
   }
-  v.add(end(true));
+  const body = end(true);
+  weather(body.geometry);
+  v.add(body);
   ring(black, [0, 0, 0], 0.177, 0.019);
   for (let i = 0; i < 3; i++)
     rod(dark, [0, 0, 0], [0.17 * Math.sin(i * 2.094), -0.17 * Math.cos(i * 2.094), 0], 0.018);

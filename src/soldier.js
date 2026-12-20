@@ -1087,7 +1087,9 @@ export function makeSoldier(team, rifle) {
     target = V(),
     hint = V();
   let phase = 0,
-    move = 0;
+    cycle = 0,
+    move = 0,
+    roam = 0;
   root.animate = ({
     t = 0,
     dt = 0.016,
@@ -1098,6 +1100,8 @@ export function makeSoldier(team, rifle) {
     fire = 0,
     dead = 0,
     strafe = 0,
+    back = null,
+    low = 0,
     ready = 0,
     seated = false,
     driver = false,
@@ -1113,20 +1117,33 @@ export function makeSoldier(team, rifle) {
     crouch = sat(crouch);
     pitch = max(-1.12, min(1.12, pitch));
     strafe = max(-1, min(1, strafe));
-    move += (sat(speed / 1.48) - move) * (1 - Math.exp(-dt * 15));
+    low = sat(low);
+    move += (sat(speed / 1.48) - move) * (1 - Math.exp(-dt * 10));
     const gait = move * (1 - dead),
-      sprint = sat((speed - 3.4) * 0.47) * gait * (1 - crouch);
-    phase = (phase + dt * tau * (0.81 + speed * 0.176) * move) % tau;
-    const breath = sin(t * 2.85) * 0.004;
+      sprint = sat((speed - 5) * 0.45) * gait * (1 - crouch);
+    // Ciclo de marcha en vueltas (0 a 1). Más cadencia y menos apoyo cuanto más rápido.
+    const freq = 0.95 + 0.17 * speed,
+      duty = max(0.3, min(0.62, 0.64 - 0.045 * speed));
+    if (speed > 0.05) cycle = (cycle + dt * freq) % 1;
+    phase = cycle * tau;
+    // Paso que recorre la cadera mientras un pie está apoyado: así el pie no patina.
+    roam += (min(1.05, (speed * duty) / freq) - roam) * (1 - Math.exp(-dt * 8));
+    const breath = sin(t * 2.85) * 0.004 * (1 - gait) + sin(t * 1.3) * 0.002;
     const drift = sin(phase) * gait,
-      step = cos(phase * 2) * gait;
-    const fall = dead * dead * (3 - 2 * dead);
-    const waist = seated ? 1.1 : 0.936 - 0.463 * crouch - 0.048 * gait - 0.024 * step + breath;
+      step = cos(2 * tau * (cycle - duty / 2)) * gait;
+    // Al morir primero se aflojan las rodillas y después cae el cuerpo.
+    const buckle = sat(dead * 2.2) * (1 - sat((dead - 0.45) * 3)),
+      fall = sat((dead - 0.18) / 0.82) ** 2 * (3 - 2 * sat((dead - 0.18) / 0.82));
+    crouch = max(crouch, buckle * 0.75);
+    const bob = 0.022 + 0.034 * sprint;
+    const waist = seated
+      ? 1.1
+      : 0.936 - 0.463 * crouch - (0.04 + 0.05 * sprint) * gait - bob * (0.5 + 0.5 * step) + breath;
     const hipY = waist * (1 - fall) + 0.157 * fall;
     hip.position.set(0.028 * drift, hipY, 0.087 * crouch + 0.156 * fall);
     hip.rotation.set(
       0.08 - 0.16 * crouch + fall * 1.42,
-      -0.09 + 0.18 * cos(phase) * gait,
+      -0.09 + 0.15 * cos(phase) * gait,
       -0.052 * drift,
       'YXZ',
     );
@@ -1156,9 +1173,12 @@ export function makeSoldier(team, rifle) {
       .set(0.114 + 0.047 * ready, 0.533 - 0.135 * ready, -0.138 + 0.036 * ready)
       .applyQuaternion(chest.quaternion)
       .add(chest.position);
+    const rest = low * (1 - sprint) * (1 - exchange);
     rifle.rotation.set(
-      (pitch + 0.1 * fire - 0.435 * sprint + 0.182 * exchange - 0.368 * ready) * (1 - fall) - 0.087 * fall,
-      0.054 + 0.365 * sprint + 0.223 * exchange + 0.251 * fall + 0.814 * ready,
+      (pitch * (1 - 0.6 * rest) + 0.1 * fire - 0.435 * sprint + 0.182 * exchange - 0.368 * ready - 0.62 * rest) *
+        (1 - fall) -
+        0.087 * fall,
+      0.054 + 0.365 * sprint + 0.223 * exchange + 0.251 * fall + 0.814 * ready + 0.34 * rest,
       -0.053 - 0.085 * drift - 0.668 * exchange - 0.195 * sprint + 1.51 * fall - 0.115 * ready,
       'YXZ',
     );
@@ -1174,33 +1194,55 @@ export function makeSoldier(team, rifle) {
       const s = i * 2 - 1,
         arm = bones[Lhand + i],
         toe = bones[Lboot + i];
-      const u = phase + pi * i,
-        lift = pow(max(0, sin(u)), 1.5) * gait;
-      const reach = (0.268 + 0.108 * sprint - 0.073 * crouch) * cos(u) * gait;
+      // Hacia dónde se camina, en coordenadas del soldado (+X derecha, -Z adelante).
+      let tx = strafe,
+        tz = back ?? -sqrt(max(0, 1 - strafe * strafe));
+      const tl = Math.hypot(tx, tz);
+      if (tl < 0.01) (tx = 0), (tz = -1);
+      else (tx /= tl), (tz /= tl);
+      const u = (cycle + 0.5 * i) % 1;
+      let along, lift, roll;
+      if (u < duty) {
+        // Apoyo: el pie queda quieto en el suelo y la cadera avanza sobre él.
+        const k = u / duty;
+        along = roam * (0.5 - k);
+        lift = 0;
+        roll = 0.24 * sat(1 - k * 5) - 0.45 * sat((k - 0.7) / 0.3);
+      } else {
+        // Vuelo: el pie se despega con la punta, sube y se adelanta para apoyar el talón.
+        const w = (u - duty) / (1 - duty),
+          e = w * w * (3 - 2 * w);
+        along = roam * (e - 0.5);
+        lift = pow(sin(pi * w), 1.2);
+        roll = -0.6 * sin(pi * min(1, w * 1.35)) + 0.3 * sat((w - 0.72) / 0.28);
+      }
+      along *= gait;
+      lift *= gait;
       const shift = s * (0.146 * (1 - gait) + 0.244 * crouch * (1 - gait));
-      const advance = sqrt(max(0, 1 - strafe * strafe));
+      const rise = lift * (0.085 + 0.05 * min(1, speed / 4.4) + 0.08 * sprint);
+      const feetFall = sat((dead - 0.35) / 0.65);
       toe.position.set(
-        s * (0.184 - 0.051 * gait + 0.05 * crouch + 0.131 * fall) - reach * strafe,
-        0.1 + lift * (0.126 + 0.086 * sprint) + max(0, s) * 0.11 * crouch * (1 - gait),
-        shift + advance * reach - 0.496 * fall,
+        s * (0.184 - 0.06 * gait + 0.05 * crouch + 0.131 * fall) + along * tx,
+        0.1 + rise + max(0, s) * 0.11 * crouch * (1 - gait),
+        shift + along * tz,
       );
       toe.rotation.set(
-        -0.48 * lift - max(0, s) * 0.96 * crouch * (1 - gait) - 0.68 * fall,
+        roll * gait - max(0, s) * 0.96 * crouch * (1 - gait) - 0.68 * fall,
         -s * (0.22 + 0.18 * crouch + 0.72 * fall),
-        -0.28 * strafe * lift,
+        -0.2 * tx * lift,
         'YXZ',
       );
       if (seated) {
         toe.position.set(0.159 * s, 0.864, -0.481);
         toe.rotation.set(0.35, -s * 0.107, 0, 'YXZ');
       }
-      toe.position.lerp(point.set(s * 0.301, 0.132, -0.631 + 0.036 * s), fall);
+      toe.position.lerp(point.set(s * 0.301, 0.132, -0.631 + 0.036 * s), feetFall * feetFall);
       toe.rotation.x += 2.04 * fall;
       start
         .set(s * 0.091, 0, 0)
         .applyQuaternion(hip.quaternion)
         .add(hip.position);
-      pole.set(s * (0.161 + 0.389 * crouch + 0.38 * fall) + strafe * gait * 0.63, -0.211, -1 + 1.18 * fall);
+      pole.set(s * (0.161 + 0.389 * crouch + 0.38 * fall) + 0.25 * tx * gait, -0.211, -1 + 1.18 * fall);
       pole.lerp(hint.set(s * 0.21, 1, -0.12), fall);
       if (seated) pole.set(s * 0.155, 1, -1);
       solve(Lthigh + i, Lshin + i, start, toe.position, pole, 0.437, 0.414);

@@ -268,7 +268,17 @@ export function firstPerson() {
     side = flash.getObjectByName('side'),
     sway = 0,
     last = 0,
-    kick = 0;
+    kick = 0,
+    clock = -1,
+    runBlend = 0;
+  // Retroceso con resorte amortiguado: empuje atrás, cabeceo arriba y un desvío lateral al azar.
+  const recoil = { z: 0, vz: 0, p: 0, vp: 0, y: 0, vy: 0 };
+  const spring = (k, d, dt) => {
+    for (const [x, v] of [['z', 'vz'], ['p', 'vp'], ['y', 'vy']]) {
+      recoil[v] += (-k * recoil[x] - d * recoil[v]) * dt;
+      recoil[x] += recoil[v] * dt;
+    }
+  };
   // Luz del fogonazo sobre las manos y el arma. Siempre existe para no recompilar materiales.
   const blaze = new T.PointLight(0xffb060, 0, 1.6, 2);
   scene.add(blaze);
@@ -282,29 +292,40 @@ export function firstPerson() {
       side.rotation.x = Math.random() * Math.PI;
       flash.rotation.z = Math.random() * Math.PI * 2;
       kick = (Math.random() - 0.5) * 0.02;
+      recoil.vz += 0.75;
+      recoil.vp += 1.4 + Math.random() * 0.5;
+      recoil.vy += (Math.random() - 0.5) * 1.1;
     }
     last = fire;
     kick *= 0.8;
+    const dt = clock < 0 ? 0.016 : Math.min(0.05, Math.max(0.001, t - clock));
+    clock = t;
+    for (let i = 0; i < 2; i++) spring(260, 22, dt / 2);
+    runBlend += (run - runBlend) * (1 - Math.exp(-dt * 9));
+    run = runBlend;
     const s = 1 - ads,
       r = Math.sin(Math.PI * reload),
-      w = Math.sin(t * (run ? 14 : 10)) * moving;
+      w = Math.sin(t * (10 + 4.5 * run)) * moving,
+      hop = Math.abs(Math.cos(t * (10 + 4.5 * run))) * moving * run;
     sway = T.MathUtils.lerp(sway, T.MathUtils.clamp(dy, -0.07, 0.07), 0.25);
     cam.aspect = aspect;
     cam.updateProjectionMatrix();
+    // Al correr el arma cruza el pecho, inclinada y con un rebote por cada paso.
     rig.position.set(
-      s * (0.179 + 0.008 * w + sway * 0.22) - 0.05 * r,
+      s * (0.179 + 0.008 * w + sway * 0.22) - 0.05 * r - 0.06 * run * s + 0.012 * w * run,
       -0.194 -
-        s * (0.056 + 0.018 * run) +
+        s * (0.056 + 0.035 * run) +
         0.005 * s * Math.sin(t * 2) +
         0.007 * w * s -
         0.035 * r +
-        fire * 0.006,
-      -0.419 + 0.099 * ads + 0.032 * fire - 0.03 * r,
+        fire * 0.006 -
+        0.022 * hop,
+      -0.419 + 0.099 * ads + 0.032 * fire - 0.03 * r + recoil.z * (0.6 + 0.4 * s) + 0.03 * run,
     );
     rig.rotation.set(
-      -0.015 * s + 0.055 * fire + 0.23 * r - 0.24 * run * s + 0.008 * w * s,
-      0.164 * s + sway * s + 0.34 * run * s - 0.2 * r,
-      -0.033 * s - 0.68 * r + 0.04 * run * w * s,
+      -0.015 * s + 0.055 * fire + 0.23 * r - 0.42 * run * s + 0.008 * w * s + recoil.p * (0.35 + 0.65 * s),
+      0.164 * s + sway * s + 0.5 * run * s - 0.2 * r + recoil.y * 0.4,
+      -0.033 * s - 0.68 * r + 0.42 * run * s + 0.05 * run * w * s,
       'YXZ',
     );
     let a = Math.sin(Math.PI * Math.min(1, reload * 1.7)),

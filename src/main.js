@@ -251,7 +251,10 @@ function onEvent(m) {
       audio.report(0, 0);
     } else {
       let other = others.get(m.id);
-      if (other) other.fire = 1;
+      if (other) {
+        other.fire = 1;
+        other.shotAt = performance.now() * 0.001;
+      }
       let d = Math.hypot(m.x - cam.position.x, m.z - cam.position.z);
       if (d < 260)
         audio.report(
@@ -365,7 +368,7 @@ function sync(s) {
       scene.add(root);
       root.position.set(q.x, q.y, q.z);
       root.rotation.y = q.yaw;
-      others.set(q.id, { root, team: q.team, fire: 0, crouch: 0, dead: 0 });
+      others.set(q.id, { root, team: q.team, fire: 0, crouch: 0, dead: 0, low: 1, tx: 0, tz: -1, shotAt: -9 });
     }
 }
 function tick() {
@@ -422,7 +425,8 @@ function animatePlayers(t, dt) {
     o.crouch = mix(o.crouch, +p.crouch, f);
     root.visible = dist(me, p) < 465 && (!o.dead || p.respawn > 2);
     if (!root.visible) continue;
-    let strafe = 0;
+    let strafe = 0,
+      back = null;
     if (v) {
       let motor = vehicles[v.id];
       root.position
@@ -433,16 +437,30 @@ function animatePlayers(t, dt) {
       if (p.seat) root.rotation.y = p.yaw;
     } else {
       let d = dist(p, root.position);
-      strafe =
-        d > 0.08 ? ((p.x - root.position.x) * cos(p.yaw) - (p.z - root.position.z) * sin(p.yaw)) / d : 0;
+      if (d > 0.08) {
+        // Dirección del paso relativa a donde mira el soldado, suavizada para que no tiemble.
+        const lx = ((p.x - root.position.x) * cos(p.yaw) - (p.z - root.position.z) * sin(p.yaw)) / d,
+          lz = ((p.x - root.position.x) * sin(p.yaw) + (p.z - root.position.z) * cos(p.yaw)) / d;
+        const k = 1 - Math.exp(-dt * 8);
+        o.tx = mix(o.tx, lx, k);
+        o.tz = mix(o.tz, lz, k);
+      }
+      strafe = o.tx;
+      back = o.tz;
       root.position.lerp(V(p.x, p.y, p.z), d > 3 || !p.hp ? 1 : f);
       root.rotation.set(0, lerpAngle(root.rotation.y, p.yaw, f), 0);
     }
     root.getObjectByName('shade').visible = !v;
+    // Arma baja salvo al apuntar, disparar hace poco o ir en el 4×4.
+    const aiming = p.ads || t - o.shotAt < 1.8 || !!v;
+    o.low = mix(o.low, aiming ? 0 : 1, 1 - Math.exp(-dt * (aiming ? 12 : 3)));
     root.animate({
       t,
       dt,
-      speed: p.moving ? (p.sprint ? 6.1 : p.ads ? 1.65 : 3) : 0,
+      speed: p.moving ? (p.sprint ? 7.4 : p.crouch ? 2.15 : p.ads ? 2.4 : 4.4) : 0,
+      back,
+      low: o.low,
+      steer: v ? v.steer || 0 : 0,
       crouch: o.crouch,
       pitch: p.pitch,
       reload: p.reload > 0 ? 1 - p.reload / WEAPONS[0].reload : 0,
