@@ -1,7 +1,7 @@
 // Sonido casi todo sintetizado. Las excepciones son el disparo del fusil, el cañón del
 // tanque con su recarga, el equipo que golpetea al trotar y al correr, el arma al llevarla
 // a la cara para apuntar, el soldado al agacharse, el gatillo
-// sin balas y las balas que pegan en un vehículo, que usan grabaciones reales (src/sonidos). Todo pasa por un bus seco y un bus de eco
+// sin balas, el proyectil de tanque que pasa cerca y las balas que pegan en un vehículo, que usan grabaciones reales (src/sonidos). Todo pasa por un bus seco y un bus de eco
 // (reverberación del valle) y termina en un compresor. Los sonidos del mundo son 3D,
 // llegan con el retraso de la velocidad del sonido y se apagan con la distancia.
 import metal1 from './sonidos/impacto-metal-1.mp3';
@@ -14,6 +14,7 @@ import recarga from './sonidos/recarga-tanque.mp3';
 import apuntar from './sonidos/apuntar.mp3';
 import agacharse from './sonidos/agacharse.mp3';
 import sinBalas from './sonidos/sin-balas.mp3';
+import proyectil from './sonidos/proyectil-tanque.mp3';
 import equipoTrotar from './sonidos/equipo-trotar.mp3';
 import equipoCorrer from './sonidos/equipo-correr.mp3';
 const SPEED_OF_SOUND = 343;
@@ -43,6 +44,7 @@ let a = null,
   aimSound = null,
   crouchSound = null,
   drySound = null,
+  shellSound = null,
   lastAim = -1,
   gearLoops = [],
   lastOwn = null;
@@ -284,11 +286,11 @@ function loadSamples() {
       p?.catch?.(() => {});
     } catch {}
   });
-  [metal1, metal2, metal3, metal4, fusil, tanque, recarga, apuntar, agacharse, sinBalas].forEach((bytes, i) => {
+  [metal1, metal2, metal3, metal4, fusil, tanque, recarga, apuntar, agacharse, sinBalas, proyectil].forEach((bytes, i) => {
     try {
       const done = (buf) => {
         // El de apuntar empieza suave (la tela y el arma que suben): se conserva el comienzo.
-        const s = trim(buf, i === 7 ? 0.002 : 0.02);
+        const s = trim(buf, i === 7 || i === 10 ? 0.002 : 0.02);
         if (!s) return;
         if (i < 4) metalHits[i] = s;
         else if (i === 4) rifleShot = s;
@@ -296,7 +298,15 @@ function loadSamples() {
         else if (i === 6) tankReload = s;
         else if (i === 7) aimSound = s;
         else if (i === 8) crouchSound = s;
-        else drySound = s;
+        else if (i === 9) drySound = s;
+        else {
+          // El proyectil se acerca, pasa y se aleja: se guarda cuándo pasa (el pico).
+          const d = buf.getChannelData(0),
+            from = Math.floor(s.start * buf.sampleRate);
+          let at = from;
+          for (let k = from; k < d.length; k++) if (abs(d[k]) > abs(d[at])) at = k;
+          shellSound = { ...s, peak: (at - from) / buf.sampleRate };
+        }
       };
       const p = a.decodeAudioData(bytes.slice().buffer, done, () => {});
       p?.catch?.(() => {});
@@ -306,13 +316,16 @@ function loadSamples() {
 // Reproduce una grabación en un punto del mundo, con el mismo viaje que el resto:
 // retraso por distancia, aire que apaga los agudos, panorama 3D y eco del valle.
 // Sin pos suena en primera persona, en estéreo y sin panorama.
-// o: { at (retraso en segundos), wet, cut (segundos que dura como máximo), lowpass (tope de agudos) }
+// o: { at (retraso en segundos), skip (segundos que se saltea del comienzo), wet,
+//      cut (segundos que dura como máximo), lowpass (tope de agudos) }
 function sample(s, pos, vol, rate, ref, o = {}) {
   if (!a || !active || !dry || !s) return null;
   if (voices > (mobile ? 36 : 72) * 1.3) return false;
   const d = far(pos),
     t = a.currentTime + (o.at || 0) + d / SPEED_OF_SOUND,
-    len = min(s.dur, o.cut ?? s.dur) / rate;
+    skip = o.skip || 0,
+    len = (min(s.dur, o.cut ?? s.dur) - skip) / rate;
+  if (len <= 0.05) return false;
   const src = a.createBufferSource();
   src.buffer = s.buf;
   src.playbackRate.value = rate;
@@ -336,7 +349,7 @@ function sample(s, pos, vol, rate, ref, o = {}) {
   node.connect(send).connect(bus.combat.wet);
   voices++;
   src.onended = () => voices--;
-  src.start(t, s.start, len * rate);
+  src.start(t, s.start + skip, len * rate);
   return { choke, t };
 }
 function panner3d(pos, ref) {
@@ -414,6 +427,19 @@ export function aim() {
   if (!a || a.currentTime - lastAim < 0.3) return;
   lastAim = a.currentTime;
   sample(aimSound, null, rnd(0.5, 0.58), rnd(0.97, 1.03), 1, { wet: 0.02 });
+}
+// Proyectil de tanque que pasa cerca: el silbido grave que se acerca y se aleja, con el
+// momento más fuerte justo cuando pasa. pos = punto más cercano, at = cuándo pasa,
+// closeness = 0 (a 12 m) a 1 (rozando).
+export function shellby(pos, at, closeness) {
+  if (!a || !shellSound) return;
+  lastCombat = a.currentTime;
+  const lead = shellSound.peak;
+  sample(shellSound, pos, 0.5 + 0.6 * closeness, rnd(0.96, 1.04), 6, {
+    at: max(0, at - lead),
+    skip: max(0, lead - at),
+    wet: 0.06,
+  });
 }
 // Agacharse: ropa y equipo que se acomodan. pos nula es el propio; los demás se oyen de cerca.
 export function crouch(pos = null) {
