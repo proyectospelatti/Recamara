@@ -1,5 +1,5 @@
-// Sonido casi todo sintetizado. Las excepciones son el disparo del fusil y las balas
-// que pegan en un vehículo, que usan grabaciones reales (src/sonidos). Todo pasa por un bus seco y un bus de eco
+// Sonido casi todo sintetizado. Las excepciones son el disparo del fusil, el cañón del
+// tanque y las balas que pegan en un vehículo, que usan grabaciones reales (src/sonidos). Todo pasa por un bus seco y un bus de eco
 // (reverberación del valle) y termina en un compresor. Los sonidos del mundo son 3D,
 // llegan con el retraso de la velocidad del sonido y se apagan con la distancia.
 import metal1 from './sonidos/impacto-metal-1.mp3';
@@ -7,6 +7,7 @@ import metal2 from './sonidos/impacto-metal-2.mp3';
 import metal3 from './sonidos/impacto-metal-3.mp3';
 import metal4 from './sonidos/impacto-metal-4.mp3';
 import fusil from './sonidos/disparo-fusil.mp3';
+import tanque from './sonidos/disparo-tanque.mp3';
 const SPEED_OF_SOUND = 343;
 const { random, min, max, abs, hypot, exp, sin, cos, PI } = Math;
 const rnd = (x, y) => x + random() * (y - x);
@@ -29,6 +30,7 @@ let a = null,
   metalHits = [],
   lastMetal = -1,
   rifleShot = null,
+  tankShot = null,
   lastOwn = null;
 export let active = true;
 // Volúmenes por categoría: combate (armas, impactos, motores, pasos), ambiente y avisos.
@@ -249,11 +251,11 @@ function trim(buf) {
   return { buf, start, dur: end - start, gain: 0.9 / max(peak, 0.05) };
 }
 function loadSamples() {
-  [metal1, metal2, metal3, metal4, fusil].forEach((bytes, i) => {
+  [metal1, metal2, metal3, metal4, fusil, tanque].forEach((bytes, i) => {
     try {
       const done = (buf) => {
         const s = trim(buf);
-        if (s) i < 4 ? (metalHits[i] = s) : (rifleShot = s);
+        if (s) i < 4 ? (metalHits[i] = s) : i === 4 ? (rifleShot = s) : (tankShot = s);
       };
       const p = a.decodeAudioData(bytes.slice().buffer, done, () => {});
       p?.catch?.(() => {});
@@ -514,15 +516,15 @@ export function grenade(pos) {
     voice({ pos, at: rnd(0.35, 1.4), dur: rnd(0.04, 0.09), freq: rnd(600, 1800), filter: 'lowpass', vol: rnd(0.05, 0.14), ref: 10 });
   voice({ at: rnd(0.6, 1.0), dur: 1.2, freq: 350, filter: 'lowpass', vol: 0.22, pan: rnd(-0.8, 0.8), wet: 0.8 });
 }
-// Cañón del blindado: chasquido, estruendo grave que se siente en el pecho y retumbe.
+// Cañón del blindado: la grabación del tanque, en primera persona si lo dispara uno y en
+// 3D para los demás, con retraso por distancia. Si todavía no cargó, el sintetizado.
 export function cannon(pos, own) {
   lastCombat = a ? a.currentTime : 0;
   const p = own ? null : pos,
     v = own ? 1 : 1.3;
-  voice({ pos: p, dur: 0.08, freq: 1900, filter: 'highpass', vol: 1.1 * v, ref: 30, wet: 0.3 });
-  voice({ pos: p, tone: true, dur: 1.5, freq: 68, to: 22, vol: 1.5 * v, ref: 30, wet: 0.5 });
-  voice({ pos: p, tone: true, dur: 0.5, freq: 42, to: 18, vol: 1.2 * v, ref: 30, wet: 0.2 });
-  voice({ pos: p, dur: 1.2, freq: 760, sweep: 160, filter: 'lowpass', vol: 1.3 * v, ref: 30, wet: 0.7, attack: 0.003 });
+  const played = sample(tankShot, p, (own ? 0.95 : 1.2) * rnd(0.92, 1.04), rnd(0.96, 1.04), 30, { wet: own ? 0.12 : 0.25 });
+  if (played === null) synthCannon(p, v);
+  if (played === false) return;
   voice({ at: rnd(0.5, 0.8), dur: 1.4, freq: 420, filter: 'lowpass', vol: 0.3, pan: rnd(-0.8, 0.8), wet: 0.9 });
   voice({ at: rnd(1.3, 1.8), dur: 1.6, freq: 300, filter: 'lowpass', vol: 0.16, pan: rnd(-0.9, 0.9), wet: 1 });
   if (own) {
@@ -532,6 +534,12 @@ export function cannon(pos, own) {
     voice({ at: 1.3, dur: 0.05, freq: 2400, q: 2, vol: 0.4, wet: 0.05 });
     voice({ at: 1.36, dur: 0.08, freq: 600, filter: 'lowpass', vol: 0.45, wet: 0.05 });
   }
+}
+function synthCannon(p, v) {
+  voice({ pos: p, dur: 0.08, freq: 1900, filter: 'highpass', vol: 1.1 * v, ref: 30, wet: 0.3 });
+  voice({ pos: p, tone: true, dur: 1.5, freq: 68, to: 22, vol: 1.5 * v, ref: 30, wet: 0.5 });
+  voice({ pos: p, tone: true, dur: 0.5, freq: 42, to: 18, vol: 1.2 * v, ref: 30, wet: 0.2 });
+  voice({ pos: p, dur: 1.2, freq: 760, sweep: 160, filter: 'lowpass', vol: 1.3 * v, ref: 30, wet: 0.7, attack: 0.003 });
 }
 // Seguro y palanca al lanzar.
 export function pin() {
