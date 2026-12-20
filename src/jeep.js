@@ -49,8 +49,12 @@ export function hideHands() {
   driverRig?.removeFromParent();
 }
 // Cubierta de barro con tacos alternados y llanta de acero reforzada con agujeros de ventilación.
+// El molde nunca se agrega a la escena: cada rueda es una copia limpia, sin la rotación de otra.
 function rubber() {
-  if (wheelGeo) return wheelGeo.clone();
+  if (!wheelGeo) wheelGeo = wheelMold();
+  return wheelGeo.clone();
+}
+function wheelMold() {
   const { b, rod, ring, end } = parts();
   rod(tire, [-0.17, 0, 0], [0.17, 0, 0], 0.41, 0.41, 32);
   for (let s of [-1, 1]) ring(tire, [s * 0.16, 0, 0], 0.355, 0.07, [0, rad, 0], 32); // flanco abultado
@@ -74,16 +78,16 @@ function rubber() {
       rod(steel, [x * 1.58, 0.055 * Math.cos(a), 0.055 * Math.sin(a)], [x * 1.66, 0.055 * Math.cos(a), 0.055 * Math.sin(a)], 0.013, 0.013, 6);
     }
   }
-  wheelGeo = end();
+  const mold = end();
   // Cubiertas con tierra seca pegada
-  const c = wheelGeo.geometry.attributes.color,
+  const c = mold.geometry.attributes.color,
     dirt = new T.Color(0x7a6a50),
     col = new T.Color();
   for (let i = 0; i < c.count; i++) {
     col.setRGB(c.getX(i), c.getY(i), c.getZ(i)).lerp(dirt, 0.3);
     c.setXYZ(i, col.r, col.g, col.b);
   }
-  return wheelGeo;
+  return mold;
 }
 export function weather(geo, base = 0) {
   const p = geo.attributes.position,
