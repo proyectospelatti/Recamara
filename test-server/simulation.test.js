@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process';
 import { createServer as createTCPServer } from 'node:net';
 import { WebSocket } from 'ws';
 import { Match, createGameServer, lanAddresses } from '../src/server.js';
+import { readMessage, encodeState, decodeState } from '../src/codec.js';
 import { bases, height, points, vehicles as garages, bounds, solids } from '../src/map.js';
 import { DT, GOAL, stepPlayer, stepVehicle, clearVehicle, eyeHeight, inBase } from '../src/shared.js';
 
@@ -15,7 +16,7 @@ const mock = () => ({
   bufferedAmount: 0,
   events: [],
   send(data) {
-    this.events.push(JSON.parse(data));
+    this.events.push(typeof data === 'string' ? JSON.parse(data) : readMessage(new Uint8Array(data), new Map()));
   },
   close() {
     this.readyState = 3;
@@ -325,10 +326,10 @@ test(
     const url = 'ws://127.0.0.1:' + server.address().port + '/';
     async function join(name) {
       const ws = new WebSocket(url);
-      const p = { ws, frames: 0, shots: 0 };
+      const p = { ws, frames: 0, shots: 0, roster: new Map() };
       peers.push(p);
-      ws.on('message', (raw) => {
-        const m = JSON.parse(raw.toString());
+      ws.on('message', (raw, binary) => {
+        const m = readMessage(binary ? raw : raw.toString(), p.roster);
         if (m.t === 'welcome') p.id = m.id;
         if (m.t === 'error') p.error = m.message;
         if (m.t === 'state') {
@@ -423,10 +424,10 @@ test(
     };
     async function connect(name) {
       const ws = new WebSocket('ws://' + addr + '/');
-      const peer = { ws, events: [], seq: 0, send: (m) => ws.send(JSON.stringify(m)) };
+      const peer = { ws, events: [], seq: 0, roster: new Map(), send: (m) => ws.send(JSON.stringify(m)) };
       peers.push(peer);
-      ws.on('message', (raw) => {
-        const m = JSON.parse(raw.toString());
+      ws.on('message', (raw, binary) => {
+        const m = readMessage(binary ? raw : raw.toString(), peer.roster);
         if (m.t === 'welcome') peer.id = m.id;
         if (m.t === 'state') {
           peer.state = m;
@@ -479,3 +480,59 @@ test(
     assert.equal((await health()).players, 1);
   },
 );
+
+test('Formato binario: el estado ida y vuelta conserva los datos y ocupa poco', () => {
+  const m = new Match();
+  const cs = Array.from({ length: 16 }, (_, i) => m.join(mock(), 'Jugador ' + i));
+  advance(m, 40);
+  const s = m.state(),
+    bin = encodeState(s),
+    json = JSON.stringify(s);
+  const back = decodeState(new Uint8Array(bin), new Map(cs.map((c) => [c.p.id, c.p.name])));
+  assert.ok(bin.byteLength * 5 < json.length, 'binario ' + bin.byteLength + ' vs JSON ' + json.length);
+  for (const [i, p] of s.players.entries()) {
+    const q = back.players[i];
+    assert.equal(q.id, p.id);
+    assert.equal(q.name, p.name);
+    assert.equal(q.team, p.team);
+    for (const k of ['x', 'y', 'z']) assert.ok(Math.abs(q[k] - p[k]) <= 0.011, k);
+    assert.ok(Math.abs(Math.atan2(Math.sin(q.yaw - p.yaw), Math.cos(q.yaw - p.yaw))) < 0.001);
+    assert.deepEqual([q.hp, q.ammo, q.reserve, q.vehicle, q.seat, q.seq], [p.hp, p.ammo, p.reserve, p.vehicle, p.seat, p.seq]);
+  }
+  assert.deepEqual(back.vehicles.map((v) => v.seats), s.vehicles.map((v) => v.seats));
+  assert.equal(back.phase, s.phase);
+  assert.deepEqual(back.scores, s.scores);
+});
+
+test('Compensación de lag: se acierta donde el tirador veía al rival, con límite de 300 ms', () => {
+  const [m, a, b] = setup();
+  advance(m, 2);
+  setAt(a.p, 0, -100);
+  setAt(b.p, 0, -130);
+  // b corre de costado a 7 m/s; a apunta adonde estaba hace 150 ms.
+  for (let i = 0; i < 12; i++) {
+    b.p.x += 7 * DT;
+    b.p.z = -130;
+    b.p.y = height(b.p.x, b.p.z);
+    m.tick();
+  }
+  const seen = m.time - 0.15,
+    old = m.history.findLast((h) => h.time <= seen).players.get(b.p.id);
+  const aimAt = { ...b.p, x: old.x, y: old.y, z: old.z };
+  b.p.protect = 0;
+  const hp = b.p.hp;
+  controls(m, a, { ...aimAt && aim(a.p, aimAt), vt: seen });
+  m.tick();
+  assert.ok(b.p.hp < hp, 'con rebobinado el disparo debe acertar');
+  // Sin el dato de tiempo, el mismo disparo pasa por detrás.
+  advance(m, 12);
+  const hp2 = b.p.hp;
+  b.p.x += 1.2;
+  controls(m, a, { ...aim(a.p, aimAt) });
+  m.tick();
+  assert.equal(b.p.hp, hp2, 'sin rebobinado no debe acertar');
+  // Pedir un momento de hace 2 s no da más de 300 ms de ventaja.
+  assert.ok(m.past(m.time - 2) !== null);
+  const limit = m.past(m.time - 2).players.get(b.p.id);
+  assert.ok(Math.abs(limit.x - b.p.x) < 7 * 0.35 + 1.3);
+});

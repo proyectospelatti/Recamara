@@ -1,0 +1,187 @@
+// Formato binario de la red. El estado completo con 16 jugadores ocupa ~0,6 kB
+// (antes ~3,6 kB en JSON). Posiciones con 2 cm de resolución.
+const POS = 50,
+  PHASES = ['waiting', 'playing', 'ended'],
+  TAU = Math.PI * 2;
+export const STATE = 1,
+  SHOT = 2;
+const q16 = (v, s) => Math.max(-32768, Math.min(32767, Math.round(v * s)));
+const u8 = (v, s = 1) => Math.max(0, Math.min(255, Math.round(v * s)));
+const angle = (a) => Math.round((((a % TAU) + TAU) % TAU) * (65535 / TAU)) & 65535;
+const PLAYER = 33,
+  VEHICLE = 20,
+  POINT = 4,
+  HEAD = 20;
+
+export function encodeState(s) {
+  const buf = new ArrayBuffer(HEAD + s.players.length * PLAYER + s.vehicles.length * VEHICLE + s.points.length * POINT),
+    d = new DataView(buf);
+  let o = 0;
+  d.setUint8(o++, STATE);
+  d.setFloat64(o, s.time);
+  o += 8;
+  d.setUint8(o++, Math.max(0, PHASES.indexOf(s.phase)));
+  d.setInt8(o++, s.winner);
+  d.setUint8(o++, u8(s.reset, 10));
+  d.setUint16(o, Math.min(65535, s.scores[0]));
+  d.setUint16(o + 2, Math.min(65535, s.scores[1]));
+  o += 4;
+  d.setUint8(o++, s.players.length);
+  d.setUint8(o++, s.vehicles.length);
+  d.setUint8(o++, s.points.length);
+  o = HEAD;
+  for (const p of s.players) {
+    d.setUint16(o, p.id);
+    d.setUint16(
+      o + 2,
+      p.team | (p.crouch << 1) | (p.sprint << 2) | (p.ads << 3) | (p.moving << 4) | (p.ground << 5),
+    );
+    d.setInt16(o + 4, q16(p.x, POS));
+    d.setInt16(o + 6, q16(p.y, POS));
+    d.setInt16(o + 8, q16(p.z, POS));
+    d.setInt16(o + 10, q16(p.vy || 0, 100));
+    d.setUint16(o + 12, angle(p.yaw));
+    d.setInt16(o + 14, q16(p.pitch, 10000));
+    d.setUint8(o + 16, u8(p.hp));
+    d.setUint8(o + 17, u8(p.ammo));
+    d.setUint8(o + 18, u8(p.reserve));
+    d.setUint8(o + 19, u8(p.reload, 100));
+    d.setUint8(o + 20, u8(p.respawn, 40));
+    d.setUint8(o + 21, u8(p.protect, 40));
+    d.setInt8(o + 22, p.vehicle);
+    d.setInt8(o + 23, p.seat);
+    d.setUint16(o + 24, Math.min(65535, p.kills));
+    d.setUint16(o + 26, Math.min(65535, p.deaths));
+    d.setUint32(o + 28, (Math.max(-1, p.seq) + 1) >>> 0);
+    d.setUint8(o + 32, p.gun || 0);
+    o += PLAYER;
+  }
+  for (const v of s.vehicles) {
+    d.setUint8(o, v.id);
+    d.setUint8(o + 1, v.team);
+    d.setInt16(o + 2, q16(v.x, POS));
+    d.setInt16(o + 4, q16(v.y, POS));
+    d.setInt16(o + 6, q16(v.z, POS));
+    d.setUint16(o + 8, angle(v.yaw));
+    d.setInt16(o + 10, q16(v.speed, 100));
+    d.setInt8(o + 12, Math.round((v.steer || 0) * 100));
+    d.setUint16(o + 13, Math.max(0, Math.round(v.hp)));
+    d.setUint8(o + 15, u8(v.respawn, 10));
+    d.setUint16(o + 16, v.seats[0] ?? 0);
+    d.setUint16(o + 18, v.seats[1] ?? 0);
+    o += VEHICLE;
+  }
+  for (const pt of s.points) {
+    d.setInt8(o, pt.owner);
+    d.setInt16(o + 1, q16(pt.progress, 10000));
+    d.setUint8(o + 3, pt.contested ? 1 : 0);
+    o += POINT;
+  }
+  return buf;
+}
+
+// roster: Map id → nombre (llega aparte, solo cuando cambia).
+export function decodeState(buf, roster) {
+  const d = new DataView(buf instanceof ArrayBuffer ? buf : buf.buffer, buf.byteOffset || 0, buf.byteLength);
+  const players = [],
+    vehicles = [],
+    points = [];
+  const np = d.getUint8(16),
+    nv = d.getUint8(17),
+    nq = d.getUint8(18);
+  let o = HEAD;
+  for (let i = 0; i < np; i++, o += PLAYER) {
+    const id = d.getUint16(o),
+      f = d.getUint16(o + 2);
+    players.push({
+      id,
+      name: roster?.get(id) ?? 'Soldado ' + id,
+      team: f & 1,
+      crouch: !!(f & 2),
+      sprint: !!(f & 4),
+      ads: !!(f & 8),
+      moving: !!(f & 16),
+      ground: !!(f & 32),
+      x: d.getInt16(o + 4) / POS,
+      y: d.getInt16(o + 6) / POS,
+      z: d.getInt16(o + 8) / POS,
+      vy: d.getInt16(o + 10) / 100,
+      yaw: (d.getUint16(o + 12) * TAU) / 65535,
+      pitch: d.getInt16(o + 14) / 10000,
+      hp: d.getUint8(o + 16),
+      ammo: d.getUint8(o + 17),
+      reserve: d.getUint8(o + 18),
+      reload: d.getUint8(o + 19) / 100,
+      respawn: d.getUint8(o + 20) / 40,
+      protect: d.getUint8(o + 21) / 40,
+      vehicle: d.getInt8(o + 22),
+      seat: d.getInt8(o + 23),
+      kills: d.getUint16(o + 24),
+      deaths: d.getUint16(o + 26),
+      seq: d.getUint32(o + 28) - 1,
+      gun: d.getUint8(o + 32),
+    });
+  }
+  for (let i = 0; i < nv; i++, o += VEHICLE) {
+    const a = d.getUint16(o + 16),
+      b = d.getUint16(o + 18);
+    vehicles.push({
+      id: d.getUint8(o),
+      team: d.getUint8(o + 1),
+      x: d.getInt16(o + 2) / POS,
+      y: d.getInt16(o + 4) / POS,
+      z: d.getInt16(o + 6) / POS,
+      yaw: (d.getUint16(o + 8) * TAU) / 65535,
+      speed: d.getInt16(o + 10) / 100,
+      steer: d.getInt8(o + 12) / 100,
+      hp: d.getUint16(o + 13),
+      respawn: d.getUint8(o + 15) / 10,
+      seats: [a || null, b || null],
+    });
+  }
+  for (let i = 0; i < nq; i++, o += POINT)
+    points.push({ owner: d.getInt8(o), progress: d.getInt16(o + 1) / 10000, contested: !!d.getUint8(o + 3) });
+  return {
+    t: 'state',
+    time: d.getFloat64(1),
+    phase: PHASES[d.getUint8(9)],
+    winner: d.getInt8(10),
+    reset: d.getUint8(11) / 10,
+    scores: [d.getUint16(12), d.getUint16(14)],
+    players,
+    vehicles,
+    points,
+  };
+}
+
+// Disparo: tirador, boca y punto final. 15 bytes en lugar de ~150.
+export function encodeShot(m) {
+  const buf = new ArrayBuffer(15),
+    d = new DataView(buf);
+  d.setUint8(0, SHOT);
+  d.setUint16(1, m.id);
+  [m.x, m.y, m.z, m.tx, m.ty, m.tz].forEach((v, i) => d.setInt16(3 + i * 2, q16(v, i < 3 ? POS : 25)));
+  return buf;
+}
+export function decodeShot(buf) {
+  const d = new DataView(buf instanceof ArrayBuffer ? buf : buf.buffer, buf.byteOffset || 0, buf.byteLength);
+  const v = (i) => d.getInt16(3 + i * 2) / (i < 3 ? POS : 25);
+  return { t: 'event', kind: 'shot', weapon: 0, id: d.getUint16(1), x: v(0), y: v(1), z: v(2), tx: v(3), ty: v(4), tz: v(5) };
+}
+
+// Lee cualquier mensaje del servidor (texto o binario). roster se actualiza solo.
+export function readMessage(data, roster) {
+  if (typeof data === 'string') {
+    const m = JSON.parse(data);
+    if (m.t === 'roster') {
+      roster.clear();
+      for (const [id, name] of m.players) roster.set(id, name);
+    }
+    if (m.t === 'state') for (const p of m.players) roster.set(p.id, p.name);
+    return m;
+  }
+  const bytes = data instanceof ArrayBuffer ? new Uint8Array(data) : data;
+  if (bytes[0] === STATE) return decodeState(bytes, roster);
+  if (bytes[0] === SHOT) return decodeShot(bytes);
+  return null;
+}

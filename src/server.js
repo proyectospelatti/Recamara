@@ -21,8 +21,10 @@ import {
   stepVehicle,
   clearVehicle,
 } from './shared.js';
+import { encodeState, encodeShot } from './codec.js';
 
 const MAX_PLAYERS = 16,
+  REWIND = 0.3,
   WEAPON = WEAPONS[0];
 const DROP = 9.81 / (2 * 850 ** 2);
 const { sin, cos, hypot, min, max, abs } = Math;
@@ -116,6 +118,7 @@ export class Match {
     this.nextId = 1;
     this.time = 0;
     this.clients = new Map();
+    this.history = [];
     this.reset();
   }
   reset() {
@@ -157,6 +160,37 @@ export class Match {
       this.spawn(c);
       this.event('team', { id: c.p.id, team: c.p.team });
     }
+    this.roster();
+  }
+  // Los nombres viajan aparte y solo cuando cambia la lista de jugadores.
+  roster() {
+    const msg = { t: 'roster', players: [...this.clients.values()].map(({ p }) => [p.id, p.name, p.team]) };
+    for (const { ws } of this.clients.values()) say(ws, msg);
+  }
+  // Posiciones de un momento pasado, para revisar impactos como los veía el tirador.
+  past(when) {
+    const h = this.history;
+    if (!h.length || !Number.isFinite(when) || when >= this.time - 1e-6) return null;
+    when = max(when, this.time - REWIND);
+    let i = h.length - 1;
+    while (i > 0 && h[i].time > when) i--;
+    const a = h[i],
+      b = h[min(i + 1, h.length - 1)];
+    const k = b.time > a.time ? clamp((when - a.time) / (b.time - a.time), 0, 1) : 0;
+    const mixPos = (u, w) => (w ? { ...u, x: u.x + (w.x - u.x) * k, y: u.y + (w.y - u.y) * k, z: u.z + (w.z - u.z) * k } : u);
+    const players = new Map();
+    for (const [id, u] of a.players) players.set(id, mixPos(u, b.players.get(id)));
+    return { players, vehicles: a.vehicles.map((u, j) => mixPos(u, b.vehicles[j])) };
+  }
+  remember() {
+    this.history.push({
+      time: this.time,
+      players: new Map(
+        [...this.clients.values()].map(({ p }) => [p.id, { x: p.x, y: p.y, z: p.z, crouch: p.crouch, vehicle: p.vehicle }]),
+      ),
+      vehicles: this.vehicles.map((v) => ({ x: v.x, y: v.y, z: v.z, yaw: v.yaw })),
+    });
+    while (this.history.length && this.history[0].time < this.time - REWIND - 0.1) this.history.shift();
   }
   checkPhase() {
     if (this.phase === 'ended') return;
@@ -242,6 +276,7 @@ export class Match {
     this.spawn(c);
     say(ws, { t: 'welcome', id, team });
     this.checkPhase();
+    this.roster();
     say(ws, this.state());
     return c;
   }
@@ -253,6 +288,7 @@ export class Match {
       if (this.counts().includes(0)) this.rebalance();
       this.checkPhase();
     }
+    this.roster();
   }
   input(c, m) {
     // Nunca se aceptan coordenadas, tiempos, impactos ni resultados del cliente.
@@ -281,6 +317,8 @@ export class Match {
       reload: m.reload === true,
       use: m.use === true,
       fire: m.fire === true,
+      // Momento del servidor que el jugador veía en pantalla (para rebobinar al disparar).
+      vt: Number.isFinite(m.vt) ? m.vt : null,
     });
     // Si la red acumula demasiados, se descarta el más viejo sin perder sus acciones únicas.
     while (c.queue.length > 3) {
@@ -381,7 +419,10 @@ export class Match {
       target = null,
       car = null,
       head = false;
-    for (const v of this.vehicles) {
+    // Compensación de lag: los demás se revisan donde estaban en la pantalla del tirador.
+    const then = this.past(c.input.vt);
+    for (const now of this.vehicles) {
+      const v = then ? { ...now, ...then.vehicles[now.id] } : now;
       if (v.hp <= 0 || v.id === p.vehicle) continue;
       const a = cos(v.yaw),
         b = sin(v.yaw);
@@ -399,12 +440,12 @@ export class Match {
       );
       if (t < range) {
         range = t;
-        car = v;
+        car = now;
       }
     }
     for (const other of this.clients.values()) {
-      const q = other.p;
-      if (q.hp <= 0 || q === p || (p.vehicle >= 0 && q.vehicle === p.vehicle)) continue;
+      const q = then?.players.has(other.p.id) ? { ...other.p, ...then.players.get(other.p.id) } : other.p;
+      if (q.hp <= 0 || other.p === p || (p.vehicle >= 0 && q.vehicle === p.vehicle)) continue;
       const hx = x - q.x,
         hz = z - q.z,
         hy = y - q.y - eyeHeight(q);
@@ -423,9 +464,8 @@ export class Match {
         head = face <= body;
       }
     }
-    this.event('shot', {
+    const shot = encodeShot({
       id: p.id,
-      weapon: 0,
       x,
       y,
       z,
@@ -433,6 +473,7 @@ export class Match {
       ty: y + dy * range - DROP * range * range,
       tz: z + dz * range,
     });
+    for (const { ws } of this.clients.values()) if (ws.readyState === 1 && ws.bufferedAmount < 256 * 1024) ws.send(shot);
     if (this.phase !== 'playing') return;
     let damage = 0,
       kill = false;
@@ -567,6 +608,7 @@ export class Match {
     }
     for (const c of this.clients.values()) if (c.p.hp > 0 && c.input.fire) this.fire(c);
     if (this.phase === 'playing') this.capture();
+    this.remember();
   }
   state() {
     return {
@@ -583,9 +625,7 @@ export class Match {
   }
   publish() {
     if (!this.clients.size) return;
-    const frame = JSON.stringify(this.state(), (k, v) =>
-      typeof v === 'number' && !Number.isInteger(v) ? Math.round(v * 10000) / 10000 : v,
-    );
+    const frame = encodeState(this.state());
     for (const { ws } of this.clients.values()) {
       if (ws.readyState === 1 && ws.bufferedAmount < 256 * 1024) ws.send(frame);
     }

@@ -11,6 +11,28 @@ import { hud, events, wipe, note, dist } from './hud.js';
 import * as audio from './sound.js';
 import { makeFx } from './fx.js';
 import { settings, onChange, buildPanel } from './settings.js';
+import { readMessage } from './codec.js';
+// Los demás se dibujan un poco en el pasado, entre dos estados reales del servidor.
+const INTERP = 0.1;
+const roster = new Map(),
+  snaps = [];
+let clock = null;
+const serverNow = () => performance.now() / 1000 + (clock ?? 0);
+const renderTime = () => serverNow() - INTERP;
+// Posición interpolada de un jugador o vehículo para el momento rt.
+function sample(kind, key, rt) {
+  if (!snaps.length) return null;
+  let i = snaps.length - 1;
+  while (i > 0 && snaps[i].time > rt) i--;
+  const a = snaps[i],
+    b = snaps[Math.min(i + 1, snaps.length - 1)];
+  const p = kind === 'p' ? a.players.get(key) : a.vehicles[key],
+    q = kind === 'p' ? b.players.get(key) : b.vehicles[key];
+  if (!p) return q || null;
+  if (!q || b === a) return p;
+  const k = Math.max(0, Math.min(1, (rt - a.time) / (b.time - a.time)));
+  return { ...q, x: mix(p.x, q.x, k), y: mix(p.y, q.y, k), z: mix(p.z, q.z, k), yaw: lerpAngle(p.yaw, q.yaw, k), pitch: mix(p.pitch ?? 0, q.pitch ?? 0, k) };
+}
 const { max, min, abs, cos, sin, PI } = Math,
   mix = T.MathUtils.lerp;
 const lerpAngle = (a, b, f) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * f;
@@ -142,6 +164,9 @@ function leave(msg = '') {
   document.exitPointerLock?.();
   id = -1;
   state = me = car = carFrom = null;
+  roster.clear();
+  snaps.length = 0;
+  clock = null;
   history = [];
   seq = 0;
   expected = -1;
@@ -242,14 +267,17 @@ $('join').onsubmit = (e) => {
   $('status').textContent = 'Conectando al servidor…';
   error = '';
   timer = setTimeout(() => leave('Sin respuesta. Revisá la dirección y la red.'), 10000);
+  ws.binaryType = 'arraybuffer';
   ws.onopen = () => ws.send(JSON.stringify({ t: 'join', name }));
   ws.onmessage = (e) => {
     let m;
     try {
-      m = JSON.parse(e.data);
+      m = readMessage(e.data, roster);
     } catch {
       return;
     }
+    if (!m) return;
+    window.__hook?.(m);
     if (m.t === 'welcome') {
       id = m.id;
       write('name', name);
@@ -269,6 +297,11 @@ $('join').onsubmit = (e) => {
   ws.onclose = () => leave(error || 'Terminó la conexión al servidor.');
 };
 function onEvent(m) {
+  // Los disparos ajenos se muestran al ritmo en que se dibuja a los demás.
+  if (m.kind === 'shot' && m.id !== id && !m.late) {
+    setTimeout(() => ws && onEvent({ ...m, late: true }), INTERP * 1000);
+    return;
+  }
   events(m, state, id);
   if (m.kind === 'shot') {
     if (m.id === id) {
@@ -351,6 +384,11 @@ function sync(s) {
   }
   expected = id;
   stamp = performance.now();
+  // Reloj del servidor: se ajusta despacio para no saltar con la variación de la red.
+  const est = s.time - performance.now() / 1000;
+  clock = clock === null || Math.abs(est - clock) > 0.5 ? est : clock + (est - clock) * 0.05;
+  snaps.push({ time: s.time, players: new Map(s.players.map((q) => [q.id, q])), vehicles: s.vehicles });
+  while (snaps.length > 30) snaps.shift();
   state = s;
   me = { ...p };
   car = p.vehicle < 0 ? null : { ...s.vehicles[p.vehicle] };
@@ -404,6 +442,7 @@ function sync(s) {
 function tick() {
   if (!ws || !me || ws.readyState !== 1 || ws.bufferedAmount > 60000) return;
   let m = controlPacket(++seq);
+  m.vt = Math.round(renderTime() * 1000) / 1000;
   if (me.seat === 0) {
     m.fire = m.ads = m.crouch = false;
   }
@@ -424,15 +463,14 @@ function ride() {
 }
 function animatePlayers(t, dt) {
   let f = 1 - Math.exp(-dt * 15),
-    age = min(0.12, (performance.now() - stamp) / 1000);
+    rt = renderTime();
   for (let s of state.vehicles) {
     const driving = car?.id === s.id && me.seat === 0;
     let target = driving ? ride() : { ...s };
-    if (!driving && s.hp > 0 && s.speed) {
-      // Los estados llegan 15 veces por segundo: se proyecta el avance desde el último.
-      target.x = s.x - sin(s.yaw) * s.speed * age;
-      target.z = s.z - cos(s.yaw) * s.speed * age;
-      target.y = height(target.x, target.z);
+    if (!driving && s.hp > 0) {
+      // Interpolado entre dos estados reales; si voy de acompañante, apenas atrasado.
+      const v = sample('v', s.id, car?.id === s.id ? serverNow() - 0.03 : renderTime());
+      if (v) Object.assign(target, { x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, steer: v.steer });
     }
     let d = carState[s.id];
     if (!d || dist(d, target) > 6 || (d.hp <= 0 && s.hp > 0)) d = carState[s.id] = { ...target };
@@ -448,6 +486,7 @@ function animatePlayers(t, dt) {
   for (let p of state.players) {
     const o = others.get(p.id);
     if (!o) continue;
+    const ip = sample('p', p.id, rt) || p;
     let root = o.root,
       v = carState[p.vehicle];
     o.dead = p.hp === 0 ? min(1, o.dead + dt * 1.65) : 0;
@@ -464,21 +503,24 @@ function animatePlayers(t, dt) {
         .applyQuaternion(motor.quaternion)
         .add(motor.position);
       root.rotation.copy(motor.rotation);
-      if (p.seat) root.rotation.y = p.yaw;
+      if (p.seat) root.rotation.y = ip.yaw;
     } else {
-      let d = dist(p, root.position);
-      if (d > 0.08) {
+      // Posición interpolada: ya es suave, se dibuja tal cual.
+      const ddx = ip.x - root.position.x,
+        ddz = ip.z - root.position.z,
+        d = Math.hypot(ddx, ddz);
+      if (d > 0.004 && d < 3) {
         // Dirección del paso relativa a donde mira el soldado, suavizada para que no tiemble.
-        const lx = ((p.x - root.position.x) * cos(p.yaw) - (p.z - root.position.z) * sin(p.yaw)) / d,
-          lz = ((p.x - root.position.x) * sin(p.yaw) + (p.z - root.position.z) * cos(p.yaw)) / d;
+        const lx = (ddx * cos(ip.yaw) - ddz * sin(ip.yaw)) / d,
+          lz = (ddx * sin(ip.yaw) + ddz * cos(ip.yaw)) / d;
         const k = 1 - Math.exp(-dt * 8);
         o.tx = mix(o.tx, lx, k);
         o.tz = mix(o.tz, lz, k);
       }
       strafe = o.tx;
       back = o.tz;
-      root.position.lerp(V(p.x, p.y, p.z), d > 3 || !p.hp ? 1 : f);
-      root.rotation.set(0, lerpAngle(root.rotation.y, p.yaw, f), 0);
+      root.position.set(ip.x, ip.y, ip.z);
+      root.rotation.set(0, ip.yaw, 0);
     }
     root.getObjectByName('shade').visible = !v;
     // Pasos y recarga de los demás, con sonido 3D.
@@ -499,11 +541,11 @@ function animatePlayers(t, dt) {
       t,
       dt,
       speed: p.moving ? (p.sprint ? 7.4 : p.crouch ? 2.15 : p.ads ? 2.4 : 4.4) : 0,
+      pitch: ip.pitch,
       back,
       low: o.low,
       steer: v ? v.steer || 0 : 0,
       crouch: o.crouch,
-      pitch: p.pitch,
       reload: p.reload > 0 ? 1 - p.reload / WEAPONS[0].reload : 0,
       fire: o.fire,
       dead: o.dead,
