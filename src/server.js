@@ -61,6 +61,7 @@ const newVehicle = (g, id) => ({
   ty: 0,
   tp: 0,
   cool: 0,
+  dents: [0, 0, 0, 0], // abolladuras: frente, cola, izquierda, derecha (0 a 1)
   seats: [null, null],
   respawn: 0,
 });
@@ -547,6 +548,36 @@ export class Match {
       fuse: GRENADE.fuse,
     });
   }
+  // Choque contra una pared u otro vehículo: el 4×4 pierde vida y se abolla en la zona del golpe.
+  crash(v, drop, zone, driver) {
+    if (v.kind === 1) {
+      v.dents[zone] = min(1, v.dents[zone] + drop / 60);
+      return;
+    }
+    const damage = Math.round(3.1 * max(0, drop - 4) ** 1.6);
+    v.dents[zone] = min(1, v.dents[zone] + damage / 260 + 0.05);
+    const who = driver?.p ?? { id: -1, team: 1 - v.team, kills: 0 };
+    if (damage > 0) this.hurtVehicle(v, damage, who);
+    // A mucha velocidad también se lastiman los ocupantes.
+    if (drop > 14)
+      for (const id of v.seats) {
+        const c = this.clients.get(id);
+        if (!c || c.p.hp <= 0) continue;
+        const hurt = Math.round((drop - 14) * 7);
+        c.p.hp = max(0, c.p.hp - hurt);
+        say(c.ws, { t: 'event', kind: 'hurt', id: -1, damage: hurt, x: v.x, z: v.z });
+        if (!c.p.hp) this.kill(c, { id: c.p.id, team: 1 - c.p.team, kills: 0 }, -2);
+      }
+  }
+  // Marca la abolladura del lado por donde llegó una explosión.
+  dent(v, x, z, amount) {
+    const c = cos(v.yaw),
+      s = sin(v.yaw),
+      lx = (x - v.x) * c - (z - v.z) * s,
+      lz = (x - v.x) * s + (z - v.z) * c;
+    const zone = abs(lz) / kindOf(v).d > abs(lx) / kindOf(v).w ? (lz < 0 ? 0 : 1) : lx < 0 ? 2 : 3;
+    v.dents[zone] = min(1, v.dents[zone] + amount);
+  }
   // Daña un vehículo. Devuelve el daño, negativo si además mató a alguien.
   hurtVehicle(v, amount, attacker) {
     const damage = min(v.hp, Math.round(amount));
@@ -665,6 +696,7 @@ export class Match {
       const d = hypot(v.x - g.x, v.y + 0.8 - g.y, v.z - g.z);
       if (d >= carRadius) continue;
       const r = this.hurtVehicle(v, carPower * (1 - d / carRadius) * (v.kind === 1 ? 0.5 : 1), attacker);
+      this.dent(v, g.x, g.z, (1 - d / carRadius) * (v.kind === 1 ? 0.15 : 0.45));
       hits++;
       if (r < 0) kills++;
     }
@@ -717,7 +749,13 @@ export class Match {
       }
       if (!v.hp) v.respawn = 1;
     }
-    if (v.hp > 0) stepVehicle(v, driver?.input ?? {}, DT, this.vehicles);
+    if (v.hp > 0) {
+      const before = v.speed;
+      stepVehicle(v, driver?.input ?? {}, DT, this.vehicles);
+      // Choque: la velocidad cae de golpe porque algo frenó al vehículo.
+      const drop = abs(before) - abs(v.speed);
+      if (abs(before) > 5 && drop > 4) this.crash(v, drop, before > 0 ? 0 : 1, driver);
+    }
   }
   tick() {
     this.time += DT;

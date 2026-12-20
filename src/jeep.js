@@ -189,6 +189,7 @@ export function jeep(team) {
   }
   const body = end(true);
   weather(body.geometry);
+  body.name = 'body';
   v.add(body);
   ring(black, [0, 0, 0], 0.177, 0.019);
   for (let i = 0; i < 3; i++)
@@ -198,8 +199,9 @@ export function jeep(team) {
   helm.name = 'helm';
   helm.position.set(-0.46, 1.265, -0.296);
   v.add(helm);
+  // El molde queda guardado aparte: cada 4×4 del juego es una copia limpia.
   cache[team] = v;
-  return v;
+  return v.clone();
 }
 export function tilt(v, half = 1.4) {
   let { x, z, yaw } = v,
@@ -239,4 +241,60 @@ export function updateJeep(obj, v, dt, steer = 0) {
     if (m.name === 'helm')
       m.rotation.set(-0.39, 0, T.MathUtils.lerp(m.rotation.z, -steer * 1.9, 1 - Math.exp(-dt * 14)));
   }
+}
+
+// Abolladuras: hunde y arruga la carrocería en la zona del golpe y deja el metal raspado.
+// dents = [frente, cola, izquierda, derecha], de 0 a 1.
+const scratch = new T.Color(0x2e2c27),
+  bare = new T.Color(0x8d8c84);
+export function deformJeep(obj, dents) {
+  const key = dents.map((d) => Math.round(d * 24)).join(',');
+  if (obj.userData.dentKey === key) return;
+  obj.userData.dentKey = key;
+  const body = obj.getObjectByName('body');
+  if (!body) return;
+  if (!obj.userData.base) {
+    // Cada 4×4 necesita su propia copia para deformarse por separado.
+    body.geometry = body.geometry.clone();
+    obj.userData.base = {
+      pos: Float32Array.from(body.geometry.attributes.position.array),
+      col: Float32Array.from(body.geometry.attributes.color.array),
+    };
+  }
+  const P = body.geometry.attributes.position,
+    C = body.geometry.attributes.color,
+    { pos, col } = obj.userData.base,
+    c = new T.Color();
+  const [front, rear, left, right] = dents;
+  const sat = (x) => Math.max(0, Math.min(1, x));
+  for (let i = 0; i < P.count; i++) {
+    let x = pos[i * 3],
+      y = pos[i * 3 + 1],
+      z = pos[i * 3 + 2];
+    // Ruido fijo por posición: arrugas irregulares, no un hundimiento liso.
+    const n = Math.sin(x * 23.1 + y * 17.3) * Math.cos(z * 19.7 - y * 11.2),
+      n2 = Math.sin(x * 7.3 - z * 5.1 + y * 9.7);
+    const tf = sat((-z - 1.15) / 1.05) ** 1.4 * front,
+      tr = sat((z - 1.35) / 0.85) ** 1.4 * rear,
+      tl = sat((-x - 0.62) / 0.38) * left * (0.55 + 0.45 * Math.sin(z * 2.3 + 1)),
+      tg = sat((x - 0.62) / 0.38) * right * (0.55 + 0.45 * Math.sin(z * 2.1 - 0.7));
+    // Frente y cola se acortan; la chapa se pliega en acordeón y el capó se levanta en pico.
+    const fold = Math.sin(z * 14 + x * 3) * 0.5 + 0.5;
+    z += 0.72 * tf - 0.6 * tr;
+    y += (n * 0.08 + n2 * 0.04) * (tf + tr) + 0.16 * tf * fold * sat((y - 0.85) / 0.5) - 0.06 * tr * sat((y - 0.9) / 0.5);
+    // Costados: cuenco hundido con arrugas.
+    x += 0.34 * tl - 0.34 * tg;
+    y += n * 0.05 * (tl + tg);
+    x *= 1 - 0.08 * (tf + tr);
+    P.setXYZ(i, x, y, z);
+    // Raspones: chapa clara donde se pelo la pintura y pliegues oscuros.
+    const wear = Math.min(1, tf + tr + tl + tg);
+    c.setRGB(col[i * 3], col[i * 3 + 1], col[i * 3 + 2]);
+    if (n2 > 0.35) c.lerp(bare, 0.7 * wear);
+    else if (n < -0.3) c.lerp(scratch, 0.8 * wear);
+    else c.lerp(scratch, 0.3 * wear);
+    C.setXYZ(i, c.r, c.g, c.b);
+  }
+  P.needsUpdate = C.needsUpdate = true;
+  body.geometry.computeVertexNormals();
 }

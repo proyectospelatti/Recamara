@@ -640,3 +640,34 @@ test('Blindado: sale de la base, gira en el lugar, la torreta sigue la mira y el
   // El conductor no recibe balas dentro
   assert.equal(a.p.hp, 100);
 });
+
+test('Choques: el 4×4 pierde vida según la velocidad y se abolla en la zona del golpe', () => {
+  const [m, a] = setup();
+  advance(m, 2);
+  const jeep = m.vehicles.find((v) => v.kind === 0 && v.team === a.p.team);
+  setAt(a.p, jeep.x, jeep.z + 2.8);
+  controls(m, a, { use: true });
+  m.tick();
+  assert.equal(a.p.vehicle, jeep.id);
+  // Se lanza a toda velocidad contra una pared cercana al camino.
+  const wall = solids.find((b) => b.h > 1.5 && Math.min(b.w, b.d) > 0.5 && Math.abs(b.x) < 150 && Math.abs(b.z) < 100);
+  const z = wall.z + wall.d / 2 + 30;
+  Object.assign(jeep, { x: wall.x, z, y: height(wall.x, z), yaw: 0, speed: 24 });
+  let hit = false;
+  for (let i = 0; i < 120 && !hit; i++) {
+    controls(m, a, { f: 1 });
+    m.tick();
+    hit = jeep.dents[0] > 0;
+  }
+  assert.ok(hit, 'chocó de frente');
+  assert.ok(jeep.hp < 450, 'perdió vida: ' + jeep.hp);
+  assert.equal(jeep.dents[1], 0, 'la cola sigue sana');
+  // Un roce lento no daña.
+  const hp = jeep.hp;
+  Object.assign(jeep, { speed: 3 });
+  for (let i = 0; i < 20; i++) {
+    controls(m, a, { f: 0.2 });
+    m.tick();
+  }
+  assert.equal(jeep.hp, hp, 'un toque lento no quita vida');
+});

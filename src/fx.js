@@ -657,8 +657,30 @@ export function makeFx(scene) {
     pending.push({ at: len / CANNON_SPEED, p: b, dir, hit: { kind: 'shell', n: UP } });
   }
 
+  // Motor dañado: humo que sube (más negro cuanto peor) y llamas al final.
+  function damaged(p, k) {
+    dust.add({ pos: p.clone().add(V(rnd(-0.2, 0.2), 0, rnd(-0.2, 0.2))), vel: V(rnd(-0.3, 0.3), rnd(1.4, 2.4), rnd(-0.3, 0.3)), life: rnd(1.8, 3), size: [0.3, rnd(1.4, 2.4)], color: k > 0.6 ? 0x2a2622 : 0x6a655c, alpha: 0.25 + 0.3 * k, frame: SMOKE, drag: 0.8, spin: rnd(-0.6, 0.6), fadeIn: 0.15 });
+    if (k > 0.75)
+      glow.add({ pos: p.clone().add(V(rnd(-0.25, 0.25), rnd(0, 0.2), rnd(-0.25, 0.25))), vel: V(0, rnd(1, 2), 0), life: rnd(0.25, 0.45), size: [0.35, 0.7], color: random() < 0.5 ? 0xff8a2a : 0xffb347, alpha: 0.85, frame: SMOKE, curve: 1.2, spin: rnd(-2, 2) });
+  }
+  // Choque: chispas de chapa, vidrio y tierra.
+  function crash(p, power) {
+    const k = Math.min(1, power);
+    for (let i = 0; i < many(6 + 10 * k); i++)
+      glow.add({ pos: p, vel: V(rnd(-1, 1), rnd(0.2, 1), rnd(-1, 1)).normalize().multiplyScalar(rnd(3, 9)), life: rnd(0.2, 0.5), size: [0.02, 0.012], stretch: 0.25, color: 0xffd090, frame: STREAK, grav: 9.8, bounce: 0.3, cool: 1 });
+    for (let i = 0; i < many(4 + 8 * k); i++)
+      glow.add({ pos: p, vel: V(rnd(-1, 1), rnd(0.3, 1.2), rnd(-1, 1)).normalize().multiplyScalar(rnd(2, 6)), life: rnd(0.6, 1.2), size: [0.03, 0.02], color: 0xcfe4ea, alpha: 0.8, frame: GLOW, grav: 9.8, bounce: 0.2 });
+    dust.add({ pos: p, vel: V(0, 0.6, 0), life: 1.4, size: [0.5, 2 + 1.5 * k], color: 0x9c8664, alpha: 0.5, frame: SMOKE, drag: 2 });
+  }
+
   let shotCount = 0;
   return {
+    damaged(p, k) {
+      damaged(V(p.x, p.y, p.z), k);
+    },
+    crash(p, power) {
+      crash(V(p.x, p.y, p.z), power);
+    },
     cannon(m, cam) {
       cannon(m, cam.position);
     },

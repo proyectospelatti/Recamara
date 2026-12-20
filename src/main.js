@@ -5,7 +5,7 @@ import { height, bases, vehicles as garages, roadDistance } from './map.js';
 import { stepVehicle, stepPlayer, eyeHeight, DT, WEAPONS, aimTurret, CANNON } from './shared.js';
 import { V, shadow } from './parts.js';
 import { rifle, firstPerson } from './rifle.js';
-import { jeep, drivingHands, hideHands, updateJeep } from './jeep.js';
+import { jeep, drivingHands, hideHands, updateJeep, deformJeep } from './jeep.js';
 import { armor, updateArmor, fireArmor } from './armor.js';
 import { $, ctl, touch, bind, controlPacket, rest, lock } from './controls.js';
 import { hud, events, wipe, note, dist } from './hud.js';
@@ -91,7 +91,8 @@ const grenadeModel = (() => {
   return g;
 })();
 const grenadeMeshes = new Map();
-const crashSpeed = [];
+const crashSpeed = [],
+  smokeAt = [];
 // Superficie bajo los pies: sobre una estructura es piso duro; si no, camino o pasto.
 const surfaceAt = (x, y, z) => (y > height(x, z) + 0.2 ? 'hard' : roadDistance(x, z) < 3.2 ? 'gravel' : 'grass');
 const drawGun = firstPerson(),
@@ -552,7 +553,20 @@ function animatePlayers(t, dt) {
       d.hp = s.hp;
     }
     if (s.kind === 1) updateArmor(vehicles[s.id], d, dt);
-    else updateJeep(vehicles[s.id], d, dt, d.steer || 0);
+    else {
+      updateJeep(vehicles[s.id], d, dt, d.steer || 0);
+      if (s.dents) deformJeep(vehicles[s.id], s.hp > 0 ? s.dents : [0, 0, 0, 0]);
+    }
+    // Motor dañado: humo y, al final, fuego.
+    const life = s.hp / (s.kind === 1 ? 1800 : 450);
+    if (s.hp > 0 && life < 0.4) {
+      smokeAt[s.id] = (smokeAt[s.id] || 0) - dt;
+      if (smokeAt[s.id] <= 0) {
+        smokeAt[s.id] = 0.09 + 0.12 * life;
+        const bay = s.kind === 1 ? 2.2 : -1.6;
+        fx.damaged({ x: d.x - sin(d.yaw) * bay, y: d.y + (s.kind === 1 ? 1.7 : 1.3), z: d.z - cos(d.yaw) * bay }, 1 - life / 0.4);
+      }
+    }
   }
   for (let p of state.players) {
     const o = others.get(p.id);
@@ -793,7 +807,14 @@ function match(t, dt) {
     // Choque: la velocidad cae de golpe.
     const prev = crashSpeed[s.id] ?? d.speed;
     if (Math.abs(prev) > 4 && Math.abs(d.speed) < Math.abs(prev) - 3.5 && s.hp > 0)
-      audio.crash({ x: d.x, y: d.y + 0.8, z: d.z }, (Math.abs(prev) - Math.abs(d.speed)) / 12, s.kind === 1);
+    {
+      const power = (Math.abs(prev) - Math.abs(d.speed)) / 12,
+        ahead = (prev > 0 ? 1 : -1) * (s.kind === 1 ? 3.4 : 2.3);
+      const at = { x: d.x - sin(d.yaw) * ahead, y: d.y + 0.7, z: d.z - cos(d.yaw) * ahead };
+      audio.crash(at, power, s.kind === 1);
+      fx.crash(at, power);
+      if (car?.id === s.id) shake = max(shake, 0.6 + power);
+    }
     crashSpeed[s.id] = d.speed;
   }
   audio.heart(me.hp);
