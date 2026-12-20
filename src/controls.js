@@ -1,19 +1,24 @@
 import { settings } from './settings.js';
 export const $ = (id) => document.getElementById(id),
   touch = matchMedia('(pointer:coarse)').matches;
-export const ctl = { yaw: 0, pitch: 0, ads: false, fire: false, crouch: false, look: 0 };
+export const ctl = { yaw: 0, pitch: 0, ads: false, fire: false, crouch: false, look: 0, lift: 0 };
 let keys = {},
   stick = null,
   drag = new Map(),
   joy = [0, 0],
   tap = {},
-  right = false;
+  right = false,
+  // Correr con el joystick: se activa al borde y se suelta un poco antes, para que no titile
+  // cuando el dedo queda justo en el límite.
+  dash = false;
 const allow = () => !$('game').hidden && $('dialog').hidden && $('mapPanel').hidden && $('settings').hidden;
 function look(dx, dy) {
   let sensitivity = (touch ? 3.35 / innerWidth : 0.00235) * settings.sens * (ctl.ads ? settings.adsSens : 1);
   ctl.yaw -= dx * sensitivity;
   ctl.look -= dx * sensitivity;
-  ctl.pitch = Math.max(-1.38, Math.min(1.38, ctl.pitch - dy * sensitivity * (settings.invert ? -1 : 1)));
+  const pitch = Math.max(-1.38, Math.min(1.38, ctl.pitch - dy * sensitivity * (settings.invert ? -1 : 1)));
+  ctl.lift += pitch - ctl.pitch;
+  ctl.pitch = pitch;
 }
 function action(k) {
   if (k === 'ads' || k === 'crouch') {
@@ -22,13 +27,14 @@ function action(k) {
   } else tap[k] = true;
 }
 export function rest() {
-  ctl.look = 0;
+  ctl.look = ctl.lift = 0;
   ctl.fire = ctl.ads = ctl.crouch = right = false;
   keys = {};
   tap = {};
   drag.clear();
   stick = null;
   joy = [0, 0];
+  dash = false;
   $('joystick').firstElementChild.style.transform = '';
   for (let k of ['shoot', 'ads', 'crouch']) $(k).classList.remove('active');
 }
@@ -42,7 +48,7 @@ export function controlPacket(seq) {
     weapon: 0,
     f: Math.max(-1, Math.min(1, joy[1] + +!!keys.KeyW - +!!keys.KeyS)),
     s: Math.max(-1, Math.min(1, joy[0] + +!!keys.KeyD - +!!keys.KeyA)),
-    sprint: !!(keys.ShiftLeft || keys.ShiftRight || joy[1] > 0.94),
+    sprint: !!(keys.ShiftLeft || keys.ShiftRight || (dash = joy[1] > (dash ? 0.82 : 0.94))),
     ads: ctl.ads,
     crouch: ctl.crouch,
     fire: ctl.fire,

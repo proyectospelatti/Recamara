@@ -104,6 +104,7 @@ export function rifle(detail = false) {
     root.add(lens);
     let dot = new T.Mesh(new T.CircleGeometry(0.00115, 12), new T.MeshBasicMaterial({ color: 0xff3820 }));
     dot.position.set(0, 0.194, 0.031);
+    dot.name = 'dot';
     root.add(dot);
   }
   root.add(end(true));
@@ -263,6 +264,9 @@ export function firstPerson() {
   sky.position.set(2, 1, -1);
   scene.add(sky);
   let mag = gun.getObjectByName('mag'),
+    dot = gun.getObjectByName('dot'),
+    dotHome = dot.position.clone(),
+    dotAim = new T.Vector3(),
     flash = gun.getObjectByName('flash'),
     star = flash.getObjectByName('star'),
     side = flash.getObjectByName('side'),
@@ -270,7 +274,23 @@ export function firstPerson() {
     last = 0,
     kick = 0,
     clock = -1,
-    runBlend = 0;
+    // Mezclas con resorte críticamente amortiguado: arrancan y frenan suave, sin el tirón del
+    // primer cuadro que tiene una mezcla exponencial simple.
+    runBlend = 0,
+    runVel = 0,
+    moveBlend = 0,
+    moveVel = 0,
+    // Peso al apuntar: el arma acompaña la mirada con retraso y se acomoda al frenar.
+    lagY = 0,
+    lagYV = 0,
+    lagP = 0,
+    lagPV = 0,
+    adsLag = 0,
+    adsVel = 0,
+    // Fase del balanceo al caminar. Se acumula para que cambiar de ritmo (trotar ↔ correr)
+    // no haga saltar el arma: multiplicar el tiempo total por una frecuencia que cambia
+    // la hacía sacudirse varias veces en el medio segundo de la transición.
+    stride = 0;
   // Retroceso con resorte amortiguado: empuje atrás, cabeceo arriba y un desvío lateral al azar.
   const recoil = { z: 0, vz: 0, p: 0, vp: 0, y: 0, vy: 0 };
   const spring = (k, d, dt) => {
@@ -282,7 +302,14 @@ export function firstPerson() {
   // Luz del fogonazo sobre las manos y el arma. Siempre existe para no recompilar materiales.
   const blaze = new T.PointLight(0xffb060, 0, 1.6, 2);
   scene.add(blaze);
-  const draw = function (renderer, aspect, t, ads, run, moving, fire, reload, dy, toss = 0) {
+  const ease = (x, v, target, w, dt) => {
+    // Un paso de resorte críticamente amortiguado (w = rapidez). Devuelve [posición, velocidad].
+    const e = Math.exp(-w * dt),
+      d = x - target,
+      j = (v + w * d) * dt;
+    return [target + (d + j) * e, (v - w * j) * e];
+  };
+  const draw = function (renderer, aspect, t, ads, run, moving, fire, reload, dy, toss = 0, lift = 0) {
     if (fire > last + 0.3) {
       // Disparo nuevo: forma distinta cada vez y un pequeño golpe lateral.
       star.rotation.z = Math.random() * Math.PI * 2;
@@ -301,12 +328,36 @@ export function firstPerson() {
     const dt = clock < 0 ? 0.016 : Math.min(0.05, Math.max(0.001, t - clock));
     clock = t;
     for (let i = 0; i < 2; i++) spring(260, 22, dt / 2);
-    runBlend += (run - runBlend) * (1 - Math.exp(-dt * 9));
-    run = runBlend;
+    [runBlend, runVel] = ease(runBlend, runVel, run, 13, dt);
+    run = Math.min(1, Math.max(0, runBlend));
+    [moveBlend, moveVel] = ease(moveBlend, moveVel, moving, 12, dt);
+    moving = Math.min(1, Math.max(0, moveBlend));
+    // Inercia del arma: girar la empuja en contra y un resorte apenas sub-amortiguado la trae de
+    // vuelta, así al frenar se pasa un poquito y se asienta. En reposo vuelve exacto al centro.
+    const heft = 0.6 + 0.4 * ads;
+    lagYV -= Math.max(-0.08, Math.min(0.08, dy)) * 70 * heft;
+    lagPV -= Math.max(-0.08, Math.min(0.08, lift)) * 70 * heft;
+    for (let i = 0; i < 2; i++) {
+      lagYV += (-110 * lagY - 15 * lagYV) * (dt / 2);
+      lagY += lagYV * (dt / 2);
+      lagPV += (-110 * lagP - 15 * lagPV) * (dt / 2);
+      lagP += lagPV * (dt / 2);
+      // Al subir el arma a la cara llega un instante tarde y se acomoda.
+      adsVel += (-150 * (adsLag - ads) - 17 * adsVel) * (dt / 2);
+      adsLag += adsVel * (dt / 2);
+    }
+    lagY = Math.max(-0.06, Math.min(0.06, lagY));
+    lagP = Math.max(-0.05, Math.min(0.05, lagP));
+    const settle = adsLag - ads,
+      // Respiración: un ocho lento y chico. Solo desplaza el arma, sin girarla, así la mira
+      // sigue apuntando al mismo lugar aunque se mueva un poco en pantalla.
+      bx = Math.sin(t * 1.15) * ads,
+      by = Math.sin(t * 2.3 + 0.8) * ads;
+    stride = (stride + dt * (10 + 4.5 * run)) % (Math.PI * 2);
     const s = 1 - ads,
       r = Math.sin(Math.PI * reload),
-      w = Math.sin(t * (10 + 4.5 * run)) * moving,
-      hop = Math.abs(Math.cos(t * (10 + 4.5 * run))) * moving * run;
+      w = Math.sin(stride) * moving,
+      hop = Math.abs(Math.cos(stride)) * moving * run;
     sway = T.MathUtils.lerp(sway, T.MathUtils.clamp(dy, -0.07, 0.07), 0.25);
     cam.aspect = aspect;
     cam.updateProjectionMatrix();
@@ -323,12 +374,20 @@ export function firstPerson() {
         0.018 * moving * s * (1 - run),
       -0.419 + 0.099 * ads + 0.032 * fire - 0.03 * r + recoil.z * (0.6 + 0.4 * s) + 0.03 * run,
     );
+    // Peso al apuntar: respiración, un paso que se siente al caminar apuntando y el acomodo.
+    rig.position.x += 0.0016 * bx + 0.0014 * w * ads;
+    rig.position.y += 0.0022 * by + 0.0026 * Math.abs(w) * ads * moving - 0.02 * settle;
+    // Desde la cadera el cañón apunta a la mira del centro: su eje cruza el centro de la
+    // pantalla a unos 25 m. Antes estaba girado 9° a la izquierda y apenas hacia abajo.
     rig.rotation.set(
-      -0.015 * s + 0.055 * fire + 0.23 * r - 0.42 * run * s + 0.008 * w * s + recoil.p * (0.35 + 0.65 * s),
-      0.164 * s + sway * s + 0.5 * run * s - 0.2 * r + recoil.y * 0.4,
+      0.008 * s + 0.055 * fire + 0.23 * r - 0.42 * run * s + 0.008 * w * s + recoil.p * (0.35 + 0.65 * s),
+      0.01 * s + sway * s + 0.5 * run * s - 0.2 * r + recoil.y * 0.4,
       -0.033 * s - 0.68 * r + 0.42 * run * s + 0.05 * run * w * s,
       'YXZ',
     );
+    rig.rotation.x += lagP - 0.05 * settle;
+    rig.rotation.y += lagY;
+    rig.rotation.z += 0.004 * bx - lagY * 0.35;
     let a = Math.sin(Math.PI * Math.min(1, reload * 1.7)),
       grab = Math.min(1, reload * 9, (1 - reload) * 4);
     mag.position.set(0, 0.026 - a * 0.255, -0.1 + 0.04 * a);
@@ -342,6 +401,16 @@ export function firstPerson() {
       rig.position.x += 0.06 * dip;
       rig.rotation.x -= 0.5 * dip;
       rig.rotation.z -= 0.45 * dip;
+    }
+    // El punto rojo, como en una mira réflex de verdad, se queda sobre el blanco aunque el arma
+    // se balancee: marca siempre adonde van las balas (el centro de la pantalla).
+    dot.position.copy(dotHome);
+    if (ads > 0.01) {
+      rig.updateMatrixWorld();
+      dot.getWorldPosition(dotAim);
+      dotAim.set(0, 0, dotAim.z);
+      gun.worldToLocal(dotAim);
+      dot.position.lerp(dotAim, Math.min(1, ads * ads));
     }
     flash.visible = fire > 0.62;
     star.material.opacity = Math.min(1, (fire - 0.62) * 4);
