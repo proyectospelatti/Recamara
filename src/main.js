@@ -726,6 +726,8 @@ function animatePlayers(t, dt) {
     }
     // Al agacharse, ropa y equipo que se acomodan.
     if (p.crouch && o.wasCrouch === false && !v && p.hp > 0 && near < 25) audio.crouch({ x: ip.x, y: ip.y + 0.6, z: ip.z });
+    // Y al pararse después de estar agachado.
+    if (!p.crouch && o.wasCrouch === true && !v && p.hp > 0 && near < 25) audio.stand({ x: ip.x, y: ip.y + 1, z: ip.z });
     o.wasCrouch = !!p.crouch;
     // Equipo que golpetea al trotar (1) o al correr (2).
     const free = p.moving && p.ground && !v && p.hp > 0 && near < 40;
@@ -1012,6 +1014,7 @@ function match(t, dt) {
   }
   audio.gear('me', null, run ? 2 : moving && !me.crouch && !me.ads ? 1 : 0);
   if (me.crouch && !crouchWas && !car && me.hp > 0) audio.crouch();
+  if (!me.crouch && crouchWas && !car && me.hp > 0) audio.stand();
   // Gatillo sin balas (y sin recarga en curso): un clic por cada vez que se aprieta.
   if (ctl.fire && !triggerWas && shoot && !me.ammo && !(me.reload > 0) && !me.throwing) audio.empty();
   triggerWas = ctl.fire;

@@ -42,6 +42,7 @@ import granada from './sonidos/granada.mp3';
 import seguro from './sonidos/seguro-granada.mp3';
 import seguro2 from './sonidos/seguro-granada-2.mp3';
 import vozCargado from './sonidos/voz-cargado.mp3';
+import pararse from './sonidos/pararse.mp3';
 import equipoTrotar from './sonidos/equipo-trotar.mp3';
 import equipoCorrer from './sonidos/equipo-correr.mp3';
 const SPEED_OF_SOUND = 343;
@@ -76,6 +77,7 @@ let a = null,
   tankReload = null,
   aimSound = null,
   crouchSound = null,
+  standSound = null,
   drySound = null,
   shellSound = null,
   grenadeSound = null,
@@ -345,7 +347,7 @@ function loadSamples() {
       p?.catch?.(() => {});
     } catch {}
   });
-  [metal1, metal2, metal3, metal4, fusil, tanque, recarga, apuntar, agacharse, sinBalas, proyectil, granada, seguro, seguro2, vozCargado].forEach((bytes, i) => {
+  [metal1, metal2, metal3, metal4, fusil, tanque, recarga, apuntar, agacharse, sinBalas, proyectil, granada, seguro, seguro2, vozCargado, pararse].forEach((bytes, i) => {
     try {
       const done = (buf) => {
         // El de apuntar empieza suave (la tela y el arma que suben): se conserva el comienzo.
@@ -362,6 +364,7 @@ function loadSamples() {
         else if (i === 12) pinSound = s;
         else if (i === 13) pinSound2 = s;
         else if (i === 14) loadedVoice = s;
+        else if (i === 15) standSound = s;
         else {
           // El proyectil se acerca, pasa y se aleja: se guarda cuándo pasa (el pico).
           const d = buf.getChannelData(0),
@@ -527,6 +530,12 @@ export function shellby(pos, at, closeness) {
 export function crouch(pos = null) {
   if (pos && far(pos) > 25) return;
   sample(crouchSound, pos, pos ? rnd(0.55, 0.65) : rnd(0.42, 0.5), rnd(0.95, 1.05), 2, { wet: 0.03 });
+}
+// Pararse después de estar agachado: la parte más suave de la misma grabación, el equipo
+// que se acomoda al subir. Se oye igual que agacharse: el propio y los demás de cerca.
+export function stand(pos = null) {
+  if (pos && far(pos) > 25) return;
+  sample(standSound, pos, pos ? rnd(0.5, 0.6) : rnd(0.38, 0.46), rnd(1.02, 1.1), 2, { wet: 0.03 });
 }
 // Bala que pasa cerca: chasquido supersónico y silbido. pos = punto más cercano, at = cuándo pasa.
 export function flyby(pos, at, closeness) {
