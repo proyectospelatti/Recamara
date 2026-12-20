@@ -287,6 +287,7 @@ class Shells {
     this.mesh.count = 0;
     this.size = size;
     this.list = [];
+    this.vehicles = [];
     this.m = new T.Matrix4();
     this.q = new T.Quaternion();
     this.e = new T.Euler();
@@ -303,8 +304,28 @@ class Shells {
       if (c.age > 7) continue;
       this.list[n++] = c;
       if (!c.rest) {
+        const before = c.p.y;
         c.v.y -= 9.8 * dt;
         c.p.addScaledVector(c.v, dt);
+        // ¿Cae sobre un vehículo? Pica en la chapa (piso del 4×4 o techo del blindado) y
+        // después sigue hasta el suelo.
+        if (!c.metal)
+          for (const v of this.vehicles) {
+            const k = kindOf(v),
+              top = v.y + (v.kind === 1 ? k.h : 0.8);
+            if (before < top || c.p.y >= top) continue;
+            const co = cos(v.yaw),
+              si = sin(v.yaw),
+              x = (c.p.x - v.x) * co - (c.p.z - v.z) * si,
+              z = (c.p.x - v.x) * si + (c.p.z - v.z) * co;
+            if (abs(x) > k.w || abs(z) > k.d) continue;
+            c.metal = true;
+            c.hits++;
+            c.p.y = top;
+            c.v.set(c.v.x * 0.5, abs(c.v.y) * 0.4, c.v.z * 0.5);
+            audio.casingMetal(c.loud ? null : c.p);
+            break;
+          }
         c.r.addScaledVector(c.s, dt);
         const h = height(c.p.x, c.p.z) + 0.005;
         if (c.p.y < h) {
@@ -688,6 +709,7 @@ export function makeFx(scene) {
     },
     // m: evento 'shot'. own: es mi disparo. muzzlePos: dónde dibujar la boca del cañón.
     shot(m, own, muzzlePos, cam, players, vehicles, eject, quiet = false) {
+      shells.vehicles = vehicles || [];
       const a = own ? muzzlePos : V(m.x, m.y, m.z),
         b = V(m.tx, m.ty, m.tz),
         dir = b.clone().sub(V(m.x, m.y, m.z)).normalize(),
