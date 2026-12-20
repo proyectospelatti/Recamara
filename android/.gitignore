@@ -4,3 +4,6 @@
 *.jks
 *.keystore
 *.idsig
+
+# Excepción: clave de prueba estable para el APK automático (no usar para publicar en tiendas)
+!ci-test.p12

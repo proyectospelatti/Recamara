@@ -1,0 +1,50 @@
+name: APK de Android
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: apk
+  cancel-in-progress: true
+jobs:
+  compilar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Dependencias
+        run: npm ci
+      - name: Pruebas del servidor
+        run: npm test
+      - name: Compilar el juego
+        run: npm run build
+      - name: Compilar y firmar el APK
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: bash android/build.sh public/index.html salida/Cota17.apk
+      - name: Guardar el APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Cota17-apk
+          path: salida/Cota17.apk
+      - name: Publicar en "Última versión"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete ultima --yes --cleanup-tag || true
+          gh release create ultima salida/Cota17.apk \
+            --title "Cota 17 · última versión (0.1.${{ github.run_number }})" \
+            --notes "APK compilado automáticamente desde el commit ${GITHUB_SHA::7}. Instalalo encima del anterior: se actualiza sin perder nada." \
+            --prerelease --target "$GITHUB_SHA"
