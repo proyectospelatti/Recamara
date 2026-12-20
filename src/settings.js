@@ -1,0 +1,137 @@
+// Ajustes del jugador: se guardan en el dispositivo y se aplican al instante.
+const KEY = 'c17.settings';
+export const defaults = {
+  sens: 1,
+  adsSens: 0.45,
+  invert: false,
+  fov: 68,
+  scale: 1,
+  shadows: true,
+  master: 0.85,
+  combat: 1,
+  ambient: 0.8,
+  ui: 0.9,
+  joy: 1,
+  buttons: 0.85,
+  showNet: true,
+};
+function load() {
+  try {
+    return JSON.parse(localStorage.getItem(KEY) || '{}');
+  } catch {
+    return {};
+  }
+}
+export const settings = { ...defaults, ...load() };
+const subs = [];
+export function onChange(f) {
+  subs.push(f);
+  f(settings, null);
+}
+function save() {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(settings));
+  } catch {}
+}
+export function set(key, value) {
+  settings[key] = value;
+  save();
+  for (const f of subs) f(settings, key);
+}
+
+// Esquema del panel. touch: solo en pantallas táctiles; desk: solo con mouse.
+const groups = [
+  {
+    title: 'CONTROL',
+    items: [
+      { key: 'sens', label: 'Sensibilidad', min: 0.3, max: 3, step: 0.05, fmt: (v) => v.toFixed(2) + '×' },
+      { key: 'adsSens', label: 'Sensibilidad al apuntar', min: 0.2, max: 1, step: 0.05, fmt: (v) => Math.round(v * 100) + '%' },
+      { key: 'invert', label: 'Invertir eje vertical', type: 'toggle' },
+      { key: 'joy', label: 'Tamaño del joystick', min: 0.75, max: 1.4, step: 0.05, fmt: (v) => Math.round(v * 100) + '%', touch: true },
+      { key: 'buttons', label: 'Opacidad de botones', min: 0.3, max: 1, step: 0.05, fmt: (v) => Math.round(v * 100) + '%', touch: true },
+    ],
+  },
+  {
+    title: 'IMAGEN',
+    items: [
+      { key: 'fov', label: 'Campo de visión', min: 60, max: 95, step: 1, fmt: (v) => v + '°' },
+      { key: 'scale', label: 'Resolución', min: 0.5, max: 1, step: 0.05, fmt: (v) => Math.round(v * 100) + '%' },
+      { key: 'shadows', label: 'Sombras', type: 'toggle' },
+      { key: 'showNet', label: 'Mostrar jugadores y ping', type: 'toggle' },
+    ],
+  },
+  {
+    title: 'SONIDO',
+    items: [
+      { key: 'master', label: 'Volumen general', min: 0, max: 1, step: 0.05, fmt: (v) => Math.round(v * 100) + '%' },
+      { key: 'combat', label: 'Combate y vehículos', min: 0, max: 1, step: 0.05, fmt: (v) => Math.round(v * 100) + '%' },
+      { key: 'ambient', label: 'Ambiente', min: 0, max: 1, step: 0.05, fmt: (v) => Math.round(v * 100) + '%' },
+      { key: 'ui', label: 'Avisos', min: 0, max: 1, step: 0.05, fmt: (v) => Math.round(v * 100) + '%' },
+    ],
+  },
+];
+
+export function buildPanel(panel, touch, onClose) {
+  const body = panel.querySelector('.settingsBody');
+  const refresh = [];
+  let delay = 0;
+  for (const g of groups) {
+    const box = document.createElement('div');
+    box.className = 'group';
+    box.innerHTML = '<h3>' + g.title + '</h3>';
+    for (const it of g.items) {
+      if ((it.touch && !touch) || (it.desk && touch)) continue;
+      const row = document.createElement('label');
+      row.className = 'setting';
+      row.style.setProperty('--d', (delay += 0.025) + 's');
+      const name = document.createElement('span');
+      name.textContent = it.label;
+      row.append(name);
+      if (it.type === 'toggle') {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'toggle';
+        b.innerHTML = '<i></i>';
+        b.onclick = (e) => {
+          e.preventDefault();
+          set(it.key, !settings[it.key]);
+        };
+        row.append(b);
+        refresh.push(() => {
+          b.classList.toggle('on', !!settings[it.key]);
+          b.setAttribute('aria-pressed', settings[it.key] ? 'true' : 'false');
+        });
+      } else {
+        const input = document.createElement('input');
+        Object.assign(input, { type: 'range', min: it.min, max: it.max, step: it.step });
+        const out = document.createElement('output');
+        input.oninput = () => {
+          set(it.key, Number(input.value));
+          out.classList.remove('pop');
+          void out.offsetWidth;
+          out.classList.add('pop');
+        };
+        row.append(input, out);
+        refresh.push(() => {
+          input.value = settings[it.key];
+          out.textContent = it.fmt(settings[it.key]);
+          input.style.setProperty('--fill', ((settings[it.key] - it.min) / (it.max - it.min)) * 100 + '%');
+        });
+      }
+      box.append(row);
+    }
+    body.append(box);
+  }
+  onChange(() => refresh.forEach((f) => f()));
+  panel.querySelector('#settingsReset').onclick = () => {
+    for (const k of Object.keys(defaults)) settings[k] = defaults[k];
+    set('sens', defaults.sens);
+  };
+  panel.querySelector('#settingsDone').onclick = onClose;
+  document.addEventListener('keydown', (e) => {
+    if (e.code === 'Escape' && !panel.hidden) {
+      e.stopImmediatePropagation();
+      onClose();
+    }
+  }, true);
+}

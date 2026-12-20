@@ -1,3 +1,4 @@
+import { settings } from './settings.js';
 export const $ = (id) => document.getElementById(id),
   touch = matchMedia('(pointer:coarse)').matches;
 export const ctl = { yaw: 0, pitch: 0, ads: false, fire: false, crouch: false, look: 0 };
@@ -7,12 +8,12 @@ let keys = {},
   joy = [0, 0],
   tap = {},
   right = false;
-const allow = () => !$('game').hidden && $('dialog').hidden && $('mapPanel').hidden;
+const allow = () => !$('game').hidden && $('dialog').hidden && $('mapPanel').hidden && $('settings').hidden;
 function look(dx, dy) {
-  let sensitivity = (touch ? 3.35 / innerWidth : 0.00235) * (ctl.ads ? 0.43 : 1);
+  let sensitivity = (touch ? 3.35 / innerWidth : 0.00235) * settings.sens * (ctl.ads ? settings.adsSens : 1);
   ctl.yaw -= dx * sensitivity;
   ctl.look -= dx * sensitivity;
-  ctl.pitch = Math.max(-1.38, Math.min(1.38, ctl.pitch - dy * sensitivity));
+  ctl.pitch = Math.max(-1.38, Math.min(1.38, ctl.pitch - dy * sensitivity * (settings.invert ? -1 : 1)));
 }
 function action(k) {
   if (k === 'ads' || k === 'crouch') {

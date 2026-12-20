@@ -21,6 +21,19 @@ let a = null,
   nextBeat = 0,
   stepTimer = 0;
 export let active = true;
+// Volúmenes por categoría: combate (armas, impactos, motores, pasos), ambiente y avisos.
+const vol = { master: 0.85, combat: 1, ambient: 0.8, ui: 0.9 };
+const bus = {};
+const level = () => (active ? 0.72 * vol.master : 0);
+export function volumes(s) {
+  for (const k of Object.keys(vol)) if (s[k] !== undefined) vol[k] = s[k];
+  if (!a) return;
+  out.gain.setTargetAtTime(level(), a.currentTime, 0.05);
+  for (const k of ['combat', 'ambient', 'ui']) {
+    bus[k].dry.gain.setTargetAtTime(vol[k], a.currentTime, 0.05);
+    bus[k].wet.gain.setTargetAtTime(vol[k], a.currentTime, 0.05);
+  }
+}
 const L = { x: 0, y: 0, z: 0 };
 const engines = new Map();
 
@@ -67,7 +80,7 @@ export function bootSound() {
     limit.attack.value = 0.001;
     limit.release.value = 0.08;
     out = a.createGain();
-    out.gain.value = active ? 0.72 : 0;
+    out.gain.value = level();
     out.connect(comp).connect(limit).connect(a.destination);
     dry = a.createGain();
     dry.connect(out);
@@ -76,6 +89,12 @@ export function bootSound() {
     wet = a.createGain();
     wet.gain.value = 0.55;
     wet.connect(verb).connect(out);
+    for (const k of ['combat', 'ambient', 'ui']) {
+      bus[k] = { dry: a.createGain(), wet: a.createGain() };
+      bus[k].dry.gain.value = bus[k].wet.gain.value = vol[k];
+      bus[k].dry.connect(dry);
+      bus[k].wet.connect(wet);
+    }
     noiseBuf = a.createBuffer(1, a.sampleRate * 2, a.sampleRate);
     const data = noiseBuf.getChannelData(0);
     for (let i = 0; i < data.length; i++) data[i] = random() * 2 - 1;
@@ -88,14 +107,14 @@ export function bootSound() {
     windFilter.Q.value = 0.6;
     wind = a.createGain();
     wind.gain.value = 0.045;
-    src.connect(windFilter).connect(wind).connect(dry);
+    src.connect(windFilter).connect(wind).connect(bus.ambient.dry);
     src.start();
   } catch {}
 }
 export function toggle() {
   active = !active;
   bootSound();
-  if (out) out.gain.setTargetAtTime(active ? 0.72 : 0, a.currentTime, 0.05);
+  if (out) out.gain.setTargetAtTime(level(), a.currentTime, 0.05);
   return active;
 }
 
@@ -183,12 +202,13 @@ function voice(o) {
     p.pan.value = o.pan;
     node = node.connect(p);
   }
-  node.connect(dry);
+  const b = bus[o.bus || 'combat'];
+  node.connect(b.dry);
   const send = (o.wet ?? 0.12) + (o.pos ? 0.45 * sat(d / 280) : 0);
   if (send > 0.01) {
     const s = a.createGain();
     s.gain.value = send;
-    node.connect(s).connect(wet);
+    node.connect(s).connect(b.wet);
   }
   voices++;
   src.onended = () => voices--;
@@ -288,17 +308,17 @@ export function soundStep(t, moving, run, surface = 'grass', crouch = false) {
 
 // ---------- Avisos ----------
 export function hitMarker(head, kill) {
-  voice({ dur: 0.04, freq: 5200, filter: 'highpass', vol: 0.3, wet: 0 });
-  voice({ tone: true, type: 'triangle', dur: 0.06, freq: 1900, to: 1700, vol: 0.12, wet: 0 });
-  if (head) voice({ tone: true, type: 'triangle', at: 0.03, dur: 0.22, freq: 2800, to: 2750, vol: 0.12, wet: 0.05 });
+  voice({ dur: 0.04, freq: 5200, filter: 'highpass', vol: 0.3, wet: 0, bus: 'ui' });
+  voice({ tone: true, type: 'triangle', dur: 0.06, freq: 1900, to: 1700, vol: 0.12, wet: 0, bus: 'ui' });
+  if (head) voice({ tone: true, type: 'triangle', at: 0.03, dur: 0.22, freq: 2800, to: 2750, vol: 0.12, wet: 0.05, bus: 'ui' });
   if (kill) {
-    voice({ tone: true, type: 'triangle', at: 0.08, dur: 0.12, freq: 880, vol: 0.14, wet: 0.05 });
-    voice({ tone: true, type: 'triangle', at: 0.17, dur: 0.18, freq: 1320, vol: 0.12, wet: 0.08 });
+    voice({ tone: true, type: 'triangle', at: 0.08, dur: 0.12, freq: 880, vol: 0.14, wet: 0.05, bus: 'ui' });
+    voice({ tone: true, type: 'triangle', at: 0.17, dur: 0.18, freq: 1320, vol: 0.12, wet: 0.08, bus: 'ui' });
   }
 }
 export function hurt() {
-  voice({ tone: true, dur: 0.16, freq: 120, to: 55, vol: 0.7, wet: 0 });
-  voice({ dur: 0.1, freq: 420, filter: 'lowpass', vol: 0.5, wet: 0 });
+  voice({ tone: true, dur: 0.16, freq: 120, to: 55, vol: 0.7, wet: 0, bus: 'ui' });
+  voice({ dur: 0.1, freq: 420, filter: 'lowpass', vol: 0.5, wet: 0, bus: 'ui' });
 }
 export function heart(hp) {
   if (!a || hp <= 0 || hp >= 35) return;
@@ -306,12 +326,12 @@ export function heart(hp) {
   if (t < nextBeat) return;
   nextBeat = t + 60 / (72 + (35 - hp) * 1.6);
   const v = 0.25 + 0.4 * (1 - hp / 35);
-  voice({ tone: true, dur: 0.1, freq: 58, to: 40, vol: v, wet: 0 });
-  voice({ tone: true, at: 0.17, dur: 0.09, freq: 52, to: 38, vol: v * 0.7, wet: 0 });
+  voice({ tone: true, dur: 0.1, freq: 58, to: 40, vol: v, wet: 0, bus: 'ui' });
+  voice({ tone: true, at: 0.17, dur: 0.09, freq: 52, to: 38, vol: v * 0.7, wet: 0, bus: 'ui' });
 }
 export function beep(up = true) {
-  voice({ tone: true, type: 'triangle', dur: 0.14, freq: up ? 740 : 430, to: up ? 955 : 280, vol: 0.13, wet: 0.08 });
-  if (up) voice({ tone: true, type: 'triangle', at: 0.087, dur: 0.12, freq: 955, to: 1024, vol: 0.085, wet: 0.08 });
+  voice({ tone: true, type: 'triangle', dur: 0.14, freq: up ? 740 : 430, to: up ? 955 : 280, vol: 0.13, wet: 0.08, bus: 'ui' });
+  if (up) voice({ tone: true, type: 'triangle', at: 0.087, dur: 0.12, freq: 955, to: 1024, vol: 0.085, wet: 0.08, bus: 'ui' });
 }
 export function click() {
   reload(null);
@@ -377,10 +397,10 @@ function engineVoice() {
   panner.rolloffFactor = 1;
   body.connect(panner);
   roadGain.connect(panner);
-  panner.connect(dry);
+  panner.connect(bus.combat.dry);
   const send = a.createGain();
   send.gain.value = 0.12;
-  panner.connect(send).connect(wet);
+  panner.connect(send).connect(bus.combat.wet);
   for (const s of [o1, o2, rumble, tires]) s.start();
   return { o1, o2, lp, body, roadGain, panner, last: 0, load: 0 };
 }
@@ -437,7 +457,7 @@ export function update() {
     const base = rnd(2400, 3600),
       notes = 2 + Math.floor(random() * 4);
     for (let i = 0; i < notes; i++)
-      voice({ pos, tone: true, type: 'triangle', at: i * rnd(0.07, 0.12), dur: rnd(0.05, 0.09), freq: base * rnd(0.9, 1.1), to: base * rnd(1.2, 1.5), vol: 0.5, ref: 4, wet: 0.2 });
+      voice({ pos, tone: true, type: 'triangle', at: i * rnd(0.07, 0.12), dur: rnd(0.05, 0.09), freq: base * rnd(0.9, 1.1), to: base * rnd(1.2, 1.5), vol: 0.5, ref: 4, wet: 0.2, bus: 'ambient' });
   }
 }
 

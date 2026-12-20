@@ -10,6 +10,7 @@ import { $, ctl, touch, bind, controlPacket, rest, lock } from './controls.js';
 import { hud, events, wipe, note, dist } from './hud.js';
 import * as audio from './sound.js';
 import { makeFx } from './fx.js';
+import { settings, onChange, buildPanel } from './settings.js';
 const { max, min, abs, cos, sin, PI } = Math,
   mix = T.MathUtils.lerp;
 const lerpAngle = (a, b, f) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * f;
@@ -54,7 +55,8 @@ function resize() {
   cam.updateProjectionMatrix();
   renderer.setPixelRatio(
     Math.min(devicePixelRatio || 1, Math.sqrt((touch ? 1.08e6 : 2.24e6) / (innerWidth * innerHeight))) *
-      detail,
+      detail *
+      settings.scale,
   );
   renderer.setSize(innerWidth, innerHeight, false);
 }
@@ -178,6 +180,29 @@ $('back').onclick = () => {
   $('dialog').hidden = true;
   if (state) lock();
 };
+// Ajustes: se abren desde el menú y desde la pausa, y se aplican al instante.
+function openSettings() {
+  rest();
+  document.exitPointerLock?.();
+  $('settings').hidden = false;
+}
+buildPanel($('settings'), touch, () => {
+  $('settings').hidden = true;
+});
+$('gear').onclick = $('openSettings').onclick = openSettings;
+onChange((s, key) => {
+  if (!key || key === 'scale') resize();
+  if (!key || key === 'shadows') {
+    if (renderer.shadowMap.enabled !== s.shadows) {
+      renderer.shadowMap.enabled = s.shadows;
+      scene.traverse((o) => o.material && ([].concat(o.material).forEach((m) => (m.needsUpdate = true))));
+    }
+  }
+  document.documentElement.style.setProperty('--joy', s.joy);
+  document.documentElement.style.setProperty('--btn', s.buttons);
+  $('net').style.visibility = s.showNet ? '' : 'hidden';
+  audio.volumes(s);
+});
 $('sound').onclick = () => {
   $('sound').classList.toggle('mute', !audio.toggle());
   audio.beep();
@@ -534,7 +559,7 @@ function match(t, dt) {
     (car ? vehicles[car.id].rotation.z : walk * 0.105) + fall * 1.12,
     'YXZ',
   );
-  cam.fov = mix(68 + (run ? 3 : 0), 33, zoom);
+  cam.fov = mix(settings.fov + (run ? 3 : 0), settings.fov * 0.49, zoom);
   cam.updateProjectionMatrix();
   world.update(
     t,

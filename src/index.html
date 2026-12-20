@@ -15,12 +15,13 @@
  <symbol id="mag" viewBox="0 0 24 24"><path d="M5 8a8 8 0 1 1-1 8M5 3v6h6"/></symbol>
  <symbol id="jumpIcon" viewBox="0 0 24 24"><path d="M12 18V4M6 10l6-6 6 6M5 21h14"/></symbol>
  <symbol id="crouchIcon" viewBox="0 0 24 24"><circle cx="14" cy="5" r="2"/><path d="M5 21h8l-4-6 3-6 3 4h5m-11 2h7l2 6"/></symbol>
+ <symbol id="gearIcon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3m0 13v3M2.5 12h3m13 0h3M5.3 5.3l2.1 2.1m9.2 9.2 2.1 2.1M5.3 18.7l2.1-2.1m9.2-9.2 2.1-2.1"/></symbol>
  <symbol id="pin" viewBox="0 0 24 24"><path d="M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16m6-14v16"/></symbol>
 </svg>
 <canvas id="scene"></canvas>
 <section id="menu">
  <div class="shade"></div>
- <div class="tools"><button id="sound" aria-label="Sonido"><svg><use href="#volume"/></svg></button><button id="guide" aria-label="Cómo jugar"><svg><use href="#help"/></svg></button></div>
+ <div class="tools"><button id="sound" aria-label="Sonido"><svg><use href="#volume"/></svg></button><button id="gear" aria-label="Ajustes"><svg><use href="#gearIcon"/></svg></button><button id="guide" aria-label="Cómo jugar"><svg><use href="#help"/></svg></button></div>
  <main>
   <header><svg><use href="#badge"/></svg> VALLE NORTE <i></i> CONQUISTA</header>
   <h1>COTA <strong>17</strong></h1>
@@ -67,7 +68,14 @@
   <div id="lobbyInfo"><h3>CONEXIÓN</h3><p>En la PC iniciá el servidor incluido. En el celular, conectado a la misma red, ingresá la dirección que aparece en la consola. Para jugar por Internet, usá la dirección de tu servidor WSS.</p></div>
   <h3>CONTROLES</h3>
   <p id="controls"></p>
-  <div class="row"><button id="back" class="cta">VOLVER</button><button id="disconnect" hidden>SALIR DE LA PARTIDA</button></div>
+  <div class="row"><button id="back" class="cta">VOLVER</button><button id="openSettings">AJUSTES</button><button id="disconnect" hidden>SALIR</button></div>
+ </article>
+</section>
+<section id="settings" hidden>
+ <article class="settingsCard">
+  <header><svg><use href="#gearIcon"/></svg> COTA 17 <i></i> AJUSTES</header>
+  <div class="settingsBody"></div>
+  <div class="row"><button id="settingsDone" class="cta">LISTO</button><button id="settingsReset">RESTABLECER</button></div>
  </article>
 </section>
 <div id="rotate">Girá el teléfono para jugar en horizontal.</div>
