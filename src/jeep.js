@@ -7,46 +7,116 @@ const black = 0x1c201f,
   steel = 0x797d75,
   dark = 0x383930;
 let cache = [],
-  wheelGeo,
-  driverRig;
+  wheelGeo;
+// Manos del conductor (primera persona). Los guantes agarran el aro del volante y los
+// antebrazos y brazos se recalculan cada cuadro, del guante hasta el hombro (que queda detrás
+// de la cámara), así nunca se ve el final de una manga flotando cuando se dobla.
+const FORE = 0.3,
+  UPPER = 0.31,
+  GRIP = 1.0; // giro máximo de las manos; más allá el aro se desliza bajo los guantes
+let driverRig;
+function gloves() {
+  let { rod, e, end } = parts();
+  for (let s of [-1, 1]) {
+    const x = s * 0.143,
+      y = 0.098;
+    // Guantes en el sistema de coordenadas del volante
+    e(0x3e392c, [x, y, 0.032], [0.055, 0.052, 0.036], [0.02, 0, s * 0.58]);
+    e(0x2b2922, [x + s * 0.014, y + 0.006, 0.053], [0.044, 0.034, 0.02], [0, 0.15, s * -0.88]);
+    for (let i = 0; i < 4; i++) {
+      let a = 0.42 + i * 0.137,
+        u = 0.181 * Math.cos(a),
+        v = 0.181 * Math.sin(a);
+      rod(0x484336, [s * u, v, 0.042], [s * u * 1.135, v * 1.135, 0.006], 0.014, 0.013, 9);
+      e(0x343128, [s * u * 1.1, v * 1.1, 0.027], [0.015, 0.014, 0.016]);
+      rod(0x3b362c, [s * u * 1.135, v * 1.135, 0.006], [s * u * 1.04, v * 1.04, -0.033], 0.013, 0.011, 9);
+    }
+    rod(0x494131, [s * 0.132, 0.07, 0.054], [s * 0.087, 0.108, 0.027], 0.02, 0.016);
+    e(0x3d382e, [s * 0.087, 0.108, 0.027], [0.016, 0.017, 0.017]);
+    // Muñeca: tapa el corte entre el guante y el puño de la manga.
+    e(0x33312b, [s * 0.158, 0.078, 0.048], [0.045, 0.045, 0.045]);
+  }
+  return end();
+}
+// Antebrazo a lo largo de +Y: de la muñeca (0) al codo (FORE).
+function forearm() {
+  let { rod, end } = parts();
+  rod(0x33312b, [0, -0.01, 0], [0, 0.1, 0], 0.042, 0.055);
+  rod(0x2c302a, [0, 0.09, 0], [0, 0.135, 0], 0.056, 0.061);
+  for (let j = 0; j < 6; j++)
+    rod(j % 2 ? 0x626248 : 0x434536, [0, 0.13 + 0.02 * j, 0], [0, 0.152 + 0.02 * j, 0], 0.066 + 0.002 * j, 0.064 + 0.002 * j, 11);
+  rod(0x51513e, [0, 0.25, 0], [0, FORE + 0.02, 0], 0.07, 0.078);
+  return end();
+}
+// Brazo a lo largo de +Y: del codo (0) al hombro (UPPER), y sigue hacia el cuerpo.
+function upperArm() {
+  let { rod, e, end } = parts();
+  e(0x51513e, [0, 0, 0], [0.079, 0.079, 0.079]);
+  rod(0x51513e, [0, 0, 0], [0, UPPER, 0], 0.079, 0.088);
+  e(0x4a4a39, [0, UPPER, 0], [0.095, 0.095, 0.095]);
+  rod(0x4a4a39, [0, UPPER, 0], [0, UPPER + 0.25, 0], 0.095, 0.11);
+  return end();
+}
 export function drivingHands(helm) {
   if (!driverRig) {
-    let { rod, e, b, end } = parts();
+    driverRig = group();
+    const grip = gloves();
+    grip.name = 'grip';
+    driverRig.add(grip);
     for (let s of [-1, 1]) {
-      const x = s * 0.143,
-        y = 0.098;
-      // Guantes y mangas en el sistema de coordenadas del volante
-      e(0x3e392c, [x, y, 0.032], [0.055, 0.052, 0.036], [0.02, 0, s * 0.58]);
-      e(0x2b2922, [x + s * 0.014, y + 0.006, 0.053], [0.044, 0.034, 0.02], [0, 0.15, s * -0.88]);
-      for (let i = 0; i < 4; i++) {
-        let a = 0.42 + i * 0.137,
-          u = 0.181 * Math.cos(a),
-          v = 0.181 * Math.sin(a);
-        rod(0x484336, [s * u, v, 0.042], [s * u * 1.135, v * 1.135, 0.006], 0.014, 0.013, 9);
-        e(0x343128, [s * u * 1.1, v * 1.1, 0.027], [0.015, 0.014, 0.016]);
-        rod(0x3b362c, [s * u * 1.135, v * 1.135, 0.006], [s * u * 1.04, v * 1.04, -0.033], 0.013, 0.011, 9);
-      }
-      rod(0x494131, [s * 0.132, 0.07, 0.054], [s * 0.087, 0.108, 0.027], 0.02, 0.016);
-      e(0x3d382e, [s * 0.087, 0.108, 0.027], [0.016, 0.017, 0.017]);
-      rod(0x33312b, [x, y, 0.026], [s * 0.196, 0.031, 0.102], 0.04, 0.055);
-      rod(0x2c302a, [s * 0.182, 0.042, 0.09], [s * 0.228, 0.008, 0.119], 0.056, 0.061);
-      rod(0x51513e, [s * 0.225, 0.01, 0.117], [s * 0.355, -0.092, 0.304], 0.063, 0.079);
-      for (let j = 0; j < 6; j++)
-        rod(
-          j % 2 ? 0x626248 : 0x434536,
-          [s * (0.219 + 0.023 * j), 0.016 - j * 0.017, 0.115 + j * 0.031],
-          [s * (0.241 + 0.023 * j), -0.005 - 0.017 * j, 0.144 + 0.031 * j],
-          0.068 + 0.003 * j,
-          0.061 + 0.002 * j,
-          11,
-        );
+      const f = forearm(),
+        u = upperArm();
+      f.userData.side = u.userData.side = s;
+      f.name = 'fore';
+      u.name = 'upper';
+      driverRig.add(f, u);
     }
-    driverRig = end();
   }
-  if (driverRig.parent !== helm) helm.add(driverRig);
+  if (driverRig.parent !== helm.parent) helm.parent.add(driverRig);
+  poseHands(helm);
 }
 export function hideHands() {
   driverRig?.removeFromParent();
+}
+const wrist = new T.Vector3(),
+  shoulder = new T.Vector3(),
+  elbow = new T.Vector3(),
+  reach = new T.Vector3(),
+  bend = new T.Vector3(),
+  up = new T.Vector3(0, 1, 0);
+// Todo en el sistema de la carrocería. El hombro queda un poco detrás y debajo del ojo del
+// conductor (la cámara va en -0.46, 1.63, 0.1).
+function poseHands(helm) {
+  const grip = driverRig.children[0];
+  grip.position.copy(helm.position);
+  grip.rotation.set(helm.rotation.x, 0, T.MathUtils.clamp(helm.rotation.z, -GRIP, GRIP));
+  grip.updateMatrix();
+  for (let i = 1; i < driverRig.children.length; i += 2) {
+    const fore = driverRig.children[i],
+      upper = driverRig.children[i + 1],
+      s = fore.userData.side;
+    wrist.set(s * 0.162, 0.074, 0.05).applyMatrix4(grip.matrix);
+    shoulder.set(helm.position.x + s * 0.205, 1.4, 0.17);
+    // Codo por IK de dos huesos, abierto hacia afuera y abajo.
+    reach.subVectors(wrist, shoulder);
+    const d = T.MathUtils.clamp(reach.length(), 0.05, FORE + UPPER - 0.002);
+    reach.normalize();
+    const along = (UPPER * UPPER - FORE * FORE + d * d) / (2 * d),
+      h = Math.sqrt(Math.max(UPPER * UPPER - along * along, 0));
+    bend.set(s * 0.7, -0.7, 0.05);
+    bend.addScaledVector(reach, -bend.dot(reach)).normalize();
+    elbow.copy(shoulder).addScaledVector(reach, along).addScaledVector(bend, h);
+    place(fore, wrist, elbow, FORE);
+    place(upper, elbow, shoulder, UPPER);
+  }
+}
+// Ubica un tramo que va de a hacia b; se estira apenas si el volante queda fuera de alcance.
+function place(m, a, b, len) {
+  reach.subVectors(b, a);
+  const l = reach.length();
+  m.position.copy(a);
+  m.quaternion.setFromUnitVectors(up, reach.divideScalar(l || 1));
+  m.scale.set(1, l / len, 1);
 }
 // Cubierta de barro con tacos alternados y llanta de acero reforzada con agujeros de ventilación.
 // El molde nunca se agrega a la escena: cada rueda es una copia limpia, sin la rotación de otra.
@@ -302,6 +372,7 @@ export function updateJeep(obj, v, dt, steer = 0) {
     if (m.name === 'helm')
       m.rotation.set(-0.39, 0, T.MathUtils.lerp(m.rotation.z, -steer * 1.9, 1 - Math.exp(-dt * 14)));
   }
+  if (driverRig && driverRig.parent === obj) poseHands(obj.getObjectByName('helm'));
 }
 
 // Abolladuras: hunde y arruga la carrocería en la zona del golpe y deja el metal raspado.
