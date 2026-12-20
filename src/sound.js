@@ -141,6 +141,7 @@ export function bootSound() {
     const data = noiseBuf.getChannelData(0);
     for (let i = 0; i < data.length; i++) data[i] = random() * 2 - 1;
     loadSamples();
+    loadKitSamples();
     // Viento con ráfagas
     const src = a.createBufferSource();
     src.buffer = noiseBuf;
@@ -420,6 +421,8 @@ function dirtHit(pos) {
 // poco de cambio de tono y de volumen en cada tiro. Con silenciador (o.suppressed) la
 // misma grabación pierde los agudos, el estampido y casi toda la cola.
 export function shot(pos = null, o = {}) {
+  // Con silenciador suena la grabación propia del arma silenciada (accesorios).
+  if (o.suppressed) return shotQuiet(pos);
   const own = !pos,
     d = far(pos),
     quiet = !!o.suppressed;
@@ -914,3 +917,91 @@ export function report(distance, pan, blast = false) {
   else shot(distance ? { x: L.x + distance, y: L.y, z: L.z } : null);
 }
 export function ricochet() {}
+
+// ---------- Accesorios del arma ----------
+// Disparo con silenciador y el clic del láser: grabaciones propias, con un respaldo
+// sintetizado mientras se decodifican.
+import quietMp3 from './sonidos/disparo-silenciado.mp3';
+import laserMp3 from './sonidos/laser-encender.mp3';
+const kitClips = {};
+function loadKitSamples() {
+  for (const [k, bytes] of [['quiet', quietMp3], ['laser', laserMp3]]) {
+    try {
+      const p = a.decodeAudioData(
+        bytes.slice().buffer,
+        (buf) => {
+          const s = trim(buf);
+          if (s) kitClips[k] = s;
+        },
+        () => {},
+      );
+      p?.catch?.(() => {});
+    } catch {}
+  }
+}
+// Grabación propia (pos nula) o en un punto del mundo, con alcance máximo en metros.
+function clip(s, pos, vol, rate, ref, range, wet = 0.12) {
+  if (!a || !active || !dry || !s) return false;
+  const d = far(pos);
+  if (pos && d > range) return true;
+  if (voices > (mobile ? 36 : 72) * 1.3) return true;
+  const t = a.currentTime + (pos ? d / SPEED_OF_SOUND : 0),
+    len = s.dur / rate;
+  const src = a.createBufferSource();
+  src.buffer = s.buf;
+  src.playbackRate.value = rate;
+  const f = a.createBiquadFilter();
+  f.type = 'lowpass';
+  f.frequency.value = pos ? min(20000, 600 + 17000 * exp(-d / 60)) : 20000;
+  f.Q.value = 0.5;
+  const g = a.createGain(),
+    v = vol * s.gain;
+  g.gain.setValueAtTime(v, t);
+  g.gain.setValueAtTime(v, t + max(0, len - 0.04));
+  g.gain.linearRampToValueAtTime(0.0001, t + len);
+  let node = src.connect(f).connect(g);
+  if (pos) {
+    const p = a.createPanner();
+    p.panningModel = mobile ? 'equalpower' : 'HRTF';
+    p.distanceModel = 'inverse';
+    p.refDistance = ref;
+    p.rolloffFactor = 1.4;
+    p.maxDistance = range;
+    if (p.positionX) {
+      p.positionX.value = pos.x;
+      p.positionY.value = pos.y ?? L.y;
+      p.positionZ.value = pos.z;
+    } else p.setPosition(pos.x, pos.y ?? L.y, pos.z);
+    node = node.connect(p);
+  }
+  node.connect(bus.combat.dry);
+  const send = a.createGain();
+  send.gain.value = wet;
+  node.connect(send).connect(bus.combat.wet);
+  voices++;
+  src.onended = () => voices--;
+  src.start(t, s.start, len * rate);
+  return true;
+}
+// Disparo con silenciador: casi sin estampido ni eco. Los demás lo oyen solo de cerca.
+export function shotQuiet(pos = null) {
+  const own = !pos;
+  lastCombat = a ? a.currentTime : 0;
+  if (clip(kitClips.quiet, pos, own ? 0.62 : 0.85, rnd(0.96, 1.04), 3, 75)) return;
+  if (pos && far(pos) > 75) return;
+  const k = rnd(0.93, 1.07);
+  voice({ pos, tone: true, dur: 0.09, freq: 120 * k, to: 45, vol: own ? 0.55 : 0.7, wet: 0.04, ref: 3, range: 75 });
+  voice({ pos, dur: 0.11, freq: 900 * k, filter: 'lowpass', vol: own ? 0.4 : 0.5, wet: 0.05, ref: 3, range: 75 });
+  voice({ pos, at: 0.01, dur: 0.03, freq: 4300 * k, q: 3, vol: own ? 0.3 : 0.2, wet: 0.02, ref: 2, range: 40 });
+}
+// Encender o apagar el láser.
+export function laserToggle(pos = null) {
+  if (clip(kitClips.laser, pos, pos ? 0.5 : 0.55, 1, 1.5, 16, 0.03)) return;
+  voice({ pos, dur: 0.025, freq: 3600, q: 4, vol: 0.25, ref: 1.5, range: 16 });
+}
+// Accesorio que encastra en el riel: golpe metálico corto y un clic.
+export function attach(on = true) {
+  voice({ tone: true, type: 'triangle', dur: 0.06, freq: on ? 1900 : 1500, to: on ? 1300 : 900, vol: 0.12, wet: 0.05, bus: 'ui' });
+  voice({ at: 0.035, dur: 0.03, freq: on ? 5200 : 4200, q: 5, vol: 0.3, wet: 0.03, bus: 'ui' });
+  voice({ at: 0.04, dur: 0.12, freq: 700, filter: 'lowpass', vol: 0.18, wet: 0.08, bus: 'ui' });
+}

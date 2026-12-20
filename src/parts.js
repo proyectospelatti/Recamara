@@ -57,6 +57,7 @@ export function parts() {
     add(new T.TorusGeometry(R, r, 7, n), c, p, rot);
   }
   function end(shiny = false) {
+    if (!g.length) return new T.Group();
     let geo = mergeGeometries(g);
     g.forEach((o) => o.dispose());
     g = [];

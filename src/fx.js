@@ -687,7 +687,7 @@ export function makeFx(scene) {
       grenade(V(m.x, m.y, m.z));
     },
     // m: evento 'shot'. own: es mi disparo. muzzlePos: dónde dibujar la boca del cañón.
-    shot(m, own, muzzlePos, cam, players, vehicles, eject) {
+    shot(m, own, muzzlePos, cam, players, vehicles, eject, quiet = false) {
       const a = own ? muzzlePos : V(m.x, m.y, m.z),
         b = V(m.tx, m.ty, m.tz),
         dir = b.clone().sub(V(m.x, m.y, m.z)).normalize(),
@@ -696,9 +696,15 @@ export function makeFx(scene) {
       if (!own) {
         // Boca del arma de otro soldado: adelante, a la derecha y un poco abajo de los ojos.
         const right = dir.clone().cross(UP).normalize();
-        a.addScaledVector(dir, 0.78).addScaledVector(right, 0.1).add(V(0, -0.13, 0));
+        a.addScaledVector(dir, quiet ? 0.95 : 0.78).addScaledVector(right, 0.1).add(V(0, -0.13, 0));
       }
-      if (dist < 320) muzzle(a, dir, dist < 70, own);
+      if (quiet) {
+        // Con silenciador apenas un destello en la punta y un hilo de humo.
+        if (dist < 120) {
+          glow.add({ pos: a, life: 0.04, size: [0.06, 0.1], color: 0xffc888, alpha: own ? 0.25 : 0.4, frame: GLOW });
+          dust.add({ pos: a.clone().addScaledVector(dir, 0.05), vel: dir.clone().multiplyScalar(0.5).add(V(0, 0.25, 0)), life: rnd(0.6, 1.1), size: [0.04, 0.22], color: 0xc9c3b6, alpha: own ? 0.12 : 0.2, frame: SMOKE, drag: 1.6, fadeIn: 0.05 });
+        }
+      } else if (dist < 320) muzzle(a, dir, dist < 70, own);
       tracer(a, b, shotCount % 4 === 0);
       if (own && eject) shells.add(eject.pos, eject.vel, true);
       else if (!own && dist < 30) {

@@ -25,6 +25,8 @@ import {
   kindOf,
   CANNON,
   aimTurret,
+  KIT,
+  cleanKit,
 } from './shared.js';
 import { encodeState, encodeShot } from './codec.js';
 
@@ -66,7 +68,7 @@ const newVehicle = (g, id) => ({
   respawn: 0,
 });
 const newPoint = () => ({ owner: -1, progress: 0, contested: false });
-const avatar = (id, name, team) => ({ id, name, team, kills: 0, deaths: 0, seq: -1 });
+const avatar = (id, name, team) => ({ id, name, team, kills: 0, deaths: 0, seq: -1, kit: 0, beam: false });
 
 // Intersección rayo-caja, en el sistema de coordenadas de la caja.
 function rayBox(x, y, z, dx, dy, dz, w, h, d, drop = 0) {
@@ -247,6 +249,9 @@ export class Match {
       pitch: 0,
       hp: 100,
       gun: 0,
+      // Al reaparecer se monta el equipo elegido en la armería.
+      kit: c.nextKit ?? p.kit ?? 0,
+      beam: false,
       ammo: WEAPON.mag,
       reserve: WEAPON.reserve,
       grenades: GRENADE.max,
@@ -276,7 +281,7 @@ export class Match {
       serial: p.seq,
     });
   }
-  join(ws, name) {
+  join(ws, name, kit) {
     if (this.clients.size >= MAX_PLAYERS) {
       say(ws, { t: 'error', message: 'La partida está llena.' });
       ws.close(1008, 'Partida llena');
@@ -286,7 +291,7 @@ export class Match {
       count = this.counts();
     const team = count[0] <= count[1] ? 0 : 1;
     const p = avatar(id, safeName(name) || 'Soldado ' + id, team);
-    const c = { p, ws };
+    const c = { p, ws, nextKit: cleanKit(kit) };
     this.clients.set(id, c);
     this.spawn(c);
     say(ws, { t: 'welcome', id, team });
@@ -294,6 +299,18 @@ export class Match {
     this.roster();
     say(ws, this.state());
     return c;
+  }
+  // Armería: el cambio se aplica enseguida si está muerto, en su base o fuera de juego;
+  // si no, al reaparecer o al volver a la base.
+  setKit(c, kit) {
+    const p = c.p;
+    c.nextKit = cleanKit(kit);
+    if (p.hp <= 0 || this.phase !== 'playing' || inBase(p, p.team)) this.mount(c);
+  }
+  mount(c) {
+    const p = c.p;
+    p.kit = c.nextKit;
+    if (!(p.kit & KIT.LASER)) p.beam = false;
   }
   leave(c) {
     if (!c || !this.clients.delete(c.p.id)) return;
@@ -317,6 +334,7 @@ export class Match {
       return;
     c.serial = m.seq;
     c.lastInput = this.time;
+    c.p.beam = m.beam === true && !!(c.p.kit & KIT.LASER);
     // Cada mensaje es un paso de 1/30 s del cliente. Se aplican en orden, uno por paso del
     // servidor, para que la predicción del cliente coincida y no haya correcciones bruscas.
     c.queue.push({
@@ -427,8 +445,10 @@ export class Match {
     p.ammo--;
     p.protect = 0;
     c.lastFire = this.time;
+    // El láser encendido cierra la dispersión sin apuntar.
     const spread =
-      (p.ads ? 0.0012 : 0.0105) * (p.crouch ? 0.62 : 1) * (p.moving ? 2 : 1) + (!p.ground ? 0.035 : 0);
+      (p.ads ? 0.0012 : 0.0105 * (p.beam ? 0.65 : 1)) * (p.crouch ? 0.62 : 1) * (p.moving ? 2 : 1) +
+      (!p.ground ? 0.035 : 0);
     const angle = Math.random() * 2 * Math.PI,
       radius = Math.sqrt(Math.random()) * spread;
     const pitch = p.pitch + sin(angle) * radius,
@@ -498,6 +518,7 @@ export class Match {
       tx: x + dx * range,
       ty: y + dy * range - DROP * range * range,
       tz: z + dz * range,
+      quiet: !!(p.kit & KIT.SUPP),
     });
     for (const { ws } of this.clients.values()) if (ws.readyState === 1 && ws.bufferedAmount < 256 * 1024) ws.send(shot);
     if (this.phase !== 'playing') return;
@@ -505,7 +526,8 @@ export class Match {
       kill = false;
     if (target && target.p.team !== p.team && target.p.protect <= 0) {
       const q = target.p;
-      const scale = 1 - 0.32 * clamp((range - 65) / 135, 0, 1);
+      // El silenciador baja un poco la velocidad de la bala: pierde daño antes.
+      const scale = p.kit & KIT.SUPP ? 1 - 0.38 * clamp((range - 45) / 125, 0, 1) : 1 - 0.32 * clamp((range - 65) / 135, 0, 1);
       damage = min(q.hp, Math.round(WEAPON.damage * scale * (head ? 1.85 : 1)));
       q.hp -= damage;
       target.rest = 0;
@@ -799,6 +821,7 @@ export class Match {
         p.hp = min(100, p.hp + 1);
         c.rest -= home ? 0.04 : 0.1;
       }
+      if (home && c.nextKit !== undefined && p.kit !== c.nextKit) this.mount(c);
       c.supply = home ? countdown(c.supply) : 1;
       if (!c.supply) {
         p.reserve = min(WEAPON.reserve, p.reserve + WEAPON.mag);
@@ -934,8 +957,9 @@ export function createGameServer() {
       if (m.t === 'ping' && Number.isFinite(m.n)) say(ws, { t: 'pong', n: m.n });
       else if (m.t === 'join' && !client) {
         clearTimeout(deadline);
-        client = match.join(ws, m.name);
+        client = match.join(ws, m.name, m.kit);
       } else if (m.t === 'input' && client) match.input(client, m);
+      else if (m.t === 'kit' && client) match.setKit(client, m.kit);
     });
   });
   const heartbeat = setInterval(() => {

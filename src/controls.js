@@ -1,7 +1,7 @@
 import { settings } from './settings.js';
 export const $ = (id) => document.getElementById(id),
   touch = matchMedia('(pointer:coarse)').matches;
-export const ctl = { yaw: 0, pitch: 0, ads: false, fire: false, crouch: false, look: 0, lift: 0 };
+export const ctl = { yaw: 0, pitch: 0, ads: false, fire: false, crouch: false, look: 0, lift: 0, beam: true, zoomSens: 1, onLaser: null };
 let keys = {},
   stick = null,
   drag = new Map(),
@@ -13,7 +13,7 @@ let keys = {},
   dash = false;
 const allow = () => !$('game').hidden && $('dialog').hidden && $('mapPanel').hidden && $('settings').hidden;
 function look(dx, dy) {
-  let sensitivity = (touch ? 3.35 / innerWidth : 0.00235) * settings.sens * (ctl.ads ? settings.adsSens : 1);
+  let sensitivity = (touch ? 3.35 / innerWidth : 0.00235) * settings.sens * (ctl.ads ? settings.adsSens * ctl.zoomSens : 1);
   ctl.yaw -= dx * sensitivity;
   ctl.look -= dx * sensitivity;
   const pitch = Math.max(-1.38, Math.min(1.38, ctl.pitch - dy * sensitivity * (settings.invert ? -1 : 1)));
@@ -21,6 +21,14 @@ function look(dx, dy) {
   ctl.pitch = pitch;
 }
 function action(k) {
+  if (k === 'laser') {
+    if (!ctl.hasLaser) return;
+    // El láser queda prendido o apagado hasta que se vuelva a tocar.
+    ctl.beam = !ctl.beam;
+    $('laser').classList.toggle('off', !ctl.beam);
+    ctl.onLaser?.();
+    return;
+  }
   if (k === 'ads' || k === 'crouch') {
     ctl[k] = !ctl[k];
     $(k).classList.toggle('active', ctl[k]);
@@ -52,6 +60,7 @@ export function controlPacket(seq) {
     ads: ctl.ads,
     crouch: ctl.crouch,
     fire: ctl.fire,
+    beam: ctl.beam,
     ...tap,
   };
   tap = {};
@@ -97,8 +106,8 @@ export function lock() {
 }
 export function bind(pause) {
   $('controls').textContent = touch
-    ? 'Mové el joystick izquierdo y deslizá a la derecha para mirar. Llevá el joystick a fondo para correr. Mantené el botón de disparo y arrastrá para corregir la mira. Tocá el mapa para ampliarlo y acercate a un 4×4 aliado para subir.'
-    : 'WASD para moverte, Mayús para correr, C para agacharte, Espacio para saltar. Clic para capturar el mouse, izquierdo para disparar, derecho para apuntar. R recarga, G lanza una granada, E sube o baja del 4×4, M amplía el mapa y Esc libera el mouse.';
+    ? 'Mové el joystick izquierdo y deslizá a la derecha para mirar. Llevá el joystick a fondo para correr. Mantené el botón de disparo y arrastrá para corregir la mira. Tocá el mapa para ampliarlo y acercate a un 4×4 aliado para subir. Si llevás láser, el botón rojo lo prende y lo apaga.'
+    : 'WASD para moverte, Mayús para correr, C para agacharte, Espacio para saltar. Clic para capturar el mouse, izquierdo para disparar, derecho para apuntar. R recarga, G lanza una granada, L prende o apaga el láser, E sube o baja del 4×4, M amplía el mapa y Esc libera el mouse.';
   $('radar').onclick = mapToggle;
   $('mapPanel').onclick = closeMap;
   window.oncontextmenu = (e) => e.preventDefault();
@@ -116,7 +125,7 @@ export function bind(pause) {
     if (!allow()) return;
     keys[e.code] = true;
     if (!e.repeat) {
-      let k = { KeyC: 'crouch', Space: 'jump', KeyR: 'reload', KeyE: 'use', KeyG: 'toss' }[e.code];
+      let k = { KeyC: 'crouch', Space: 'jump', KeyR: 'reload', KeyE: 'use', KeyG: 'toss', KeyL: 'laser' }[e.code];
       if (k) action(k);
     }
   });
