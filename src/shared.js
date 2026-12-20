@@ -124,7 +124,7 @@ export function stepPlayer(p, input, dt, vehicles = []) {
       }
       for (const v of vehicles) {
         const k = kindOf(v);
-        if (v.hp > 0 && abs(p.x - v.x) < k.d + 1 && abs(p.z - v.z) < k.d + 1 && p.y < v.y + k.h + 0.65 && p.y + size > v.y)
+        if (abs(p.x - v.x) < k.d + 1 && abs(p.z - v.z) < k.d + 1 && p.y < v.y + k.h + 0.65 && p.y + size > v.y)
           pushOut(p, v.x, v.z, k.w, k.d, cos(v.yaw), sin(v.yaw));
       }
     }
@@ -177,7 +177,7 @@ export function clearVehicle(v, x, z, yaw, vehicles = []) {
       return false;
   }
   for (const b of vehicles) {
-    if (b.id === v.id || b.hp <= 0 || abs(x - b.x) > 9 || abs(z - b.z) > 9) continue;
+    if (b.id === v.id || abs(x - b.x) > 9 || abs(z - b.z) > 9) continue;
     const o = kindOf(b);
     if (boxOverlap(x - b.x, z - b.z, c, s, o.w, o.d, cos(b.yaw), sin(b.yaw), k.w, k.d)) return false;
   }

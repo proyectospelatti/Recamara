@@ -448,7 +448,7 @@ export class Match {
     for (const now of this.vehicles) {
       const v = then ? { ...now, ...then.vehicles[now.id] } : now,
         k = kindOf(v);
-      if (v.hp <= 0 || v.id === p.vehicle) continue;
+      if (v.id === p.vehicle) continue; // los restos quemados también frenan las balas
       const a = cos(v.yaw),
         b = sin(v.yaw);
       const t = rayBox(
@@ -514,7 +514,7 @@ export class Match {
         kill = true;
         this.kill(target, p, 0);
       }
-    } else if (car && car.team !== p.team && !inBase(car, car.team)) {
+    } else if (car && car.hp > 0 && car.team !== p.team && !inBase(car, car.team)) {
       damage = this.hurtVehicle(car, kindOf(car).bullet, p);
       kill = damage < 0;
       damage = abs(damage);
@@ -592,7 +592,7 @@ export class Match {
           killed = true;
         }
       }
-      this.event('destroy', { vehicle: v.id, id: attacker.id, x: v.x, y: v.y, z: v.z, kind: v.kind || 0 });
+      this.event('destroy', { vehicle: v.id, id: attacker.id, x: v.x, y: v.y, z: v.z, type: v.kind || 0 });
     }
     return killed ? -damage : damage;
   }
@@ -619,7 +619,7 @@ export class Match {
     for (const now of this.vehicles) {
       const w = then ? { ...now, ...then.vehicles[now.id] } : now,
         k = kindOf(w);
-      if (w.hp <= 0 || w.id === v.id) continue;
+      if (w.id === v.id) continue;
       const a = cos(w.yaw),
         b = sin(w.yaw);
       const t = rayBox((x - w.x) * a - (z - w.z) * b, y - w.y, (x - w.x) * b + (z - w.z) * a, dx * a - dz * b, dy, dx * b + dz * a, k.w, k.h, k.d, drop);
@@ -638,7 +638,7 @@ export class Match {
     if (this.phase !== 'playing') return;
     let hits = 0,
       kills = 0;
-    if (car && car.team !== p.team && !inBase(car, car.team)) {
+    if (car && car.hp > 0 && car.team !== p.team && !inBase(car, car.team)) {
       const r = this.hurtVehicle(car, car.kind === 1 ? CANNON.direct : CANNON.jeep, p);
       hits++;
       if (r < 0) kills++;
@@ -740,9 +740,15 @@ export class Match {
     if (driver || v.seats[1] !== null || (v.hp === kindOf(v).hp && dist(v, garages[v.id]) < 0.2))
       this.parked[v.id] = 0;
     else this.parked[v.id] += DT;
-    if ((!v.hp && !v.respawn) || this.parked[v.id] >= 60) {
-      const spawn = garages[v.id];
-      if (clearVehicle(v, spawn.x, spawn.z, spawn.yaw, this.vehicles)) {
+    // Destruido: espera su tiempo. Abandonado (sano o dañado): vuelve a la base al minuto.
+    if ((!v.hp && !v.respawn) || (v.hp > 0 && this.parked[v.id] >= 60)) {
+      const spawn = garages[v.id],
+        k = kindOf(v);
+      // No aparecer encima de nadie.
+      const blocked = [...this.clients.values()].some(
+        ({ p }) => p.hp > 0 && p.vehicle < 0 && abs(p.x - spawn.x) < k.d + 0.6 && abs(p.z - spawn.z) < k.d + 0.6,
+      );
+      if (!blocked && clearVehicle(v, spawn.x, spawn.z, spawn.yaw, this.vehicles)) {
         this.vehicles[v.id] = newVehicle(spawn, v.id);
         this.parked[v.id] = 0;
         return;
@@ -855,6 +861,11 @@ export function createGameServer() {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       res.writeHead(405, { Allow: 'GET, HEAD' });
+      res.end();
+      return;
+    }
+    if (path === '/favicon.ico') {
+      res.writeHead(204);
       res.end();
       return;
     }

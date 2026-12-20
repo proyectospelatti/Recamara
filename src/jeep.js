@@ -270,8 +270,8 @@ export function tilt(v, half = 1.4) {
   ];
 }
 export function updateJeep(obj, v, dt, steer = 0) {
-  obj.visible = v.hp > 0;
-  if (!obj.visible) return;
+  obj.visible = true;
+  char(obj, v.hp <= 0);
   let [pitch, roll] = tilt(v),
     u = obj.userData;
   // Suspensión: la carrocería sigue al terreno con algo de retardo, se hunde al acelerar o
@@ -286,8 +286,8 @@ export function updateJeep(obj, v, dt, steer = 0) {
   u.pitch += (pitch + squat - u.pitch) * k;
   u.roll += (roll + lean - u.roll) * k;
   u.y += (v.y - u.y) * (1 - Math.exp(-dt * 16));
-  obj.position.set(v.x, u.y + 0.018, v.z);
-  obj.rotation.set(u.pitch, v.yaw, u.roll, 'YXZ');
+  obj.position.set(v.x, u.y + 0.018 - (v.hp <= 0 ? 0.22 : 0), v.z);
+  obj.rotation.set(u.pitch, v.yaw, u.roll + (v.hp <= 0 ? 0.05 : 0), 'YXZ');
   for (let m of obj.children) {
     if (m.name === 'wheel') {
       m.rotation.order = 'YXZ';
@@ -354,4 +354,26 @@ export function deformJeep(obj, dents) {
   }
   P.needsUpdate = C.needsUpdate = true;
   body.geometry.computeVertexNormals();
+}
+
+// Restos quemados: oscurece el material de cada pieza (sin tocar los colores de las abolladuras),
+// esconde los vidrios y apoya el casco sobre las llantas reventadas.
+export function char(obj, on) {
+  if (!!obj.userData.burnt === on) return;
+  obj.userData.burnt = on;
+  obj.traverse((m) => {
+    if (!m.isMesh) return;
+    if (m.name === 'glass') {
+      m.visible = !on;
+      return;
+    }
+    if (!m.material?.color) return;
+    if (!m.userData.ownMat) {
+      m.material = m.material.clone();
+      m.userData.ownMat = true;
+      m.userData.tint = m.material.color.getHex();
+    }
+    m.material.color.setHex(on ? 0x2b2723 : m.userData.tint);
+    if (on && m.material.roughness !== undefined) m.material.roughness = 1;
+  });
 }

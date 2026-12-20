@@ -251,7 +251,13 @@ test('Plazas, conducción, salida, colisión, abandono y destrucción del vehíc
   assert.deepEqual(v.seats, [null, null]);
   assert.equal(a.p.vehicle, -1);
   assert.equal(c.p.vehicle, -1);
+  // Con alguien parado en el lugar de reaparición, el 4×4 abandonado espera.
+  setAt(a.p, garages[0].x, garages[0].z);
+  setAt(c.p, garages[0].x - 30, garages[0].z);
   advance(m, 1801);
+  assert.notEqual(m.vehicles[0].x, garages[0].x, 'no aparece encima de un soldado');
+  setAt(a.p, garages[0].x - 30, garages[0].z + 4);
+  advance(m, 2);
   const car = m.vehicles[0];
   assert.equal(car.x, garages[0].x);
   assert.equal(car.z, garages[0].z);
@@ -629,6 +635,7 @@ test('Blindado: sale de la base, gira en el lugar, la torreta sigue la mira y el
   m.tick();
   assert.ok(a.ws.events.some((e) => e.kind === 'cannon'));
   assert.equal(jeep.hp, 0, 'el cañón destruye el 4×4');
+  assert.ok(a.ws.events.some((e) => e.kind === 'destroy' && e.vehicle === jeep.id), 'aviso de destrucción intacto');
   assert.ok(apc.cool > 1, 'recarga del cañón');
   // El fusil apenas raya el blindado
   setAt(b.p, apc.x + 25, apc.z);
@@ -670,4 +677,31 @@ test('Choques: el 4×4 pierde vida según la velocidad y se abolla en la zona de
     m.tick();
   }
   assert.equal(jeep.hp, hp, 'un toque lento no quita vida');
+});
+
+test('Reaparición: el vehículo destruido espera su tiempo, deja restos sólidos y vuelve limpio', () => {
+  const [m, a, b] = setup();
+  advance(m, 2);
+  const jeep = m.vehicles.find((v) => v.kind === 0 && v.team === b.p.team);
+  Object.assign(jeep, { x: 0, z: -100, y: height(0, -100), yaw: 0 });
+  // Abandonado casi un minuto y después destruido: igual espera los 20 s.
+  advance(m, 1700);
+  jeep.dents = [0.8, 0, 0.5, 0];
+  m.hurtVehicle(jeep, 999, a.p);
+  assert.equal(jeep.hp, 0);
+  advance(m, 200);
+  assert.equal(m.vehicles[jeep.id], jeep, 'no reaparece antes de tiempo');
+  // Los restos frenan a un soldado que camina contra ellos.
+  setAt(a.p, 0, -96);
+  for (let i = 0; i < 40; i++) {
+    controls(m, a, { f: 1, yaw: 0 });
+    m.tick();
+  }
+  assert.ok(a.p.z > -100 + 2.2, 'los restos son sólidos: ' + a.p.z.toFixed(2));
+  advance(m, 420);
+  const fresh = m.vehicles[jeep.id];
+  assert.notEqual(fresh, jeep, 'reapareció');
+  assert.equal(fresh.hp, 450);
+  assert.deepEqual(fresh.dents, [0, 0, 0, 0]);
+  assert.equal(fresh.x, garages[jeep.id].x);
 });

@@ -1,7 +1,7 @@
 // Blindado de orugas con torreta. Frente hacia -Z, como el 4×4.
 import * as T from 'three';
 import { parts, group, rad, shadow, label } from './parts.js';
-import { tilt, weather } from './jeep.js';
+import { tilt, weather, char } from './jeep.js';
 import { CANNON } from './shared.js';
 
 const black = 0x1d201d,
@@ -241,8 +241,8 @@ export function armor(team) {
 }
 
 export function updateArmor(obj, v, dt) {
-  obj.visible = v.hp > 0;
-  if (!obj.visible) return;
+  obj.visible = true;
+  char(obj, v.hp <= 0);
   const u = obj.userData;
   let [pitch, roll] = tilt(v, 2.6);
   const speed = v.speed || 0,
@@ -257,7 +257,7 @@ export function updateArmor(obj, v, dt) {
   u.pitch += (pitch + squat - u.pitch) * k;
   u.roll += (roll - u.roll) * k;
   u.y += (v.y - u.y) * (1 - Math.exp(-dt * 10));
-  obj.position.set(v.x, u.y + 0.02, v.z);
+  obj.position.set(v.x, u.y + 0.02 - (v.hp <= 0 ? 0.15 : 0), v.z);
   obj.rotation.set(u.pitch + u.kick, v.yaw, u.roll, 'YXZ');
   const turret = obj.getObjectByName('turret'),
     gun = obj.getObjectByName('gun'),

@@ -479,7 +479,6 @@ export function makeFx(scene) {
       if (hypot(q.x - p.x, q.z - p.z) < 0.55 && p.y > q.y - 0.1 && p.y < q.y + 1.95) return { kind: 'flesh', n: dir.clone().negate() };
     }
     for (const v of vehicles) {
-      if (v.hp <= 0) continue;
       const c = cos(v.yaw),
         s = sin(v.yaw),
         x = (p.x - v.x) * c - (p.z - v.z) * s,

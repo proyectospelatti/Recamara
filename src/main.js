@@ -32,6 +32,8 @@ function sample(kind, key, rt) {
     q = pick(b);
   if (!p) return q || null;
   if (!q || b === a) return p;
+  // Reaparición: salto grande entre dos estados, se muestra el nuevo lugar sin cruzar el mapa.
+  if (Math.hypot(q.x - p.x, q.z - p.z) > 8) return rt - a.time > (b.time - a.time) * 0.5 ? q : p;
   const k = Math.max(0, Math.min(1, (rt - a.time) / (b.time - a.time)));
   return {
     ...q,
@@ -92,6 +94,7 @@ const grenadeModel = (() => {
 })();
 const grenadeMeshes = new Map();
 const crashSpeed = [],
+  crashPos = [],
   smokeAt = [];
 // Superficie bajo los pies: sobre una estructura es piso duro; si no, camino o pasto.
 const surfaceAt = (x, y, z) => (y > height(x, z) + 0.2 ? 'hard' : roadDistance(x, z) < 3.2 ? 'gravel' : 'grass');
@@ -555,16 +558,20 @@ function animatePlayers(t, dt) {
     if (s.kind === 1) updateArmor(vehicles[s.id], d, dt);
     else {
       updateJeep(vehicles[s.id], d, dt, d.steer || 0);
-      if (s.dents) deformJeep(vehicles[s.id], s.hp > 0 ? s.dents : [0, 0, 0, 0]);
+      // Los restos quedan bien abollados; al reaparecer el 4×4 vuelve sano.
+      if (s.dents) deformJeep(vehicles[s.id], s.hp > 0 ? s.dents : s.dents.map((x, k) => Math.max(x, [0.45, 0.3, 0.35, 0.4][k])));
     }
     // Motor dañado: humo y, al final, fuego.
     const life = s.hp / (s.kind === 1 ? 1800 : 450);
-    if (s.hp > 0 && life < 0.4) {
+    if (life < 0.4 && dist(d, me) < 260) {
       smokeAt[s.id] = (smokeAt[s.id] || 0) - dt;
       if (smokeAt[s.id] <= 0) {
-        smokeAt[s.id] = 0.09 + 0.12 * life;
+        // Restos: humo negro denso y, los primeros segundos, fuego.
+        const wreck = s.hp <= 0,
+          burning = wreck && s.respawn > (s.kind === 1 ? 20 : 12);
+        smokeAt[s.id] = wreck ? 0.12 : 0.09 + 0.12 * life;
         const bay = s.kind === 1 ? 2.2 : -1.6;
-        fx.damaged({ x: d.x - sin(d.yaw) * bay, y: d.y + (s.kind === 1 ? 1.7 : 1.3), z: d.z - cos(d.yaw) * bay }, 1 - life / 0.4);
+        fx.damaged({ x: d.x - sin(d.yaw) * bay, y: d.y + (s.kind === 1 ? 1.7 : 1.3), z: d.z - cos(d.yaw) * bay }, wreck ? (burning ? 1 : 0.7) : 1 - life / 0.4);
       }
     }
   }
@@ -805,8 +812,10 @@ function match(t, dt) {
       where = { x: d.x + sin(d.yaw) * -bay, y: d.y + 0.2, z: d.z + cos(d.yaw) * -bay };
     audio.engine(s.id, where, d.speed, s.hp > 0 && (occupied || Math.abs(d.speed) > 0.3), throttle, s.kind, d.ty);
     // Choque: la velocidad cae de golpe.
-    const prev = crashSpeed[s.id] ?? d.speed;
-    if (Math.abs(prev) > 4 && Math.abs(d.speed) < Math.abs(prev) - 3.5 && s.hp > 0)
+    const prev = crashSpeed[s.id] ?? d.speed,
+      jumped = crashPos[s.id] && Math.hypot(crashPos[s.id].x - d.x, crashPos[s.id].z - d.z) > 6;
+    crashPos[s.id] = { x: d.x, z: d.z };
+    if (!jumped && Math.abs(prev) > 4 && Math.abs(d.speed) < Math.abs(prev) - 3.5 && s.hp > 0)
     {
       const power = (Math.abs(prev) - Math.abs(d.speed)) / 12,
         ahead = (prev > 0 ? 1 : -1) * (s.kind === 1 ? 3.4 : 2.3);
