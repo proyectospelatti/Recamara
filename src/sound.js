@@ -20,6 +20,8 @@ import sinBalas from './sonidos/sin-balas.mp3';
 import proyectil from './sonidos/proyectil-tanque.mp3';
 import granada from './sonidos/granada.mp3';
 import seguro from './sonidos/seguro-granada.mp3';
+import seguro2 from './sonidos/seguro-granada-2.mp3';
+import vozCargado from './sonidos/voz-cargado.mp3';
 import equipoTrotar from './sonidos/equipo-trotar.mp3';
 import equipoCorrer from './sonidos/equipo-correr.mp3';
 const SPEED_OF_SOUND = 343;
@@ -54,6 +56,8 @@ let a = null,
   shellSound = null,
   grenadeSound = null,
   pinSound = null,
+  pinSound2 = null,
+  loadedVoice = null,
   lastAim = -1,
   gearLoops = [],
   lastOwn = null;
@@ -308,7 +312,7 @@ function loadSamples() {
       p?.catch?.(() => {});
     } catch {}
   });
-  [metal1, metal2, metal3, metal4, fusil, tanque, recarga, apuntar, agacharse, sinBalas, proyectil, granada, seguro].forEach((bytes, i) => {
+  [metal1, metal2, metal3, metal4, fusil, tanque, recarga, apuntar, agacharse, sinBalas, proyectil, granada, seguro, seguro2, vozCargado].forEach((bytes, i) => {
     try {
       const done = (buf) => {
         // El de apuntar empieza suave (la tela y el arma que suben): se conserva el comienzo.
@@ -323,6 +327,8 @@ function loadSamples() {
         else if (i === 9) drySound = s;
         else if (i === 11) grenadeSound = s;
         else if (i === 12) pinSound = s;
+        else if (i === 13) pinSound2 = s;
+        else if (i === 14) loadedVoice = s;
         else {
           // El proyectil se acerca, pasa y se aleja: se guarda cuándo pasa (el pico).
           const d = buf.getChannelData(0),
@@ -651,6 +657,8 @@ export function cannon(pos, own) {
   if (played === false) return;
   voice({ at: rnd(0.5, 0.8), dur: 1.4, freq: 420, filter: 'lowpass', vol: 0.3, pan: rnd(-0.8, 0.8), wet: 0.9 });
   voice({ at: rnd(1.3, 1.8), dur: 1.6, freq: 300, filter: 'lowpass', vol: 0.16, pan: rnd(-0.9, 0.9), wet: 1 });
+  // Quien va en el tanque oye al cargador avisar que el cañón está listo.
+  if (own) sample(loadedVoice, null, rnd(0.55, 0.62), 1, 1, { at: 1.55, wet: 0.02 });
   // Recarga: la grabación arranca tras el tiro y el cierre de la recámara cae cuando el
   // cañón vuelve a estar listo (1,5 s). Los demás la oyen solo de cerca.
   if (own || far(p) < 80) {
@@ -671,10 +679,13 @@ function synthCannon(p, v) {
   voice({ pos: p, tone: true, dur: 0.5, freq: 42, to: 18, vol: 1.2 * v, ref: 30, wet: 0.2 });
   voice({ pos: p, dur: 1.2, freq: 760, sweep: 160, filter: 'lowpass', vol: 1.3 * v, ref: 30, wet: 0.7, attack: 0.003 });
 }
-// Seguro y palanca al lanzar: el anillo al sacar el seguro apenas empieza el lanzamiento y,
-// medio segundo después, la palanca que salta cuando la granada sale de la mano.
+// Seguro y palanca al lanzar: el anillo al sacar el seguro apenas empieza el lanzamiento,
+// junto con el chasquido metálico del pasador, y medio segundo después la palanca que salta
+// cuando la granada sale de la mano.
 export function pin() {
-  if (sample(pinSound, null, rnd(0.55, 0.62), rnd(0.97, 1.03), 1, { wet: 0.03 }) !== null) return;
+  const played = sample(pinSound, null, rnd(0.55, 0.62), rnd(0.97, 1.03), 1, { wet: 0.03 });
+  sample(pinSound2, null, rnd(0.4, 0.46), rnd(0.97, 1.03), 1, { wet: 0.03 });
+  if (played !== null) return;
   voice({ dur: 0.04, freq: 4200, q: 3, vol: 0.35, wet: 0.02 });
   voice({ at: 0.18, tone: true, type: 'triangle', dur: 0.08, freq: 3100, to: 2600, vol: 0.12, wet: 0.03 });
 }
