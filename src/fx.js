@@ -1,0 +1,636 @@
+// Efectos de combate: fogonazos, trazadoras, impactos por material, humo, chispas,
+// casquillos, marcas de bala y la explosión del 4×4. Todo en pocas llamadas de dibujo.
+import * as T from 'three';
+import { height, solids } from './map.js';
+import { touch } from './controls.js';
+import * as audio from './sound.js';
+
+const { random, min, max, sin, cos, abs, hypot, PI } = Math;
+const rnd = (a, b) => a + random() * (b - a);
+const V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z);
+const UP = V(0, 1, 0);
+
+// ---------- Atlas de 2×2: brillo, humo, estela, estrella ----------
+function atlas() {
+  const c = document.createElement('canvas'),
+    S = 128;
+  c.width = c.height = S * 2;
+  const x = c.getContext('2d');
+  // 0: brillo radial
+  let g = x.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
+  g.addColorStop(0, 'rgba(255,255,255,1)');
+  g.addColorStop(0.18, 'rgba(255,250,235,.85)');
+  g.addColorStop(0.45, 'rgba(255,230,190,.28)');
+  g.addColorStop(1, 'rgba(255,220,170,0)');
+  x.fillStyle = g;
+  x.fillRect(0, 0, S, S);
+  // 1: bocanada de humo con bordes irregulares
+  x.save();
+  x.translate(S, 0);
+  let seed = 9;
+  const r = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < 26; i++) {
+    const a = r() * PI * 2,
+      d = r() * S * 0.2,
+      cx = S / 2 + cos(a) * d,
+      cy = S / 2 + sin(a) * d,
+      rad = S * (0.14 + r() * 0.16);
+    g = x.createRadialGradient(cx, cy, 0, cx, cy, rad);
+    g.addColorStop(0, 'rgba(255,255,255,.34)');
+    g.addColorStop(0.6, 'rgba(255,255,255,.14)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    x.fillStyle = g;
+    x.fillRect(0, 0, S, S);
+  }
+  x.restore();
+  // 2: estela (eje largo horizontal)
+  x.save();
+  x.translate(0, S);
+  g = x.createLinearGradient(0, S / 2 - 10, 0, S / 2 + 10);
+  g.addColorStop(0, 'rgba(255,255,255,0)');
+  g.addColorStop(0.5, 'rgba(255,255,255,1)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = g;
+  x.fillRect(4, S / 2 - 10, S - 8, 20);
+  const fade = x.createLinearGradient(0, 0, S, 0);
+  fade.addColorStop(0, 'rgba(0,0,0,1)');
+  fade.addColorStop(0.25, 'rgba(0,0,0,0)');
+  fade.addColorStop(0.75, 'rgba(0,0,0,0)');
+  fade.addColorStop(1, 'rgba(0,0,0,1)');
+  x.globalCompositeOperation = 'destination-out';
+  x.fillStyle = fade;
+  x.fillRect(0, 0, S, S);
+  x.restore();
+  // 3: estrella del fogonazo, cuatro pétalos desiguales y núcleo
+  x.save();
+  x.translate(S, S);
+  x.translate(S / 2, S / 2);
+  for (const [a, l, w] of [
+    [0, 0.5, 0.09],
+    [PI / 2, 0.36, 0.08],
+    [PI, 0.44, 0.09],
+    [-PI / 2, 0.3, 0.07],
+    [PI / 4, 0.22, 0.05],
+    [-3 * PI / 4, 0.25, 0.05],
+  ]) {
+    x.save();
+    x.rotate(a);
+    g = x.createLinearGradient(0, 0, S * l, 0);
+    g.addColorStop(0, 'rgba(255,255,255,1)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    x.fillStyle = g;
+    x.beginPath();
+    x.moveTo(0, -S * w);
+    x.quadraticCurveTo(S * l * 0.5, -S * w * 0.5, S * l, 0);
+    x.quadraticCurveTo(S * l * 0.5, S * w * 0.5, 0, S * w);
+    x.fill();
+    x.restore();
+  }
+  g = x.createRadialGradient(0, 0, 0, 0, 0, S * 0.2);
+  g.addColorStop(0, 'rgba(255,255,255,1)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = g;
+  x.fillRect(-S / 2, -S / 2, S, S);
+  x.restore();
+  const t = new T.CanvasTexture(c);
+  t.colorSpace = T.SRGBColorSpace;
+  return t;
+}
+const GLOW = 0,
+  SMOKE = 1,
+  STREAK = 2,
+  STAR = 3;
+
+const vertex = /* glsl */ `
+attribute vec2 corner;
+attribute vec3 center;
+attribute vec3 dir;
+attribute vec4 tint;
+attribute vec4 info; // tamaño, giro, cuadro, estiramiento
+varying vec2 vUv;
+varying vec4 vTint;
+#include <fog_pars_vertex>
+void main() {
+  vec4 mvPosition = modelViewMatrix * vec4(center, 1.0);
+  if (info.w > 0.0) {
+    // Estela orientada según la dirección real: se acorta al mirarla de frente.
+    vec3 d = normalize(mat3(modelViewMatrix) * dir + vec3(1e-5, 0.0, 0.0));
+    mvPosition.xyz += d * corner.x * info.w;
+    vec2 side = normalize(vec2(-d.y, d.x) + vec2(0.0, 1e-5));
+    mvPosition.xy += side * corner.y * info.x;
+  } else {
+    float c = cos(info.y), s = sin(info.y);
+    mvPosition.xy += mat2(c, s, -s, c) * corner * info.x;
+  }
+  gl_Position = projectionMatrix * mvPosition;
+  vec2 cell = vec2(mod(info.z, 2.0), 1.0 - floor(info.z / 2.0)) * 0.5;
+  vUv = cell + (corner * 0.5 + 0.5) * 0.5;
+  vTint = tint;
+  #include <fog_vertex>
+}`;
+const fragment = /* glsl */ `
+uniform sampler2D map;
+uniform float additive;
+varying vec2 vUv;
+varying vec4 vTint;
+#include <fog_pars_fragment>
+void main() {
+  vec4 t = texture2D(map, vUv);
+  float a = t.a * vTint.a;
+  if (a < 0.003) discard;
+  gl_FragColor = vec4(vTint.rgb * t.rgb, a);
+  #include <fog_fragment>
+  if (additive > 0.5) gl_FragColor.rgb *= a;
+  #include <colorspace_fragment>
+}`;
+
+// Un sistema guarda partículas en arreglos planos y las vuelca a un único mesh.
+class System {
+  constructor(scene, map, size, additive) {
+    this.size = size;
+    this.n = 0;
+    this.p = []; // estado por partícula
+    const g = new T.BufferGeometry(),
+      corner = new Float32Array(size * 8),
+      index = new Uint32Array(size * 6);
+    for (let i = 0; i < size; i++) {
+      corner.set([-1, -1, 1, -1, 1, 1, -1, 1], i * 8);
+      index.set([0, 1, 2, 0, 2, 3].map((k) => k + i * 4), i * 6);
+    }
+    g.setIndex(new T.BufferAttribute(index, 1));
+    g.setAttribute('corner', new T.BufferAttribute(corner, 2));
+    this.center = new T.BufferAttribute(new Float32Array(size * 12), 3).setUsage(T.DynamicDrawUsage);
+    this.dir = new T.BufferAttribute(new Float32Array(size * 12), 3).setUsage(T.DynamicDrawUsage);
+    this.tint = new T.BufferAttribute(new Float32Array(size * 16), 4).setUsage(T.DynamicDrawUsage);
+    this.info = new T.BufferAttribute(new Float32Array(size * 16), 4).setUsage(T.DynamicDrawUsage);
+    for (const [k, a] of Object.entries({ center: this.center, dir: this.dir, tint: this.tint, info: this.info }))
+      g.setAttribute(k, a);
+    g.boundingSphere = new T.Sphere(V(), 1e6);
+    const m = new T.ShaderMaterial({
+      uniforms: T.UniformsUtils.merge([T.UniformsLib.fog, { map: { value: null }, additive: { value: +additive } }]),
+      vertexShader: vertex,
+      fragmentShader: fragment,
+      transparent: true,
+      depthWrite: false,
+      fog: true,
+      blending: additive ? T.AdditiveBlending : T.NormalBlending,
+    });
+    m.uniforms.map.value = map;
+    this.mesh = new T.Mesh(g, m);
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = additive ? 3 : 2;
+    scene.add(this.mesh);
+  }
+  // o: { pos, vel, life, size:[a,b], color, alpha, frame, drag, grav, rot, spin, stretch, bounce, fadeIn, curve }
+  add(o) {
+    if (this.p.length >= this.size) this.p.shift();
+    const c = new T.Color(o.color ?? 0xffffff);
+    this.p.push({
+      x: o.pos.x,
+      y: o.pos.y,
+      z: o.pos.z,
+      vx: o.vel?.x || 0,
+      vy: o.vel?.y || 0,
+      vz: o.vel?.z || 0,
+      age: -(o.delay || 0),
+      life: o.life,
+      s0: o.size[0],
+      s1: o.size[1],
+      r: c.r,
+      g: c.g,
+      b: c.b,
+      a: o.alpha ?? 1,
+      frame: o.frame ?? GLOW,
+      drag: o.drag || 0,
+      grav: o.grav || 0,
+      rot: o.rot ?? random() * PI * 2,
+      spin: o.spin || 0,
+      stretch: o.stretch || 0,
+      fixed: o.dir || null,
+      bounce: o.bounce || 0,
+      fadeIn: o.fadeIn || 0,
+      curve: o.curve ?? 1,
+      cool: o.cool || 0,
+    });
+  }
+  update(dt) {
+    const C = this.center.array,
+      D = this.dir.array,
+      Ti = this.tint.array,
+      I = this.info.array;
+    let w = 0;
+    for (let i = 0; i < this.p.length; i++) {
+      const q = this.p[i];
+      q.age += dt;
+      if (q.age >= q.life) continue;
+      this.p[w++] = q;
+      if (q.age < 0) {
+        for (let k = 0; k < 16; k++) Ti[(w - 1) * 16 + k] = 0;
+        continue;
+      }
+      const f = Math.exp(-q.drag * dt);
+      q.vx *= f;
+      q.vz *= f;
+      q.vy = q.vy * f - q.grav * dt;
+      q.x += q.vx * dt;
+      q.y += q.vy * dt;
+      q.z += q.vz * dt;
+      if (q.bounce) {
+        const h = height(q.x, q.z);
+        if (q.y < h) {
+          q.y = h;
+          q.vy = abs(q.vy) * q.bounce;
+          q.vx *= 0.5;
+          q.vz *= 0.5;
+        }
+      }
+      q.rot += q.spin * dt;
+      const t = q.age / q.life,
+        size = q.s0 + (q.s1 - q.s0) * (1 - (1 - t) ** 2),
+        fadeIn = q.fadeIn ? min(1, q.age / q.fadeIn) : 1,
+        alpha = q.a * fadeIn * (1 - t) ** q.curve,
+        j = w - 1;
+      // Las chispas se enfrían del blanco al naranja oscuro.
+      const heat = q.cool ? 1 - t : 1;
+      let dx = q.vx,
+        dy = q.vy,
+        dz = q.vz;
+      if (q.fixed) [dx, dy, dz] = [q.fixed.x, q.fixed.y, q.fixed.z];
+      const sl = hypot(dx, dy, dz) || 1;
+      for (let k = 0; k < 4; k++) {
+        C.set([q.x, q.y, q.z], j * 12 + k * 3);
+        D.set([dx / sl, dy / sl, dz / sl], j * 12 + k * 3);
+        Ti.set([q.r * heat + (1 - heat) * q.r, q.g * (0.45 + 0.55 * heat), q.b * heat * heat, alpha], j * 16 + k * 4);
+        I.set(
+          [size, q.rot, q.frame, q.stretch ? (q.fixed ? q.stretch : min(q.stretch, sl * 0.022)) : 0],
+          j * 16 + k * 4,
+        );
+      }
+    }
+    this.p.length = w;
+    this.n = w;
+    this.mesh.geometry.setDrawRange(0, w * 6);
+    if (w) for (const a of [this.center, this.dir, this.tint, this.info]) a.needsUpdate = true;
+  }
+}
+
+// ---------- Casquillos de latón ----------
+class Shells {
+  constructor(scene, size) {
+    const geo = new T.CylinderGeometry(0.0048, 0.0048, 0.045, 7).rotateZ(PI / 2);
+    const mat = new T.MeshStandardMaterial({ color: 0xc9a04a, metalness: 0.85, roughness: 0.32 });
+    this.mesh = new T.InstancedMesh(geo, mat, size);
+    this.mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+    this.mesh.frustumCulled = false;
+    this.mesh.count = 0;
+    this.size = size;
+    this.list = [];
+    this.m = new T.Matrix4();
+    this.q = new T.Quaternion();
+    this.e = new T.Euler();
+    scene.add(this.mesh);
+  }
+  add(pos, vel, loud) {
+    if (this.list.length >= this.size) this.list.shift();
+    this.list.push({ p: pos.clone(), v: vel, r: V(rnd(0, 6), rnd(0, 6), 0), s: V(rnd(-30, 30), rnd(-25, 25), rnd(-30, 30)), age: 0, rest: false, loud, hits: 0 });
+  }
+  update(dt) {
+    let n = 0;
+    for (const c of this.list) {
+      c.age += dt;
+      if (c.age > 7) continue;
+      this.list[n++] = c;
+      if (!c.rest) {
+        c.v.y -= 9.8 * dt;
+        c.p.addScaledVector(c.v, dt);
+        c.r.addScaledVector(c.s, dt);
+        const h = height(c.p.x, c.p.z) + 0.005;
+        if (c.p.y < h) {
+          c.p.y = h;
+          if (c.hits++ === 0 && c.loud) audio.tink();
+          c.v.set(c.v.x * 0.45, abs(c.v.y) * 0.32, c.v.z * 0.45);
+          c.s.multiplyScalar(0.5);
+          if (abs(c.v.y) < 0.35) {
+            c.rest = true;
+            c.r.x = PI / 2 * Math.round(c.r.x / (PI / 2));
+            c.r.z = 0;
+          }
+        }
+      }
+      const shrink = c.age > 6 ? 7 - c.age : 1;
+      this.m.compose(c.p, this.q.setFromEuler(this.e.set(c.r.x, c.r.y, c.r.z)), V(shrink, shrink, shrink));
+      this.mesh.setMatrixAt(n - 1, this.m);
+    }
+    this.list.length = n;
+    this.mesh.count = n;
+    this.mesh.instanceMatrix.needsUpdate = true;
+  }
+}
+
+// ---------- Marcas de bala ----------
+class Holes {
+  constructor(scene, size) {
+    const c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const x = c.getContext('2d');
+    let g = x.createRadialGradient(32, 32, 2, 32, 32, 30);
+    g.addColorStop(0, 'rgba(10,8,6,1)');
+    g.addColorStop(0.22, 'rgba(18,15,12,.95)');
+    g.addColorStop(0.4, 'rgba(40,34,28,.55)');
+    g.addColorStop(1, 'rgba(60,52,42,0)');
+    x.fillStyle = g;
+    x.fillRect(0, 0, 64, 64);
+    // grietas finas
+    x.strokeStyle = 'rgba(15,12,10,.6)';
+    x.lineWidth = 1.2;
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * PI * 2 + random() * 0.5;
+      x.beginPath();
+      x.moveTo(32 + cos(a) * 6, 32 + sin(a) * 6);
+      x.lineTo(32 + cos(a + 0.2) * 18, 32 + sin(a + 0.2) * 18);
+      x.stroke();
+    }
+    const tex = new T.CanvasTexture(c);
+    tex.colorSpace = T.SRGBColorSpace;
+    const mat = new T.MeshBasicMaterial({
+      map: tex,
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4,
+    });
+    this.mesh = new T.InstancedMesh(new T.PlaneGeometry(1, 1), mat, size);
+    this.mesh.count = 0;
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 1;
+    this.size = size;
+    this.next = 0;
+    this.m = new T.Matrix4();
+    this.q = new T.Quaternion();
+    this.color = new T.Color();
+    this.mesh.setColorAt(0, this.color.setScalar(1));
+    scene.add(this.mesh);
+  }
+  add(pos, normal, scale, shade) {
+    this.q.setFromUnitVectors(V(0, 0, 1), normal);
+    this.q.multiply(new T.Quaternion().setFromAxisAngle(V(0, 0, 1), random() * PI * 2));
+    const s = scale * rnd(0.8, 1.25);
+    this.m.compose(pos.clone().addScaledVector(normal, 0.05), this.q, V(s, s, s));
+    const i = this.next;
+    this.next = (this.next + 1) % this.size;
+    this.mesh.setMatrixAt(i, this.m);
+    this.mesh.setColorAt(i, this.color.setScalar(shade));
+    this.mesh.count = max(this.mesh.count, i + 1);
+    this.mesh.instanceMatrix.needsUpdate = true;
+    this.mesh.instanceColor.needsUpdate = true;
+  }
+}
+
+export function makeFx(scene) {
+  const map = atlas(),
+    budget = touch ? 0.55 : 1;
+  const glow = new System(scene, map, Math.round(700 * budget), true),
+    dust = new System(scene, map, Math.round(700 * budget), false),
+    shells = new Shells(scene, touch ? 30 : 60),
+    holes = new Holes(scene, touch ? 60 : 120);
+  // Una sola luz puntual siempre presente: no cambia la cantidad de luces ni recompila shaders.
+  const light = new T.PointLight(0xffb565, 0, 16, 2);
+  light.castShadow = false;
+  scene.add(light);
+  let lightLife = 0,
+    lightPeak = 0,
+    lightDur = 1;
+  const pending = [];
+  const many = (k) => Math.max(1, Math.round(k * budget));
+
+  function flashLight(pos, power, dur) {
+    if (power < light.intensity) return;
+    light.position.copy(pos);
+    lightPeak = power;
+    lightLife = lightDur = dur;
+  }
+  function cone(dir, spread) {
+    const v = V(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).normalize().multiplyScalar(spread);
+    return dir.clone().add(v).normalize();
+  }
+  function muzzle(pos, dir, near, own) {
+    // Núcleo, estrella y lenguas de fuego hacia adelante
+    glow.add({ pos, life: 0.055, size: [own ? 0.34 : 0.45, own ? 0.5 : 0.7], color: 0xffe2a8, alpha: 1, frame: STAR, curve: 0.6 });
+    glow.add({ pos, life: 0.07, size: own ? [0.22, 0.45] : [0.5, 1.1], color: 0xff9c3d, alpha: own ? 0.35 : 0.55, frame: GLOW });
+    for (let i = 0; i < 3; i++) {
+      const d = cone(dir, 0.12);
+      glow.add({
+        pos: pos.clone().addScaledVector(d, 0.12 + i * 0.05),
+        dir: d,
+        life: 0.045,
+        size: [0.05, 0.07],
+        stretch: rnd(0.16, 0.3),
+        color: 0xffc070,
+        alpha: 0.9,
+        frame: STREAK,
+      });
+    }
+    // Chispas de pólvora
+    for (let i = 0; i < many(own ? 3 : 4); i++)
+      glow.add({ pos, vel: cone(dir, 0.35).multiplyScalar(rnd(14, 30)), life: rnd(0.06, 0.14), size: [0.012, 0.008], stretch: 0.25, color: 0xffd59a, frame: STREAK, drag: 4, cool: 1 });
+    // Humo que queda flotando
+    for (let i = 0; i < many(near ? 2 : 1); i++)
+      dust.add({
+        pos: pos.clone().addScaledVector(dir, rnd(0.05, 0.3)),
+        vel: dir.clone().multiplyScalar(rnd(0.6, 1.6)).add(V(rnd(-0.15, 0.15), rnd(0.2, 0.5), rnd(-0.15, 0.15))),
+        life: rnd(0.9, 1.6),
+        size: [0.08, rnd(0.45, 0.7)],
+        color: 0xc9c3b6,
+        alpha: own ? 0.2 : 0.32,
+        frame: SMOKE,
+        drag: 1.6,
+        spin: rnd(-0.8, 0.8),
+        fadeIn: 0.05,
+      });
+    if (near) flashLight(pos, own ? 5 : 12, 0.06);
+  }
+  function tracer(a, b, bright) {
+    const d = b.clone().sub(a),
+      len = d.length();
+    if (len < 5) return;
+    d.divideScalar(len);
+    const speed = 640,
+      half = min(2.6, len * 0.12);
+    glow.add({
+      pos: a.clone().addScaledVector(d, half),
+      vel: d.clone().multiplyScalar(speed),
+      dir: d,
+      life: max(0.02, (len - half * 2) / speed),
+      size: [bright ? 0.03 : 0.018, bright ? 0.03 : 0.018],
+      stretch: half,
+      color: bright ? 0xffa060 : 0xffd8a0,
+      alpha: bright ? 1 : 0.55,
+      frame: STREAK,
+      curve: 0.15,
+    });
+  }
+  // ¿Qué se golpeó en el punto final del disparo?
+  function surface(p, dir, players, vehicles) {
+    for (const q of players) {
+      if (q.hp <= 0 || q.vehicle >= 0) continue;
+      if (hypot(q.x - p.x, q.z - p.z) < 0.55 && p.y > q.y - 0.1 && p.y < q.y + 1.95) return { kind: 'flesh', n: dir.clone().negate() };
+    }
+    for (const v of vehicles) {
+      if (v.hp <= 0) continue;
+      const c = cos(v.yaw),
+        s = sin(v.yaw),
+        x = (p.x - v.x) * c - (p.z - v.z) * s,
+        z = (p.x - v.x) * s + (p.z - v.z) * c;
+      if (abs(x) < 1.25 && abs(z) < 2.5 && p.y > v.y - 0.1 && p.y < v.y + 2.1) return { kind: 'metal', n: dir.clone().negate() };
+    }
+    for (const b of solids) {
+      const x = p.x - b.x,
+        z = p.z - b.z,
+        e = 0.12;
+      if (abs(x) > b.w / 2 + e || abs(z) > b.d / 2 + e || p.y < b.y - e || p.y > b.y + b.h + e) continue;
+      const faces = [
+        [b.w / 2 - abs(x), V(Math.sign(x) || 1, 0, 0)],
+        [b.d / 2 - abs(z), V(0, 0, Math.sign(z) || 1)],
+        [b.y + b.h - p.y, V(0, 1, 0)],
+        [p.y - b.y, V(0, -1, 0)],
+      ].sort((u, w) => abs(u[0]) - abs(w[0]));
+      return { kind: 'stone', n: faces[0][1] };
+    }
+    const h = height(p.x, p.z);
+    if (abs(p.y - h) < 0.45) {
+      const k = 0.4,
+        n = V(height(p.x - k, p.z) - height(p.x + k, p.z), 2 * k, height(p.x, p.z - k) - height(p.x, p.z + k)).normalize();
+      return { kind: 'dirt', n, y: h };
+    }
+    return null;
+  }
+  function impact(p, dir, hit, camPos) {
+    const n = hit.n,
+      near = p.distanceTo(camPos),
+      far = near > 140;
+    const bounce = dir.clone().reflect(n);
+    if (hit.kind === 'dirt') {
+      p.y = hit.y;
+      dust.add({ pos: p, vel: n.clone().multiplyScalar(1.4), life: rnd(1.2, 1.9), size: [0.2, rnd(1.1, 1.5)], color: 0x9a8160, alpha: 0.7, frame: SMOKE, drag: 2.6, spin: rnd(-1, 1), fadeIn: 0.03 });
+      for (let i = 0; i < 3; i++)
+        dust.add({ pos: p, vel: cone(n, 0.25).multiplyScalar(rnd(3.5, 6)), life: rnd(0.45, 0.7), size: [0.1, 0.55], color: 0x7d6649, alpha: 0.75, frame: SMOKE, drag: 2.5, grav: 6, spin: rnd(-2, 2) });
+      if (!far)
+        for (let i = 0; i < many(7); i++)
+          dust.add({ pos: p, vel: cone(n, 0.7).multiplyScalar(rnd(2, 5.5)), life: rnd(0.4, 0.8), size: [rnd(0.04, 0.07), 0.03], color: 0x4d3e2c, alpha: 1, frame: SMOKE, grav: 11, bounce: 0.2, curve: 0.3 });
+      holes.add(p, n, 0.2, 0.75);
+    } else if (hit.kind === 'stone') {
+      dust.add({ pos: p, vel: n.clone().multiplyScalar(1.1), life: rnd(1.1, 1.8), size: [0.15, rnd(0.9, 1.3)], color: 0xc4bba8, alpha: 0.65, frame: SMOKE, drag: 2.4, spin: rnd(-1, 1), fadeIn: 0.03 });
+      if (!far) {
+        for (let i = 0; i < many(6); i++)
+          dust.add({ pos: p, vel: cone(n, 0.8).multiplyScalar(rnd(2, 6)), life: rnd(0.35, 0.7), size: [rnd(0.02, 0.04), 0.015], color: 0x9d9584, alpha: 1, frame: SMOKE, grav: 10, bounce: 0.25, curve: 0.3 });
+        for (let i = 0; i < many(3); i++)
+          glow.add({ pos: p, vel: cone(bounce, 0.5).multiplyScalar(rnd(6, 14)), life: rnd(0.08, 0.2), size: [0.022, 0.012], stretch: 0.25, color: 0xffc070, frame: STREAK, grav: 9, cool: 1 });
+      }
+      glow.add({ pos: p, life: 0.05, size: [0.15, 0.3], color: 0xffe0b0, alpha: 0.7, frame: GLOW });
+      holes.add(p, n, 0.17, 0.6);
+    } else if (hit.kind === 'metal') {
+      glow.add({ pos: p, life: 0.08, size: [0.25, 0.55], color: 0xffd9a0, alpha: 1, frame: STAR });
+      glow.add({ pos: p, life: 0.12, size: [0.4, 0.8], color: 0xff9a40, alpha: 0.6, frame: GLOW });
+      for (let i = 0; i < many(far ? 4 : 12); i++)
+        glow.add({ pos: p, vel: cone(bounce, 0.65).multiplyScalar(rnd(5, 16)), life: rnd(0.2, 0.55), size: [0.028, 0.016], stretch: 0.35, color: 0xffc070, frame: STREAK, grav: 9.8, bounce: 0.35, cool: 1 });
+      dust.add({ pos: p, vel: n.clone().multiplyScalar(0.8), life: 0.9, size: [0.1, 0.6], color: 0x6e6a62, alpha: 0.35, frame: SMOKE, drag: 2 });
+      if (near < 30) audio.ricochet(min(1, 8 / (near + 4)));
+    } else if (hit.kind === 'flesh') {
+      dust.add({ pos: p, vel: dir.clone().multiplyScalar(1.2), life: 0.35, size: [0.1, 0.42], color: 0x6e1912, alpha: 0.55, frame: SMOKE, drag: 4 });
+      for (let i = 0; i < many(5); i++)
+        dust.add({ pos: p, vel: cone(dir, 0.6).multiplyScalar(rnd(1, 3)), life: rnd(0.3, 0.5), size: [0.02, 0.012], color: 0x5a120d, alpha: 0.9, frame: SMOKE, grav: 9.8, curve: 0.5 });
+    }
+  }
+  function explosion(p, camPos) {
+    const near = p.distanceTo(camPos);
+    flashLight(p.clone().add(V(0, 1.5, 0)), 900, 0.5);
+    glow.add({ pos: p.clone().add(V(0, 1, 0)), life: 0.25, size: [2, 7], color: 0xfff0c0, alpha: 1, frame: GLOW, curve: 1.5 });
+    for (let i = 0; i < many(14); i++)
+      glow.add({
+        pos: p.clone().add(V(rnd(-1, 1), rnd(0.4, 1.6), rnd(-1.5, 1.5))),
+        vel: V(rnd(-3, 3), rnd(2, 6), rnd(-3, 3)),
+        life: rnd(0.5, 1),
+        size: [rnd(0.8, 1.4), rnd(2.2, 3.4)],
+        color: random() < 0.5 ? 0xff8a2a : 0xffb347,
+        alpha: 0.85,
+        frame: SMOKE,
+        drag: 2.5,
+        spin: rnd(-2, 2),
+        curve: 1.4,
+      });
+    for (let i = 0; i < many(26); i++)
+      dust.add({
+        pos: p.clone().add(V(rnd(-1.2, 1.2), rnd(0.5, 2), rnd(-1.5, 1.5))),
+        vel: V(rnd(-1.5, 1.5), rnd(2.5, 6), rnd(-1.5, 1.5)),
+        delay: rnd(0, 0.6),
+        life: rnd(3.5, 6.5),
+        size: [rnd(0.9, 1.5), rnd(4, 6.5)],
+        color: random() < 0.6 ? 0x332d28 : 0x4f473f,
+        alpha: 0.5,
+        frame: SMOKE,
+        drag: 0.9,
+        spin: rnd(-0.5, 0.5),
+        fadeIn: 0.25,
+      });
+    for (let i = 0; i < many(30); i++)
+      glow.add({ pos: p.clone().add(V(0, 1, 0)), vel: V(rnd(-1, 1), rnd(0.3, 1.3), rnd(-1, 1)).normalize().multiplyScalar(rnd(8, 22)), life: rnd(0.5, 1.4), size: [0.03, 0.02], stretch: 0.5, color: 0xffd090, frame: STREAK, grav: 9.8, bounce: 0.3, cool: 1, drag: 0.6 });
+    for (let i = 0; i < many(22); i++)
+      dust.add({ pos: p.clone().add(V(0, 1, 0)), vel: V(rnd(-1, 1), rnd(0.4, 1.4), rnd(-1, 1)).normalize().multiplyScalar(rnd(4, 13)), life: rnd(1.2, 2.4), size: [rnd(0.06, 0.16), 0.06], color: 0x1d1b18, alpha: 1, frame: SMOKE, grav: 9.8, bounce: 0.3, spin: rnd(-8, 8), curve: 0.2 });
+    holes.add(V(p.x, height(p.x, p.z), p.z), UP, 5.5, 0.85);
+    if (near < 400) audio.report(near, 0, true);
+  }
+
+  let shotCount = 0;
+  return {
+    // m: evento 'shot'. own: es mi disparo. muzzlePos: dónde dibujar la boca del cañón.
+    shot(m, own, muzzlePos, cam, players, vehicles, eject) {
+      const a = own ? muzzlePos : V(m.x, m.y, m.z),
+        b = V(m.tx, m.ty, m.tz),
+        dir = b.clone().sub(V(m.x, m.y, m.z)).normalize(),
+        dist = a.distanceTo(cam.position);
+      shotCount++;
+      if (!own) {
+        // Boca del arma de otro soldado: adelante, a la derecha y un poco abajo de los ojos.
+        const right = dir.clone().cross(UP).normalize();
+        a.addScaledVector(dir, 0.78).addScaledVector(right, 0.1).add(V(0, -0.13, 0));
+      }
+      if (dist < 320) muzzle(a, dir, dist < 70, own);
+      tracer(a, b, shotCount % 4 === 0);
+      if (own && eject) shells.add(eject.pos, eject.vel, true);
+      else if (!own && dist < 30) {
+        const right = dir.clone().cross(UP).normalize();
+        shells.add(a.clone().addScaledVector(dir, -0.55), right.multiplyScalar(rnd(1.5, 2.5)).add(V(0, rnd(1.2, 2), 0)), dist < 10);
+      }
+      const range = V(m.x, m.y, m.z).distanceTo(b);
+      if (range > 515) return;
+      const hit = surface(b, dir, players, vehicles);
+      if (hit) pending.push({ at: range / 850, p: b, dir, hit });
+    },
+    explode(m, cam) {
+      explosion(V(m.x, m.y, m.z), cam.position);
+    },
+    update(dt, cam) {
+      for (let i = pending.length - 1; i >= 0; i--) {
+        const e = pending[i];
+        e.at -= dt;
+        if (e.at <= 0) {
+          impact(e.p, e.dir, e.hit, cam.position);
+          pending.splice(i, 1);
+        }
+      }
+      glow.update(dt);
+      dust.update(dt);
+      shells.update(dt);
+      lightLife = max(0, lightLife - dt);
+      light.intensity = lightPeak * (lightLife / lightDur) ** 2;
+    },
+    debug: { glow, dust, holes, shells, pending },
+    clear() {
+      pending.length = 0;
+      glow.p.length = dust.p.length = shells.list.length = 0;
+      light.intensity = lightLife = 0;
+      this.update(0, { position: V() });
+    },
+  };
+}

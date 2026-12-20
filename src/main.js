@@ -9,6 +9,7 @@ import { jeep, drivingHands, hideHands, updateJeep } from './jeep.js';
 import { $, ctl, touch, bind, controlPacket, rest, lock } from './controls.js';
 import { hud, events, wipe, note, dist } from './hud.js';
 import * as audio from './sound.js';
+import { makeFx } from './fx.js';
 const { max, min, abs, cos, sin, PI } = Math,
   mix = T.MathUtils.lerp;
 const lerpAngle = (a, b, f) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * f;
@@ -38,6 +39,7 @@ renderer.autoClear = false;
 const scene = new T.Scene(),
   cam = new T.PerspectiveCamera(70, 1, 0.06, 1800),
   world = makeWorld(scene, renderer);
+const fx = makeFx(scene);
 const drawGun = firstPerson(),
   vehicles = garages.map((g) => {
     let m = jeep(g.team);
@@ -119,7 +121,6 @@ let car = null,
   timer;
 const others = new Map(),
   available = [[], []],
-  shots = [],
   carState = [];
 function discard(o) {
   o.root.removeFromParent();
@@ -148,12 +149,7 @@ function leave(msg = '') {
   others.clear();
   hideHands();
   for (let m of vehicles) m.visible = false;
-  for (let s of shots) {
-    scene.remove(s.o);
-    s.o.geometry.dispose();
-    s.o.material.dispose();
-  }
-  shots.length = 0;
+  fx.clear();
   $('menu').hidden = false;
   $('game').hidden = $('dialog').hidden = $('mapPanel').hidden = true;
   $('enter').disabled = false;
@@ -269,23 +265,30 @@ function onEvent(m) {
           ),
         );
     }
-    let a = V(m.x, m.y, m.z),
-      b = V(m.tx, m.ty, m.tz);
-    if (m.id === id) {
-      a = V(0.07, -0.1, -1).applyQuaternion(cam.quaternion).add(cam.position);
+    const own = m.id === id;
+    let muzzle = null,
+      eject = null;
+    if (own) {
+      // Boca del cañón del arma en primera persona, llevada a la cámara del mundo con su campo visual.
+      const g = drawGun.muzzle,
+        k = Math.tan((cam.fov * PI) / 360) / Math.tan((drawGun.fov * PI) / 360);
+      muzzle = V((g.x / -g.z) * k, (g.y / -g.z) * k, -1)
+        .multiplyScalar(0.95)
+        .applyQuaternion(cam.quaternion)
+        .add(cam.position);
+      const right = V(1, 0, 0).applyQuaternion(cam.quaternion),
+        up = V(0, 1, 0).applyQuaternion(cam.quaternion);
+      eject = {
+        pos: V(0.1 * (1 - zoom), -0.1, -0.42).applyQuaternion(cam.quaternion).add(cam.position),
+        vel: right.multiplyScalar(2 + Math.random()).addScaledVector(up, 1.4 + Math.random() * 0.8),
+      };
     }
-    if (a.distanceTo(b) > 1.3) {
-      let line = new T.Line(
-        new T.BufferGeometry().setFromPoints([a.lerp(b, 0.13), b]),
-        new T.LineBasicMaterial({ color: 0xffc478, opacity: 0.45, transparent: true, depthWrite: false }),
-      );
-      scene.add(line);
-      shots.push({ o: line, life: 0.08 });
-    }
+    const seen = state ? state.vehicles.map((v) => (carState[v.id] ? { ...v, ...carState[v.id], hp: v.hp } : v)) : [];
+    fx.shot(m, own, muzzle, cam, state ? state.players.filter((p) => p.id !== id) : [], seen, eject);
   }
+  if (m.kind === 'destroy') fx.explode(m, cam);
   if (m.kind === 'hit' || m.kind === 'capture' || m.kind === 'start') audio.beep();
   if (m.kind === 'hurt') audio.beep(false);
-  if (m.kind === 'destroy') audio.report(Math.hypot(cam.position.x - m.x, cam.position.z - m.z), 0, true);
   if (m.kind === 'reset' || (m.kind === 'team' && m.id === id)) expected = -1;
 }
 function predict(m) {
@@ -452,16 +455,6 @@ function animatePlayers(t, dt) {
     let flashNode = root.getObjectByName('flash');
     if (flashNode) flashNode.visible = o.fire > 0.62;
   }
-  for (let i = shots.length - 1; i >= 0; i--) {
-    let s = shots[i];
-    s.life -= dt;
-    if (s.life <= 0) {
-      scene.remove(s.o);
-      s.o.geometry.dispose();
-      s.o.material.dispose();
-      shots.splice(i, 1);
-    }
-  }
 }
 function match(t, dt) {
   if (t * 1000 - stamp > 12000) {
@@ -515,6 +508,7 @@ function match(t, dt) {
     cam,
     state.points.map((o) => o.owner),
   );
+  fx.update(dt, cam);
   renderer.clear();
   renderer.render(scene, cam);
   if (shoot)

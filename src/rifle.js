@@ -134,6 +134,48 @@ export function rifle(detail = false) {
     m.rotation.set(-rad + Math.sin(a) * 0.43, 0, Math.cos(a) * 0.48);
     flash.add(m);
   }
+  if (detail) {
+    // Estrella frontal y halo: se giran y escalan distinto en cada disparo.
+    const c = document.createElement('canvas');
+    c.width = c.height = 128;
+    const x = c.getContext('2d');
+    x.translate(64, 64);
+    for (const [a, l, w] of [[0, 62, 9], [1.57, 44, 8], [3.14, 54, 9], [-1.57, 38, 7], [0.8, 28, 5], [-2.3, 30, 5]]) {
+      x.save();
+      x.rotate(a);
+      const g = x.createLinearGradient(0, 0, l, 0);
+      g.addColorStop(0, 'rgba(255,255,255,1)');
+      g.addColorStop(1, 'rgba(255,255,255,0)');
+      x.fillStyle = g;
+      x.beginPath();
+      x.moveTo(0, -w);
+      x.quadraticCurveTo(l / 2, -w / 2, l, 0);
+      x.quadraticCurveTo(l / 2, w / 2, 0, w);
+      x.fill();
+      x.restore();
+    }
+    const core = x.createRadialGradient(0, 0, 0, 0, 0, 30);
+    core.addColorStop(0, 'rgba(255,255,255,1)');
+    core.addColorStop(0.5, 'rgba(255,220,160,.5)');
+    core.addColorStop(1, 'rgba(255,200,120,0)');
+    x.fillStyle = core;
+    x.fillRect(-64, -64, 128, 128);
+    const tex = new T.CanvasTexture(c);
+    tex.colorSpace = T.SRGBColorSpace;
+    const star = new T.Mesh(
+      new T.PlaneGeometry(0.2, 0.2),
+      new T.MeshBasicMaterial({ map: tex, color: 0xffd08a, transparent: true, blending: T.AdditiveBlending, depthWrite: false }),
+    );
+    star.name = 'star';
+    star.position.z = -0.03;
+    flash.add(star);
+    const side = star.clone();
+    side.name = 'side';
+    side.rotation.y = Math.PI / 2;
+    side.scale.set(1.6, 0.55, 1);
+    side.position.z = -0.08;
+    flash.add(side);
+  }
   flash.visible = false;
   root.add(flash);
   if (!detail) small = root;
@@ -222,8 +264,27 @@ export function firstPerson() {
   scene.add(sky);
   let mag = gun.getObjectByName('mag'),
     flash = gun.getObjectByName('flash'),
-    sway = 0;
-  return function (renderer, aspect, t, ads, run, moving, fire, reload, dy) {
+    star = flash.getObjectByName('star'),
+    side = flash.getObjectByName('side'),
+    sway = 0,
+    last = 0,
+    kick = 0;
+  // Luz del fogonazo sobre las manos y el arma. Siempre existe para no recompilar materiales.
+  const blaze = new T.PointLight(0xffb060, 0, 1.6, 2);
+  scene.add(blaze);
+  const draw = function (renderer, aspect, t, ads, run, moving, fire, reload, dy) {
+    if (fire > last + 0.3) {
+      // Disparo nuevo: forma distinta cada vez y un pequeño golpe lateral.
+      star.rotation.z = Math.random() * Math.PI * 2;
+      const s = 0.8 + Math.random() * 0.55;
+      star.scale.set(s, s, 1);
+      side.scale.set(1.2 + Math.random() * 0.9, 0.45 + Math.random() * 0.25, 1);
+      side.rotation.x = Math.random() * Math.PI;
+      flash.rotation.z = Math.random() * Math.PI * 2;
+      kick = (Math.random() - 0.5) * 0.02;
+    }
+    last = fire;
+    kick *= 0.8;
     const s = 1 - ads,
       r = Math.sin(Math.PI * reload),
       w = Math.sin(t * (run ? 14 : 10)) * moving;
@@ -251,9 +312,17 @@ export function firstPerson() {
     mag.position.set(0, 0.026 - a * 0.255, -0.1 + 0.04 * a);
     lh.position.set(-0.015 * grab, 0.026 - 0.25 * a - 0.099 * grab, -0.307 + 0.2 * grab + 0.03 * a);
     lh.rotation.z = 0.24 * r;
-    flash.visible = fire > 0.65;
-    flash.rotation.z = t * 65;
+    rig.rotation.z += kick;
+    flash.visible = fire > 0.62;
+    star.material.opacity = Math.min(1, (fire - 0.62) * 4);
+    blaze.position.set(rig.position.x, rig.position.y + 0.05, rig.position.z - 0.55);
+    blaze.intensity = fire > 0.55 ? 1.6 * fire * fire : 0;
+    flash.updateWorldMatrix(true, false);
+    flash.getWorldPosition(draw.muzzle);
     renderer.clearDepth();
     renderer.render(scene, cam);
   };
+  draw.muzzle = new T.Vector3(0.18, -0.1, -1.04);
+  draw.fov = cam.fov;
+  return draw;
 }

@@ -80,6 +80,14 @@ export function report(distance, pan, blast = false) {
   pulse(0.134, 0.52, 0.17 * v, 1700, true, 0, -pan);
   pulse(0.074, 0.11, 0.22 * v, 3150);
 }
+export function tink() {
+  pulse(0, 0.05, 0.05, 5600, false, 5200);
+  pulse(0.09, 0.04, 0.025, 6100, false, 5800);
+}
+export function ricochet(v) {
+  pulse(0, 0.32, 0.07 * v, 3200 + Math.random() * 1500, false, 900);
+  pulse(0, 0.06, 0.18 * v, 4200);
+}
 export function beep(up = true) {
   pulse(0, 0.14, 0.13, up ? 740 : 430, false, up ? 955 : 280);
   if (up) pulse(0.087, 0.12, 0.085, 955, false, 1024);
