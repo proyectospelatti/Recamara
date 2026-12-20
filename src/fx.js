@@ -2,6 +2,7 @@
 // casquillos, marcas de bala y la explosión del 4×4. Todo en pocas llamadas de dibujo.
 import * as T from 'three';
 import { height, solids } from './map.js';
+import { kindOf } from './shared.js';
 import { touch } from './controls.js';
 import * as audio from './sound.js';
 
@@ -96,6 +97,7 @@ function atlas() {
   t.colorSpace = T.SRGBColorSpace;
   return t;
 }
+const CANNON_SPEED = 400;
 const GLOW = 0,
   SMOKE = 1,
   STREAK = 2,
@@ -482,7 +484,8 @@ export function makeFx(scene) {
         s = sin(v.yaw),
         x = (p.x - v.x) * c - (p.z - v.z) * s,
         z = (p.x - v.x) * s + (p.z - v.z) * c;
-      if (abs(x) < 1.25 && abs(z) < 2.5 && p.y > v.y - 0.1 && p.y < v.y + 2.1) return { kind: 'metal', n: dir.clone().negate() };
+      const k = kindOf(v);
+      if (abs(x) < k.w + 0.25 && abs(z) < k.d + 0.25 && p.y > v.y - 0.1 && p.y < v.y + k.h + 0.9) return { kind: 'metal', n: dir.clone().negate() };
     }
     for (const b of solids) {
       const x = p.x - b.x,
@@ -506,6 +509,13 @@ export function makeFx(scene) {
     return null;
   }
   function impact(p, dir, hit, camPos) {
+    if (hit.kind === 'shell') {
+      grenade(p);
+      flashLight(p.clone().add(V(0, 1, 0)), 600, 0.25);
+      for (let i = 0; i < many(8); i++)
+        glow.add({ pos: p.clone().add(V(rnd(-0.6, 0.6), rnd(0.3, 1.4), rnd(-0.6, 0.6))), vel: V(rnd(-3, 3), rnd(2, 5), rnd(-3, 3)), life: rnd(0.4, 0.7), size: [1, 2.6], color: 0xff8a2a, alpha: 0.85, frame: SMOKE, drag: 2.5, curve: 1.4 });
+      return;
+    }
     audio.impact(hit.kind, hit.kind === 'dirt' ? { x: p.x, y: hit.y, z: p.z } : p);
     const n = hit.n,
       near = p.distanceTo(camPos),
@@ -610,8 +620,48 @@ export function makeFx(scene) {
     audio.grenade(p);
   }
 
+  // Cañón del blindado: fogonazo, chorros del freno de boca, polvo alrededor y proyectil.
+  function cannon(m, camPos) {
+    const a = V(m.x, m.y, m.z),
+      b = V(m.tx, m.ty, m.tz),
+      dir = b.clone().sub(a).normalize(),
+      side = dir.clone().cross(UP).normalize();
+    flashLight(a.clone().addScaledVector(dir, 1), 700, 0.14);
+    glow.add({ pos: a.clone().addScaledVector(dir, 0.6), life: 0.08, size: [1.6, 3.4], color: 0xffe2a8, alpha: 1, frame: STAR, curve: 0.7 });
+    glow.add({ pos: a.clone().addScaledVector(dir, 1.2), life: 0.12, size: [2.4, 5.5], color: 0xff9a3c, alpha: 0.85, frame: GLOW, curve: 1.3 });
+    for (let i = 0; i < 4; i++) {
+      const d = cone(dir, 0.1);
+      glow.add({ pos: a.clone().addScaledVector(d, 1.2 + i * 0.4), dir: d, life: 0.07, size: [0.22, 0.3], stretch: rnd(1.1, 1.8), color: 0xffc070, alpha: 0.95, frame: STREAK });
+    }
+    // Freno de boca: chorros de humo y fuego hacia los costados
+    for (const s of [-1, 1]) {
+      glow.add({ pos: a.clone().addScaledVector(side, s * 0.4), vel: side.clone().multiplyScalar(s * 10), life: 0.1, size: [0.6, 1.4], color: 0xffa050, alpha: 0.8, frame: GLOW, drag: 6 });
+      for (let i = 0; i < many(6); i++)
+        dust.add({ pos: a.clone().addScaledVector(side, s * 0.3), vel: side.clone().multiplyScalar(s * rnd(6, 11)).addScaledVector(dir, rnd(-1, 2)).add(V(0, rnd(0.2, 1), 0)), life: rnd(1.4, 2.4), size: [0.4, rnd(1.6, 2.4)], color: 0xb7b0a2, alpha: 0.5, frame: SMOKE, drag: 2.4, spin: rnd(-1, 1), fadeIn: 0.04 });
+    }
+    // Anillo de humo hacia adelante
+    for (let i = 0; i < many(12); i++)
+      dust.add({ pos: a.clone().addScaledVector(dir, rnd(0.8, 3)), vel: dir.clone().multiplyScalar(rnd(3, 9)).add(cone(UP, 1).multiplyScalar(rnd(0.5, 1.5))), life: rnd(1.6, 2.8), size: [0.6, rnd(2.2, 3.2)], color: 0xc4beb0, alpha: 0.42, frame: SMOKE, drag: 1.8, spin: rnd(-0.6, 0.6), fadeIn: 0.05 });
+    // La onda levanta polvo del suelo alrededor del cañón
+    const g = V(a.x, height(a.x, a.z) + 0.2, a.z);
+    for (let i = 0; i < many(16); i++) {
+      const ang = (i / 16) * PI * 2;
+      const o = V(cos(ang), 0, sin(ang));
+      dust.add({ pos: g.clone().addScaledVector(o, rnd(0.5, 2.5)), vel: o.multiplyScalar(rnd(5, 9)).add(V(0, rnd(0.3, 1.2), 0)), life: rnd(1, 1.8), size: [0.5, rnd(1.6, 2.6)], color: 0x9f8a68, alpha: 0.5, frame: SMOKE, drag: 2.8, spin: rnd(-1, 1) });
+    }
+    // Proyectil trazador
+    const len = a.distanceTo(b);
+    if (len > 6)
+      glow.add({ pos: a.clone().addScaledVector(dir, 3), vel: dir.clone().multiplyScalar(CANNON_SPEED), dir, life: (len - 3) / CANNON_SPEED, size: [0.07, 0.07], stretch: 3, color: 0xffcf80, alpha: 1, frame: STREAK, curve: 0.1 });
+    // Impacto
+    pending.push({ at: len / CANNON_SPEED, p: b, dir, hit: { kind: 'shell', n: UP } });
+  }
+
   let shotCount = 0;
   return {
+    cannon(m, cam) {
+      cannon(m, cam.position);
+    },
     blast(m) {
       grenade(V(m.x, m.y, m.z));
     },

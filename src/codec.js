@@ -10,7 +10,7 @@ const u8 = (v, s = 1) => Math.max(0, Math.min(255, Math.round(v * s)));
 const angle = (a) => Math.round((((a % TAU) + TAU) % TAU) * (65535 / TAU)) & 65535;
 const PLAYER = 35,
   GRENADE = 9,
-  VEHICLE = 20,
+  VEHICLE = 26,
   POINT = 4,
   HEAD = 20;
 
@@ -76,6 +76,10 @@ export function encodeState(s) {
     d.setUint8(o + 15, u8(v.respawn, 10));
     d.setUint16(o + 16, v.seats[0] ?? 0);
     d.setUint16(o + 18, v.seats[1] ?? 0);
+    d.setUint8(o + 20, v.kind || 0);
+    d.setUint16(o + 21, angle(v.ty || 0));
+    d.setInt16(o + 23, q16(v.tp || 0, 10000));
+    d.setUint8(o + 25, u8(v.cool || 0, 100));
     o += VEHICLE;
   }
   for (const pt of s.points) {
@@ -154,6 +158,10 @@ export function decodeState(buf, roster) {
       hp: d.getUint16(o + 13),
       respawn: d.getUint8(o + 15) / 10,
       seats: [a || null, b || null],
+      kind: d.getUint8(o + 20),
+      ty: Math.atan2(Math.sin((d.getUint16(o + 21) * TAU) / 65535), Math.cos((d.getUint16(o + 21) * TAU) / 65535)),
+      tp: d.getInt16(o + 23) / 10000,
+      cool: d.getUint8(o + 25) / 100,
     });
   }
   for (let i = 0; i < nq; i++, o += POINT)

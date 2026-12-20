@@ -88,7 +88,7 @@ test(
 
 test('Los cuatro jeeps pueden salir en línea recta los primeros 48 metros', () => {
   const [m] = setup();
-  for (const v of m.vehicles) {
+  for (const v of m.vehicles.filter((v) => v.kind === 0)) {
     let maxSpeed = 0;
     for (let i = 0; i < 145; i++) {
       stepVehicle(v, { f: 1, s: 0 }, DT, m.vehicles);
@@ -584,4 +584,59 @@ test('Granadas: la cobertura reduce el daño', () => {
   const behind = Math.hypot(b.p.z - gz, 0);
   m.tick();
   if (behind < 8.5) assert.ok(100 - b.p.hp <= 20, 'detrás de la pared recibe poco: ' + (100 - b.p.hp));
+});
+
+test('Blindado: sale de la base, gira en el lugar, la torreta sigue la mira y el cañón destruye un 4×4', () => {
+  const [m, a, b] = setup();
+  advance(m, 2);
+  const apc = m.vehicles.find((v) => v.kind === 1 && v.team === a.p.team);
+  assert.equal(apc.hp, 1800);
+  // Subir y manejar
+  setAt(a.p, apc.x, apc.z + 3.2);
+  controls(m, a, { use: true });
+  m.tick();
+  assert.equal(a.p.vehicle, apc.id);
+  const x0 = apc.x;
+  for (let i = 0; i < 150; i++) {
+    controls(m, a, { f: 1, yaw: apc.yaw, pitch: 0 });
+    m.tick();
+  }
+  assert.ok(Math.abs(apc.x - x0) > 25, 'avanza: ' + (apc.x - x0).toFixed(1));
+  assert.ok(Math.abs(apc.speed) <= 13.001);
+  // Frenar y girar en el lugar
+  for (let i = 0; i < 90; i++) {
+    controls(m, a, { f: apc.speed > 0.1 ? -1 : 0, yaw: apc.yaw, pitch: 0 });
+    m.tick();
+  }
+  const yaw0 = apc.yaw;
+  for (let i = 0; i < 30; i++) {
+    controls(m, a, { s: 1, yaw: apc.yaw, pitch: 0 });
+    m.tick();
+  }
+  assert.ok(Math.abs(apc.speed) < 0.01 && Math.abs(apc.yaw - yaw0) > 0.3, 'gira sobre su eje');
+  // Torreta: apunta a un 4×4 enemigo puesto en campo abierto
+  const jeep = m.vehicles.find((v) => v.kind === 0 && v.team !== a.p.team);
+  Object.assign(jeep, { x: apc.x, z: apc.z - 40, y: apc.y }); // a la misma altura: el cañón baja hasta 8°
+  const want = Math.atan2(-(jeep.x - apc.x), -(jeep.z - apc.z));
+  const pitch = Math.atan2(jeep.y + 0.8 - (apc.y + 2.12), 40);
+  for (let i = 0; i < 120; i++) {
+    controls(m, a, { yaw: want, pitch });
+    m.tick();
+  }
+  const rel = Math.atan2(Math.sin(apc.yaw + apc.ty - want), Math.cos(apc.yaw + apc.ty - want));
+  assert.ok(Math.abs(rel) < 0.02, 'torreta orientada');
+  controls(m, a, { yaw: want, pitch, fire: true });
+  m.tick();
+  assert.ok(a.ws.events.some((e) => e.kind === 'cannon'));
+  assert.equal(jeep.hp, 0, 'el cañón destruye el 4×4');
+  assert.ok(apc.cool > 1, 'recarga del cañón');
+  // El fusil apenas raya el blindado
+  setAt(b.p, apc.x + 25, apc.z);
+  b.p.protect = 0;
+  const hp = apc.hp;
+  controls(m, b, aim(b.p, apc, 1));
+  advance(m, 3);
+  assert.ok(hp - apc.hp <= 3 * 3 && hp - apc.hp > 0, 'daño de fusil mínimo');
+  // El conductor no recibe balas dentro
+  assert.equal(a.p.hp, 100);
 });

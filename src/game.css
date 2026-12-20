@@ -985,3 +985,29 @@ article p {
   color: var(--gold);
   margin-left: 0.5rem;
 }
+
+/* Marca del cañón del blindado: anillo que se llena al recargar */
+#barrel {
+  position: absolute;
+  width: 3.4rem;
+  height: 3.4rem;
+  margin: -1.7rem 0 0 -1.7rem;
+  pointer-events: none;
+  border-radius: 50%;
+  background: conic-gradient(var(--gold) calc(var(--load, 1) * 360deg), #ffffff22 0);
+  -webkit-mask: radial-gradient(circle, transparent 58%, #000 61%, #000 70%, transparent 73%);
+  mask: radial-gradient(circle, transparent 58%, #000 61%, #000 70%, transparent 73%);
+  transition: transform 0.15s;
+}
+#barrel i {
+  position: absolute;
+  inset: 45%;
+  background: var(--gold);
+}
+#barrel.ready {
+  transform: scale(1.08);
+  filter: drop-shadow(0 0 0.4rem #efb85c);
+}
+#touch.driving.armor #shoot {
+  display: grid;
+}

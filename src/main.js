@@ -2,10 +2,11 @@ import * as T from 'three';
 import { makeSoldier } from './soldier.js';
 import { makeWorld } from './world.js';
 import { height, bases, vehicles as garages, roadDistance } from './map.js';
-import { stepVehicle, stepPlayer, eyeHeight, DT, WEAPONS } from './shared.js';
+import { stepVehicle, stepPlayer, eyeHeight, DT, WEAPONS, aimTurret, CANNON } from './shared.js';
 import { V, shadow } from './parts.js';
 import { rifle, firstPerson } from './rifle.js';
 import { jeep, drivingHands, hideHands, updateJeep } from './jeep.js';
+import { armor, updateArmor, fireArmor } from './armor.js';
 import { $, ctl, touch, bind, controlPacket, rest, lock } from './controls.js';
 import { hud, events, wipe, note, dist } from './hud.js';
 import * as audio from './sound.js';
@@ -32,7 +33,16 @@ function sample(kind, key, rt) {
   if (!p) return q || null;
   if (!q || b === a) return p;
   const k = Math.max(0, Math.min(1, (rt - a.time) / (b.time - a.time)));
-  return { ...q, x: mix(p.x, q.x, k), y: mix(p.y, q.y, k), z: mix(p.z, q.z, k), yaw: lerpAngle(p.yaw, q.yaw, k), pitch: mix(p.pitch ?? 0, q.pitch ?? 0, k) };
+  return {
+    ...q,
+    x: mix(p.x, q.x, k),
+    y: mix(p.y, q.y, k),
+    z: mix(p.z, q.z, k),
+    yaw: lerpAngle(p.yaw, q.yaw, k),
+    pitch: mix(p.pitch ?? 0, q.pitch ?? 0, k),
+    ty: lerpAngle(p.ty ?? 0, q.ty ?? 0, k),
+    tp: mix(p.tp ?? 0, q.tp ?? 0, k),
+  };
 }
 const { max, min, abs, cos, sin, PI } = Math,
   mix = T.MathUtils.lerp;
@@ -83,7 +93,7 @@ const grenadeModel = (() => {
 const grenadeMeshes = new Map();
 const drawGun = firstPerson(),
   vehicles = garages.map((g) => {
-    let m = jeep(g.team);
+    let m = g.kind === 1 ? armor(g.team) : jeep(g.team);
     scene.add(m);
     return m;
   });
@@ -321,7 +331,7 @@ $('join').onsubmit = (e) => {
 };
 function onEvent(m) {
   // Los disparos ajenos y las explosiones se muestran al ritmo en que se dibuja a los demás.
-  if (((m.kind === 'shot' && m.id !== id) || m.kind === 'blast') && !m.late) {
+  if (((m.kind === 'shot' && m.id !== id) || m.kind === 'blast' || (m.kind === 'cannon' && m.id !== id)) && !m.late) {
     setTimeout(() => ws && onEvent({ ...m, late: true }), INTERP * 1000);
     return;
   }
@@ -375,6 +385,15 @@ function onEvent(m) {
     fx.shot(m, own, muzzle, cam, state ? state.players.filter((p) => p.id !== id) : [], seen, eject);
   }
   if (m.kind === 'destroy') fx.explode(m, cam);
+  if (m.kind === 'cannon') {
+    const obj = vehicles[m.vehicle],
+      mine = car?.id === m.vehicle;
+    if (obj) fireArmor(obj);
+    fx.cannon(m, cam);
+    audio.cannon({ x: m.x, y: m.y, z: m.z }, mine);
+    const d = Math.hypot(m.x - cam.position.x, m.z - cam.position.z);
+    shake = max(shake, mine ? 1.6 : 1.1 * (1 - d / 45));
+  }
   if (m.kind === 'blast') {
     fx.blast(m);
     shake = max(shake, 1.3 * (1 - Math.hypot(m.x - cam.position.x, m.y - cam.position.y, m.z - cam.position.z) / 32));
@@ -386,7 +405,10 @@ function onEvent(m) {
 }
 function predict(m) {
   if (!me || me.hp <= 0 || state.phase === 'ended') return;
-  if (car && me.seat === 0) stepVehicle(car, m, DT, state.vehicles);
+  if (car && me.seat === 0) {
+    stepVehicle(car, m, DT, state.vehicles);
+    if (car.kind === 1) aimTurret(car, m.yaw, m.pitch, DT);
+  }
   stepPlayer(me, m, DT, car ? [car] : state.vehicles);
 }
 function sync(s) {
@@ -436,10 +458,14 @@ function sync(s) {
       raise = 0;
     }
     hideHands();
-    if (car && me.seat === 0) drivingHands(vehicles[car.id].getObjectByName('helm'));
+    if (car && me.seat === 0 && car.kind !== 1) drivingHands(vehicles[car.id].getObjectByName('helm'));
     if (car) {
       lastVAngle = carState[car.id]?.yaw ?? car.yaw;
-      note(me.seat ? '4×4  /  PASAJERO' : '4×4  /  CONDUCTOR');
+      if (car.kind === 1) {
+        ctl.yaw = car.yaw + (car.ty || 0);
+        ctl.pitch = 0;
+      }
+      note(car.kind === 1 ? (me.seat ? 'BLINDADO  /  PASAJERO' : 'BLINDADO  /  COMANDANTE') : me.seat ? '4×4  /  PASAJERO' : '4×4  /  CONDUCTOR');
     }
     actual.set(p.x, p.y + eyeHeight(p), p.z);
   }
@@ -475,8 +501,10 @@ function tick() {
   if (!ws || !me || ws.readyState !== 1 || ws.bufferedAmount > 60000) return;
   let m = controlPacket(++seq);
   m.vt = Math.round(renderTime() * 1000) / 1000;
-  if (me.seat === 0) {
-    m.fire = m.ads = m.crouch = false;
+  if (me.seat === 0 || car?.kind === 1) {
+    // En el blindado solo dispara el comandante, y con el cañón.
+    m.fire = car?.kind === 1 && me.seat === 0 ? m.fire : false;
+    m.ads = m.crouch = false;
   }
   ws.send(JSON.stringify(m));
   history.push(m);
@@ -489,8 +517,9 @@ function ride() {
   if (!carFrom) return car;
   const a = min(1, lag / DT),
     r = { ...car };
-  for (let k of ['x', 'y', 'z', 'speed', 'steer']) r[k] = mix(carFrom[k] || 0, car[k] || 0, a);
+  for (let k of ['x', 'y', 'z', 'speed', 'steer', 'tp']) r[k] = mix(carFrom[k] || 0, car[k] || 0, a);
   r.yaw = lerpAngle(carFrom.yaw, car.yaw, a);
+  r.ty = lerpAngle(carFrom.ty || 0, car.ty || 0, a);
   return r;
 }
 function animatePlayers(t, dt) {
@@ -502,18 +531,22 @@ function animatePlayers(t, dt) {
     if (!driving && s.hp > 0) {
       // Interpolado entre dos estados reales; si voy de acompañante, apenas atrasado.
       const v = sample('v', s.id, car?.id === s.id ? serverNow() - 0.03 : renderTime());
-      if (v) Object.assign(target, { x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, steer: v.steer });
+      if (v) Object.assign(target, { x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, steer: v.steer, ty: v.ty, tp: v.tp });
     }
     let d = carState[s.id];
     if (!d || dist(d, target) > 6 || (d.hp <= 0 && s.hp > 0)) d = carState[s.id] = { ...target };
     else {
       // Al conducir se sigue la predicción casi al instante. Las correcciones del servidor se absorben.
       const k = driving ? 1 - Math.exp(-dt * 24) : car?.id === s.id ? 1 - Math.exp(-dt * 20) : f;
-      for (let key of ['x', 'y', 'z', 'speed', 'steer']) d[key] = mix(d[key] || 0, target[key] || 0, k);
+      for (let key of ['x', 'y', 'z', 'speed', 'steer', 'tp']) d[key] = mix(d[key] || 0, target[key] || 0, k);
       d.yaw = lerpAngle(d.yaw, target.yaw, k);
+      d.ty = lerpAngle(d.ty || 0, target.ty || 0, k);
+      d.kind = s.kind;
+      d.cool = s.cool;
       d.hp = s.hp;
     }
-    updateJeep(vehicles[s.id], d, dt, d.steer || 0);
+    if (s.kind === 1) updateArmor(vehicles[s.id], d, dt);
+    else updateJeep(vehicles[s.id], d, dt, d.steer || 0);
   }
   for (let p of state.players) {
     const o = others.get(p.id);
@@ -524,7 +557,7 @@ function animatePlayers(t, dt) {
     o.dead = p.hp === 0 ? min(1, o.dead + dt * 1.65) : 0;
     o.fire = max(0, o.fire - dt * 10);
     o.crouch = mix(o.crouch, +p.crouch, f);
-    root.visible = dist(me, p) < 465 && (!o.dead || p.respawn > 2);
+    root.visible = dist(me, p) < 465 && (!o.dead || p.respawn > 2) && !(v && v.kind === 1);
     if (!root.visible) continue;
     let strafe = 0,
       back = null;
@@ -607,11 +640,21 @@ function match(t, dt) {
   animatePlayers(t, dt);
   const moving = me.moving && me.ground && me.hp > 0,
     run = me.sprint && moving,
-    shoot = me.hp > 0 && me.seat !== 0;
+    armored = car?.kind === 1,
+    shoot = me.hp > 0 && me.seat !== 0 && !armored;
   zoom = mix(zoom, +(ctl.ads && shoot && !me.reload), 1 - Math.exp(-dt * 16));
   fall = mix(fall, me.hp > 0 ? 0 : 1, 1 - Math.exp(-dt * 5));
   const walk = moving ? sin(t * (run ? 16 : 11)) * (run ? 0.052 : 0.03) * (1 - zoom) : 0;
-  if (car) {
+  if (armored) {
+    // Cámara detrás de la torreta: el mouse apunta y la torreta lo sigue a su ritmo.
+    const obj = vehicles[car.id],
+      pivot = V(0, 2.35, 0).applyQuaternion(obj.quaternion).add(obj.position),
+      back = V(-sin(ctl.yaw) * cos(ctl.pitch), sin(ctl.pitch), -cos(ctl.yaw) * cos(ctl.pitch));
+    const want = pivot.clone().addScaledVector(back, -8.2).add(V(0, 1.7, 0));
+    want.y = max(want.y, height(want.x, want.z) + 0.8);
+    actual.lerp(want, 1 - Math.exp(-dt * 14));
+    cam.position.copy(actual);
+  } else if (car) {
     let obj = vehicles[car.id];
     cam.position
       .set(me.seat ? 0.46 : -0.46, 1.63, 0.1)
@@ -629,11 +672,28 @@ function match(t, dt) {
     cam.position.y += walk - 1.25 * fall;
   }
   cam.rotation.set(
-    ctl.pitch + raise + (car ? vehicles[car.id].rotation.x : 0) - fall * 0.18,
+    ctl.pitch + raise + (car && !armored ? vehicles[car.id].rotation.x : armored ? -0.11 : 0) - fall * 0.18,
     ctl.yaw,
-    (car ? vehicles[car.id].rotation.z : walk * 0.105) + fall * 1.12,
+    (car && !armored ? vehicles[car.id].rotation.z : armored ? 0 : walk * 0.105) + fall * 1.12,
     'YXZ',
   );
+  // Marca donde apunta de verdad el cañón (la torreta llega con retraso).
+  const mark = $('barrel');
+  mark.hidden = !armored || me.seat !== 0;
+  if (!mark.hidden) {
+    const d = carState[car.id] || car,
+      yaw = d.yaw + (d.ty || 0),
+      tp = d.tp || 0,
+      obj = vehicles[car.id];
+    const tip = V(0, CANNON.pivot, 0).applyQuaternion(obj.quaternion).add(obj.position);
+    tip.add(V(-sin(yaw) * cos(tp), sin(tp), -cos(yaw) * cos(tp)).multiplyScalar(160));
+    cam.updateMatrixWorld();
+    tip.project(cam);
+    mark.style.left = ((tip.x + 1) / 2) * 100 + '%';
+    mark.style.top = ((1 - tip.y) / 2) * 100 + '%';
+    mark.classList.toggle('ready', !(d.cool > 0.05));
+    mark.style.setProperty('--load', 1 - Math.min(1, (d.cool || 0) / CANNON.reload));
+  }
   cam.fov = mix(settings.fov + (run ? 3 : 0), settings.fov * 0.49, zoom);
   cam.updateProjectionMatrix();
   world.update(
@@ -701,7 +761,7 @@ function match(t, dt) {
     const mine = car?.id === s.id && me.seat === 0,
       occupied = s.seats.some((x) => x !== null);
     const throttle = mine ? Math.abs(history.at(-1)?.f || 0) : occupied && Math.abs(d.speed) > 0.5 ? 0.55 : 0.15;
-    audio.engine(s.id, d, d.speed, s.hp > 0 && (occupied || Math.abs(d.speed) > 0.3), throttle);
+    audio.engine(s.id, d, d.speed, s.hp > 0 && (occupied || Math.abs(d.speed) > 0.3), throttle, s.kind, d.ty);
   }
   audio.heart(me.hp);
   audio.update();

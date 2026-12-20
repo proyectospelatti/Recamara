@@ -22,6 +22,9 @@ import {
   clearVehicle,
   GRENADE,
   stepGrenade,
+  kindOf,
+  CANNON,
+  aimTurret,
 } from './shared.js';
 import { encodeState, encodeShot } from './codec.js';
 
@@ -53,7 +56,11 @@ const newVehicle = (g, id) => ({
   y: height(g.x, g.z),
   speed: 0,
   steer: 0,
-  hp: JEEP_HP,
+  kind: g.kind || 0,
+  hp: kindOf(g).hp,
+  ty: 0,
+  tp: 0,
+  cool: 0,
   seats: [null, null],
   respawn: 0,
 });
@@ -347,16 +354,19 @@ export class Match {
       v = this.vehicles[p.vehicle];
     if (v) {
       // Preferir la puerta propia. Probar las demás salidas si hay una pared.
-      const side = p.seat === 0 ? -1 : 1;
+      const side = p.seat === 0 ? -1 : 1,
+        k = kindOf(v),
+        sx = k.w + 1,
+        sz = k.d + 1;
       for (const [lx, lz] of [
-        [2 * side, 0],
-        [-2 * side, 0],
-        [0, 3.25],
-        [0, -3.25],
-        [2 * side, 2],
-        [-2 * side, 2],
-        [2 * side, -2],
-        [-2 * side, -2],
+        [sx * side, 0],
+        [-sx * side, 0],
+        [0, sz],
+        [0, -sz],
+        [sx * side, sz - 1.25],
+        [-sx * side, sz - 1.25],
+        [sx * side, 1.25 - sz],
+        [-sx * side, 1.25 - sz],
       ]) {
         const x = v.x + lx * cos(v.yaw) + lz * sin(v.yaw);
         const z = v.z - lx * sin(v.yaw) + lz * cos(v.yaw);
@@ -379,8 +389,8 @@ export class Match {
           j.hp > 0 &&
           j.team === p.team &&
           j.seats.includes(null) &&
-          dist(p, j) <= USE_RADIUS &&
-          abs(p.y - j.y) < 2.2,
+          dist(p, j) <= kindOf(j).use &&
+          abs(p.y - j.y) < kindOf(j).h + 0.8,
       )
       .sort((a, b) => dist(p, a) - dist(p, b))[0];
     if (!near) return;
@@ -405,7 +415,12 @@ export class Match {
     this.event('kill', { killer: attacker.id, victim: p.id, weapon });
   }
   fire(c) {
-    const p = c.p;
+    const p = c.p,
+      ride = this.vehicles[p.vehicle];
+    if (ride?.kind === 1) {
+      if (p.seat === 0) this.cannon(c, ride);
+      return;
+    }
     if (c.shot > 0 || !p.ammo || p.reload > 0 || p.seat === 0) return;
     c.shot = 60 / WEAPON.rpm;
     p.ammo--;
@@ -430,7 +445,8 @@ export class Match {
     // Compensación de lag: los demás se revisan donde estaban en la pantalla del tirador.
     const then = this.past(c.input.vt);
     for (const now of this.vehicles) {
-      const v = then ? { ...now, ...then.vehicles[now.id] } : now;
+      const v = then ? { ...now, ...then.vehicles[now.id] } : now,
+        k = kindOf(v);
       if (v.hp <= 0 || v.id === p.vehicle) continue;
       const a = cos(v.yaw),
         b = sin(v.yaw);
@@ -441,9 +457,9 @@ export class Match {
         dx * a - dz * b,
         dy,
         dx * b + dz * a,
-        JEEP_W,
-        1.38,
-        JEEP_D,
+        k.w,
+        k.h,
+        k.d,
         DROP,
       );
       if (t < range) {
@@ -454,6 +470,7 @@ export class Match {
     for (const other of this.clients.values()) {
       const q = then?.players.has(other.p.id) ? { ...other.p, ...then.players.get(other.p.id) } : other.p;
       if (q.hp <= 0 || other.p === p || (p.vehicle >= 0 && q.vehicle === p.vehicle)) continue;
+      if (this.vehicles[q.vehicle]?.kind === 1) continue; // dentro del blindado
       const hx = x - q.x,
         hz = z - q.z,
         hy = y - q.y - eyeHeight(q);
@@ -497,19 +514,9 @@ export class Match {
         this.kill(target, p, 0);
       }
     } else if (car && car.team !== p.team && !inBase(car, car.team)) {
-      damage = min(car.hp, 18);
-      car.hp -= damage;
-      if (!car.hp) {
-        car.speed = 0;
-        car.respawn = 20;
-        for (const id of [...car.seats]) {
-          if (this.clients.has(id)) {
-            this.kill(this.clients.get(id), p, -1);
-            kill = true;
-          }
-        }
-        this.event('destroy', { vehicle: car.id, id: p.id, x: car.x, y: car.y, z: car.z });
-      }
+      damage = this.hurtVehicle(car, kindOf(car).bullet, p);
+      kill = damage < 0;
+      damage = abs(damage);
     }
     if (damage)
       say(c.ws, { t: 'event', kind: 'hit', id: p.id, target: target?.p.id ?? -1, damage, head, kill });
@@ -540,10 +547,92 @@ export class Match {
       fuse: GRENADE.fuse,
     });
   }
+  // Daña un vehículo. Devuelve el daño, negativo si además mató a alguien.
+  hurtVehicle(v, amount, attacker) {
+    const damage = min(v.hp, Math.round(amount));
+    v.hp -= damage;
+    let killed = false;
+    if (!v.hp) {
+      v.speed = 0;
+      v.respawn = v.kind === 1 ? 30 : 20;
+      for (const id of [...v.seats]) {
+        if (this.clients.has(id)) {
+          this.kill(this.clients.get(id), attacker, -1);
+          killed = true;
+        }
+      }
+      this.event('destroy', { vehicle: v.id, id: attacker.id, x: v.x, y: v.y, z: v.z, kind: v.kind || 0 });
+    }
+    return killed ? -damage : damage;
+  }
+  // Cañón del blindado: proyectil rápido con caída, explota al impactar.
+  cannon(c, v) {
+    if (v.cool > 0 || v.hp <= 0) return;
+    v.cool = CANNON.reload;
+    const p = c.p;
+    p.protect = 0;
+    c.lastFire = this.time;
+    const yaw = v.yaw + (v.ty || 0),
+      pitch = v.tp || 0;
+    const dx = -sin(yaw) * cos(pitch),
+      dy = sin(pitch),
+      dz = -cos(yaw) * cos(pitch);
+    const x = v.x + dx * CANNON.barrel,
+      y = v.y + CANNON.pivot + dy * CANNON.barrel,
+      z = v.z + dz * CANNON.barrel;
+    const drop = 9.81 / (2 * CANNON.speed ** 2);
+    let range = obstacleDistance(x, y, z, dx, dy, dz, 700, drop),
+      car = null,
+      target = null;
+    const then = this.past(c.input.vt);
+    for (const now of this.vehicles) {
+      const w = then ? { ...now, ...then.vehicles[now.id] } : now,
+        k = kindOf(w);
+      if (w.hp <= 0 || w.id === v.id) continue;
+      const a = cos(w.yaw),
+        b = sin(w.yaw);
+      const t = rayBox((x - w.x) * a - (z - w.z) * b, y - w.y, (x - w.x) * b + (z - w.z) * a, dx * a - dz * b, dy, dx * b + dz * a, k.w, k.h, k.d, drop);
+      if (t < range) (range = t), (car = now);
+    }
+    for (const other of this.clients.values()) {
+      const q = then?.players.has(other.p.id) ? { ...other.p, ...then.players.get(other.p.id) } : other.p;
+      if (q.hp <= 0 || q.vehicle >= 0) continue;
+      const t = rayBox(x - q.x, y - q.y, z - q.z, dx, dy, dz, 0.32, eyeHeight(q) + 0.1, 0.32, drop);
+      if (t < range) (range = t), (target = other), (car = null);
+    }
+    const tx = x + dx * range,
+      ty = y + dy * range - drop * range * range,
+      tz = z + dz * range;
+    this.event('cannon', { id: p.id, vehicle: v.id, x, y, z, tx, ty, tz });
+    if (this.phase !== 'playing') return;
+    let hits = 0,
+      kills = 0;
+    if (car && car.team !== p.team && !inBase(car, car.team)) {
+      const r = this.hurtVehicle(car, car.kind === 1 ? CANNON.direct : CANNON.jeep, p);
+      hits++;
+      if (r < 0) kills++;
+    }
+    if (target && target.p.team !== p.team && target.p.protect <= 0) {
+      target.p.hp = 0;
+      this.kill(target, p, 2);
+      hits++;
+      kills++;
+    }
+    const r = this.explode(tx, ty, tz, p.id, p.team, CANNON.radius, CANNON.damage, 4.5, 160, car);
+    hits += r.hits;
+    kills += r.kills;
+    if (hits) say(c.ws, { t: 'event', kind: 'hit', id: p.id, target: -1, damage: 0, head: false, kill: kills > 0 });
+  }
   // Explosión: daño que cae con la distancia; las paredes cubren casi todo.
   blast(g) {
     this.event('blast', { id: g.owner, x: g.x, y: g.y, z: g.z });
     if (this.phase !== 'playing') return;
+    const owner = this.clients.get(g.owner);
+    const { hits, kills } = this.explode(g.x, g.y, g.z, g.owner, g.team, GRENADE.radius, GRENADE.damage, GRENADE.carVsRadius, GRENADE.carDamage);
+    if (owner && hits) say(owner.ws, { t: 'event', kind: 'hit', id: g.owner, target: -1, damage: 0, head: false, kill: kills > 0 });
+  }
+  explode(gx, gy, gz, ownerId, team, radius, power, carRadius, carPower, skip = null) {
+    const g = { x: gx, y: gy, z: gz, owner: ownerId, team };
     const owner = this.clients.get(g.owner),
       attacker = owner?.p ?? { id: g.owner, team: g.team, kills: 0 };
     let hits = 0,
@@ -555,12 +644,12 @@ export class Match {
       if (q.team === g.team && !self) continue;
       const cy = q.y + (q.crouch ? 0.6 : 1),
         d = hypot(q.x - g.x, cy - g.y, q.z - g.z);
-      if (d >= GRENADE.radius) continue;
+      if (d >= radius) continue;
       const ux = (q.x - g.x) / (d || 1),
         uy = (cy - g.y - 0.25) / (d || 1),
         uz = (q.z - g.z) / (d || 1);
       const cover = obstacleDistance(g.x, g.y + 0.25, g.z, ux, uy, uz, d) < d - 0.3 ? 0.15 : 1;
-      const damage = min(q.hp, Math.round(GRENADE.damage * (1 - d / GRENADE.radius) ** 1.3 * cover * (self ? 0.6 : 1)));
+      const damage = min(q.hp, Math.round(power * (1 - d / radius) ** 1.3 * cover * (self ? 0.6 : 1)));
       if (damage <= 0) continue;
       q.hp -= damage;
       target.rest = 0;
@@ -572,20 +661,14 @@ export class Match {
       }
     }
     for (const v of this.vehicles) {
-      if (v.hp <= 0 || v.team === g.team || inBase(v, v.team)) continue;
+      if (v.hp <= 0 || v === skip || v.team === g.team || inBase(v, v.team)) continue;
       const d = hypot(v.x - g.x, v.y + 0.8 - g.y, v.z - g.z);
-      if (d >= GRENADE.carVsRadius) continue;
-      const damage = min(v.hp, Math.round(GRENADE.carDamage * (1 - d / GRENADE.carVsRadius)));
-      v.hp -= damage;
+      if (d >= carRadius) continue;
+      const r = this.hurtVehicle(v, carPower * (1 - d / carRadius) * (v.kind === 1 ? 0.5 : 1), attacker);
       hits++;
-      if (!v.hp) {
-        v.speed = 0;
-        v.respawn = 20;
-        for (const id of [...v.seats]) if (this.clients.has(id)) (this.kill(this.clients.get(id), attacker, 1), kills++);
-        this.event('destroy', { vehicle: v.id, id: g.owner, x: v.x, y: v.y, z: v.z });
-      }
+      if (r < 0) kills++;
     }
-    if (owner && hits) say(owner.ws, { t: 'event', kind: 'hit', id: g.owner, target: -1, damage: 0, head: false, kill: kills > 0 });
+    return { hits, kills };
   }
   capture() {
     this.scoreTimer = countdown(this.scoreTimer);
@@ -620,7 +703,9 @@ export class Match {
   updateVehicle(v) {
     if (v.respawn > 0) v.respawn = countdown(v.respawn);
     const driver = this.clients.get(v.seats[0]);
-    if (driver || v.seats[1] !== null || (v.hp === JEEP_HP && dist(v, garages[v.id]) < 0.2))
+    v.cool = countdown(v.cool || 0);
+    if (v.kind === 1 && driver && v.hp > 0) aimTurret(v, driver.input.yaw, driver.input.pitch, DT);
+    if (driver || v.seats[1] !== null || (v.hp === kindOf(v).hp && dist(v, garages[v.id]) < 0.2))
       this.parked[v.id] = 0;
     else this.parked[v.id] += DT;
     if ((!v.hp && !v.respawn) || this.parked[v.id] >= 60) {

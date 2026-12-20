@@ -10,6 +10,13 @@ export const JEEP_HP = 450;
 export const WEAPONS = [{ name: 'AR-4', mag: 30, reserve: 120, rpm: 600, reload: 2.4, damage: 34 }];
 export const JEEP_W = 1.01,
   JEEP_D = 2.25;
+// Tipos de vehículo. w y d son medias medidas de la huella; h la altura del casco.
+export const KINDS = [
+  { name: 'jeep', w: JEEP_W, d: JEEP_D, h: 1.38, hp: JEEP_HP, use: USE_RADIUS, bullet: 18 },
+  { name: 'apc', w: 1.55, d: 3.35, h: 2.05, hp: 1800, use: 5.8, bullet: 3 },
+];
+export const kindOf = (v) => KINDS[v?.kind || 0];
+export const CANNON = { reload: 1.5, speed: 400, radius: 6, damage: 115, direct: 380, jeep: 520, pivot: 2.12, barrel: 3.5 };
 const RADIUS = 0.38,
   STEP = 0.33;
 const { min, max, abs, cos, sin, hypot } = Math;
@@ -116,8 +123,9 @@ export function stepPlayer(p, input, dt, vehicles = []) {
         if (b.y + b.h > ledge && b.y < p.y + size) pushOut(p, b.x, b.z, b.w / 2, b.d / 2);
       }
       for (const v of vehicles) {
-        if (v.hp > 0 && abs(p.x - v.x) < 3 && abs(p.z - v.z) < 3 && p.y < v.y + 2.05 && p.y + size > v.y)
-          pushOut(p, v.x, v.z, JEEP_W, JEEP_D, cos(v.yaw), sin(v.yaw));
+        const k = kindOf(v);
+        if (v.hp > 0 && abs(p.x - v.x) < k.d + 1 && abs(p.z - v.z) < k.d + 1 && p.y < v.y + k.h + 0.65 && p.y + size > v.y)
+          pushOut(p, v.x, v.z, k.w, k.d, cos(v.yaw), sin(v.yaw));
       }
     }
     let floor = height(p.x, p.z),
@@ -143,39 +151,42 @@ export function stepPlayer(p, input, dt, vehicles = []) {
 }
 
 // Prueba de ejes separadores entre la huella girada del jeep y otra caja.
-function boxOverlap(x, z, c, s, w, d, bc = 1, bs = 0) {
+function boxOverlap(x, z, c, s, w, d, bc = 1, bs = 0, W = JEEP_W, D = JEEP_D) {
   const parallel = abs(c * bc + s * bs),
     cross = abs(c * bs - s * bc);
   return (
-    abs(x * c - z * s) < JEEP_W + w * parallel + d * cross &&
-    abs(x * s + z * c) < JEEP_D + w * cross + d * parallel &&
-    abs(x * bc - z * bs) < w + JEEP_W * parallel + JEEP_D * cross &&
-    abs(x * bs + z * bc) < d + JEEP_W * cross + JEEP_D * parallel
+    abs(x * c - z * s) < W + w * parallel + d * cross &&
+    abs(x * s + z * c) < D + w * cross + d * parallel &&
+    abs(x * bc - z * bs) < w + W * parallel + D * cross &&
+    abs(x * bs + z * bc) < d + W * cross + D * parallel
   );
 }
 export function clearVehicle(v, x, z, yaw, vehicles = []) {
   const c = cos(yaw),
-    s = sin(yaw);
+    s = sin(yaw),
+    k = kindOf(v);
   if (
-    abs(x) + abs(c) * JEEP_W + abs(s) * JEEP_D > bounds.x ||
-    abs(z) + abs(c) * JEEP_D + abs(s) * JEEP_W > bounds.z ||
+    abs(x) + abs(c) * k.w + abs(s) * k.d > bounds.x ||
+    abs(z) + abs(c) * k.d + abs(s) * k.w > bounds.z ||
     inBase({ x, z }, 1 - v.team, BASE_RADIUS + 2.5)
   )
     return false;
   const y = height(x, z);
   for (const b of nearby(x, z)) {
-    if (b.y + b.h > y + 0.21 && b.y < y + 2.05 && boxOverlap(x - b.x, z - b.z, c, s, b.w / 2, b.d / 2))
+    if (b.y + b.h > y + 0.21 && b.y < y + k.h + 0.67 && boxOverlap(x - b.x, z - b.z, c, s, b.w / 2, b.d / 2, 1, 0, k.w, k.d))
       return false;
   }
   for (const b of vehicles) {
-    if (b.id === v.id || b.hp <= 0 || abs(x - b.x) > 5 || abs(z - b.z) > 5) continue;
-    if (boxOverlap(x - b.x, z - b.z, c, s, JEEP_W, JEEP_D, cos(b.yaw), sin(b.yaw))) return false;
+    if (b.id === v.id || b.hp <= 0 || abs(x - b.x) > 9 || abs(z - b.z) > 9) continue;
+    const o = kindOf(b);
+    if (boxOverlap(x - b.x, z - b.z, c, s, o.w, o.d, cos(b.yaw), sin(b.yaw), k.w, k.d)) return false;
   }
   return true;
 }
 
 export function stepVehicle(v, input, dt, vehicles = []) {
   if (v.hp <= 0 || dt <= 0) return v;
+  if (v.kind === 1) return stepArmor(v, input, dt, vehicles);
   const f = clamp(input.f || 0, -1, 1),
     want = clamp(input.s || 0, -1, 1);
   const n = max(1, Math.ceil(dt / DT - 1e-7)),
@@ -269,4 +280,47 @@ export function stepGrenade(g, dt) {
     g.z = clamp(g.z, -bounds.z + 1, bounds.z - 1);
   }
   return g;
+}
+
+// Blindado de orugas: pesado, acelera despacio, frena fuerte y gira sobre su eje.
+function stepArmor(v, input, dt, vehicles) {
+  const f = clamp(input.f || 0, -1, 1),
+    want = clamp(input.s || 0, -1, 1);
+  const n = max(1, Math.ceil(dt / DT - 1e-7)),
+    slice = dt / n;
+  for (let i = 0; i < n; ++i) {
+    const steer = v.steer || 0,
+      rate = (want && want * steer >= 0 ? 2.4 : 4) * slice;
+    v.steer = abs(want - steer) <= rate ? want : steer + Math.sign(want - steer) * rate;
+    const s = abs(v.speed);
+    if (f && f * v.speed < 0) v.speed += f * slice * 10;
+    else if (f > 0) v.speed = min(13, v.speed + f * slice * (3.8 - 0.2 * s));
+    else if (f < 0) v.speed = max(-5, v.speed + f * slice * 2.6);
+    else v.speed = Math.sign(v.speed) * max(0, s - slice * (2.4 + 0.12 * s));
+    if (abs(v.speed) < 0.001) v.speed = 0;
+    // Las orugas giran el casco aun quieto; en marcha atrás el giro se invierte.
+    const turn = v.steer * slice * (0.82 - 0.03 * abs(v.speed)) * (v.speed < -0.2 ? -1 : 1);
+    if (turn && clearVehicle(v, v.x, v.z, v.yaw - turn, vehicles)) v.yaw -= turn;
+    if (!v.speed) continue;
+    const x = v.x - sin(v.yaw) * v.speed * slice,
+      z = v.z - cos(v.yaw) * v.speed * slice;
+    if (!clearVehicle(v, x, z, v.yaw, vehicles)) {
+      v.speed = 0;
+      continue;
+    }
+    v.x = x;
+    v.z = z;
+    v.y = height(x, z);
+  }
+  return v;
+}
+// La torreta sigue la mira del conductor con giro pesado. ty es relativo al casco.
+export function aimTurret(v, yaw, pitch, dt) {
+  const want = Math.atan2(sin(yaw - v.yaw), cos(yaw - v.yaw)),
+    d = Math.atan2(sin(want - (v.ty || 0)), cos(want - (v.ty || 0)));
+  v.ty = (v.ty || 0) + clamp(d, -1.05 * dt, 1.05 * dt);
+  v.ty = Math.atan2(sin(v.ty), cos(v.ty));
+  const p = clamp(pitch, -0.14, 0.36);
+  v.tp = (v.tp || 0) + clamp(p - (v.tp || 0), -0.6 * dt, 0.6 * dt);
+  return v;
 }

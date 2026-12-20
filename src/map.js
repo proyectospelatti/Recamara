@@ -9,14 +9,19 @@ export const points = [
   { x: 0, z: -30, name: 'Aldea' },
   { x: 135, z: 45, name: 'Antena' },
 ];
-export const vehicles = bases.flatMap((base, team) =>
-  [-7.5, 7.5].map((z) => ({
-    x: team ? 255 : -255,
-    z,
-    yaw: ((team ? 1 : -1) * Math.PI) / 2,
-    team,
-  })),
-);
+export const vehicles = [
+  ...bases.flatMap((base, team) =>
+    [-7.5, 7.5].map((z) => ({
+      x: team ? 255 : -255,
+      z,
+      yaw: ((team ? 1 : -1) * Math.PI) / 2,
+      team,
+      kind: 0,
+    })),
+  ),
+  // Un blindado por bando, entre los dos 4×4.
+  ...bases.map((base, team) => ({ x: team ? 253 : -253, z: 0, yaw: ((team ? 1 : -1) * Math.PI) / 2, team, kind: 1 })),
+];
 
 export function seeded(seed) {
   let n = seed >>> 0;

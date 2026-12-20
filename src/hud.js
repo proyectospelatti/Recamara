@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { $, touch, ctl } from './controls.js';
 import { points, bases, height, bounds, objects, road, flank } from './map.js';
-import { CAPTURE_RADIUS, GOAL, USE_RADIUS, JEEP_HP } from './shared.js';
+import { CAPTURE_RADIUS, GOAL, USE_RADIUS, JEEP_HP, kindOf } from './shared.js';
 const tint = ['#84d5fa', '#ff9e71'],
   team = ['AZUL', 'ÁMBAR'],
   white = '#f4f2e8';
@@ -101,10 +101,11 @@ function drawMap(state, p, big) {
   });
   for (let v of state.vehicles)
     if (v.hp > 0 && v.team === p.team) {
+      const big = v.kind === 1 ? 1.6 : 1;
       x.fillStyle = '#1b1d16';
-      x.fillRect(v.x - 5, v.z - 4, 10, 8);
+      x.fillRect(v.x - 5 * big, v.z - 4 * big, 10 * big, 8 * big);
       x.fillStyle = tint[v.team];
-      x.fillRect(v.x - 4, v.z - 3, 8, 6);
+      x.fillRect(v.x - 4 * big, v.z - 3 * big, 8 * big, 6 * big);
     }
   for (let other of state.players)
     if (other.team === p.team && other.id !== p.id && other.hp > 0) dot(other, 3, tint[p.team]);
@@ -208,7 +209,8 @@ export function hud(state, p, cam, ping, ads) {
   $('log').style.whiteSpace = 'pre';
   $('hit').hidden = hitTime <= 0 || t - hitTime > 175;
   $('damage').style.opacity = damage > 0 ? Math.max(0, 1 - (t - damage) / 650) : 0;
-  $('aim').hidden = driver || !live || ads > 0.48 || p.reload > 0 || p.sprint;
+  const armored = vehicle?.kind === 1;
+  $('aim').hidden = (driver && !armored) || (armored && !driver) || !live || ads > 0.48 || p.reload > 0 || p.sprint;
   $('death').hidden = live && state.phase !== 'ended';
   if (!$('death').hidden) {
     let end = state.phase === 'ended';
@@ -224,25 +226,33 @@ export function hud(state, p, cam, ping, ads) {
   html('health', '<small style="color:' + tint[p.team] + '">' + team[p.team] + '</small> ' + Math.ceil(p.hp));
   html(
     'ammo',
-    driver
+    driver || armored
       ? Math.round(Math.abs(vehicle?.speed || 0) * 3.6) +
-          ' <small>KM/H · 4×4 ' +
-          Math.ceil(((vehicle?.hp || 0) / JEEP_HP) * 100) +
-          '%</small>'
+          ' <small>KM/H · ' +
+          (armored ? 'BLINDAJE ' : '4×4 ') +
+          Math.ceil(((vehicle?.hp || 0) / kindOf(vehicle).hp) * 100) +
+          '%' +
+          (armored && driver ? ' · ' + (vehicle.cool > 0.05 ? 'CARGANDO' : 'CAÑÓN LISTO') : '') +
+          '</small>'
       : '<small>AR-4</small> ' + p.ammo + ' <small>/ ' + p.reserve + '</small><small class="grenades">◆ ' + (p.grenades ?? 0) + '</small>',
   );
   let near = state.vehicles.find(
-    (v) => v.team === p.team && v.hp > 0 && v.seats.includes(null) && dist(v, p) < USE_RADIUS,
+    (v) => v.team === p.team && v.hp > 0 && v.seats.includes(null) && dist(v, p) < kindOf(v).use,
   );
   $('use').hidden = !live || (!vehicle && !near);
   txt(
     $('use'),
-    (touch ? '' : '[E]  ') + (vehicle ? 'BAJAR' : near?.seats[0] ? 'SUBIR · PASAJERO' : 'CONDUCIR 4×4'),
+    (touch ? '' : '[E]  ') +
+      (vehicle ? 'BAJAR' : near?.seats[0] ? 'SUBIR · PASAJERO' : near?.kind === 1 ? 'TOMAR EL BLINDADO' : 'CONDUCIR 4×4'),
   );
   $('touch').classList.toggle('driving', driver);
+  $('touch').classList.toggle('armor', armored && driver);
   $('game').classList.toggle('driver', driver);
   let tip = '';
   if (!touch && !document.pointerLockElement) tip = 'CLIC PARA TOMAR EL CONTROL';
+  else if (armored && driver)
+    tip = touch ? 'JOYSTICK CONDUCE · DESLIZÁ PARA APUNTAR' : 'WASD CONDUCE · MOUSE APUNTA LA TORRETA · CLIC DISPARA';
+  else if (armored) tip = 'PASAJERO PROTEGIDO';
   else if (driver) tip = touch ? 'JOYSTICK PARA CONDUCIR' : 'WASD PARA CONDUCIR';
   else if (p.reload > 0) tip = 'RECARGANDO  ' + p.reload.toFixed(1) + ' s';
   else if (!p.ammo) tip = p.reserve ? 'RECARGÁ EL FUSIL' : 'VOLVÉ A TU BASE PARA REABASTECERTE';
@@ -317,7 +327,7 @@ export function hud(state, p, cam, ping, ads) {
   if (!vehicle)
     for (let v of state.vehicles)
       if (v.team === p.team && v.hp > 0 && dist(v, p) < 32 && !v.seats[0])
-        tag(v, '4×4  ·  ' + Math.round(dist(v, p)) + ' m', 2.48);
+        tag(v, (v.kind === 1 ? 'BLINDADO' : '4×4') + '  ·  ' + Math.round(dist(v, p)) + ' m', v.kind === 1 ? 3.4 : 2.48);
   for (let i = n; i < labels.length; i++) labels[i].hidden = true;
   if (t - lastMap > 90) {
     drawMap(state, p, false);

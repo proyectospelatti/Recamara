@@ -81,7 +81,7 @@ function rubber() {
   return wheelGeo;
 }
 // Barro salpicado en la parte baja y polvo sobre las superficies horizontales.
-function weather(geo) {
+export function weather(geo, base = 0) {
   const p = geo.attributes.position,
     c = geo.attributes.color,
     n = geo.attributes.normal,
@@ -91,7 +91,7 @@ function weather(geo) {
     col = new T.Color();
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i),
-      y = p.getY(i),
+      y = p.getY(i) + base,
       z = p.getZ(i);
     const splash = 0.5 + 0.5 * Math.sin(x * 9.1 + z * 4.3) * Math.cos(z * 7.7 - x * 3.1);
     const low = Math.min(1, Math.max(0, (1.02 - y) / 0.55)) * (0.55 + 0.45 * splash);
@@ -201,12 +201,12 @@ export function jeep(team) {
   cache[team] = v;
   return v;
 }
-export function tilt(v) {
+export function tilt(v, half = 1.4) {
   let { x, z, yaw } = v,
     c = Math.cos(yaw),
     s = Math.sin(yaw);
   return [
-    Math.atan((height(x - s * 1.4, z - c * 1.4) - height(x + s * 1.4, z + c * 1.4)) / 2.8),
+    Math.atan((height(x - s * half, z - c * half) - height(x + s * half, z + c * half)) / (half * 2)),
     Math.atan((height(x + c, z - s) - height(x - c, z + s)) / 2),
   ];
 }

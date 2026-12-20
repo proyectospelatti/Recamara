@@ -358,6 +358,25 @@ export function grenade(pos) {
     voice({ pos, at: rnd(0.35, 1.4), dur: rnd(0.04, 0.09), freq: rnd(600, 1800), filter: 'lowpass', vol: rnd(0.05, 0.14), ref: 10 });
   voice({ at: rnd(0.6, 1.0), dur: 1.2, freq: 350, filter: 'lowpass', vol: 0.22, pan: rnd(-0.8, 0.8), wet: 0.8 });
 }
+// Cañón del blindado: chasquido, estruendo grave que se siente en el pecho y retumbe.
+export function cannon(pos, own) {
+  lastCombat = a ? a.currentTime : 0;
+  const p = own ? null : pos,
+    v = own ? 1 : 1.3;
+  voice({ pos: p, dur: 0.08, freq: 1900, filter: 'highpass', vol: 1.1 * v, ref: 30, wet: 0.3 });
+  voice({ pos: p, tone: true, dur: 1.5, freq: 68, to: 22, vol: 1.5 * v, ref: 30, wet: 0.5 });
+  voice({ pos: p, tone: true, dur: 0.5, freq: 42, to: 18, vol: 1.2 * v, ref: 30, wet: 0.2 });
+  voice({ pos: p, dur: 1.2, freq: 760, sweep: 160, filter: 'lowpass', vol: 1.3 * v, ref: 30, wet: 0.7, attack: 0.003 });
+  voice({ at: rnd(0.5, 0.8), dur: 1.4, freq: 420, filter: 'lowpass', vol: 0.3, pan: rnd(-0.8, 0.8), wet: 0.9 });
+  voice({ at: rnd(1.3, 1.8), dur: 1.6, freq: 300, filter: 'lowpass', vol: 0.16, pan: rnd(-0.9, 0.9), wet: 1 });
+  if (own) {
+    // Recámara: vaina que cae y cierre del mecanismo
+    voice({ at: 0.85, dur: 0.06, freq: 900, filter: 'lowpass', vol: 0.5, wet: 0.05 });
+    voice({ at: 0.9, tone: true, type: 'triangle', dur: 0.25, freq: 820, to: 700, vol: 0.12, wet: 0.05 });
+    voice({ at: 1.3, dur: 0.05, freq: 2400, q: 2, vol: 0.4, wet: 0.05 });
+    voice({ at: 1.36, dur: 0.08, freq: 600, filter: 'lowpass', vol: 0.45, wet: 0.05 });
+  }
+}
 // Seguro y palanca al lanzar.
 export function pin() {
   voice({ dur: 0.04, freq: 4200, q: 3, vol: 0.35, wet: 0.02 });
@@ -365,8 +384,9 @@ export function pin() {
 }
 
 // ---------- Motores ----------
-const GEARS = [0, 6, 12, 18.5, 25.01];
-function engineVoice() {
+const GEARS = [0, 6, 12, 18.5, 25.01],
+  ARMOR_GEARS = [0, 4, 8.5, 13.01];
+function engineVoice(kind) {
   const o1 = a.createOscillator(),
     o2 = a.createOscillator(),
     rumble = a.createBufferSource(),
@@ -417,30 +437,57 @@ function engineVoice() {
   const send = a.createGain();
   send.gain.value = 0.12;
   panner.connect(send).connect(bus.combat.wet);
+  // Blindado: orugas que traquetean y servo de la torreta.
+  let servo = null;
+  if (kind === 1) {
+    road.frequency.value = 850;
+    road.Q.value = 2.4;
+    sub.gain.value = 0.9;
+    const so = a.createOscillator(),
+      sf = a.createBiquadFilter(),
+      sg = a.createGain();
+    so.type = 'sawtooth';
+    so.frequency.value = 95;
+    sf.type = 'bandpass';
+    sf.frequency.value = 1100;
+    sf.Q.value = 3;
+    sg.gain.value = 0;
+    so.connect(sf).connect(sg).connect(panner);
+    so.start();
+    servo = { so, sg };
+  }
   for (const s of [o1, o2, rumble, tires]) s.start();
-  return { o1, o2, lp, body, roadGain, panner, last: 0, load: 0 };
+  return { o1, o2, lp, body, roadGain, panner, last: 0, load: 0, kind, servo, ty: null };
 }
 // Llamar en cada cuadro por cada 4×4. on: tiene a alguien a bordo o se mueve.
-export function engine(id, pos, speed, on, throttle) {
+export function engine(id, pos, speed, on, throttle, kind = 0, ty = 0) {
   if (!a || !dry) return;
   let e = engines.get(id);
   if (!e) {
     if (!on || far(pos) > 300) return;
-    engines.set(id, (e = engineVoice()));
+    engines.set(id, (e = engineVoice(kind)));
   }
   const t = a.currentTime,
-    s = abs(speed || 0);
+    s = abs(speed || 0),
+    heavy = e.kind === 1,
+    gears = heavy ? ARMOR_GEARS : GEARS;
   let g = 0;
-  while (g < GEARS.length - 2 && s >= GEARS[g + 1]) g++;
-  const frac = sat((s - GEARS[g]) / (GEARS[g + 1] - GEARS[g]));
+  while (g < gears.length - 2 && s >= gears[g + 1]) g++;
+  const frac = sat((s - gears[g]) / (gears[g + 1] - gears[g]));
   const rpm = s < 0.3 ? 0 : 0.18 + 0.82 * frac; // 0 = ralentí
   e.load += ((throttle ?? 0) - e.load) * 0.15;
-  const f = 26 + 58 * rpm;
-  e.o1.frequency.setTargetAtTime(f, t, 0.06);
-  e.o2.frequency.setTargetAtTime(f * 0.5, t, 0.06);
-  e.lp.frequency.setTargetAtTime(260 + 900 * e.load + 700 * rpm, t, 0.08);
-  e.body.gain.setTargetAtTime(on ? 0.05 + 0.045 * e.load + 0.02 * rpm : 0, t, on ? 0.08 : 0.4);
-  e.roadGain.gain.setTargetAtTime(sat(s / 20) * 0.18, t, 0.1);
+  const f = heavy ? 17 + 36 * rpm : 26 + 58 * rpm;
+  e.o1.frequency.setTargetAtTime(f, t, heavy ? 0.12 : 0.06);
+  e.o2.frequency.setTargetAtTime(f * 0.5, t, heavy ? 0.12 : 0.06);
+  e.lp.frequency.setTargetAtTime((heavy ? 170 : 260) + (heavy ? 650 : 900) * e.load + 600 * rpm, t, 0.08);
+  e.body.gain.setTargetAtTime(on ? (heavy ? 0.085 : 0.05) + 0.045 * e.load + 0.02 * rpm : 0, t, on ? 0.08 : 0.5);
+  e.roadGain.gain.setTargetAtTime(sat(s / (heavy ? 7 : 20)) * (heavy ? 0.32 : 0.18), t, 0.1);
+  if (e.servo) {
+    const turn = e.ty === null ? 0 : abs(Math.atan2(sin(ty - e.ty), cos(ty - e.ty))) * 60;
+    e.ty = ty;
+    e.servo.sg.gain.setTargetAtTime(on ? sat(turn / 1.2) * 0.05 : 0, t, 0.05);
+    e.servo.so.frequency.setTargetAtTime(85 + turn * 25, t, 0.05);
+  }
   const p = e.panner;
   if (p.positionX) {
     p.positionX.setTargetAtTime(pos.x, t, 0.03);
