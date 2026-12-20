@@ -1,11 +1,12 @@
-// Sonido casi todo sintetizado. La excepción son las balas que pegan en un vehículo,
-// que usan grabaciones reales (src/sonidos). Todo pasa por un bus seco y un bus de eco
+// Sonido casi todo sintetizado. Las excepciones son el disparo del fusil y las balas
+// que pegan en un vehículo, que usan grabaciones reales (src/sonidos). Todo pasa por un bus seco y un bus de eco
 // (reverberación del valle) y termina en un compresor. Los sonidos del mundo son 3D,
 // llegan con el retraso de la velocidad del sonido y se apagan con la distancia.
 import metal1 from './sonidos/impacto-metal-1.mp3';
 import metal2 from './sonidos/impacto-metal-2.mp3';
 import metal3 from './sonidos/impacto-metal-3.mp3';
 import metal4 from './sonidos/impacto-metal-4.mp3';
+import fusil from './sonidos/disparo-fusil.mp3';
 const SPEED_OF_SOUND = 343;
 const { random, min, max, abs, hypot, exp, sin, cos, PI } = Math;
 const rnd = (x, y) => x + random() * (y - x);
@@ -26,7 +27,9 @@ let a = null,
   nextBeat = 0,
   stepTimer = 0,
   metalHits = [],
-  lastMetal = -1;
+  lastMetal = -1,
+  rifleShot = null,
+  lastOwn = null;
 export let active = true;
 // Volúmenes por categoría: combate (armas, impactos, motores, pasos), ambiente y avisos.
 const vol = { master: 0.85, combat: 1, ambient: 0.8, ui: 0.9 };
@@ -246,11 +249,11 @@ function trim(buf) {
   return { buf, start, dur: end - start, gain: 0.9 / max(peak, 0.05) };
 }
 function loadSamples() {
-  [metal1, metal2, metal3, metal4].forEach((bytes, i) => {
+  [metal1, metal2, metal3, metal4, fusil].forEach((bytes, i) => {
     try {
       const done = (buf) => {
         const s = trim(buf);
-        if (s) metalHits[i] = s;
+        if (s) i < 4 ? (metalHits[i] = s) : (rifleShot = s);
       };
       const p = a.decodeAudioData(bytes.slice().buffer, done, () => {});
       p?.catch?.(() => {});
@@ -259,24 +262,41 @@ function loadSamples() {
 }
 // Reproduce una grabación en un punto del mundo, con el mismo viaje que el resto:
 // retraso por distancia, aire que apaga los agudos, panorama 3D y eco del valle.
-function sample(s, pos, vol, rate, ref) {
-  if (!a || !active || !dry || !s) return false;
-  if (voices > (mobile ? 36 : 72) * 1.3) return true;
+// Sin pos suena en primera persona, en estéreo y sin panorama.
+// o: { wet, cut (segundos que dura como máximo), lowpass (tope de agudos) }
+function sample(s, pos, vol, rate, ref, o = {}) {
+  if (!a || !active || !dry || !s) return null;
+  if (voices > (mobile ? 36 : 72) * 1.3) return false;
   const d = far(pos),
     t = a.currentTime + d / SPEED_OF_SOUND,
-    len = s.dur / rate;
+    len = min(s.dur, o.cut ?? s.dur) / rate;
   const src = a.createBufferSource();
   src.buffer = s.buf;
   src.playbackRate.value = rate;
   const f = a.createBiquadFilter();
   f.type = 'lowpass';
-  f.frequency.value = min(20000, 600 + 17000 * exp(-d / 110));
+  f.frequency.value = min(o.lowpass ?? 20000, pos ? 600 + 17000 * exp(-d / 110) : 20000);
   f.Q.value = 0.5;
   const g = a.createGain(),
-    v = vol * s.gain;
+    v = vol * s.gain,
+    fade = o.cut ? 0.12 : 0.04;
   g.gain.setValueAtTime(v, t);
-  g.gain.setValueAtTime(v, t + max(0, len - 0.04));
+  g.gain.setValueAtTime(v, t + max(0, len - fade));
   g.gain.linearRampToValueAtTime(0.0001, t + len);
+  // Ahogo: el disparo siguiente baja la cola de este sin tocar la envolvente.
+  const choke = a.createGain();
+  let node = src.connect(f).connect(g).connect(choke);
+  if (pos) node = node.connect(panner3d(pos, ref));
+  node.connect(bus.combat.dry);
+  const send = a.createGain();
+  send.gain.value = (o.wet ?? 0.1) + (pos ? 0.45 * sat(d / 280) : 0);
+  node.connect(send).connect(bus.combat.wet);
+  voices++;
+  src.onended = () => voices--;
+  src.start(t, s.start, len * rate);
+  return { choke, t };
+}
+function panner3d(pos, ref) {
   const p = a.createPanner();
   p.panningModel = mobile ? 'equalpower' : 'HRTF';
   p.distanceModel = 'inverse';
@@ -288,15 +308,7 @@ function sample(s, pos, vol, rate, ref) {
     p.positionY.value = pos.y ?? L.y;
     p.positionZ.value = pos.z;
   } else p.setPosition(pos.x, pos.y ?? L.y, pos.z);
-  const node = src.connect(f).connect(g).connect(p);
-  node.connect(bus.combat.dry);
-  const send = a.createGain();
-  send.gain.value = 0.1 + 0.45 * sat(d / 280);
-  node.connect(send).connect(bus.combat.wet);
-  voices++;
-  src.onended = () => voices--;
-  src.start(t, s.start, len * rate);
-  return true;
+  return p;
 }
 // Bala contra la chapa de un vehículo: una de las cuatro grabaciones al azar, nunca
 // la misma dos veces seguidas, con un poco de cambio de tono y de volumen en cada una.
@@ -305,23 +317,49 @@ function metalHit(pos) {
   if (!ready.length) return false;
   const i = ready[Math.floor(random() * ready.length)];
   lastMetal = i;
-  return sample(metalHits[i], pos, rnd(0.5, 0.66), rnd(0.9, 1.1), 5);
+  return sample(metalHits[i], pos, rnd(0.5, 0.66), rnd(0.9, 1.1), 5) !== null;
 }
 
 // ---------- Armas ----------
-// Disparo propio (pos nula) o de otro soldado. Cada tiro varía un poco.
-export function shot(pos = null) {
+// Disparo propio (pos nula) o de otro soldado. Suena la grabación del fusil, con un
+// poco de cambio de tono y de volumen en cada tiro. Con silenciador (o.suppressed) la
+// misma grabación pierde los agudos, el estampido y casi toda la cola.
+export function shot(pos = null, o = {}) {
+  const own = !pos,
+    d = far(pos),
+    quiet = !!o.suppressed;
+  lastCombat = a ? a.currentTime : 0;
+  const s = quiet
+    ? { vol: own ? 0.34 : 0.42, lowpass: 1500, cut: 0.32, wet: 0.04 }
+    : { vol: own ? 0.82 : 1.05, lowpass: 20000, cut: null, wet: own ? 0.06 : 0.1 };
+  const played = sample(rifleShot, pos, s.vol * rnd(0.9, 1.05), rnd(0.95, 1.05), quiet ? 6 : 14, s);
+  if (played === null) return synthShot(pos, quiet);
+  if (!played) return;
+  if (own) {
+    // En ráfaga la cola del tiro anterior baja para que no se amontonen.
+    if (lastOwn && played.t - lastOwn.t < 0.6) lastOwn.choke.gain.setTargetAtTime(0.3, played.t, 0.04);
+    lastOwn = played;
+  }
+  if (quiet) return;
+  // Lejos solo llega el "pop" grave.
+  if (!own && d > 140) voice({ pos, dur: 0.34, freq: 520 * rnd(0.93, 1.07), filter: 'lowpass', vol: 0.8, wet: 0.5, ref: 25 });
+  // Eco del valle: rebotes en las lomas con retardo y pan al azar.
+  const echo = own ? 0.09 : 0.07;
+  voice({ at: rnd(0.42, 0.75), dur: 0.45, freq: 700, filter: 'lowpass', vol: echo, pan: rnd(-0.8, 0.8), wet: 0.5, pos: null });
+  voice({ at: rnd(1.0, 1.5), dur: 0.6, freq: 480, filter: 'lowpass', vol: echo * 0.5, pan: rnd(-0.9, 0.9), wet: 0.6 });
+}
+// Disparo sintetizado: el de antes, para los primeros instantes mientras se carga la grabación.
+function synthShot(pos, quiet) {
   const own = !pos,
     d = far(pos),
     k = rnd(0.93, 1.07),
-    v = own ? 0.72 : 1.15;
-  lastCombat = a ? a.currentTime : 0;
-  if (own || d < 160) voice({ pos, dur: 0.05 + rnd(0, 0.02), freq: 2600 * k, filter: 'highpass', vol: 0.85 * v, wet: 0.2, q: 0.5 });
+    v = (own ? 0.72 : 1.15) * (quiet ? 0.35 : 1);
+  if (!quiet && (own || d < 160)) voice({ pos, dur: 0.05 + rnd(0, 0.02), freq: 2600 * k, filter: 'highpass', vol: 0.85 * v, wet: 0.2, q: 0.5 });
   voice({ pos, tone: true, dur: 0.16, freq: 150 * k, to: 38, vol: 0.95 * v, wet: 0.1, ref: 14 });
-  voice({ pos, dur: 0.26 * k, freq: 1250 * k, filter: 'lowpass', vol: 0.65 * v, wet: 0.35, q: 0.4 });
+  voice({ pos, dur: (quiet ? 0.12 : 0.26) * k, freq: (quiet ? 700 : 1250) * k, filter: 'lowpass', vol: 0.65 * v, wet: quiet ? 0.05 : 0.35, q: 0.4 });
   if (own) voice({ at: 0.012, dur: 0.035, freq: 4300 * k, q: 3, vol: 0.22, wet: 0.02 }); // cerrojo
+  if (quiet) return;
   if (!own && d > 140) voice({ pos, dur: 0.34, freq: 520 * k, filter: 'lowpass', vol: 0.8, wet: 0.5, ref: 25 }); // "pop" lejano
-  // Eco del valle: rebotes en las lomas con retardo y pan al azar.
   const echo = own ? 0.13 : 0.09;
   voice({ at: rnd(0.42, 0.75), dur: 0.45, freq: 700, filter: 'lowpass', vol: echo, pan: rnd(-0.8, 0.8), wet: 0.5, pos: null });
   voice({ at: rnd(1.0, 1.5), dur: 0.6, freq: 480, filter: 'lowpass', vol: echo * 0.5, pan: rnd(-0.9, 0.9), wet: 0.6 });
