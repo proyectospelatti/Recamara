@@ -23,6 +23,7 @@ const pelvis = 0,
   Lhand = 13,
   Rhand = 14;
 const cached = [];
+const SKIN = new T.Color(0xb07e5e);
 
 // Layered shapes, flecks, ripstop weft and a plain webbing strip. Seeded.
 // An atlas avoids additional material batches on mobile.
@@ -537,13 +538,20 @@ function tailor(team, level) {
     20,
     0.94,
     0.12,
-    (p, j, i, x, z) => {
+    (p, j, i, x, z, c) => {
+      // Piel visible donde el pasamontañas deja abierto: pómulos y nariz entre las antiparras
+      // y el respirador, y una franja de frente bajo el casco.
+      const front = sat((-z - 0.2) / 0.45),
+        cheek = front * sat(1 - abs(p.y + 0.043) / 0.024),
+        brow = front * sat(1 - abs(p.y - 0.05) / 0.016),
+        bare = max(cheek, brow);
+      if (bare > 0) c.lerp(SKIN, sat(bare * 1.6));
       if (z < -0.65) {
         const nose = Math.exp(-14 * x * x) * max(0, 1 - abs(p.y + 0.039) * 15);
         p.z -= 0.026 * nose;
-        return (0.91 + 0.27 * nose) * (0.91 + sin(p.y * 155) * 0.09);
+        return (0.91 + 0.27 * nose) * (bare > 0.3 ? 1 : 0.91 + sin(p.y * 155) * 0.09);
       }
-      return 0.86;
+      return 0.86 + 0.1 * bare;
     },
   );
   if (mid) {
