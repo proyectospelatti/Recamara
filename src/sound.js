@@ -1,7 +1,7 @@
 // Sonido casi todo sintetizado. Las excepciones son el disparo del fusil, el cañón del
 // tanque con su recarga, el equipo que golpetea al trotar y al correr, el arma al llevarla
 // a la cara para apuntar, el soldado al agacharse, el gatillo
-// sin balas, el proyectil de tanque que pasa cerca, la explosión de la granada y las balas que pegan en la tierra o en un vehículo, que usan grabaciones reales (src/sonidos). Todo pasa por un bus seco y un bus de eco
+// sin balas, el proyectil de tanque que pasa cerca, el seguro y la explosión de la granada y las balas que pegan en la tierra o en un vehículo, que usan grabaciones reales (src/sonidos). Todo pasa por un bus seco y un bus de eco
 // (reverberación del valle) y termina en un compresor. Los sonidos del mundo son 3D,
 // llegan con el retraso de la velocidad del sonido y se apagan con la distancia.
 import metal1 from './sonidos/impacto-metal-1.mp3';
@@ -19,6 +19,7 @@ import agacharse from './sonidos/agacharse.mp3';
 import sinBalas from './sonidos/sin-balas.mp3';
 import proyectil from './sonidos/proyectil-tanque.mp3';
 import granada from './sonidos/granada.mp3';
+import seguro from './sonidos/seguro-granada.mp3';
 import equipoTrotar from './sonidos/equipo-trotar.mp3';
 import equipoCorrer from './sonidos/equipo-correr.mp3';
 const SPEED_OF_SOUND = 343;
@@ -52,6 +53,7 @@ let a = null,
   drySound = null,
   shellSound = null,
   grenadeSound = null,
+  pinSound = null,
   lastAim = -1,
   gearLoops = [],
   lastOwn = null;
@@ -306,7 +308,7 @@ function loadSamples() {
       p?.catch?.(() => {});
     } catch {}
   });
-  [metal1, metal2, metal3, metal4, fusil, tanque, recarga, apuntar, agacharse, sinBalas, proyectil, granada].forEach((bytes, i) => {
+  [metal1, metal2, metal3, metal4, fusil, tanque, recarga, apuntar, agacharse, sinBalas, proyectil, granada, seguro].forEach((bytes, i) => {
     try {
       const done = (buf) => {
         // El de apuntar empieza suave (la tela y el arma que suben): se conserva el comienzo.
@@ -320,6 +322,7 @@ function loadSamples() {
         else if (i === 8) crouchSound = s;
         else if (i === 9) drySound = s;
         else if (i === 11) grenadeSound = s;
+        else if (i === 12) pinSound = s;
         else {
           // El proyectil se acerca, pasa y se aleja: se guarda cuándo pasa (el pico).
           const d = buf.getChannelData(0),
@@ -668,8 +671,10 @@ function synthCannon(p, v) {
   voice({ pos: p, tone: true, dur: 0.5, freq: 42, to: 18, vol: 1.2 * v, ref: 30, wet: 0.2 });
   voice({ pos: p, dur: 1.2, freq: 760, sweep: 160, filter: 'lowpass', vol: 1.3 * v, ref: 30, wet: 0.7, attack: 0.003 });
 }
-// Seguro y palanca al lanzar.
+// Seguro y palanca al lanzar: el anillo al sacar el seguro apenas empieza el lanzamiento y,
+// medio segundo después, la palanca que salta cuando la granada sale de la mano.
 export function pin() {
+  if (sample(pinSound, null, rnd(0.55, 0.62), rnd(0.97, 1.03), 1, { wet: 0.03 }) !== null) return;
   voice({ dur: 0.04, freq: 4200, q: 3, vol: 0.35, wet: 0.02 });
   voice({ at: 0.18, tone: true, type: 'triangle', dur: 0.08, freq: 3100, to: 2600, vol: 0.12, wet: 0.03 });
 }
