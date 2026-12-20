@@ -16,6 +16,7 @@
  <symbol id="jumpIcon" viewBox="0 0 24 24"><path d="M12 18V4M6 10l6-6 6 6M5 21h14"/></symbol>
  <symbol id="crouchIcon" viewBox="0 0 24 24"><circle cx="14" cy="5" r="2"/><path d="M5 21h8l-4-6 3-6 3 4h5m-11 2h7l2 6"/></symbol>
  <symbol id="gearIcon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3m0 13v3M2.5 12h3m13 0h3M5.3 5.3l2.1 2.1m9.2 9.2 2.1 2.1M5.3 18.7l2.1-2.1m9.2-9.2 2.1-2.1"/></symbol>
+ <symbol id="grenadeIcon" viewBox="0 0 24 24"><ellipse cx="11" cy="14.5" rx="5.6" ry="6.5"/><path d="M8.5 8.4V6h5v2.4M13.5 6.6l4.2-1.8 1.4 3.4M17.6 4.4a2 2 0 1 1 2.6 2.4M6 13h10M6.5 17h9"/></symbol>
  <symbol id="pin" viewBox="0 0 24 24"><path d="M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16m6-14v16"/></symbol>
 </svg>
 <canvas id="scene"></canvas>
@@ -53,6 +54,7 @@
   <button id="reload" aria-label="Recargar"><svg><use href="#mag"/></svg></button>
   <button id="jump" aria-label="Saltar"><svg><use href="#jumpIcon"/></svg></button>
   <button id="crouch" aria-label="Agacharse"><svg><use href="#crouchIcon"/></svg></button>
+  <button id="toss" aria-label="Granada"><svg><use href="#grenadeIcon"/></svg><b id="tossCount"></b></button>
  </div>
  <button id="use" hidden>SUBIR AL 4×4</button>
  <div id="vitals"><div id="health"></div><div id="ammo"></div></div>

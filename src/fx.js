@@ -582,8 +582,39 @@ export function makeFx(scene) {
     audio.explosion(p);
   }
 
+  // Granada: más seca que la del 4×4, con tierra que salta y esquirlas.
+  function grenade(p) {
+    const ground = height(p.x, p.z);
+    p = V(p.x, max(p.y, ground), p.z);
+    flashLight(p.clone().add(V(0, 0.8, 0)), 380, 0.22);
+    glow.add({ pos: p.clone().add(V(0, 0.4, 0)), life: 0.12, size: [1.2, 3.6], color: 0xfff2cc, alpha: 1, frame: GLOW, curve: 1.6 });
+    glow.add({ pos: p.clone().add(V(0, 0.3, 0)), life: 0.09, size: [1.5, 3], color: 0xffd9a0, alpha: 0.9, frame: STAR });
+    for (let i = 0; i < many(6); i++)
+      glow.add({ pos: p.clone().add(V(rnd(-0.4, 0.4), rnd(0.2, 0.8), rnd(-0.4, 0.4))), vel: V(rnd(-2, 2), rnd(1, 4), rnd(-2, 2)), life: rnd(0.25, 0.45), size: [0.6, 1.6], color: 0xff9a3c, alpha: 0.8, frame: SMOKE, drag: 3, curve: 1.5 });
+    // Columna de tierra y nube de polvo
+    for (let i = 0; i < many(14); i++)
+      dust.add({ pos: p.clone().add(V(rnd(-0.5, 0.5), 0.2, rnd(-0.5, 0.5))), vel: V(rnd(-1.8, 1.8), rnd(4, 11), rnd(-1.8, 1.8)), life: rnd(1.3, 2.2), size: [0.7, rnd(2.4, 3.6)], color: 0x86704f, alpha: 0.85, frame: SMOKE, drag: 2, grav: 3, spin: rnd(-1, 1) });
+    // Onda de polvo al ras del suelo
+    for (let i = 0; i < many(18); i++) {
+      const a = (i / 18) * PI * 2 + rnd(-0.1, 0.1);
+      dust.add({ pos: p.clone().add(V(0, 0.25, 0)), vel: V(cos(a), 0.05, sin(a)).multiplyScalar(rnd(9, 13)), life: rnd(0.9, 1.4), size: [0.4, rnd(1.6, 2.4)], color: 0x9c8664, alpha: 0.55, frame: SMOKE, drag: 3.2, spin: rnd(-1, 1) });
+    }
+    for (let i = 0; i < many(14); i++)
+      dust.add({ pos: p.clone().add(V(0, 0.3, 0)), vel: V(rnd(-1, 1), rnd(0.1, 0.6), rnd(-1, 1)).normalize().multiplyScalar(rnd(3, 7)), delay: rnd(0, 0.1), life: rnd(2.2, 3.6), size: [0.8, rnd(2.6, 3.8)], color: random() < 0.5 ? 0x7a6a55 : 0x5c5248, alpha: 0.45, frame: SMOKE, drag: 1.6, spin: rnd(-0.5, 0.5), fadeIn: 0.1 });
+    for (let i = 0; i < many(16); i++)
+      dust.add({ pos: p.clone().add(V(0, 0.3, 0)), vel: V(rnd(-1, 1), rnd(0.5, 1.6), rnd(-1, 1)).normalize().multiplyScalar(rnd(4, 11)), life: rnd(0.8, 1.6), size: [rnd(0.05, 0.11), 0.04], color: 0x3e3326, alpha: 1, frame: SMOKE, grav: 9.8, bounce: 0.25, spin: rnd(-6, 6), curve: 0.3 });
+    // Esquirlas: estelas rápidas y bajas
+    for (let i = 0; i < many(26); i++)
+      glow.add({ pos: p.clone().add(V(0, 0.35, 0)), vel: V(rnd(-1, 1), rnd(-0.1, 0.5), rnd(-1, 1)).normalize().multiplyScalar(rnd(18, 40)), life: rnd(0.12, 0.3), size: [0.02, 0.012], stretch: 0.45, color: 0xffd090, frame: STREAK, grav: 6, cool: 1 });
+    holes.add(V(p.x, ground, p.z), UP, 2.6, 0.8);
+    audio.grenade(p);
+  }
+
   let shotCount = 0;
   return {
+    blast(m) {
+      grenade(V(m.x, m.y, m.z));
+    },
     // m: evento 'shot'. own: es mi disparo. muzzlePos: dónde dibujar la boca del cañón.
     shot(m, own, muzzlePos, cam, players, vehicles, eject) {
       const a = own ? muzzlePos : V(m.x, m.y, m.z),

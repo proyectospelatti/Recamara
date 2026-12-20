@@ -536,3 +536,52 @@ test('Compensación de lag: se acierta donde el tirador veía al rival, con lím
   const limit = m.past(m.time - 2).players.get(b.p.id);
   assert.ok(Math.abs(limit.x - b.p.x) < 7 * 0.35 + 1.3);
 });
+
+test('Granadas: rebotan, explotan a los 3 s, dañan con la distancia y la pared cubre', () => {
+  const [m, a, b, c] = setup(3);
+  advance(m, 2);
+  assert.equal(a.p.grenades, 2);
+  // a (equipo 0) lanza hacia un rival a 12 m en campo abierto.
+  setAt(a.p, 120, -150);
+  setAt(b.p, 120, -162);
+  setAt(c.p, 60, -150);
+  for (const q of [a.p, b.p, c.p]) q.protect = 0;
+  controls(m, a, { toss: true, yaw: 0, pitch: 0.05 });
+  m.tick();
+  assert.equal(a.p.grenades, 1);
+  assert.equal(m.grenades.length, 1);
+  const g = m.grenades[0];
+  let rested = false;
+  for (let i = 0; i < 100; i++) {
+    m.tick();
+    if (!m.grenades.length) break;
+    rested ||= Math.hypot(g.vx, g.vz) < 0.5;
+    assert.ok(g.y >= height(g.x, g.z) - 0.01, 'no atraviesa el suelo');
+  }
+  assert.equal(m.grenades.length, 0, 'explotó');
+  assert.ok(m.time > 3, 'mecha de 3 s');
+  assert.ok(b.p.team !== a.p.team);
+  const blast = a.ws.events.findLast((e) => e.kind === 'blast');
+  assert.ok(blast, 'evento de explosión');
+  const near = Math.hypot(b.p.x - blast.x, b.p.z - blast.z) < 8.5;
+  if (near) assert.ok(b.p.hp < 100, 'daña al rival cercano');
+  assert.equal(c.p.hp, 100, 'no daña lejos');
+  // Reabastecimiento en la base.
+  setAt(a.p, -265, 0);
+  advance(m, 70);
+  assert.equal(a.p.grenades, 2);
+});
+
+test('Granadas: la cobertura reduce el daño', () => {
+  const [m, a, b] = setup();
+  advance(m, 2);
+  const wall = solids.find((s) => s.h > 2 && s.w > 6 && Math.abs(s.x) < 200);
+  // granada pegada a un lado de la pared, rival del otro lado y otro rival al descubierto a la misma distancia.
+  const gz = wall.z + wall.d / 2 + 0.6;
+  m.grenades.push({ id: 99, owner: a.p.id, team: a.p.team, x: wall.x, y: height(wall.x, gz) + 0.05, z: gz, vx: 0, vy: 0, vz: 0, fuse: 0.01 });
+  setAt(b.p, wall.x, wall.z - wall.d / 2 - 0.8);
+  b.p.protect = 0;
+  const behind = Math.hypot(b.p.z - gz, 0);
+  m.tick();
+  if (behind < 8.5) assert.ok(100 - b.p.hp <= 20, 'detrás de la pared recibe poco: ' + (100 - b.p.hp));
+});

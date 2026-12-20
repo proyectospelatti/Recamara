@@ -92,7 +92,7 @@ export function lock() {
 export function bind(pause) {
   $('controls').textContent = touch
     ? 'Mové el joystick izquierdo y deslizá a la derecha para mirar. Llevá el joystick a fondo para correr. Mantené el botón de disparo y arrastrá para corregir la mira. Tocá el mapa para ampliarlo y acercate a un 4×4 aliado para subir.'
-    : 'WASD para moverte, Mayús para correr, C para agacharte, Espacio para saltar. Clic para capturar el mouse, izquierdo para disparar, derecho para apuntar. R recarga, E sube o baja del 4×4, M amplía el mapa y Esc libera el mouse.';
+    : 'WASD para moverte, Mayús para correr, C para agacharte, Espacio para saltar. Clic para capturar el mouse, izquierdo para disparar, derecho para apuntar. R recarga, G lanza una granada, E sube o baja del 4×4, M amplía el mapa y Esc libera el mouse.';
   $('radar').onclick = mapToggle;
   $('mapPanel').onclick = closeMap;
   window.oncontextmenu = (e) => e.preventDefault();
@@ -110,7 +110,7 @@ export function bind(pause) {
     if (!allow()) return;
     keys[e.code] = true;
     if (!e.repeat) {
-      let k = { KeyC: 'crouch', Space: 'jump', KeyR: 'reload', KeyE: 'use' }[e.code];
+      let k = { KeyC: 'crouch', Space: 'jump', KeyR: 'reload', KeyE: 'use', KeyG: 'toss' }[e.code];
       if (k) action(k);
     }
   });

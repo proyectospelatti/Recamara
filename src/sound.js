@@ -348,6 +348,22 @@ export function explosion(pos) {
   voice({ at: rnd(0.9, 1.4), dur: 1.4, freq: 300, filter: 'lowpass', vol: 0.25, pan: rnd(-0.7, 0.7), wet: 0.8 });
 }
 
+// Granada: estampido seco y grave, onda, tierra que cae y eco largo del valle.
+export function grenade(pos) {
+  lastCombat = a ? a.currentTime : 0;
+  voice({ pos, dur: 0.06, freq: 1600, filter: 'highpass', vol: 1.2, ref: 20, wet: 0.3 });
+  voice({ pos, tone: true, dur: 0.9, freq: 95, to: 28, vol: 1.3, ref: 20, wet: 0.5 });
+  voice({ pos, dur: 0.6, freq: 1100, sweep: 200, filter: 'lowpass', vol: 1.1, ref: 20, wet: 0.6, attack: 0.003 });
+  for (let i = 0; i < 9; i++)
+    voice({ pos, at: rnd(0.35, 1.4), dur: rnd(0.04, 0.09), freq: rnd(600, 1800), filter: 'lowpass', vol: rnd(0.05, 0.14), ref: 10 });
+  voice({ at: rnd(0.6, 1.0), dur: 1.2, freq: 350, filter: 'lowpass', vol: 0.22, pan: rnd(-0.8, 0.8), wet: 0.8 });
+}
+// Seguro y palanca al lanzar.
+export function pin() {
+  voice({ dur: 0.04, freq: 4200, q: 3, vol: 0.35, wet: 0.02 });
+  voice({ at: 0.18, tone: true, type: 'triangle', dur: 0.08, freq: 3100, to: 2600, vol: 0.12, wet: 0.03 });
+}
+
 // ---------- Motores ----------
 const GEARS = [0, 6, 12, 18.5, 25.01];
 function engineVoice() {

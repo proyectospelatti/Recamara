@@ -1102,6 +1102,7 @@ export function makeSoldier(team, rifle) {
     strafe = 0,
     back = null,
     low = 0,
+    toss = 0,
     ready = 0,
     seated = false,
     driver = false,
@@ -1156,6 +1157,7 @@ export function makeSoldier(team, rifle) {
       -0.029 - 0.052 * drift - 0.22 * fall,
       'YXZ',
     );
+    if (toss > 0) chest.rotation.y += 0.35 * sin(pi * toss) - 0.25 * sat((toss - 0.45) / 0.3);
     if (seated) chest.rotation.set(driver ? -0.15 : -0.185, driver ? 0 : -0.16, 0, 'YXZ');
     face.position
       .set(0.054 - 0.029 * ready, 0.679 - 0.022 * crouch + 0.014 * ready, -0.061)
@@ -1259,6 +1261,14 @@ export function makeSoldier(team, rifle) {
         target.set(-0.097, 0.296, -0.242).applyQuaternion(chest.quaternion).add(chest.position);
         hint.set(-0.053, -0.103, -0.138).applyQuaternion(rifle.quaternion).add(rifle.position);
         arm.position.lerp(hint, sat(exchange * 1.7)).lerp(target, pouch);
+      }
+      if (i === 0 && toss > 0) {
+        // Lanzamiento: la mano va atrás y arriba del hombro y después se estira hacia adelante.
+        const k = sat((toss - 0.35) / 0.4),
+          swing = k * k * (3 - 2 * k);
+        target.set(-0.34, 0.72, 0.3).lerp(hint.set(-0.06, 0.7, -0.64), swing);
+        target.applyQuaternion(chest.quaternion).add(chest.position);
+        arm.position.lerp(target, pow(sin(pi * toss), 0.6));
       }
       if (i === 0) arm.position.lerp(hint.set(-0.523, 0.101, 0.302), fall);
       arm.quaternion.copy(rifle.quaternion);

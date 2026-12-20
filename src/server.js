@@ -20,6 +20,8 @@ import {
   stepPlayer,
   stepVehicle,
   clearVehicle,
+  GRENADE,
+  stepGrenade,
 } from './shared.js';
 import { encodeState, encodeShot } from './codec.js';
 
@@ -131,6 +133,8 @@ export class Match {
     this.vehicles = garages.map(newVehicle);
     this.parked = garages.map(() => 0);
     this.points = points.map(newPoint);
+    this.grenades = [];
+    this.nextGrenade = 1;
     this.rebalance();
     for (const c of this.clients.values()) {
       c.p.kills = c.p.deaths = 0;
@@ -237,6 +241,8 @@ export class Match {
       gun: 0,
       ammo: WEAPON.mag,
       reserve: WEAPON.reserve,
+      grenades: GRENADE.max,
+      throwing: 0,
       reload: 0,
       respawn: 0,
       protect: 5,
@@ -255,6 +261,7 @@ export class Match {
       spawned: this.time,
       shot: 0,
       use: 0,
+      toss: 0,
       rest: 0,
       supply: 1,
       lastFire: -Infinity,
@@ -317,6 +324,7 @@ export class Match {
       reload: m.reload === true,
       use: m.use === true,
       fire: m.fire === true,
+      toss: m.toss === true,
       // Momento del servidor que el jugador veía en pantalla (para rebobinar al disparar).
       vt: Number.isFinite(m.vt) ? m.vt : null,
     });
@@ -324,7 +332,7 @@ export class Match {
     while (c.queue.length > 3) {
       const old = c.queue.shift(),
         next = c.queue[0];
-      for (const k of ['jump', 'reload', 'use', 'fire']) next[k] ||= old[k];
+      for (const k of ['jump', 'reload', 'use', 'fire', 'toss']) next[k] ||= old[k];
     }
   }
   unseat(p) {
@@ -506,6 +514,79 @@ export class Match {
     if (damage)
       say(c.ws, { t: 'event', kind: 'hit', id: p.id, target: target?.p.id ?? -1, damage, head, kill });
   }
+  // Lanza una granada en la dirección de la mira, con un poco de elevación.
+  toss(c) {
+    const p = c.p;
+    c.toss = 1.1;
+    p.grenades--;
+    p.throwing = 0.6;
+    p.protect = 0;
+    c.lastFire = this.time;
+    const dx = -sin(p.yaw) * cos(p.pitch),
+      dy = sin(p.pitch),
+      dz = -cos(p.yaw) * cos(p.pitch);
+    const y = p.y + eyeHeight(p) - 0.1,
+      reach = min(0.5, obstacleDistance(p.x, y, p.z, dx, dy, dz, 0.6) - 0.1);
+    this.grenades.push({
+      id: this.nextGrenade++ % 65535 || 1,
+      owner: p.id,
+      team: p.team,
+      x: p.x + dx * reach,
+      y: y + dy * reach,
+      z: p.z + dz * reach,
+      vx: dx * GRENADE.speed,
+      vy: dy * GRENADE.speed + 2.6,
+      vz: dz * GRENADE.speed,
+      fuse: GRENADE.fuse,
+    });
+  }
+  // Explosión: daño que cae con la distancia; las paredes cubren casi todo.
+  blast(g) {
+    this.event('blast', { id: g.owner, x: g.x, y: g.y, z: g.z });
+    if (this.phase !== 'playing') return;
+    const owner = this.clients.get(g.owner),
+      attacker = owner?.p ?? { id: g.owner, team: g.team, kills: 0 };
+    let hits = 0,
+      kills = 0;
+    for (const target of [...this.clients.values()]) {
+      const q = target.p;
+      if (q.hp <= 0 || q.protect > 0 || q.vehicle >= 0) continue;
+      const self = q.id === g.owner;
+      if (q.team === g.team && !self) continue;
+      const cy = q.y + (q.crouch ? 0.6 : 1),
+        d = hypot(q.x - g.x, cy - g.y, q.z - g.z);
+      if (d >= GRENADE.radius) continue;
+      const ux = (q.x - g.x) / (d || 1),
+        uy = (cy - g.y - 0.25) / (d || 1),
+        uz = (q.z - g.z) / (d || 1);
+      const cover = obstacleDistance(g.x, g.y + 0.25, g.z, ux, uy, uz, d) < d - 0.3 ? 0.15 : 1;
+      const damage = min(q.hp, Math.round(GRENADE.damage * (1 - d / GRENADE.radius) ** 1.3 * cover * (self ? 0.6 : 1)));
+      if (damage <= 0) continue;
+      q.hp -= damage;
+      target.rest = 0;
+      say(target.ws, { t: 'event', kind: 'hurt', id: g.owner, damage, x: g.x, z: g.z });
+      if (!self) hits++;
+      if (q.hp <= 0) {
+        if (!self) kills++;
+        this.kill(target, self ? { ...attacker, kills: 0, team: 1 - q.team } : attacker, 1);
+      }
+    }
+    for (const v of this.vehicles) {
+      if (v.hp <= 0 || v.team === g.team || inBase(v, v.team)) continue;
+      const d = hypot(v.x - g.x, v.y + 0.8 - g.y, v.z - g.z);
+      if (d >= GRENADE.carVsRadius) continue;
+      const damage = min(v.hp, Math.round(GRENADE.carDamage * (1 - d / GRENADE.carVsRadius)));
+      v.hp -= damage;
+      hits++;
+      if (!v.hp) {
+        v.speed = 0;
+        v.respawn = 20;
+        for (const id of [...v.seats]) if (this.clients.has(id)) (this.kill(this.clients.get(id), attacker, 1), kills++);
+        this.event('destroy', { vehicle: v.id, id: g.owner, x: v.x, y: v.y, z: v.z });
+      }
+    }
+    if (owner && hits) say(owner.ws, { t: 'event', kind: 'hit', id: g.owner, target: -1, damage: 0, head: false, kill: kills > 0 });
+  }
   capture() {
     this.scoreTimer = countdown(this.scoreTimer);
     for (const [i, pt] of this.points.entries()) {
@@ -592,8 +673,12 @@ export class Match {
       c.supply = home ? countdown(c.supply) : 1;
       if (!c.supply) {
         p.reserve = min(WEAPON.reserve, p.reserve + WEAPON.mag);
+        p.grenades = min(GRENADE.max, p.grenades + 1);
         c.supply = 1;
       }
+      c.toss = countdown(c.toss);
+      p.throwing = countdown(p.throwing);
+      if (input.toss && c.toss <= 0 && p.grenades > 0 && p.vehicle < 0 && p.reload <= 0) this.toss(c);
       if (p.reload > 0) {
         p.reload = countdown(p.reload);
         if (!p.reload) {
@@ -604,9 +689,15 @@ export class Match {
       } else if ((input.reload || p.ammo === 0) && p.ammo < WEAPON.mag && p.reserve > 0 && p.seat !== 0) {
         p.reload = WEAPON.reload;
       }
-      input.jump = input.use = input.reload = false;
+      input.jump = input.use = input.reload = input.toss = false;
     }
     for (const c of this.clients.values()) if (c.p.hp > 0 && c.input.fire) this.fire(c);
+    for (const g of this.grenades) {
+      stepGrenade(g, DT);
+      g.fuse = countdown(g.fuse);
+      if (!g.fuse) this.blast(g);
+    }
+    this.grenades = this.grenades.filter((g) => g.fuse > 0);
     if (this.phase === 'playing') this.capture();
     this.remember();
   }
@@ -621,6 +712,7 @@ export class Match {
       players: [...this.clients.values()].map((c) => c.p),
       vehicles: this.vehicles,
       points: this.points,
+      grenades: this.grenades,
     };
   }
   publish() {

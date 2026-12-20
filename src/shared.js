@@ -210,3 +210,63 @@ export function stepVehicle(v, input, dt, vehicles = []) {
   }
   return v;
 }
+
+// ---------- Granadas ----------
+export const GRENADE = { fuse: 3, radius: 8.5, damage: 125, carVsRadius: 6, carDamage: 230, max: 2, speed: 15.5 };
+// Rebota en el terreno y en las cajas del mapa, con fricción. y es el centro de la granada.
+export function stepGrenade(g, dt) {
+  const R = 0.05,
+    n = max(1, Math.ceil(dt / (DT / 2))),
+    h = dt / n;
+  for (let i = 0; i < n; i++) {
+    g.vy -= 9.8 * h;
+    const ox = g.x,
+      oy = g.y,
+      oz = g.z;
+    g.x += g.vx * h;
+    g.y += g.vy * h;
+    g.z += g.vz * h;
+    for (const b of nearby(g.x, g.z)) {
+      if (abs(g.x - b.x) > b.w / 2 + R || abs(g.z - b.z) > b.d / 2 + R || g.y < b.y - R || g.y > b.y + b.h + R) continue;
+      g.bounced = (g.bounced || 0) + 1;
+      if (oy >= b.y + b.h + R - 1e-6) {
+        g.y = b.y + b.h + R;
+        g.vy = abs(g.vy) * 0.3;
+        g.vx *= 0.65;
+        g.vz *= 0.65;
+      } else if (abs(ox - b.x) >= b.w / 2 + R - 1e-6) {
+        g.x = ox;
+        g.vx = -g.vx * 0.35;
+        g.vz *= 0.8;
+      } else {
+        g.z = oz;
+        g.vz = -g.vz * 0.35;
+        g.vx *= 0.8;
+      }
+    }
+    const floor = height(g.x, g.z) + R;
+    if (g.y < floor) {
+      const k = 0.4,
+        nx = height(g.x - k, g.z) - height(g.x + k, g.z),
+        ny = 2 * k,
+        nz = height(g.x, g.z - k) - height(g.x, g.z + k),
+        l = hypot(nx, ny, nz);
+      const ux = nx / l,
+        uy = ny / l,
+        uz = nz / l,
+        dot = g.vx * ux + g.vy * uy + g.vz * uz;
+      if (dot < 0) {
+        if (dot < -1.5) g.bounced = (g.bounced || 0) + 1;
+        // Rebote con poca energía y fricción en la tangente.
+        g.vx = (g.vx - (1 + 0.3) * dot * ux) * 0.7;
+        g.vy = g.vy - (1 + 0.3) * dot * uy;
+        g.vz = (g.vz - (1 + 0.3) * dot * uz) * 0.7;
+        if (abs(g.vy) < 0.6) g.vy = 0;
+      }
+      g.y = floor;
+    }
+    g.x = clamp(g.x, -bounds.x + 1, bounds.x - 1);
+    g.z = clamp(g.z, -bounds.z + 1, bounds.z - 1);
+  }
+  return g;
+}

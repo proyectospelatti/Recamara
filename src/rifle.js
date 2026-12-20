@@ -282,7 +282,7 @@ export function firstPerson() {
   // Luz del fogonazo sobre las manos y el arma. Siempre existe para no recompilar materiales.
   const blaze = new T.PointLight(0xffb060, 0, 1.6, 2);
   scene.add(blaze);
-  const draw = function (renderer, aspect, t, ads, run, moving, fire, reload, dy) {
+  const draw = function (renderer, aspect, t, ads, run, moving, fire, reload, dy, toss = 0) {
     if (fire > last + 0.3) {
       // Disparo nuevo: forma distinta cada vez y un pequeño golpe lateral.
       star.rotation.z = Math.random() * Math.PI * 2;
@@ -334,6 +334,14 @@ export function firstPerson() {
     lh.position.set(-0.015 * grab, 0.026 - 0.25 * a - 0.099 * grab, -0.307 + 0.2 * grab + 0.03 * a);
     lh.rotation.z = 0.24 * r;
     rig.rotation.z += kick;
+    // Granada: el fusil baja y se inclina mientras la otra mano lanza.
+    if (toss > 0) {
+      const dip = Math.sin(Math.PI * Math.min(1, toss * 1.15));
+      rig.position.y -= 0.22 * dip;
+      rig.position.x += 0.06 * dip;
+      rig.rotation.x -= 0.5 * dip;
+      rig.rotation.z -= 0.45 * dip;
+    }
     flash.visible = fire > 0.62;
     star.material.opacity = Math.min(1, (fire - 0.62) * 4);
     blaze.position.set(rig.position.x, rig.position.y + 0.05, rig.position.z - 0.55);

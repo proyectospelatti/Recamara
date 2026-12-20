@@ -229,7 +229,7 @@ export function hud(state, p, cam, ping, ads) {
           ' <small>KM/H · 4×4 ' +
           Math.ceil(((vehicle?.hp || 0) / JEEP_HP) * 100) +
           '%</small>'
-      : '<small>AR-4</small> ' + p.ammo + ' <small>/ ' + p.reserve + '</small>',
+      : '<small>AR-4</small> ' + p.ammo + ' <small>/ ' + p.reserve + '</small><small class="grenades">◆ ' + (p.grenades ?? 0) + '</small>',
   );
   let near = state.vehicles.find(
     (v) => v.team === p.team && v.hp > 0 && v.seats.includes(null) && dist(v, p) < USE_RADIUS,

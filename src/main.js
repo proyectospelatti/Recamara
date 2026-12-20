@@ -26,8 +26,9 @@ function sample(kind, key, rt) {
   while (i > 0 && snaps[i].time > rt) i--;
   const a = snaps[i],
     b = snaps[Math.min(i + 1, snaps.length - 1)];
-  const p = kind === 'p' ? a.players.get(key) : a.vehicles[key],
-    q = kind === 'p' ? b.players.get(key) : b.vehicles[key];
+  const pick = (s) => (kind === 'p' ? s.players.get(key) : kind === 'g' ? s.grenades.get(key) : s.vehicles[key]);
+  const p = pick(a),
+    q = pick(b);
   if (!p) return q || null;
   if (!q || b === a) return p;
   const k = Math.max(0, Math.min(1, (rt - a.time) / (b.time - a.time)));
@@ -63,6 +64,23 @@ const scene = new T.Scene(),
   cam = new T.PerspectiveCamera(70, 1, 0.06, 1800),
   world = makeWorld(scene, renderer);
 const fx = makeFx(scene);
+// Granada de mano: cuerpo verde oliva con bandas, espoleta y palanca.
+const grenadeModel = (() => {
+  const g = new T.Group(),
+    olive = new T.MeshStandardMaterial({ color: 0x4d5536, roughness: 0.7 }),
+    metal = new T.MeshStandardMaterial({ color: 0x8a8a7e, metalness: 0.7, roughness: 0.35 });
+  const body = new T.Mesh(new T.SphereGeometry(0.034, 12, 10).scale(1, 1.25, 1), olive);
+  const band = new T.Mesh(new T.TorusGeometry(0.034, 0.004, 6, 16).rotateX(PI / 2), olive);
+  const fuse = new T.Mesh(new T.CylinderGeometry(0.012, 0.014, 0.03, 10), metal);
+  fuse.position.y = 0.05;
+  const lever = new T.Mesh(new T.BoxGeometry(0.012, 0.07, 0.006), metal);
+  lever.position.set(0.026, 0.03, 0);
+  lever.rotation.z = -0.25;
+  g.add(body, band, fuse, lever);
+  g.traverse((o) => (o.castShadow = true));
+  return g;
+})();
+const grenadeMeshes = new Map();
 const drawGun = firstPerson(),
   vehicles = garages.map((g) => {
     let m = jeep(g.team);
@@ -141,6 +159,8 @@ let car = null,
   lag = 0,
   lastTime = 0,
   airborne = false,
+  shake = 0,
+  wasThrowing = 0,
   nextPing = 0,
   error = '',
   timer;
@@ -178,6 +198,9 @@ function leave(msg = '') {
   hideHands();
   for (let m of vehicles) m.visible = false;
   fx.clear();
+  for (const mesh of grenadeMeshes.values()) scene.remove(mesh);
+  grenadeMeshes.clear();
+  shake = 0;
   $('menu').hidden = false;
   $('game').hidden = $('dialog').hidden = $('mapPanel').hidden = true;
   $('enter').disabled = false;
@@ -297,8 +320,8 @@ $('join').onsubmit = (e) => {
   ws.onclose = () => leave(error || 'Terminó la conexión al servidor.');
 };
 function onEvent(m) {
-  // Los disparos ajenos se muestran al ritmo en que se dibuja a los demás.
-  if (m.kind === 'shot' && m.id !== id && !m.late) {
+  // Los disparos ajenos y las explosiones se muestran al ritmo en que se dibuja a los demás.
+  if (((m.kind === 'shot' && m.id !== id) || m.kind === 'blast') && !m.late) {
     setTimeout(() => ws && onEvent({ ...m, late: true }), INTERP * 1000);
     return;
   }
@@ -352,6 +375,10 @@ function onEvent(m) {
     fx.shot(m, own, muzzle, cam, state ? state.players.filter((p) => p.id !== id) : [], seen, eject);
   }
   if (m.kind === 'destroy') fx.explode(m, cam);
+  if (m.kind === 'blast') {
+    fx.blast(m);
+    shake = max(shake, 1.3 * (1 - Math.hypot(m.x - cam.position.x, m.y - cam.position.y, m.z - cam.position.z) / 32));
+  }
   if (m.kind === 'hit') audio.hitMarker(m.head, m.kill);
   if (m.kind === 'capture' || m.kind === 'start') audio.beep();
   if (m.kind === 'hurt') audio.hurt();
@@ -387,7 +414,12 @@ function sync(s) {
   // Reloj del servidor: se ajusta despacio para no saltar con la variación de la red.
   const est = s.time - performance.now() / 1000;
   clock = clock === null || Math.abs(est - clock) > 0.5 ? est : clock + (est - clock) * 0.05;
-  snaps.push({ time: s.time, players: new Map(s.players.map((q) => [q.id, q])), vehicles: s.vehicles });
+  snaps.push({
+    time: s.time,
+    players: new Map(s.players.map((q) => [q.id, q])),
+    vehicles: s.vehicles,
+    grenades: new Map((s.grenades || []).map((g) => [g.id, g])),
+  });
   while (snaps.length > 30) snaps.shift();
   state = s;
   me = { ...p };
@@ -544,6 +576,7 @@ function animatePlayers(t, dt) {
       pitch: ip.pitch,
       back,
       low: o.low,
+      toss: p.throwing > 0 ? 1 - p.throwing / 0.6 : 0,
       steer: v ? v.steer || 0 : 0,
       crouch: o.crouch,
       reload: p.reload > 0 ? 1 - p.reload / WEAPONS[0].reload : 0,
@@ -609,6 +642,40 @@ function match(t, dt) {
     cam,
     state.points.map((o) => o.owner),
   );
+  // Granadas en el aire, interpoladas como los soldados, girando.
+  const live = new Set();
+  for (const g of state.grenades || []) {
+    const ip = sample('g', g.id, renderTime()) || g;
+    let mesh = grenadeMeshes.get(g.id);
+    if (!mesh) {
+      mesh = grenadeModel.clone();
+      grenadeMeshes.set(g.id, mesh);
+      scene.add(mesh);
+    }
+    const before = mesh.position.clone();
+    mesh.position.set(ip.x, ip.y, ip.z);
+    const moved = before.distanceTo(mesh.position);
+    if (moved < 2) mesh.rotation.x -= moved * 12;
+    mesh.rotation.y += dt * moved * 30;
+    live.add(g.id);
+  }
+  for (const [k, mesh] of grenadeMeshes) {
+    if (live.has(k)) continue;
+    scene.remove(mesh);
+    grenadeMeshes.delete(k);
+  }
+  // Sacudida por explosiones cercanas.
+  if (shake > 0.002) {
+    cam.rotation.x += (Math.random() - 0.5) * 0.06 * shake;
+    cam.rotation.z += (Math.random() - 0.5) * 0.05 * shake;
+    cam.position.y += (Math.random() - 0.5) * 0.08 * shake;
+    shake *= Math.exp(-dt * 5);
+  }
+  // Lanzamiento propio: sonido del seguro y contador en el botón.
+  if (me.throwing > wasThrowing + 0.05) audio.pin();
+  wasThrowing = me.throwing || 0;
+  $('tossCount').textContent = me.grenades ?? 0;
+  $('toss').classList.toggle('empty', !me.grenades);
   fx.update(dt, cam);
   renderer.clear();
   renderer.render(scene, cam);
@@ -623,6 +690,7 @@ function match(t, dt) {
       flash,
       me.reload > 0 ? 1 - me.reload / 2.4 : 0,
       ctl.look,
+      me.throwing > 0 ? 1 - me.throwing / 0.6 : 0,
     );
   ctl.look = 0;
   // Sonido: oyente en la cámara, motores, latidos con poca vida y ambiente.

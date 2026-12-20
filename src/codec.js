@@ -8,13 +8,17 @@ export const STATE = 1,
 const q16 = (v, s) => Math.max(-32768, Math.min(32767, Math.round(v * s)));
 const u8 = (v, s = 1) => Math.max(0, Math.min(255, Math.round(v * s)));
 const angle = (a) => Math.round((((a % TAU) + TAU) % TAU) * (65535 / TAU)) & 65535;
-const PLAYER = 33,
+const PLAYER = 35,
+  GRENADE = 9,
   VEHICLE = 20,
   POINT = 4,
   HEAD = 20;
 
 export function encodeState(s) {
-  const buf = new ArrayBuffer(HEAD + s.players.length * PLAYER + s.vehicles.length * VEHICLE + s.points.length * POINT),
+  const grenades = s.grenades || [];
+  const buf = new ArrayBuffer(
+      HEAD + s.players.length * PLAYER + s.vehicles.length * VEHICLE + s.points.length * POINT + grenades.length * GRENADE,
+    ),
     d = new DataView(buf);
   let o = 0;
   d.setUint8(o++, STATE);
@@ -29,6 +33,7 @@ export function encodeState(s) {
   d.setUint8(o++, s.players.length);
   d.setUint8(o++, s.vehicles.length);
   d.setUint8(o++, s.points.length);
+  d.setUint8(o++, grenades.length);
   o = HEAD;
   for (const p of s.players) {
     d.setUint16(o, p.id);
@@ -54,6 +59,8 @@ export function encodeState(s) {
     d.setUint16(o + 26, Math.min(65535, p.deaths));
     d.setUint32(o + 28, (Math.max(-1, p.seq) + 1) >>> 0);
     d.setUint8(o + 32, p.gun || 0);
+    d.setUint8(o + 33, p.grenades ?? 0);
+    d.setUint8(o + 34, u8(p.throwing || 0, 100));
     o += PLAYER;
   }
   for (const v of s.vehicles) {
@@ -76,6 +83,14 @@ export function encodeState(s) {
     d.setInt16(o + 1, q16(pt.progress, 10000));
     d.setUint8(o + 3, pt.contested ? 1 : 0);
     o += POINT;
+  }
+  for (const g of grenades) {
+    d.setUint16(o, g.id);
+    d.setInt16(o + 2, q16(g.x, POS));
+    d.setInt16(o + 4, q16(g.y, POS));
+    d.setInt16(o + 6, q16(g.z, POS));
+    d.setUint8(o + 8, u8(g.fuse, 40));
+    o += GRENADE;
   }
   return buf;
 }
@@ -120,6 +135,8 @@ export function decodeState(buf, roster) {
       deaths: d.getUint16(o + 26),
       seq: d.getUint32(o + 28) - 1,
       gun: d.getUint8(o + 32),
+      grenades: d.getUint8(o + 33),
+      throwing: d.getUint8(o + 34) / 100,
     });
   }
   for (let i = 0; i < nv; i++, o += VEHICLE) {
@@ -141,6 +158,9 @@ export function decodeState(buf, roster) {
   }
   for (let i = 0; i < nq; i++, o += POINT)
     points.push({ owner: d.getInt8(o), progress: d.getInt16(o + 1) / 10000, contested: !!d.getUint8(o + 3) });
+  const grenades = [];
+  for (let i = 0, ng = d.getUint8(19); i < ng; i++, o += GRENADE)
+    grenades.push({ id: d.getUint16(o), x: d.getInt16(o + 2) / POS, y: d.getInt16(o + 4) / POS, z: d.getInt16(o + 6) / POS, fuse: d.getUint8(o + 8) / 40 });
   return {
     t: 'state',
     time: d.getFloat64(1),
@@ -151,6 +171,7 @@ export function decodeState(buf, roster) {
     players,
     vehicles,
     points,
+    grenades,
   };
 }
 

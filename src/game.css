@@ -965,3 +965,23 @@ article p {
   opacity: 1;
   transform: none;
 }
+
+#touch #toss {
+  right: calc(var(--pad) + 10.6rem);
+  bottom: 12.2rem;
+  position: absolute;
+}
+#toss b {
+  position: absolute;
+  right: 0.35rem;
+  bottom: 0.25rem;
+  font: 800 1.05rem Narrow;
+  color: var(--gold);
+}
+#toss.empty {
+  filter: grayscale(1) brightness(0.6);
+}
+.grenades {
+  color: var(--gold);
+  margin-left: 0.5rem;
+}
