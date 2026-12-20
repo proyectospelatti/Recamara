@@ -1,7 +1,7 @@
 // Sonido casi todo sintetizado. Las excepciones son el disparo del fusil, el cañón del
 // tanque con su recarga, el equipo que golpetea al trotar y al correr, el arma al llevarla
 // a la cara para apuntar, el soldado al agacharse, el gatillo
-// sin balas, el proyectil de tanque que pasa cerca y las balas que pegan en la tierra o en un vehículo, que usan grabaciones reales (src/sonidos). Todo pasa por un bus seco y un bus de eco
+// sin balas, el proyectil de tanque que pasa cerca, la explosión de la granada y las balas que pegan en la tierra o en un vehículo, que usan grabaciones reales (src/sonidos). Todo pasa por un bus seco y un bus de eco
 // (reverberación del valle) y termina en un compresor. Los sonidos del mundo son 3D,
 // llegan con el retraso de la velocidad del sonido y se apagan con la distancia.
 import metal1 from './sonidos/impacto-metal-1.mp3';
@@ -18,6 +18,7 @@ import apuntar from './sonidos/apuntar.mp3';
 import agacharse from './sonidos/agacharse.mp3';
 import sinBalas from './sonidos/sin-balas.mp3';
 import proyectil from './sonidos/proyectil-tanque.mp3';
+import granada from './sonidos/granada.mp3';
 import equipoTrotar from './sonidos/equipo-trotar.mp3';
 import equipoCorrer from './sonidos/equipo-correr.mp3';
 const SPEED_OF_SOUND = 343;
@@ -50,6 +51,7 @@ let a = null,
   crouchSound = null,
   drySound = null,
   shellSound = null,
+  grenadeSound = null,
   lastAim = -1,
   gearLoops = [],
   lastOwn = null;
@@ -304,7 +306,7 @@ function loadSamples() {
       p?.catch?.(() => {});
     } catch {}
   });
-  [metal1, metal2, metal3, metal4, fusil, tanque, recarga, apuntar, agacharse, sinBalas, proyectil].forEach((bytes, i) => {
+  [metal1, metal2, metal3, metal4, fusil, tanque, recarga, apuntar, agacharse, sinBalas, proyectil, granada].forEach((bytes, i) => {
     try {
       const done = (buf) => {
         // El de apuntar empieza suave (la tela y el arma que suben): se conserva el comienzo.
@@ -317,6 +319,7 @@ function loadSamples() {
         else if (i === 7) aimSound = s;
         else if (i === 8) crouchSound = s;
         else if (i === 9) drySound = s;
+        else if (i === 11) grenadeSound = s;
         else {
           // El proyectil se acerca, pasa y se aleja: se guarda cuándo pasa (el pico).
           const d = buf.getChannelData(0),
@@ -617,15 +620,22 @@ export function explosion(pos) {
   voice({ at: rnd(0.9, 1.4), dur: 1.4, freq: 300, filter: 'lowpass', vol: 0.25, pan: rnd(-0.7, 0.7), wet: 0.8 });
 }
 
-// Granada: estampido seco y grave, onda, tierra que cae y eco largo del valle.
+// Granada: la grabación de la explosión en 3D, con retraso por distancia y el aire que
+// apaga los agudos de lejos; encima, tierra que cae y eco largo del valle.
 export function grenade(pos) {
   lastCombat = a ? a.currentTime : 0;
-  voice({ pos, dur: 0.06, freq: 1600, filter: 'highpass', vol: 1.2, ref: 20, wet: 0.3 });
-  voice({ pos, tone: true, dur: 0.9, freq: 95, to: 28, vol: 1.3, ref: 20, wet: 0.5 });
-  voice({ pos, dur: 0.6, freq: 1100, sweep: 200, filter: 'lowpass', vol: 1.1, ref: 20, wet: 0.6, attack: 0.003 });
+  const played = sample(grenadeSound, pos, rnd(0.95, 1.05), rnd(0.94, 1.04), 20, { wet: 0.3 });
+  if (played === null) synthGrenade(pos);
+  if (played === false) return;
   for (let i = 0; i < 9; i++)
     voice({ pos, at: rnd(0.35, 1.4), dur: rnd(0.04, 0.09), freq: rnd(600, 1800), filter: 'lowpass', vol: rnd(0.05, 0.14), ref: 10 });
   voice({ at: rnd(0.6, 1.0), dur: 1.2, freq: 350, filter: 'lowpass', vol: 0.22, pan: rnd(-0.8, 0.8), wet: 0.8 });
+}
+// Granada sintetizada: la de antes, mientras se carga la grabación.
+function synthGrenade(pos) {
+  voice({ pos, dur: 0.06, freq: 1600, filter: 'highpass', vol: 1.2, ref: 20, wet: 0.3 });
+  voice({ pos, tone: true, dur: 0.9, freq: 95, to: 28, vol: 1.3, ref: 20, wet: 0.5 });
+  voice({ pos, dur: 0.6, freq: 1100, sweep: 200, filter: 'lowpass', vol: 1.1, ref: 20, wet: 0.6, attack: 0.003 });
 }
 // Cañón del blindado: la grabación del tanque, en primera persona si lo dispara uno y en
 // 3D para los demás, con retraso por distancia. Si todavía no cargó, el sintetizado.
