@@ -8,6 +8,9 @@ export const BASE_RADIUS = 20;
 export const USE_RADIUS = 4.6;
 export const JEEP_HP = 450;
 export const WEAPONS = [{ name: 'AR-4', mag: 30, reserve: 120, rpm: 600, reload: 2.4, damage: 34 }];
+// Accesorios del fusil, como bits: silenciador, láser y mira 2×.
+export const KIT = { SUPP: 1, LASER: 2, SCOPE: 4 };
+export const cleanKit = (k) => (Number.isInteger(k) ? k & 7 : 0);
 export const JEEP_W = 1.01,
   JEEP_D = 2.25;
 // Tipos de vehículo. w y d son medias medidas de la huella; h la altura del casco.

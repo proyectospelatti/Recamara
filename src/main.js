@@ -13,6 +13,8 @@ import * as audio from './sound.js';
 import { makeFx } from './fx.js';
 import { settings, onChange, buildPanel } from './settings.js';
 import { readMessage } from './codec.js';
+import { SUPP, LASER, SCOPE, fitKit, laserOn, laserRay, makeLasers, loadKit, saveKit, scopeFov } from './kit.js';
+import { buildArmory } from './armory.js';
 // Los demás se dibujan un poco en el pasado, entre dos estados reales del servidor.
 const INTERP = 0.1;
 const roster = new Map(),
@@ -76,6 +78,7 @@ const scene = new T.Scene(),
   cam = new T.PerspectiveCamera(70, 1, 0.06, 1800),
   world = makeWorld(scene, renderer);
 const fx = makeFx(scene);
+const lasers = makeLasers(scene);
 // Granada de mano: cuerpo verde oliva con bandas, espoleta y palanca.
 const grenadeModel = (() => {
   const g = new T.Group(),
@@ -120,7 +123,8 @@ function resize() {
 window.addEventListener('resize', resize);
 resize();
 const cover = new T.Scene(),
-  hero = makeSoldier(1, rifle(true)),
+  heroGun = rifle(true),
+  hero = makeSoldier(1, heroGun),
   portrait = new T.PerspectiveCamera(32, aspect, 0.15, 12);
 cover.add(hero, new T.HemisphereLight(0xe3edfb, 0xbfa27d, 1.24));
 let key = new T.DirectionalLight(0xffe2bc, 2.5);
@@ -186,6 +190,31 @@ let car = null,
 const others = new Map(),
   available = [[], []],
   carState = [];
+// ---------- Armería ----------
+// kit: lo elegido en la armería. El servidor lo monta al reaparecer o en la base, y el
+// equipo real de cada uno llega en el estado (p.kit).
+let kit = loadKit(),
+  worn = -1;
+fitKit(heroGun, kit);
+const armory = buildArmory($('armory'), {
+  get: () => kit,
+  set(k) {
+    kit = k;
+    saveKit(k);
+    fitKit(heroGun, k);
+    if (ws?.readyState === 1 && me) ws.send(JSON.stringify({ t: 'kit', kit: k }));
+  },
+  note: () => (!state || !me ? '' : me.kit === kit ? 'EQUIPADO' : 'SE MONTA AL REAPARECER O AL VOLVER A TU BASE'),
+  click: (on) => audio.attach(on),
+  pause: () => {
+    rest();
+    document.exitPointerLock?.();
+  },
+});
+$('armoryOpen').onclick = $('openArmory').onclick = () => armory.open();
+ctl.onLaser = () => {
+  if (me && me.kit & LASER && me.hp > 0) audio.laserToggle();
+};
 function discard(o) {
   o.root.removeFromParent();
   available[o.team].push(o.root);
@@ -217,6 +246,10 @@ function leave(msg = '') {
   hideHands();
   for (let m of vehicles) m.visible = false;
   fx.clear();
+  lasers.clear();
+  worn = -1;
+  scopeView = 0;
+  $('scope').style.opacity = 0;
   for (const mesh of grenadeMeshes.values()) scene.remove(mesh);
   grenadeMeshes.clear();
   shake = 0;
@@ -310,7 +343,7 @@ $('join').onsubmit = (e) => {
   error = '';
   timer = setTimeout(() => leave('Sin respuesta. Revisá la dirección y la red.'), 10000);
   ws.binaryType = 'arraybuffer';
-  ws.onopen = () => ws.send(JSON.stringify({ t: 'join', name }));
+  ws.onopen = () => ws.send(JSON.stringify({ t: 'join', name, kit }));
   ws.onmessage = (e) => {
     let m;
     try {
@@ -350,14 +383,14 @@ function onEvent(m) {
       flash = 1;
       raise = min(raise + 0.016, 0.055);
       ctl.pitch = min(1.38, ctl.pitch + 0.0035);
-      audio.shot(null);
+      audio.shot(null, { suppressed: m.quiet });
     } else {
       let other = others.get(m.id);
       if (other) {
         other.fire = 1;
         other.shotAt = performance.now() * 0.001;
       }
-      audio.shot({ x: m.x, y: m.y, z: m.z });
+      audio.shot({ x: m.x, y: m.y, z: m.z }, { suppressed: m.quiet });
       // ¿La bala pasó cerca de mi cabeza? Chasquido y silbido antes de oír el disparo.
       if (me && me.hp > 0) {
         const a = V(m.x, m.y, m.z),
@@ -377,12 +410,8 @@ function onEvent(m) {
       eject = null;
     if (own) {
       // Boca del cañón del arma en primera persona, llevada a la cámara del mundo con su campo visual.
-      const g = drawGun.muzzle,
-        k = Math.tan((cam.fov * PI) / 360) / Math.tan((drawGun.fov * PI) / 360);
-      muzzle = V((g.x / -g.z) * k, (g.y / -g.z) * k, -1)
-        .multiplyScalar(0.95)
-        .applyQuaternion(cam.quaternion)
-        .add(cam.position);
+      const g = drawGun.muzzle;
+      muzzle = fpToWorld(g);
       const right = V(1, 0, 0).applyQuaternion(cam.quaternion),
         up = V(0, 1, 0).applyQuaternion(cam.quaternion);
       eject = {
@@ -391,7 +420,7 @@ function onEvent(m) {
       };
     }
     const seen = state ? state.vehicles.map((v) => (carState[v.id] ? { ...v, ...carState[v.id], hp: v.hp } : v)) : [];
-    fx.shot(m, own, muzzle, cam, state ? state.players.filter((p) => p.id !== id) : [], seen, eject);
+    fx.shot(m, own, muzzle, cam, state ? state.players.filter((p) => p.id !== id) : [], seen, eject, m.quiet);
   }
   if (m.kind === 'destroy') fx.explode(m, cam);
   if (m.kind === 'cannon') {
@@ -411,6 +440,15 @@ function onEvent(m) {
   if (m.kind === 'capture' || m.kind === 'start') audio.beep();
   if (m.kind === 'hurt') audio.hurt();
   if (m.kind === 'reset' || (m.kind === 'team' && m.id === id)) expected = -1;
+}
+// Punto del arma en primera persona (otra cámara y otro campo visual) llevado al mundo.
+function fpToWorld(g, out = V()) {
+  const k = Math.tan((cam.fov * PI) / 360) / Math.tan((drawGun.fov * PI) / 360);
+  return out
+    .set((g.x / -g.z) * k, (g.y / -g.z) * k, -1)
+    .multiplyScalar(0.95)
+    .applyQuaternion(cam.quaternion)
+    .add(cam.position);
 }
 function predict(m) {
   if (!me || me.hp <= 0 || state.phase === 'ended') return;
@@ -496,7 +534,9 @@ function sync(s) {
     if (q.id !== id && !others.has(q.id)) {
       let root = available[q.team].pop();
       if (!root) {
-        root = makeSoldier(q.team, rifle());
+        const gun = rifle();
+        root = makeSoldier(q.team, gun);
+        root.userData.gun = gun;
         let shade = shadow(1.36, 1.21);
         root.add(shade);
         shade.name = 'shade';
@@ -654,8 +694,50 @@ function animatePlayers(t, dt) {
     }
     let flashNode = root.getObjectByName('flash');
     if (flashNode) flashNode.visible = o.fire > 0.62;
+    // Accesorios a la vista y láser: apunta adonde mira; con el arma baja, adonde va el cañón.
+    const gun = root.userData.gun;
+    if (gun) {
+      fitKit(gun, p.kit);
+      const beam = !!(p.kit & LASER) && p.beam && !o.dead && !(v && p.seat === 0) && near < 300;
+      if (beam !== o.beam) {
+        if (o.beam !== undefined && near < 16) audio.laserToggle({ x: ip.x, y: ip.y + 1.3, z: ip.z });
+        laserOn(gun, beam);
+        o.beam = beam;
+      }
+      if (beam) beamOf(gun, ip, o, p);
+    }
   }
 }
+const eyeAt = V(),
+  aimDir = V(),
+  gunDir = V(),
+  hitAt = V(),
+  rq = new T.Quaternion();
+function bodies(skip) {
+  const out = [];
+  for (const q of state.players)
+    if (q.id !== skip && q.hp > 0 && q.vehicle < 0) out.push({ x: q.x, y: q.y, z: q.z, h: q.crouch ? 1.2 : 1.78 });
+  return out;
+}
+// Láser de otro soldado.
+function beamOf(gun, ip, o, p) {
+  const eye = gun.getObjectByName('laserEye');
+  if (!eye) return;
+  eye.getWorldPosition(eyeAt);
+  gun.getWorldQuaternion(rq);
+  gunDir.set(0, 0, -1).applyQuaternion(rq);
+  aimDir.set(-sin(ip.yaw) * cos(ip.pitch), sin(ip.pitch), -cos(ip.yaw) * cos(ip.pitch));
+  aimDir.lerp(gunDir, o.low).normalize();
+  // El rayo contra el mundo se recalcula unas 20 veces por segundo.
+  if ((o.rayTick = (o.rayTick || 0) + 1) % 3 === 0 || !o.reach)
+    o.reach = laserRay(eyeAt.x, eyeAt.y, eyeAt.z, aimDir.x, aimDir.y, aimDir.z, 300, bodies(p.id));
+  hitAt.copy(eyeAt).addScaledVector(aimDir, o.reach);
+  lasers.set(p.id, eyeAt, hitAt, 1, cam);
+}
+// Mira 2×: cuánto se ve el ocular (0 a 1) y el campo visual al apuntar.
+let scopeView = 0;
+const ownEye = V(),
+  ownHit = V();
 function match(t, dt) {
   if (t * 1000 - stamp > 12000) {
     leave('Sin respuesta del servidor. Volvé a conectarte.');
@@ -675,7 +757,21 @@ function match(t, dt) {
     run = me.sprint && moving,
     armored = car?.kind === 1,
     shoot = me.hp > 0 && me.seat !== 0 && !armored;
-  zoom = mix(zoom, +(ctl.ads && shoot && !me.reload), 1 - Math.exp(-dt * 16));
+  // Equipo montado: cambia el arma en primera persona y la mira.
+  if (me.kit !== worn) {
+    if (worn >= 0) {
+      note('ACCESORIOS MONTADOS');
+      audio.attach(true);
+    }
+    worn = me.kit;
+    drawGun.kit(worn);
+    armory.refresh();
+    $('laser').hidden = !(ctl.hasLaser = !!(worn & LASER));
+  }
+  const scoped = !!(me.kit & SCOPE);
+  // Con la mira 2× subir el arma tarda un poco más.
+  zoom = mix(zoom, +(ctl.ads && shoot && !me.reload), 1 - Math.exp(-dt * (scoped ? 10.5 : 16)));
+  ctl.zoomSens = scoped ? 0.6 : 1;
   fall = mix(fall, me.hp > 0 ? 0 : 1, 1 - Math.exp(-dt * 5));
   // Pasos propios: misma cadencia que la animación de los soldados. La cámara baja en cada
   // pisada y el sonido sale justo en ese momento.
@@ -740,7 +836,8 @@ function match(t, dt) {
     mark.classList.toggle('ready', !(d.cool > 0.05));
     mark.style.setProperty('--load', 1 - Math.min(1, (d.cool || 0) / CANNON.reload));
   }
-  cam.fov = mix(settings.fov + (run ? 3 : 0), settings.fov * 0.49, zoom);
+  const adsFov = settings.fov * 0.49;
+  cam.fov = mix(settings.fov + (run ? 3 : 0), scoped ? scopeFov(adsFov) : adsFov, zoom);
   cam.updateProjectionMatrix();
   world.update(
     t,
@@ -782,10 +879,36 @@ function match(t, dt) {
   wasThrowing = me.throwing || 0;
   $('tossCount').textContent = me.grenades ?? 0;
   $('toss').classList.toggle('empty', !me.grenades);
+  // Láser propio: sale de la lente (posición del cuadro anterior del arma, relativa a la cámara)
+  // y marca donde va la bala; al correr o recargar sigue al cañón.
+  const beam = shoot && !!(me.kit & LASER) && ctl.beam;
+  laserOn(drawGun.gun, beam);
+  if (beam) {
+    fpToWorld(drawGun.laser, ownEye);
+    if (scopeView > 0.5) ownEye.copy(cam.position).add(V(0, -0.12, 0).applyQuaternion(cam.quaternion));
+    gunDir.copy(drawGun.laserDir).applyQuaternion(cam.quaternion);
+    aimDir.set(0, 0, -1).applyQuaternion(cam.quaternion);
+    const low = max(+run * (1 - zoom), me.reload > 0 ? 1 : 0, me.throwing > 0 ? 1 : 0);
+    aimDir.lerp(gunDir, low).normalize();
+    const reach = laserRay(ownEye.x, ownEye.y, ownEye.z, aimDir.x, aimDir.y, aimDir.z, 300, bodies(id));
+    ownHit.copy(ownEye).addScaledVector(aimDir, reach);
+    lasers.set('own', ownEye, ownHit, 1 - 0.85 * scopeView, cam, true);
+  }
+  lasers.sweep();
   fx.update(dt, cam);
   renderer.clear();
   renderer.render(scene, cam);
-  if (shoot)
+  // Al llegar al ocular se pasa a la vista a través de la mira.
+  scopeView = scoped && shoot ? T.MathUtils.smoothstep(zoom, 0.72, 0.97) : 0;
+  const lens = $('scope');
+  lens.style.opacity = scopeView;
+  if (scopeView > 0) {
+    const r = drawGun.recoil || { y: 0, p: 0, z: 0 },
+      grow = 1 + 0.55 * (1 - scopeView);
+    lens.style.transform =
+      'translate(' + (r.y * 3).toFixed(2) + 'vh,' + (-r.p * 9 + r.z * 6).toFixed(2) + 'vh) scale(' + grow.toFixed(3) + ')';
+  }
+  if (shoot && scopeView < 0.96)
     drawGun(
       renderer,
       aspect,

@@ -39,7 +39,15 @@ export function encodeState(s) {
     d.setUint16(o, p.id);
     d.setUint16(
       o + 2,
-      p.team | (p.crouch << 1) | (p.sprint << 2) | (p.ads << 3) | (p.moving << 4) | (p.ground << 5),
+      p.team |
+        (p.crouch << 1) |
+        (p.sprint << 2) |
+        (p.ads << 3) |
+        (p.moving << 4) |
+        (p.ground << 5) |
+        // Accesorios (silenciador, láser, mira 2×) y láser encendido.
+        ((p.kit & 7) << 6) |
+        ((p.beam ? 1 : 0) << 9),
     );
     d.setInt16(o + 4, q16(p.x, POS));
     d.setInt16(o + 6, q16(p.y, POS));
@@ -122,6 +130,8 @@ export function decodeState(buf, roster) {
       ads: !!(f & 8),
       moving: !!(f & 16),
       ground: !!(f & 32),
+      kit: (f >> 6) & 7,
+      beam: !!(f & 512),
       x: d.getInt16(o + 4) / POS,
       y: d.getInt16(o + 6) / POS,
       z: d.getInt16(o + 8) / POS,
@@ -185,19 +195,21 @@ export function decodeState(buf, roster) {
   };
 }
 
-// Disparo: tirador, boca y punto final. 15 bytes en lugar de ~150.
+// Disparo: tirador, boca, punto final y si lleva silenciador. 16 bytes en lugar de ~150.
 export function encodeShot(m) {
-  const buf = new ArrayBuffer(15),
+  const buf = new ArrayBuffer(16),
     d = new DataView(buf);
   d.setUint8(0, SHOT);
   d.setUint16(1, m.id);
   [m.x, m.y, m.z, m.tx, m.ty, m.tz].forEach((v, i) => d.setInt16(3 + i * 2, q16(v, i < 3 ? POS : 25)));
+  d.setUint8(15, m.quiet ? 1 : 0);
   return buf;
 }
 export function decodeShot(buf) {
   const d = new DataView(buf instanceof ArrayBuffer ? buf : buf.buffer, buf.byteOffset || 0, buf.byteLength);
   const v = (i) => d.getInt16(3 + i * 2) / (i < 3 ? POS : 25);
-  return { t: 'event', kind: 'shot', weapon: 0, id: d.getUint16(1), x: v(0), y: v(1), z: v(2), tx: v(3), ty: v(4), tz: v(5) };
+  const quiet = d.byteLength > 15 && !!(d.getUint8(15) & 1);
+  return { t: 'event', kind: 'shot', weapon: 0, id: d.getUint16(1), x: v(0), y: v(1), z: v(2), tx: v(3), ty: v(4), tz: v(5), quiet };
 }
 
 // Lee cualquier mensaje del servidor (texto o binario). roster se actualiza solo.

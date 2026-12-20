@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { parts, label, group, rad, V } from './parts.js';
+import { fitKit, SUPP, LASER } from './kit.js';
 const k = 0x1a1d1c,
   d = 0x303331,
   g = 0x51554e,
@@ -59,6 +60,8 @@ export function rifle(detail = false) {
   // Mira tubular: ventana abierta y anillos de goma
   b(k, [0, 0.145, -0.019], [0.044, 0.025, 0.084], null, round);
   b(g, [0, 0.155, -0.019], [0.064, 0.015, 0.075], null, round);
+  // El tubo de la mira va en una pieza aparte: se saca al montar la mira 2× (kit.js).
+  root.add(end(true));
   for (let z of [-0.066, 0.025]) ring(d, [0, 0.194, z], 0.036, 0.006, undefined, detail ? 40 : 14);
   for (let i = 0; i < (detail ? 36 : 16); i++) {
     let a = (i * Math.PI * 2) / (detail ? 36 : 16);
@@ -87,6 +90,11 @@ export function rifle(detail = false) {
       );
     }
     b(s, [0, 0.237, -0.007], [0.002, 0.004, 0.002]);
+  }
+  const sight = end(true);
+  sight.name = 'sight';
+  root.add(sight);
+  if (detail) {
     b(k, [0, 0.139, 0.041], [0.026, 0.016, 0.019], null, 0.003);
     for (let i of [-1, 1]) {
       rod(d, [i * 0.013, 0.134, 0.043], [i * 0.013, 0.156, 0.043], 0.004);
@@ -101,10 +109,11 @@ export function rifle(detail = false) {
       new T.MeshBasicMaterial({ color: 0x579f91, transparent: true, opacity: 0.115, depthWrite: false }),
     );
     lens.position.set(0, 0.194, 0.027);
-    root.add(lens);
+    sight.add(lens);
     let dot = new T.Mesh(new T.CircleGeometry(0.00115, 12), new T.MeshBasicMaterial({ color: 0xff3820 }));
     dot.position.set(0, 0.194, 0.031);
-    root.add(dot);
+    dot.name = 'dot';
+    sight.add(dot);
   }
   root.add(end(true));
   for (let i = 0; i < 4; i++) {
@@ -178,6 +187,7 @@ export function rifle(detail = false) {
   }
   flash.visible = false;
   root.add(flash);
+  root.userData.detail = detail;
   if (!detail) small = root;
   return root;
 }
@@ -346,13 +356,29 @@ export function firstPerson() {
     flash.visible = fire > 0.62;
     star.material.opacity = Math.min(1, (fire - 0.62) * 4);
     blaze.position.set(rig.position.x, rig.position.y + 0.05, rig.position.z - 0.55);
-    blaze.intensity = fire > 0.55 ? 1.6 * fire * fire : 0;
+    blaze.intensity = fire > 0.55 ? (quiet ? 0.25 : 1.6) * fire * fire : 0;
     flash.updateWorldMatrix(true, false);
     flash.getWorldPosition(draw.muzzle);
+    if (gun.userData.kit & LASER) {
+      eye ??= gun.getObjectByName('laserEye');
+      eye.getWorldPosition(draw.laser);
+      draw.laserDir.set(0, 0, -1).applyQuaternion(rig.quaternion);
+    }
     renderer.clearDepth();
     renderer.render(scene, cam);
   };
   draw.muzzle = new T.Vector3(0.18, -0.1, -1.04);
   draw.fov = cam.fov;
+  // Accesorios: el láser informa dónde está su lente y hacia dónde apunta el arma.
+  let quiet = false,
+    eye = null;
+  draw.kit = (kit) => {
+    fitKit(gun, kit);
+    quiet = !!(kit & SUPP);
+  };
+  draw.gun = gun;
+  draw.laser = new T.Vector3();
+  draw.laserDir = new T.Vector3(0, 0, -1);
+  draw.recoil = recoil;
   return draw;
 }

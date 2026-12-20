@@ -705,3 +705,42 @@ test('Reaparición: el vehículo destruido espera su tiempo, deja restos sólido
   assert.deepEqual(fresh.dents, [0, 0, 0, 0]);
   assert.equal(fresh.x, garages[jeep.id].x);
 });
+
+test('Armería: el equipo se monta al entrar, en la base o al reaparecer; silenciador y láser llegan a todos', () => {
+  const m = new Match();
+  const a = m.join(mock(), 'Con equipo', 7),
+    b = m.join(mock(), 'Sin equipo');
+  assert.equal(a.p.kit, 7);
+  assert.equal(b.p.kit, 0);
+  // Láser: solo se prende si lo lleva montado.
+  controls(m, a, { beam: true });
+  controls(m, b, { beam: true });
+  assert.equal(a.p.beam, true);
+  assert.equal(b.p.beam, false);
+  const st = decodeState(encodeState(m.state()), new Map());
+  const pa = st.players.find((p) => p.id === a.p.id);
+  assert.equal(pa.kit, 7);
+  assert.equal(pa.beam, true);
+  // Con silenciador el disparo viaja marcado; sin él, no.
+  m.phase = 'playing';
+  a.p.ammo = b.p.ammo = 30;
+  advance(m, 2);
+  controls(m, a, { fire: true, beam: true });
+  controls(m, b, { fire: true });
+  advance(m, 3);
+  const shots = b.ws.events.filter((e) => e.kind === 'shot');
+  assert.equal(shots.find((e) => e.id === a.p.id).quiet, true);
+  assert.equal(shots.find((e) => e.id === b.p.id).quiet, false);
+  // Fuera de la base el cambio espera; al volver se monta.
+  setAt(b.p, 0, 0);
+  m.setKit(b, 2);
+  assert.equal(b.p.kit, 0);
+  setAt(b.p, bases[b.p.team].x, bases[b.p.team].z);
+  m.tick();
+  assert.equal(b.p.kit, 2);
+  // Al sacar el láser se apaga.
+  m.setKit(b, 0);
+  m.tick();
+  assert.equal(b.p.kit, 0);
+  assert.equal(b.p.beam, false);
+});

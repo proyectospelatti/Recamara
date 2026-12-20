@@ -17,6 +17,8 @@
  <symbol id="crouchIcon" viewBox="0 0 24 24"><circle cx="14" cy="5" r="2"/><path d="M5 21h8l-4-6 3-6 3 4h5m-11 2h7l2 6"/></symbol>
  <symbol id="gearIcon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3m0 13v3M2.5 12h3m13 0h3M5.3 5.3l2.1 2.1m9.2 9.2 2.1 2.1M5.3 18.7l2.1-2.1m9.2-9.2 2.1-2.1"/></symbol>
  <symbol id="grenadeIcon" viewBox="0 0 24 24"><ellipse cx="11" cy="14.5" rx="5.6" ry="6.5"/><path d="M8.5 8.4V6h5v2.4M13.5 6.6l4.2-1.8 1.4 3.4M17.6 4.4a2 2 0 1 1 2.6 2.4M6 13h10M6.5 17h9"/></symbol>
+ <symbol id="rifleIcon" viewBox="0 0 32 24"><path d="M2 9h5l2-2h11l1-2h3v2h6v3h-6l-1 2h-5l-1 6h-3l-1-6H9l-3 3H3z"/><path d="M13 7V5h5v2"/></symbol>
+ <symbol id="laserIcon" viewBox="0 0 24 24"><path d="M3 9h8v6H3zM11 11h2M15 12h7" /><circle cx="15" cy="12" r="1.2"/></symbol>
  <symbol id="pin" viewBox="0 0 24 24"><path d="M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16m6-14v16"/></symbol>
 </svg>
 <canvas id="scene"></canvas>
@@ -31,6 +33,7 @@
    <label>INDICATIVO<input id="name" maxlength="16" required autocomplete="off" spellcheck="false"></label>
    <label>SERVIDOR<input id="server" placeholder="IP:puerto o wss://…" maxlength="160" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
    <button type="submit" class="cta" id="enter"><span>ENTRAR EN PARTIDA</span><svg><use href="#play"/></svg></button>
+   <button type="button" id="armoryOpen"><svg><use href="#rifleIcon"/></svg><span>ARMERÍA</span><em id="kitChips">SIN ACCESORIOS</em></button>
   </form>
   <div id="status" aria-live="polite"></div>
  </main>
@@ -39,6 +42,13 @@
 </section>
 <section id="game" hidden>
  <div id="damage"></div>
+ <div id="scope"><div class="eyepiece"><svg class="reticle" viewBox="-100 -100 200 200">
+  <path class="post" d="M-100 0H-58M58 0H100M0 -100V-58"/>
+  <path class="wire" d="M-58 0H-13M13 0H58M0 -58V-13M0 10V60"/>
+  <path class="wire" d="M-9 22H9M-7 34H7M-5 46H5"/>
+  <text x="12" y="24">4</text><text x="10" y="36">6</text><text x="8" y="48">8</text>
+  <path class="chevron" d="M-7.5 9.5L0 0L7.5 9.5"/>
+ </svg></div></div>
  <div id="tags"></div>
  <div id="scores"><b id="blue">0</b><div id="territory"></div><b id="red">0</b></div>
  <div id="notice"></div><div id="log"></div>
@@ -55,6 +65,7 @@
   <button id="reload" aria-label="Recargar"><svg><use href="#mag"/></svg></button>
   <button id="jump" aria-label="Saltar"><svg><use href="#jumpIcon"/></svg></button>
   <button id="crouch" aria-label="Agacharse"><svg><use href="#crouchIcon"/></svg></button>
+  <button id="laser" aria-label="Láser" hidden><svg><use href="#laserIcon"/></svg></button>
   <button id="toss" aria-label="Granada"><svg><use href="#grenadeIcon"/></svg><b id="tossCount"></b></button>
  </div>
  <button id="use" hidden>SUBIR AL 4×4</button>
@@ -71,7 +82,7 @@
   <div id="lobbyInfo"><h3>CONEXIÓN</h3><p>En la PC iniciá el servidor incluido. En el celular, conectado a la misma red, ingresá la dirección que aparece en la consola. Para jugar por Internet, usá la dirección de tu servidor WSS.</p></div>
   <h3>CONTROLES</h3>
   <p id="controls"></p>
-  <div class="row"><button id="back" class="cta">VOLVER</button><button id="openSettings">AJUSTES</button><button id="disconnect" hidden>SALIR</button></div>
+  <div class="row"><button id="back" class="cta">VOLVER</button><button id="openSettings">AJUSTES</button><button id="openArmory">ARMERÍA</button><button id="disconnect" hidden>SALIR</button></div>
  </article>
 </section>
 <section id="settings" hidden>
@@ -79,6 +90,18 @@
   <header><svg><use href="#gearIcon"/></svg> COTA 17 <i></i> AJUSTES</header>
   <div class="settingsBody"></div>
   <div class="row"><button id="settingsDone" class="cta">LISTO</button><button id="settingsReset">RESTABLECER</button></div>
+ </article>
+</section>
+<section id="armory" hidden>
+ <article class="armoryCard">
+  <header><svg><use href="#rifleIcon"/></svg> COTA 17 <i></i> ARMERÍA</header>
+  <div class="armoryBody">
+   <div class="bench"><canvas id="armoryView"></canvas><div class="scan"></div>
+    <div class="benchName"><b>AR-4</b><span>FUSIL DE ASALTO</span></div>
+    <div class="benchHint">ARRASTRÁ PARA GIRAR</div></div>
+   <div class="loadout"><div class="slots"></div><div class="stats"></div></div>
+  </div>
+  <div class="row"><button id="armoryDone" class="cta">LISTO</button><span id="armoryNote"></span></div>
  </article>
 </section>
 <div id="rotate">Girá el teléfono para jugar en horizontal.</div>
