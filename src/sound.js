@@ -1,11 +1,21 @@
-// Sonido casi todo sintetizado. La excepción son las balas que pegan en un vehículo,
-// que usan grabaciones reales (src/sonidos). Todo pasa por un bus seco y un bus de eco
+// Sonido casi todo sintetizado. Las excepciones son el disparo del fusil, el cañón del
+// tanque con su recarga, el equipo que golpetea al trotar y al correr, el arma al llevarla
+// a la cara para apuntar, el soldado al agacharse, el gatillo
+// sin balas y las balas que pegan en un vehículo, que usan grabaciones reales (src/sonidos). Todo pasa por un bus seco y un bus de eco
 // (reverberación del valle) y termina en un compresor. Los sonidos del mundo son 3D,
 // llegan con el retraso de la velocidad del sonido y se apagan con la distancia.
 import metal1 from './sonidos/impacto-metal-1.mp3';
 import metal2 from './sonidos/impacto-metal-2.mp3';
 import metal3 from './sonidos/impacto-metal-3.mp3';
 import metal4 from './sonidos/impacto-metal-4.mp3';
+import fusil from './sonidos/disparo-fusil.mp3';
+import tanque from './sonidos/disparo-tanque.mp3';
+import recarga from './sonidos/recarga-tanque.mp3';
+import apuntar from './sonidos/apuntar.mp3';
+import agacharse from './sonidos/agacharse.mp3';
+import sinBalas from './sonidos/sin-balas.mp3';
+import equipoTrotar from './sonidos/equipo-trotar.mp3';
+import equipoCorrer from './sonidos/equipo-correr.mp3';
 const SPEED_OF_SOUND = 343;
 const { random, min, max, abs, hypot, exp, sin, cos, PI } = Math;
 const rnd = (x, y) => x + random() * (y - x);
@@ -26,7 +36,16 @@ let a = null,
   nextBeat = 0,
   stepTimer = 0,
   metalHits = [],
-  lastMetal = -1;
+  lastMetal = -1,
+  rifleShot = null,
+  tankShot = null,
+  tankReload = null,
+  aimSound = null,
+  crouchSound = null,
+  drySound = null,
+  lastAim = -1,
+  gearLoops = [],
+  lastOwn = null;
 export let active = true;
 // Volúmenes por categoría: combate (armas, impactos, motores, pasos), ambiente y avisos.
 const vol = { master: 0.85, combat: 1, ambient: 0.8, ui: 0.9 };
@@ -42,7 +61,8 @@ export function volumes(s) {
   }
 }
 const L = { x: 0, y: 0, z: 0 };
-const engines = new Map();
+const engines = new Map(),
+  gears = new Map();
 
 // ---------- Arranque ----------
 function impulse(seconds) {
@@ -227,7 +247,7 @@ function voice(o) {
 // ---------- Grabaciones ----------
 // Los mp3 van dentro del juego (sin descargas). Se decodifican una sola vez al arrancar
 // el audio y se recorta el silencio del principio y del final de cada uno.
-function trim(buf) {
+function trim(buf, lead = 0.02) {
   const rate = buf.sampleRate,
     n = buf.length,
     chans = [];
@@ -235,7 +255,7 @@ function trim(buf) {
   const loud = (i, th) => chans.some((d) => abs(d[i]) > th);
   let s = 0,
     e = n - 1;
-  while (s < n && !loud(s, 0.02)) s++;
+  while (s < n && !loud(s, lead)) s++;
   while (e > s && !loud(e, 0.004)) e--;
   if (s >= n) return null;
   const start = max(0, s - Math.floor(0.002 * rate)) / rate,
@@ -245,12 +265,38 @@ function trim(buf) {
   // Todos suenan parejo: se lleva cada grabación al mismo pico.
   return { buf, start, dur: end - start, gain: 0.9 / max(peak, 0.05) };
 }
+// Los ruidos del equipo son bucles (0 trotar, 1 correr): se usan enteros, sin recortar.
+// El mp3 puede traer unas muestras de relleno al principio; el bucle salta esas y dura lo
+// que dura la grabación.
+const GEAR_LEN = [10.5, 6.8];
 function loadSamples() {
-  [metal1, metal2, metal3, metal4].forEach((bytes, i) => {
+  [equipoTrotar, equipoCorrer].forEach((bytes, i) => {
+    try {
+      const p = a.decodeAudioData(
+        bytes.slice().buffer,
+        (buf) => {
+          const n = Math.round(GEAR_LEN[i] * buf.sampleRate),
+            skip = buf.length - n >= 1105 ? 1105 : 0;
+          gearLoops[i] = { buf, start: skip / buf.sampleRate, len: GEAR_LEN[i] };
+        },
+        () => {},
+      );
+      p?.catch?.(() => {});
+    } catch {}
+  });
+  [metal1, metal2, metal3, metal4, fusil, tanque, recarga, apuntar, agacharse, sinBalas].forEach((bytes, i) => {
     try {
       const done = (buf) => {
-        const s = trim(buf);
-        if (s) metalHits[i] = s;
+        // El de apuntar empieza suave (la tela y el arma que suben): se conserva el comienzo.
+        const s = trim(buf, i === 7 ? 0.002 : 0.02);
+        if (!s) return;
+        if (i < 4) metalHits[i] = s;
+        else if (i === 4) rifleShot = s;
+        else if (i === 5) tankShot = s;
+        else if (i === 6) tankReload = s;
+        else if (i === 7) aimSound = s;
+        else if (i === 8) crouchSound = s;
+        else drySound = s;
       };
       const p = a.decodeAudioData(bytes.slice().buffer, done, () => {});
       p?.catch?.(() => {});
@@ -259,24 +305,41 @@ function loadSamples() {
 }
 // Reproduce una grabación en un punto del mundo, con el mismo viaje que el resto:
 // retraso por distancia, aire que apaga los agudos, panorama 3D y eco del valle.
-function sample(s, pos, vol, rate, ref) {
-  if (!a || !active || !dry || !s) return false;
-  if (voices > (mobile ? 36 : 72) * 1.3) return true;
+// Sin pos suena en primera persona, en estéreo y sin panorama.
+// o: { at (retraso en segundos), wet, cut (segundos que dura como máximo), lowpass (tope de agudos) }
+function sample(s, pos, vol, rate, ref, o = {}) {
+  if (!a || !active || !dry || !s) return null;
+  if (voices > (mobile ? 36 : 72) * 1.3) return false;
   const d = far(pos),
-    t = a.currentTime + d / SPEED_OF_SOUND,
-    len = s.dur / rate;
+    t = a.currentTime + (o.at || 0) + d / SPEED_OF_SOUND,
+    len = min(s.dur, o.cut ?? s.dur) / rate;
   const src = a.createBufferSource();
   src.buffer = s.buf;
   src.playbackRate.value = rate;
   const f = a.createBiquadFilter();
   f.type = 'lowpass';
-  f.frequency.value = min(20000, 600 + 17000 * exp(-d / 110));
+  f.frequency.value = min(o.lowpass ?? 20000, pos ? 600 + 17000 * exp(-d / 110) : 20000);
   f.Q.value = 0.5;
   const g = a.createGain(),
-    v = vol * s.gain;
+    v = vol * s.gain,
+    fade = o.cut ? 0.12 : 0.04;
   g.gain.setValueAtTime(v, t);
-  g.gain.setValueAtTime(v, t + max(0, len - 0.04));
+  g.gain.setValueAtTime(v, t + max(0, len - fade));
   g.gain.linearRampToValueAtTime(0.0001, t + len);
+  // Ahogo: el disparo siguiente baja la cola de este sin tocar la envolvente.
+  const choke = a.createGain();
+  let node = src.connect(f).connect(g).connect(choke);
+  if (pos) node = node.connect(panner3d(pos, ref));
+  node.connect(bus.combat.dry);
+  const send = a.createGain();
+  send.gain.value = (o.wet ?? 0.1) + (pos ? 0.45 * sat(d / 280) : 0);
+  node.connect(send).connect(bus.combat.wet);
+  voices++;
+  src.onended = () => voices--;
+  src.start(t, s.start, len * rate);
+  return { choke, t };
+}
+function panner3d(pos, ref) {
   const p = a.createPanner();
   p.panningModel = mobile ? 'equalpower' : 'HRTF';
   p.distanceModel = 'inverse';
@@ -288,15 +351,7 @@ function sample(s, pos, vol, rate, ref) {
     p.positionY.value = pos.y ?? L.y;
     p.positionZ.value = pos.z;
   } else p.setPosition(pos.x, pos.y ?? L.y, pos.z);
-  const node = src.connect(f).connect(g).connect(p);
-  node.connect(bus.combat.dry);
-  const send = a.createGain();
-  send.gain.value = 0.1 + 0.45 * sat(d / 280);
-  node.connect(send).connect(bus.combat.wet);
-  voices++;
-  src.onended = () => voices--;
-  src.start(t, s.start, len * rate);
-  return true;
+  return p;
 }
 // Bala contra la chapa de un vehículo: una de las cuatro grabaciones al azar, nunca
 // la misma dos veces seguidas, con un poco de cambio de tono y de volumen en cada una.
@@ -305,26 +360,65 @@ function metalHit(pos) {
   if (!ready.length) return false;
   const i = ready[Math.floor(random() * ready.length)];
   lastMetal = i;
-  return sample(metalHits[i], pos, rnd(0.5, 0.66), rnd(0.9, 1.1), 5);
+  return sample(metalHits[i], pos, rnd(0.5, 0.66), rnd(0.9, 1.1), 5) !== null;
 }
 
 // ---------- Armas ----------
-// Disparo propio (pos nula) o de otro soldado. Cada tiro varía un poco.
-export function shot(pos = null) {
+// Disparo propio (pos nula) o de otro soldado. Suena la grabación del fusil, con un
+// poco de cambio de tono y de volumen en cada tiro. Con silenciador (o.suppressed) la
+// misma grabación pierde los agudos, el estampido y casi toda la cola.
+export function shot(pos = null, o = {}) {
+  const own = !pos,
+    d = far(pos),
+    quiet = !!o.suppressed;
+  lastCombat = a ? a.currentTime : 0;
+  const s = quiet
+    ? { vol: own ? 0.34 : 0.42, lowpass: 1500, cut: 0.32, wet: 0.04 }
+    : { vol: own ? 0.82 : 1.05, lowpass: 20000, cut: null, wet: own ? 0.06 : 0.1 };
+  const played = sample(rifleShot, pos, s.vol * rnd(0.9, 1.05), rnd(0.95, 1.05), quiet ? 6 : 14, s);
+  if (played === null) return synthShot(pos, quiet);
+  if (!played) return;
+  if (own) {
+    // En ráfaga la cola del tiro anterior baja para que no se amontonen.
+    if (lastOwn && played.t - lastOwn.t < 0.6) lastOwn.choke.gain.setTargetAtTime(0.3, played.t, 0.04);
+    lastOwn = played;
+  }
+  if (quiet) return;
+  // Lejos solo llega el "pop" grave.
+  if (!own && d > 140) voice({ pos, dur: 0.34, freq: 520 * rnd(0.93, 1.07), filter: 'lowpass', vol: 0.8, wet: 0.5, ref: 25 });
+  // Eco del valle: rebotes en las lomas con retardo y pan al azar.
+  const echo = own ? 0.09 : 0.07;
+  voice({ at: rnd(0.42, 0.75), dur: 0.45, freq: 700, filter: 'lowpass', vol: echo, pan: rnd(-0.8, 0.8), wet: 0.5, pos: null });
+  voice({ at: rnd(1.0, 1.5), dur: 0.6, freq: 480, filter: 'lowpass', vol: echo * 0.5, pan: rnd(-0.9, 0.9), wet: 0.6 });
+}
+// Disparo sintetizado: el de antes, para los primeros instantes mientras se carga la grabación.
+function synthShot(pos, quiet) {
   const own = !pos,
     d = far(pos),
     k = rnd(0.93, 1.07),
-    v = own ? 0.72 : 1.15;
-  lastCombat = a ? a.currentTime : 0;
-  if (own || d < 160) voice({ pos, dur: 0.05 + rnd(0, 0.02), freq: 2600 * k, filter: 'highpass', vol: 0.85 * v, wet: 0.2, q: 0.5 });
+    v = (own ? 0.72 : 1.15) * (quiet ? 0.35 : 1);
+  if (!quiet && (own || d < 160)) voice({ pos, dur: 0.05 + rnd(0, 0.02), freq: 2600 * k, filter: 'highpass', vol: 0.85 * v, wet: 0.2, q: 0.5 });
   voice({ pos, tone: true, dur: 0.16, freq: 150 * k, to: 38, vol: 0.95 * v, wet: 0.1, ref: 14 });
-  voice({ pos, dur: 0.26 * k, freq: 1250 * k, filter: 'lowpass', vol: 0.65 * v, wet: 0.35, q: 0.4 });
+  voice({ pos, dur: (quiet ? 0.12 : 0.26) * k, freq: (quiet ? 700 : 1250) * k, filter: 'lowpass', vol: 0.65 * v, wet: quiet ? 0.05 : 0.35, q: 0.4 });
   if (own) voice({ at: 0.012, dur: 0.035, freq: 4300 * k, q: 3, vol: 0.22, wet: 0.02 }); // cerrojo
+  if (quiet) return;
   if (!own && d > 140) voice({ pos, dur: 0.34, freq: 520 * k, filter: 'lowpass', vol: 0.8, wet: 0.5, ref: 25 }); // "pop" lejano
-  // Eco del valle: rebotes en las lomas con retardo y pan al azar.
   const echo = own ? 0.13 : 0.09;
   voice({ at: rnd(0.42, 0.75), dur: 0.45, freq: 700, filter: 'lowpass', vol: echo, pan: rnd(-0.8, 0.8), wet: 0.5, pos: null });
   voice({ at: rnd(1.0, 1.5), dur: 0.6, freq: 480, filter: 'lowpass', vol: echo * 0.5, pan: rnd(-0.9, 0.9), wet: 0.6 });
+}
+// Llevar el arma a la cara para apuntar (clic derecho o botón de apuntar). Suena al
+// empezar a apuntar, acompañando la subida del arma; no se repite si se suelta y se vuelve
+// a apuntar enseguida.
+export function aim() {
+  if (!a || a.currentTime - lastAim < 0.3) return;
+  lastAim = a.currentTime;
+  sample(aimSound, null, rnd(0.5, 0.58), rnd(0.97, 1.03), 1, { wet: 0.02 });
+}
+// Agacharse: ropa y equipo que se acomodan. pos nula es el propio; los demás se oyen de cerca.
+export function crouch(pos = null) {
+  if (pos && far(pos) > 25) return;
+  sample(crouchSound, pos, pos ? rnd(0.55, 0.65) : rnd(0.42, 0.5), rnd(0.95, 1.05), 2, { wet: 0.03 });
 }
 // Bala que pasa cerca: chasquido supersónico y silbido. pos = punto más cercano, at = cuándo pasa.
 export function flyby(pos, at, closeness) {
@@ -367,7 +461,9 @@ export function reload(pos = null) {
   voice({ ...o, at: 2.03, dur: 0.035, freq: 2700, q: 2.5, vol: 0.5 }); // cierra el cerrojo
   voice({ ...o, at: 2.05, dur: 0.05, freq: 600, filter: 'lowpass', vol: 0.3 });
 }
+// Gatillo sin balas: el clic seco del mecanismo, una vez por cada apretada.
 export function empty() {
+  if (sample(drySound, null, rnd(0.5, 0.58), rnd(0.96, 1.04), 1, { wet: 0.02 }) !== null) return;
   voice({ dur: 0.03, freq: 3600, q: 3, vol: 0.3, wet: 0.02 });
 }
 
@@ -476,29 +572,116 @@ export function grenade(pos) {
     voice({ pos, at: rnd(0.35, 1.4), dur: rnd(0.04, 0.09), freq: rnd(600, 1800), filter: 'lowpass', vol: rnd(0.05, 0.14), ref: 10 });
   voice({ at: rnd(0.6, 1.0), dur: 1.2, freq: 350, filter: 'lowpass', vol: 0.22, pan: rnd(-0.8, 0.8), wet: 0.8 });
 }
-// Cañón del blindado: chasquido, estruendo grave que se siente en el pecho y retumbe.
+// Cañón del blindado: la grabación del tanque, en primera persona si lo dispara uno y en
+// 3D para los demás, con retraso por distancia. Si todavía no cargó, el sintetizado.
 export function cannon(pos, own) {
   lastCombat = a ? a.currentTime : 0;
   const p = own ? null : pos,
     v = own ? 1 : 1.3;
-  voice({ pos: p, dur: 0.08, freq: 1900, filter: 'highpass', vol: 1.1 * v, ref: 30, wet: 0.3 });
-  voice({ pos: p, tone: true, dur: 1.5, freq: 68, to: 22, vol: 1.5 * v, ref: 30, wet: 0.5 });
-  voice({ pos: p, tone: true, dur: 0.5, freq: 42, to: 18, vol: 1.2 * v, ref: 30, wet: 0.2 });
-  voice({ pos: p, dur: 1.2, freq: 760, sweep: 160, filter: 'lowpass', vol: 1.3 * v, ref: 30, wet: 0.7, attack: 0.003 });
+  const played = sample(tankShot, p, (own ? 0.95 : 1.2) * rnd(0.92, 1.04), rnd(0.96, 1.04), 30, { wet: own ? 0.12 : 0.25 });
+  if (played === null) synthCannon(p, v);
+  if (played === false) return;
   voice({ at: rnd(0.5, 0.8), dur: 1.4, freq: 420, filter: 'lowpass', vol: 0.3, pan: rnd(-0.8, 0.8), wet: 0.9 });
   voice({ at: rnd(1.3, 1.8), dur: 1.6, freq: 300, filter: 'lowpass', vol: 0.16, pan: rnd(-0.9, 0.9), wet: 1 });
+  // Recarga: la grabación arranca tras el tiro y el cierre de la recámara cae cuando el
+  // cañón vuelve a estar listo (1,5 s). Los demás la oyen solo de cerca.
+  if (own || far(p) < 80) {
+    const r = sample(tankReload, p, own ? 0.7 : 0.8, rnd(0.98, 1.02), 5, { at: 0.1, wet: 0.04 });
+    if (r !== null) return;
+  }
   if (own) {
-    // Recámara: vaina que cae y cierre del mecanismo
+    // Recámara sintetizada mientras carga la grabación: vaina que cae y cierre del mecanismo
     voice({ at: 0.85, dur: 0.06, freq: 900, filter: 'lowpass', vol: 0.5, wet: 0.05 });
     voice({ at: 0.9, tone: true, type: 'triangle', dur: 0.25, freq: 820, to: 700, vol: 0.12, wet: 0.05 });
     voice({ at: 1.3, dur: 0.05, freq: 2400, q: 2, vol: 0.4, wet: 0.05 });
     voice({ at: 1.36, dur: 0.08, freq: 600, filter: 'lowpass', vol: 0.45, wet: 0.05 });
   }
 }
+function synthCannon(p, v) {
+  voice({ pos: p, dur: 0.08, freq: 1900, filter: 'highpass', vol: 1.1 * v, ref: 30, wet: 0.3 });
+  voice({ pos: p, tone: true, dur: 1.5, freq: 68, to: 22, vol: 1.5 * v, ref: 30, wet: 0.5 });
+  voice({ pos: p, tone: true, dur: 0.5, freq: 42, to: 18, vol: 1.2 * v, ref: 30, wet: 0.2 });
+  voice({ pos: p, dur: 1.2, freq: 760, sweep: 160, filter: 'lowpass', vol: 1.3 * v, ref: 30, wet: 0.7, attack: 0.003 });
+}
 // Seguro y palanca al lanzar.
 export function pin() {
   voice({ dur: 0.04, freq: 4200, q: 3, vol: 0.35, wet: 0.02 });
   voice({ at: 0.18, tone: true, type: 'triangle', dur: 0.08, freq: 3100, to: 2600, vol: 0.12, wet: 0.03 });
+}
+
+// ---------- Equipo al trotar y al correr ----------
+// Correíllas, cargadores y hebillas que golpetean al moverse. pace: 0 quieto (o agachado,
+// apuntando, en un vehículo), 1 trotar, 2 correr; al pasar de uno a otro las dos grabaciones
+// se cruzan. id 'me' es el propio (en primera persona); los demás suenan en 3D y de cerca.
+const GEAR_VOL = [
+  [0.4, 0.42], // propio: trotar, correr
+  [0.7, 0.75], // otros
+];
+function gearLayer(i, out) {
+  const l = gearLoops[i],
+    src = a.createBufferSource(),
+    gain = a.createGain();
+  src.buffer = l.buf;
+  src.loop = true;
+  src.loopStart = l.start;
+  src.loopEnd = l.start + l.len;
+  src.playbackRate.value = rnd(0.97, 1.03);
+  gain.gain.value = 0;
+  src.connect(gain).connect(out);
+  // Cada uno arranca en otro punto de la grabación para que no suenen iguales.
+  src.start(a.currentTime, l.start + random() * l.len);
+  return { src, gain };
+}
+export function gear(id, pos, pace) {
+  if (!a || !dry || !gearLoops[0] || !gearLoops[1]) return;
+  const near = !pos || far(pos) < 40;
+  let g = gears.get(id);
+  if (!g) {
+    if (!pace || !near) return;
+    let out = a.createGain(),
+      p = null;
+    if (pos) {
+      p = a.createPanner();
+      p.panningModel = mobile ? 'equalpower' : 'HRTF';
+      p.distanceModel = 'inverse';
+      p.refDistance = 3;
+      p.rolloffFactor = 1.2;
+      out.connect(p).connect(bus.combat.dry);
+    } else out.connect(bus.combat.dry);
+    g = { p, layers: [gearLayer(0, out), gearLayer(1, out)] };
+    gears.set(id, g);
+  }
+  const t = a.currentTime,
+    v = GEAR_VOL[pos ? 1 : 0],
+    on = near ? pace : 0;
+  g.layers.forEach((l, i) => {
+    const up = on === i + 1;
+    l.gain.gain.setTargetAtTime(up ? v[i] : 0, t, up ? 0.12 : 0.18);
+  });
+  g.seen = t;
+  if (on) g.on = t;
+  if (g.p && pos) {
+    if (g.p.positionX) {
+      g.p.positionX.setTargetAtTime(pos.x, t, 0.03);
+      g.p.positionY.setTargetAtTime(pos.y + 1, t, 0.03);
+      g.p.positionZ.setTargetAtTime(pos.z, t, 0.03);
+    } else g.p.setPosition(pos.x, pos.y + 1, pos.z);
+  }
+}
+// Los que dejaron de moverse hace rato o ya no están se apagan del todo.
+function sweepGear(t) {
+  for (const [id, g] of gears) {
+    if (t - (g.on ?? 0) > 1.5 || t - g.seen > 0.5) {
+      for (const l of g.layers) l.gain.gain.setTargetAtTime(0, t, 0.05);
+      if (t - (g.on ?? 0) > 1.8 || t - g.seen > 0.8) {
+        for (const l of g.layers)
+          try {
+            l.src.stop(t + 0.3);
+          } catch {}
+        gears.delete(id);
+      }
+    }
+  }
 }
 
 // ---------- Motores ----------
@@ -615,6 +798,7 @@ export function engine(id, pos, speed, on, throttle, kind = 0, ty = 0) {
 }
 export function silence() {
   if (!a) return;
+  for (const g of gears.values()) for (const l of g.layers) l.gain.gain.setTargetAtTime(0, a.currentTime, 0.05);
   for (const e of engines.values()) {
     e.body.gain.setTargetAtTime(0, a.currentTime, 0.05);
     e.roadGain.gain.setTargetAtTime(0, a.currentTime, 0.05);
@@ -625,6 +809,7 @@ export function silence() {
 export function update() {
   if (!a || !wind) return;
   const t = a.currentTime;
+  sweepGear(t);
   if (t > nextGust) {
     nextGust = t + rnd(2, 6);
     wind.gain.setTargetAtTime(rnd(0.025, 0.085), t, rnd(0.8, 2));
