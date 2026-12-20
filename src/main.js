@@ -652,6 +652,9 @@ function animatePlayers(t, dt) {
       }
       root.userData.footfall = 0;
     }
+    // Al agacharse, ropa y equipo que se acomodan.
+    if (p.crouch && o.wasCrouch === false && !v && p.hp > 0 && near < 25) audio.crouch({ x: ip.x, y: ip.y + 0.6, z: ip.z });
+    o.wasCrouch = !!p.crouch;
     // Equipo que golpetea al trotar (1) o al correr (2).
     const free = p.moving && p.ground && !v && p.hp > 0 && near < 40;
     audio.gear(p.id, ip, !free ? 0 : p.sprint ? 2 : p.crouch || p.ads ? 0 : 1);
@@ -659,7 +662,8 @@ function animatePlayers(t, dt) {
     if (flashNode) flashNode.visible = o.fire > 0.62;
   }
 }
-let aimWas = false;
+let aimWas = false,
+  crouchWas = false;
 function match(t, dt) {
   if (t * 1000 - stamp > 12000) {
     leave('Sin respuesta del servidor. Volvé a conectarte.');
@@ -834,6 +838,8 @@ function match(t, dt) {
     crashSpeed[s.id] = d.speed;
   }
   audio.gear('me', null, run ? 2 : moving && !me.crouch && !me.ads ? 1 : 0);
+  if (me.crouch && !crouchWas && !car && me.hp > 0) audio.crouch();
+  crouchWas = !!me.crouch;
   audio.heart(me.hp);
   audio.update();
   if (!car && me.hp > 0) {
