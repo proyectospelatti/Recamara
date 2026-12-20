@@ -1171,13 +1171,18 @@ export function makeSoldier(team, rifle) {
     );
     // Stock remains seated at the shoulder. In +X pitch, forward (-Z) turns upward.
     const exchange = pow(max(0, sin(reload * pi)), 0.69);
+    // Arma baja (patrulla): la culata baja del hombro al pecho y el cañón apunta al suelo.
+    const rest = low * (1 - sprint) * (1 - exchange);
     point
-      .set(0.114 + 0.047 * ready, 0.533 - 0.135 * ready, -0.138 + 0.036 * ready)
+      .set(
+        0.114 + 0.047 * ready - 0.035 * rest,
+        0.533 - 0.135 * ready - 0.17 * rest,
+        -0.138 + 0.036 * ready - 0.07 * rest,
+      )
       .applyQuaternion(chest.quaternion)
       .add(chest.position);
-    const rest = low * (1 - sprint) * (1 - exchange);
     rifle.rotation.set(
-      (pitch * (1 - 0.6 * rest) + 0.1 * fire - 0.435 * sprint + 0.182 * exchange - 0.368 * ready - 0.62 * rest) *
+      (pitch * (1 - 0.6 * rest) + 0.1 * fire - 0.435 * sprint + 0.182 * exchange - 0.368 * ready - 0.72 * rest) *
         (1 - fall) -
         0.087 * fall,
       0.054 + 0.365 * sprint + 0.223 * exchange + 0.251 * fall + 0.814 * ready + 0.34 * rest,

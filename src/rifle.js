@@ -319,7 +319,8 @@ export function firstPerson() {
         0.007 * w * s -
         0.035 * r +
         fire * 0.006 -
-        0.022 * hop,
+        0.022 * hop -
+        0.018 * moving * s * (1 - run),
       -0.419 + 0.099 * ads + 0.032 * fire - 0.03 * r + recoil.z * (0.6 + 0.4 * s) + 0.03 * run,
     );
     rig.rotation.set(
