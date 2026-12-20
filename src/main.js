@@ -91,6 +91,9 @@ const grenadeModel = (() => {
   return g;
 })();
 const grenadeMeshes = new Map();
+const crashSpeed = [];
+// Superficie bajo los pies: sobre una estructura es piso duro; si no, camino o pasto.
+const surfaceAt = (x, y, z) => (y > height(x, z) + 0.2 ? 'hard' : roadDistance(x, z) < 3.2 ? 'gravel' : 'grass');
 const drawGun = firstPerson(),
   vehicles = garages.map((g) => {
     let m = g.kind === 1 ? armor(g.team) : jeep(g.team);
@@ -169,6 +172,8 @@ let car = null,
   lag = 0,
   lastTime = 0,
   airborne = false,
+  stride = 0,
+  bob = 0,
   shake = 0,
   wasThrowing = 0,
   nextPing = 0,
@@ -458,6 +463,7 @@ function sync(s) {
       raise = 0;
     }
     hideHands();
+    if (!snap && old.vehicle !== p.vehicle) audio.door(null, state.vehicles[p.vehicle >= 0 ? p.vehicle : old.vehicle]?.kind === 1);
     if (car && me.seat === 0 && car.kind !== 1) drivingHands(vehicles[car.id].getObjectByName('helm'));
     if (car) {
       lastVAngle = carState[car.id]?.yaw ?? car.yaw;
@@ -588,15 +594,14 @@ function animatePlayers(t, dt) {
       root.rotation.set(0, ip.yaw, 0);
     }
     root.getObjectByName('shade').visible = !v;
-    // Pasos y recarga de los demás, con sonido 3D.
+    // Pasos de los demás en el instante en que el pie toca el suelo en la animación.
     const near = dist(me, p);
-    if (p.hp > 0 && p.moving && !v && near < 45) {
-      if (t > o.stepAt) {
-        const kind = p.sprint ? 2 : p.crouch ? 0 : 1;
-        o.stepAt = t + [0.5, 0.36, 0.29][kind];
-        audio.footstep({ x: p.x, y: p.y + 0.05, z: p.z }, roadDistance(p.x, p.z) < 3.2 ? 'gravel' : 'grass', kind);
-      }
-    } else o.stepAt = t + 0.1;
+    // Puerta o escotilla al subir o bajar de un vehículo.
+    if (o.vehicle !== undefined && o.vehicle !== p.vehicle && near < 60) {
+      const w = state.vehicles[p.vehicle >= 0 ? p.vehicle : o.vehicle];
+      audio.door({ x: ip.x, y: ip.y + 1, z: ip.z }, w?.kind === 1);
+    }
+    o.vehicle = p.vehicle;
     if (p.reload > 0 && !o.reloading && near < 40) audio.reload({ x: p.x, y: p.y + 1.2, z: p.z });
     o.reloading = p.reload > 0;
     // Arma baja salvo al apuntar, disparar hace poco o ir en el 4×4.
@@ -619,6 +624,13 @@ function animatePlayers(t, dt) {
       seated: !!v,
       driver: p.seat === 0,
     });
+    if (root.userData.footfall) {
+      if (p.ground && near < 45) {
+        const kind = p.sprint ? 2 : p.crouch ? 0 : 1;
+        audio.footstep({ x: ip.x, y: ip.y + 0.05, z: ip.z }, surfaceAt(ip.x, ip.y, ip.z), kind);
+      }
+      root.userData.footfall = 0;
+    }
     let flashNode = root.getObjectByName('flash');
     if (flashNode) flashNode.visible = o.fire > 0.62;
   }
@@ -638,13 +650,25 @@ function match(t, dt) {
     lag -= DT;
   }
   animatePlayers(t, dt);
-  const moving = me.moving && me.ground && me.hp > 0,
+  const moving = me.moving && me.ground && me.hp > 0 && !car,
     run = me.sprint && moving,
     armored = car?.kind === 1,
     shoot = me.hp > 0 && me.seat !== 0 && !armored;
   zoom = mix(zoom, +(ctl.ads && shoot && !me.reload), 1 - Math.exp(-dt * 16));
   fall = mix(fall, me.hp > 0 ? 0 : 1, 1 - Math.exp(-dt * 5));
-  const walk = moving ? sin(t * (run ? 16 : 11)) * (run ? 0.052 : 0.03) * (1 - zoom) : 0;
+  // Pasos propios: misma cadencia que la animación de los soldados. La cámara baja en cada
+  // pisada y el sonido sale justo en ese momento.
+  const pace = run ? 7.4 : me.crouch ? 2.15 : me.ads ? 2.4 : 4.4;
+  if (moving) {
+    const before = stride;
+    stride += dt * 2 * (0.95 + 0.17 * pace);
+    if (Math.floor(stride) > Math.floor(before))
+      audio.footstep(null, surfaceAt(me.x, me.y, me.z), run ? 2 : me.crouch ? 0 : 1);
+  } else stride = Math.round(stride);
+  const amp = (run ? 0.052 : me.crouch ? 0.018 : 0.03) * (1 - zoom);
+  bob = mix(bob, moving ? 1 : 0, 1 - Math.exp(-dt * 8));
+  const walk = (Math.abs(sin(PI * stride)) - 0.5) * amp * 2 * bob,
+    sway = sin(PI * stride) * amp * bob;
   if (armored) {
     // Cámara detrás de la torreta: el mouse apunta y la torreta lo sigue a su ritmo.
     const obj = vehicles[car.id],
@@ -670,11 +694,12 @@ function match(t, dt) {
     actual.lerp(V(me.x, me.y + eyeHeight(me), me.z), 1 - Math.exp(-dt * 23));
     cam.position.copy(actual);
     cam.position.y += walk - 1.25 * fall;
+    cam.position.addScaledVector(V(cos(ctl.yaw), 0, -sin(ctl.yaw)), sway * 0.6);
   }
   cam.rotation.set(
     ctl.pitch + raise + (car && !armored ? vehicles[car.id].rotation.x : armored ? -0.11 : 0) - fall * 0.18,
     ctl.yaw,
-    (car && !armored ? vehicles[car.id].rotation.z : armored ? 0 : walk * 0.105) + fall * 1.12,
+    (car && !armored ? vehicles[car.id].rotation.z : armored ? 0 : sway * 0.35) + fall * 1.12,
     'YXZ',
   );
   // Marca donde apunta de verdad el cañón (la torreta llega con retraso).
@@ -761,7 +786,15 @@ function match(t, dt) {
     const mine = car?.id === s.id && me.seat === 0,
       occupied = s.seats.some((x) => x !== null);
     const throttle = mine ? Math.abs(history.at(-1)?.f || 0) : occupied && Math.abs(d.speed) > 0.5 ? 0.55 : 0.15;
-    audio.engine(s.id, d, d.speed, s.hp > 0 && (occupied || Math.abs(d.speed) > 0.3), throttle, s.kind, d.ty);
+    // El motor suena desde su lugar: adelante en el 4×4, atrás en el blindado.
+    const bay = s.kind === 1 ? 2.2 : -1.7,
+      where = { x: d.x + sin(d.yaw) * -bay, y: d.y + 0.2, z: d.z + cos(d.yaw) * -bay };
+    audio.engine(s.id, where, d.speed, s.hp > 0 && (occupied || Math.abs(d.speed) > 0.3), throttle, s.kind, d.ty);
+    // Choque: la velocidad cae de golpe.
+    const prev = crashSpeed[s.id] ?? d.speed;
+    if (Math.abs(prev) > 4 && Math.abs(d.speed) < Math.abs(prev) - 3.5 && s.hp > 0)
+      audio.crash({ x: d.x, y: d.y + 0.8, z: d.z }, (Math.abs(prev) - Math.abs(d.speed)) / 12, s.kind === 1);
+    crashSpeed[s.id] = d.speed;
   }
   audio.heart(me.hp);
   audio.update();
@@ -775,7 +808,7 @@ function match(t, dt) {
   flash = max(0, flash - dt * 9);
   raise *= Math.exp(-dt * 12);
   hud(state, me, cam, ping, zoom);
-  audio.soundStep(t, moving && !car, run, roadDistance(me.x, me.z) < 3.2 ? 'gravel' : 'grass', me.crouch);
+
 }
 let frames = 0,
   since = 0;

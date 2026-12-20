@@ -282,7 +282,11 @@ export function empty() {
 export function footstep(pos, surface, kind) {
   const v = [0.35, 0.6, 0.95][kind] * (pos ? 1.3 : 0.5);
   const o = { pos, ref: 3, wet: 0.03, range: 45 };
-  if (surface === 'gravel') {
+  if (surface === 'hard') {
+    // Madera o piedra: golpe seco con un chasquido de suela
+    voice({ ...o, dur: 0.06, freq: rnd(380, 520), filter: 'lowpass', vol: 0.6 * v });
+    voice({ ...o, dur: 0.025, freq: rnd(2400, 3400), q: 2, vol: 0.22 * v });
+  } else if (surface === 'gravel') {
     voice({ ...o, dur: 0.12, freq: rnd(1700, 2600), q: 0.9, vol: 0.5 * v });
     voice({ ...o, at: rnd(0.01, 0.03), dur: 0.03, freq: rnd(3500, 5500), q: 3, vol: 0.25 * v });
     voice({ ...o, at: rnd(0.04, 0.07), dur: 0.025, freq: rnd(3000, 5000), q: 3, vol: 0.18 * v });
@@ -291,6 +295,26 @@ export function footstep(pos, surface, kind) {
     voice({ ...o, at: 0.01, dur: 0.14, freq: rnd(3000, 4200), q: 0.8, vol: 0.12 * v }); // pasto
   }
   voice({ ...o, tone: true, dur: 0.07, freq: 110, to: 55, vol: 0.25 * v });
+}
+// Subir o bajar: puerta del 4×4 o escotilla del blindado.
+export function door(pos, heavy) {
+  const o = { pos, ref: 4, wet: 0.06, range: 60 };
+  if (heavy) {
+    voice({ ...o, dur: 0.12, freq: 380, filter: 'lowpass', vol: 0.8 });
+    voice({ ...o, tone: true, type: 'triangle', dur: 0.35, freq: 520, to: 430, vol: 0.12 });
+    voice({ ...o, at: 0.02, dur: 0.04, freq: 2600, q: 2, vol: 0.3 });
+  } else {
+    voice({ ...o, dur: 0.05, freq: 2900, q: 2, vol: 0.35 });
+    voice({ ...o, at: 0.05, dur: 0.09, freq: 520, filter: 'lowpass', vol: 0.55 });
+  }
+}
+// Choque del vehículo contra algo: golpe grave, chapa y vidrio o eslabones.
+export function crash(pos, power, heavy) {
+  const v = sat(power);
+  voice({ pos, tone: true, dur: 0.3, freq: heavy ? 60 : 85, to: 30, vol: 0.9 * v, ref: 8 });
+  voice({ pos, dur: 0.25, freq: heavy ? 500 : 900, filter: 'lowpass', vol: 0.8 * v, ref: 8, wet: 0.2 });
+  voice({ pos, dur: 0.18, freq: heavy ? 1600 : 2600, q: 1.2, vol: 0.35 * v, ref: 8 });
+  for (let i = 0; i < 3; i++) voice({ pos, at: rnd(0.04, 0.2), dur: 0.04, freq: rnd(3000, 6000), q: 3, vol: 0.12 * v, ref: 6 });
 }
 export function land() {
   voice({ dur: 0.12, freq: 600, filter: 'lowpass', vol: 0.5, wet: 0.03 });

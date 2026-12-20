@@ -1133,7 +1133,11 @@ export function makeSoldier(team, rifle) {
     // Ciclo de marcha en vueltas (0 a 1). Más cadencia y menos apoyo cuanto más rápido.
     const freq = 0.95 + 0.17 * speed,
       duty = max(0.3, min(0.62, 0.64 - 0.045 * speed));
+    const before = cycle;
     if (speed > 0.05) cycle = (cycle + dt * freq) % 1;
+    // Cada pie apoya el talón al empezar su fase de apoyo: el izquierdo en 0, el derecho en 0.5.
+    if (move > 0.35 && !seated && dead === 0 && speed > 0.05 && (cycle < before || (before < 0.5 && cycle >= 0.5)))
+      root.userData.footfall = (root.userData.footfall || 0) + 1;
     phase = cycle * tau;
     // Paso que recorre la cadera mientras un pie está apoyado: así el pie no patina.
     roam += (min(1.05, (speed * duty) / freq) - roam) * (1 - Math.exp(-dt * 8));
