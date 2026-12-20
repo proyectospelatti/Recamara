@@ -1,6 +1,11 @@
-// Sonido sintetizado: sin archivos de audio. Todo pasa por un bus seco y un bus de eco
+// Sonido casi todo sintetizado. La excepción son las balas que pegan en un vehículo,
+// que usan grabaciones reales (src/sonidos). Todo pasa por un bus seco y un bus de eco
 // (reverberación del valle) y termina en un compresor. Los sonidos del mundo son 3D,
 // llegan con el retraso de la velocidad del sonido y se apagan con la distancia.
+import metal1 from './sonidos/impacto-metal-1.mp3';
+import metal2 from './sonidos/impacto-metal-2.mp3';
+import metal3 from './sonidos/impacto-metal-3.mp3';
+import metal4 from './sonidos/impacto-metal-4.mp3';
 const SPEED_OF_SOUND = 343;
 const { random, min, max, abs, hypot, exp, sin, cos, PI } = Math;
 const rnd = (x, y) => x + random() * (y - x);
@@ -19,7 +24,9 @@ let a = null,
   nextBird = 0,
   lastCombat = -99,
   nextBeat = 0,
-  stepTimer = 0;
+  stepTimer = 0,
+  metalHits = [],
+  lastMetal = -1;
 export let active = true;
 // Volúmenes por categoría: combate (armas, impactos, motores, pasos), ambiente y avisos.
 const vol = { master: 0.85, combat: 1, ambient: 0.8, ui: 0.9 };
@@ -98,6 +105,7 @@ export function bootSound() {
     noiseBuf = a.createBuffer(1, a.sampleRate * 2, a.sampleRate);
     const data = noiseBuf.getChannelData(0);
     for (let i = 0; i < data.length; i++) data[i] = random() * 2 - 1;
+    loadSamples();
     // Viento con ráfagas
     const src = a.createBufferSource();
     src.buffer = noiseBuf;
@@ -216,6 +224,90 @@ function voice(o) {
   src.stop(t + dur + 0.02);
 }
 
+// ---------- Grabaciones ----------
+// Los mp3 van dentro del juego (sin descargas). Se decodifican una sola vez al arrancar
+// el audio y se recorta el silencio del principio y del final de cada uno.
+function trim(buf) {
+  const rate = buf.sampleRate,
+    n = buf.length,
+    chans = [];
+  for (let c = 0; c < buf.numberOfChannels; c++) chans.push(buf.getChannelData(c));
+  const loud = (i, th) => chans.some((d) => abs(d[i]) > th);
+  let s = 0,
+    e = n - 1;
+  while (s < n && !loud(s, 0.02)) s++;
+  while (e > s && !loud(e, 0.004)) e--;
+  if (s >= n) return null;
+  const start = max(0, s - Math.floor(0.002 * rate)) / rate,
+    end = min(n, e + Math.floor(0.03 * rate)) / rate;
+  let peak = 0;
+  for (const d of chans) for (let i = s; i <= e; i++) peak = max(peak, abs(d[i]));
+  // Todos suenan parejo: se lleva cada grabación al mismo pico.
+  return { buf, start, dur: end - start, gain: 0.9 / max(peak, 0.05) };
+}
+function loadSamples() {
+  [metal1, metal2, metal3, metal4].forEach((bytes, i) => {
+    try {
+      const done = (buf) => {
+        const s = trim(buf);
+        if (s) metalHits[i] = s;
+      };
+      const p = a.decodeAudioData(bytes.slice().buffer, done, () => {});
+      p?.catch?.(() => {});
+    } catch {}
+  });
+}
+// Reproduce una grabación en un punto del mundo, con el mismo viaje que el resto:
+// retraso por distancia, aire que apaga los agudos, panorama 3D y eco del valle.
+function sample(s, pos, vol, rate, ref) {
+  if (!a || !active || !dry || !s) return false;
+  if (voices > (mobile ? 36 : 72) * 1.3) return true;
+  const d = far(pos),
+    t = a.currentTime + d / SPEED_OF_SOUND,
+    len = s.dur / rate;
+  const src = a.createBufferSource();
+  src.buffer = s.buf;
+  src.playbackRate.value = rate;
+  const f = a.createBiquadFilter();
+  f.type = 'lowpass';
+  f.frequency.value = min(20000, 600 + 17000 * exp(-d / 110));
+  f.Q.value = 0.5;
+  const g = a.createGain(),
+    v = vol * s.gain;
+  g.gain.setValueAtTime(v, t);
+  g.gain.setValueAtTime(v, t + max(0, len - 0.04));
+  g.gain.linearRampToValueAtTime(0.0001, t + len);
+  const p = a.createPanner();
+  p.panningModel = mobile ? 'equalpower' : 'HRTF';
+  p.distanceModel = 'inverse';
+  p.refDistance = ref;
+  p.rolloffFactor = 0.9;
+  p.maxDistance = 3000;
+  if (p.positionX) {
+    p.positionX.value = pos.x;
+    p.positionY.value = pos.y ?? L.y;
+    p.positionZ.value = pos.z;
+  } else p.setPosition(pos.x, pos.y ?? L.y, pos.z);
+  const node = src.connect(f).connect(g).connect(p);
+  node.connect(bus.combat.dry);
+  const send = a.createGain();
+  send.gain.value = 0.1 + 0.45 * sat(d / 280);
+  node.connect(send).connect(bus.combat.wet);
+  voices++;
+  src.onended = () => voices--;
+  src.start(t, s.start, len * rate);
+  return true;
+}
+// Bala contra la chapa de un vehículo: una de las cuatro grabaciones al azar, nunca
+// la misma dos veces seguidas, con un poco de cambio de tono y de volumen en cada una.
+function metalHit(pos) {
+  const ready = metalHits.map((s, i) => (s ? i : -1)).filter((i) => i >= 0 && i !== lastMetal);
+  if (!ready.length) return false;
+  const i = ready[Math.floor(random() * ready.length)];
+  lastMetal = i;
+  return sample(metalHits[i], pos, rnd(0.5, 0.66), rnd(0.9, 1.1), 5);
+}
+
 // ---------- Armas ----------
 // Disparo propio (pos nula) o de otro soldado. Cada tiro varía un poco.
 export function shot(pos = null) {
@@ -250,6 +342,8 @@ export function impact(kind, pos) {
     voice({ pos, dur: 0.06, freq: 2600, q: 1.5, vol: 0.55, ref: 4 });
     voice({ pos, at: 0.02, dur: 0.22, freq: 1500, filter: 'lowpass', vol: 0.18, ref: 4 });
   } else if (kind === 'metal') {
+    if (metalHit(pos)) return;
+    // Si las grabaciones todavía no se cargaron, queda el sonido sintetizado.
     voice({ pos, tone: true, type: 'triangle', dur: 0.3, freq: rnd(2100, 2900), to: rnd(1700, 2100), vol: 0.22, ref: 5 });
     voice({ pos, dur: 0.03, freq: 5200, filter: 'highpass', vol: 0.5, ref: 5 });
     if (random() < 0.35) voice({ pos, tone: true, type: 'sawtooth', at: 0.02, dur: 0.38, freq: rnd(3000, 4200), to: 800, vol: 0.07, ref: 6 });

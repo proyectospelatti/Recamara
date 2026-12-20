@@ -8,6 +8,7 @@ const result = await build({
   minify: true,
   target: ['chrome95', 'safari15'],
   legalComments: 'inline',
+  loader: { '.mp3': 'binary' },
 });
 const font = (f, n, w) =>
   '@font-face{font-family:' +
