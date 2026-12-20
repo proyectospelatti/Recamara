@@ -326,11 +326,21 @@ class Shells {
             audio.casingMetal(c.loud ? null : c.p);
             break;
           }
+        // ¿Cae sobre el techo o el piso de una construcción? Desde ahí ese es su suelo.
+        if (c.floor === undefined)
+          for (const b of solids) {
+            const top = b.y + b.h;
+            if (before < top || c.p.y >= top) continue;
+            if (abs(c.p.x - b.x) > b.w / 2 || abs(c.p.z - b.z) > b.d / 2) continue;
+            c.floor = top + 0.005;
+            break;
+          }
         c.r.addScaledVector(c.s, dt);
-        const h = height(c.p.x, c.p.z) + 0.005;
+        const h = max(height(c.p.x, c.p.z) + 0.005, c.floor ?? -1e9);
         if (c.p.y < h) {
           c.p.y = h;
-          if (c.hits++ === 0) audio.tink(c.loud ? null : c.p);
+          // Sobre concreto, las grabaciones del latón contra el piso; en la tierra, el tintineo.
+          if (c.hits++ === 0) c.floor !== undefined ? audio.casingConcrete(c.loud ? null : c.p) : audio.tink(c.loud ? null : c.p);
           c.v.set(c.v.x * 0.45, abs(c.v.y) * 0.32, c.v.z * 0.45);
           c.s.multiplyScalar(0.5);
           if (abs(c.v.y) < 0.35) {
