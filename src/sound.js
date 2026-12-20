@@ -11,6 +11,10 @@ import metal4 from './sonidos/impacto-metal-4.mp3';
 import tierra1 from './sonidos/impacto-tierra-1.mp3';
 import tierra2 from './sonidos/impacto-tierra-2.mp3';
 import tierra3 from './sonidos/impacto-tierra-3.mp3';
+import pared1 from './sonidos/impacto-pared-1.mp3';
+import pared2 from './sonidos/impacto-pared-2.mp3';
+import pared3 from './sonidos/impacto-pared-3.mp3';
+import pared4 from './sonidos/impacto-pared-4.mp3';
 import fusil from './sonidos/disparo-fusil.mp3';
 import tanque from './sonidos/disparo-tanque.mp3';
 import recarga from './sonidos/recarga-tanque.mp3';
@@ -47,6 +51,8 @@ let a = null,
   lastMetal = -1,
   dirtHits = [],
   lastDirt = -1,
+  wallHits = [],
+  lastWall = -1,
   rifleShot = null,
   tankShot = null,
   tankReload = null,
@@ -286,13 +292,14 @@ function trim(buf, lead = 0.02) {
 // que dura la grabación.
 const GEAR_LEN = [10.5, 6.8];
 function loadSamples() {
-  [tierra1, tierra2, tierra3].forEach((bytes, i) => {
+  [tierra1, tierra2, tierra3, pared1, pared2, pared3, pared4].forEach((bytes, i) => {
     try {
       const p = a.decodeAudioData(
         bytes.slice().buffer,
         (buf) => {
           const s = trim(buf);
-          if (s) dirtHits[i] = s;
+          if (s && i < 3) dirtHits[i] = s;
+          else if (s) wallHits[i - 3] = s;
         },
         () => {},
       );
@@ -406,6 +413,14 @@ function metalHit(pos) {
   lastMetal = i;
   return sample(metalHits[i], pos, rnd(0.5, 0.66), rnd(0.9, 1.1), 5) !== null;
 }
+// Bala contra una pared o una roca: una de las cuatro grabaciones, igual que en la tierra.
+function wallHit(pos) {
+  const ready = wallHits.map((s, i) => (s ? i : -1)).filter((i) => i >= 0 && i !== lastWall);
+  if (!ready.length) return false;
+  const i = ready[Math.floor(random() * ready.length)];
+  lastWall = i;
+  return sample(wallHits[i], pos, rnd(0.45, 0.58), rnd(0.9, 1.1), 4) !== null;
+}
 // Bala contra la tierra: una de las tres grabaciones al azar, nunca la misma dos veces
 // seguidas, con un poco de cambio de tono y de volumen en cada una.
 function dirtHit(pos) {
@@ -503,6 +518,7 @@ export function impact(kind, pos) {
     voice({ pos, dur: 0.13, freq: 700, filter: 'lowpass', vol: 0.5, ref: 4 });
     voice({ pos, tone: true, dur: 0.07, freq: 95, to: 45, vol: 0.4, ref: 4 });
   } else if (kind === 'stone') {
+    if (wallHit(pos)) return;
     voice({ pos, dur: 0.06, freq: 2600, q: 1.5, vol: 0.55, ref: 4 });
     voice({ pos, at: 0.02, dur: 0.22, freq: 1500, filter: 'lowpass', vol: 0.18, ref: 4 });
   } else if (kind === 'metal') {
