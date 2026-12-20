@@ -1,5 +1,5 @@
 // Sonido casi todo sintetizado. Las excepciones son el disparo del fusil, el cañón del
-// tanque y las balas que pegan en un vehículo, que usan grabaciones reales (src/sonidos). Todo pasa por un bus seco y un bus de eco
+// tanque con su recarga y las balas que pegan en un vehículo, que usan grabaciones reales (src/sonidos). Todo pasa por un bus seco y un bus de eco
 // (reverberación del valle) y termina en un compresor. Los sonidos del mundo son 3D,
 // llegan con el retraso de la velocidad del sonido y se apagan con la distancia.
 import metal1 from './sonidos/impacto-metal-1.mp3';
@@ -8,6 +8,7 @@ import metal3 from './sonidos/impacto-metal-3.mp3';
 import metal4 from './sonidos/impacto-metal-4.mp3';
 import fusil from './sonidos/disparo-fusil.mp3';
 import tanque from './sonidos/disparo-tanque.mp3';
+import recarga from './sonidos/recarga-tanque.mp3';
 const SPEED_OF_SOUND = 343;
 const { random, min, max, abs, hypot, exp, sin, cos, PI } = Math;
 const rnd = (x, y) => x + random() * (y - x);
@@ -31,6 +32,7 @@ let a = null,
   lastMetal = -1,
   rifleShot = null,
   tankShot = null,
+  tankReload = null,
   lastOwn = null;
 export let active = true;
 // Volúmenes por categoría: combate (armas, impactos, motores, pasos), ambiente y avisos.
@@ -251,11 +253,15 @@ function trim(buf) {
   return { buf, start, dur: end - start, gain: 0.9 / max(peak, 0.05) };
 }
 function loadSamples() {
-  [metal1, metal2, metal3, metal4, fusil, tanque].forEach((bytes, i) => {
+  [metal1, metal2, metal3, metal4, fusil, tanque, recarga].forEach((bytes, i) => {
     try {
       const done = (buf) => {
         const s = trim(buf);
-        if (s) i < 4 ? (metalHits[i] = s) : i === 4 ? (rifleShot = s) : (tankShot = s);
+        if (!s) return;
+        if (i < 4) metalHits[i] = s;
+        else if (i === 4) rifleShot = s;
+        else if (i === 5) tankShot = s;
+        else tankReload = s;
       };
       const p = a.decodeAudioData(bytes.slice().buffer, done, () => {});
       p?.catch?.(() => {});
@@ -265,12 +271,12 @@ function loadSamples() {
 // Reproduce una grabación en un punto del mundo, con el mismo viaje que el resto:
 // retraso por distancia, aire que apaga los agudos, panorama 3D y eco del valle.
 // Sin pos suena en primera persona, en estéreo y sin panorama.
-// o: { wet, cut (segundos que dura como máximo), lowpass (tope de agudos) }
+// o: { at (retraso en segundos), wet, cut (segundos que dura como máximo), lowpass (tope de agudos) }
 function sample(s, pos, vol, rate, ref, o = {}) {
   if (!a || !active || !dry || !s) return null;
   if (voices > (mobile ? 36 : 72) * 1.3) return false;
   const d = far(pos),
-    t = a.currentTime + d / SPEED_OF_SOUND,
+    t = a.currentTime + (o.at || 0) + d / SPEED_OF_SOUND,
     len = min(s.dur, o.cut ?? s.dur) / rate;
   const src = a.createBufferSource();
   src.buffer = s.buf;
@@ -527,8 +533,14 @@ export function cannon(pos, own) {
   if (played === false) return;
   voice({ at: rnd(0.5, 0.8), dur: 1.4, freq: 420, filter: 'lowpass', vol: 0.3, pan: rnd(-0.8, 0.8), wet: 0.9 });
   voice({ at: rnd(1.3, 1.8), dur: 1.6, freq: 300, filter: 'lowpass', vol: 0.16, pan: rnd(-0.9, 0.9), wet: 1 });
+  // Recarga: la grabación arranca tras el tiro y el cierre de la recámara cae cuando el
+  // cañón vuelve a estar listo (1,5 s). Los demás la oyen solo de cerca.
+  if (own || far(p) < 80) {
+    const r = sample(tankReload, p, own ? 0.7 : 0.8, rnd(0.98, 1.02), 5, { at: 0.1, wet: 0.04 });
+    if (r !== null) return;
+  }
   if (own) {
-    // Recámara: vaina que cae y cierre del mecanismo
+    // Recámara sintetizada mientras carga la grabación: vaina que cae y cierre del mecanismo
     voice({ at: 0.85, dur: 0.06, freq: 900, filter: 'lowpass', vol: 0.5, wet: 0.05 });
     voice({ at: 0.9, tone: true, type: 'triangle', dur: 0.25, freq: 820, to: 700, vol: 0.12, wet: 0.05 });
     voice({ at: 1.3, dur: 0.05, freq: 2400, q: 2, vol: 0.4, wet: 0.05 });
