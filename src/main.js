@@ -663,7 +663,8 @@ function animatePlayers(t, dt) {
   }
 }
 let aimWas = false,
-  crouchWas = false;
+  crouchWas = false,
+  triggerWas = false;
 function match(t, dt) {
   if (t * 1000 - stamp > 12000) {
     leave('Sin respuesta del servidor. Volvé a conectarte.');
@@ -839,6 +840,9 @@ function match(t, dt) {
   }
   audio.gear('me', null, run ? 2 : moving && !me.crouch && !me.ads ? 1 : 0);
   if (me.crouch && !crouchWas && !car && me.hp > 0) audio.crouch();
+  // Gatillo sin balas (y sin recarga en curso): un clic por cada vez que se aprieta.
+  if (ctl.fire && !triggerWas && shoot && !me.ammo && !(me.reload > 0) && !me.throwing) audio.empty();
+  triggerWas = ctl.fire;
   crouchWas = !!me.crouch;
   audio.heart(me.hp);
   audio.update();

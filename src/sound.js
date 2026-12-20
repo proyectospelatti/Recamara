@@ -1,6 +1,7 @@
 // Sonido casi todo sintetizado. Las excepciones son el disparo del fusil, el cañón del
 // tanque con su recarga, el equipo que golpetea al trotar y al correr, el arma al llevarla
-// a la cara para apuntar, el soldado al agacharse y las balas que pegan en un vehículo, que usan grabaciones reales (src/sonidos). Todo pasa por un bus seco y un bus de eco
+// a la cara para apuntar, el soldado al agacharse, el gatillo
+// sin balas y las balas que pegan en un vehículo, que usan grabaciones reales (src/sonidos). Todo pasa por un bus seco y un bus de eco
 // (reverberación del valle) y termina en un compresor. Los sonidos del mundo son 3D,
 // llegan con el retraso de la velocidad del sonido y se apagan con la distancia.
 import metal1 from './sonidos/impacto-metal-1.mp3';
@@ -12,6 +13,7 @@ import tanque from './sonidos/disparo-tanque.mp3';
 import recarga from './sonidos/recarga-tanque.mp3';
 import apuntar from './sonidos/apuntar.mp3';
 import agacharse from './sonidos/agacharse.mp3';
+import sinBalas from './sonidos/sin-balas.mp3';
 import equipoTrotar from './sonidos/equipo-trotar.mp3';
 import equipoCorrer from './sonidos/equipo-correr.mp3';
 const SPEED_OF_SOUND = 343;
@@ -40,6 +42,7 @@ let a = null,
   tankReload = null,
   aimSound = null,
   crouchSound = null,
+  drySound = null,
   lastAim = -1,
   gearLoops = [],
   lastOwn = null;
@@ -281,7 +284,7 @@ function loadSamples() {
       p?.catch?.(() => {});
     } catch {}
   });
-  [metal1, metal2, metal3, metal4, fusil, tanque, recarga, apuntar, agacharse].forEach((bytes, i) => {
+  [metal1, metal2, metal3, metal4, fusil, tanque, recarga, apuntar, agacharse, sinBalas].forEach((bytes, i) => {
     try {
       const done = (buf) => {
         // El de apuntar empieza suave (la tela y el arma que suben): se conserva el comienzo.
@@ -292,7 +295,8 @@ function loadSamples() {
         else if (i === 5) tankShot = s;
         else if (i === 6) tankReload = s;
         else if (i === 7) aimSound = s;
-        else crouchSound = s;
+        else if (i === 8) crouchSound = s;
+        else drySound = s;
       };
       const p = a.decodeAudioData(bytes.slice().buffer, done, () => {});
       p?.catch?.(() => {});
@@ -457,7 +461,9 @@ export function reload(pos = null) {
   voice({ ...o, at: 2.03, dur: 0.035, freq: 2700, q: 2.5, vol: 0.5 }); // cierra el cerrojo
   voice({ ...o, at: 2.05, dur: 0.05, freq: 600, filter: 'lowpass', vol: 0.3 });
 }
+// Gatillo sin balas: el clic seco del mecanismo, una vez por cada apretada.
 export function empty() {
+  if (sample(drySound, null, rnd(0.5, 0.58), rnd(0.96, 1.04), 1, { wet: 0.02 }) !== null) return;
   voice({ dur: 0.03, freq: 3600, q: 3, vol: 0.3, wet: 0.02 });
 }
 
