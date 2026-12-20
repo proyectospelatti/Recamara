@@ -1,0 +1,759 @@
+// Servidor autoritativo. Sólo los clientes conectados crean soldados.
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { networkInterfaces } from 'node:os';
+import { pathToFileURL } from 'node:url';
+import { WebSocketServer } from 'ws';
+import { bases, points, vehicles as garages, height, bounds, solids } from './map.js';
+import {
+  DT,
+  GOAL,
+  USE_RADIUS,
+  CAPTURE_RADIUS,
+  WEAPONS,
+  JEEP_W,
+  JEEP_D,
+  JEEP_HP,
+  eyeHeight,
+  inBase,
+  seatPlayer,
+  stepPlayer,
+  stepVehicle,
+  clearVehicle,
+} from './shared.js';
+
+const MAX_PLAYERS = 16,
+  WEAPON = WEAPONS[0];
+const DROP = 9.81 / (2 * 850 ** 2);
+const { sin, cos, hypot, min, max, abs } = Math;
+const clamp = (x, a, b) => min(b, max(a, x));
+const dist = (p, q) => hypot(q.x - p.x, q.z - p.z);
+const countdown = (t) => (t > DT + 1e-8 ? t - DT : 0);
+const axis = (x) => (Number.isFinite(x) ? clamp(x, -1, 1) : 0);
+const idle = (p) => ({ f: 0, s: 0, yaw: p.yaw, pitch: p.pitch, seq: p.seq });
+const safeName = (s) =>
+  typeof s === 'string'
+    ? s
+        .normalize('NFKC')
+        .replace(/[^\p{L}\p{N} _.-]/gu, '')
+        .replace(/ +/g, ' ')
+        .trim()
+        .slice(0, 18)
+    : '';
+const say = (ws, msg) => {
+  if (ws.readyState === 1 && ws.bufferedAmount < 256 * 1024) ws.send(JSON.stringify(msg));
+};
+const newVehicle = (g, id) => ({
+  ...g,
+  id,
+  y: height(g.x, g.z),
+  speed: 0,
+  hp: JEEP_HP,
+  seats: [null, null],
+  respawn: 0,
+});
+const newPoint = () => ({ owner: -1, progress: 0, contested: false });
+const avatar = (id, name, team) => ({ id, name, team, kills: 0, deaths: 0, seq: -1 });
+
+// Intersección rayo-caja, en el sistema de coordenadas de la caja.
+function rayBox(x, y, z, dx, dy, dz, w, h, d, drop = 0) {
+  let lo = 0,
+    hi = Infinity;
+  if (abs(dx) < 1e-9) {
+    if (abs(x) > w) return Infinity;
+  } else {
+    const u = (-w - x) / dx,
+      v = (w - x) / dx;
+    lo = max(lo, min(u, v));
+    hi = min(hi, max(u, v));
+    if (lo > hi) return Infinity;
+  }
+  if (abs(dz) < 1e-9) {
+    if (abs(z) > d) return Infinity;
+  } else {
+    const u = (-d - z) / dz,
+      v = (d - z) / dz;
+    lo = max(lo, min(u, v));
+    hi = min(hi, max(u, v));
+    if (lo > hi) return Infinity;
+  }
+  // Al cruzar la huella horizontal resolver y(t) = y + dy*t - drop*t².
+  if (drop) {
+    const entry = y + lo * (dy - drop * lo);
+    if (entry >= 0 && entry <= h) return lo;
+    const disc = dy * dy + 4 * drop * (y - (entry > h ? h : 0));
+    if (disc < 0) return Infinity;
+    const t = (dy + (entry > h ? 1 : -1) * Math.sqrt(disc)) / (2 * drop);
+    return t >= lo && t <= hi ? t : Infinity;
+  }
+  if (abs(dy) < 1e-9) {
+    if (y < 0 || y > h) return Infinity;
+  } else {
+    const u = -y / dy,
+      v = (h - y) / dy;
+    lo = max(lo, min(u, v));
+    hi = min(hi, max(u, v));
+  }
+  return lo <= hi ? lo : Infinity;
+}
+function obstacleDistance(x, y, z, dx, dy, dz, range, drop = 0) {
+  for (const b of solids) {
+    const t = rayBox(x - b.x, y - b.y, z - b.z, dx, dy, dz, b.w / 2, b.h, b.d / 2, drop);
+    if (t < range) range = t;
+  }
+  for (let t = 0.5; t < range; t += 0.75) {
+    const tx = x + dx * t,
+      tz = z + dz * t;
+    if (abs(tx) > bounds.x + 1 || abs(tz) > bounds.z + 1 || height(tx, tz) >= y + t * (dy - drop * t))
+      return t;
+  }
+  return range;
+}
+
+export class Match {
+  constructor() {
+    this.nextId = 1;
+    this.time = 0;
+    this.clients = new Map();
+    this.reset();
+  }
+  reset() {
+    this.phase = 'waiting';
+    this.started = false;
+    this.scores = [0, 0];
+    this.winner = -1;
+    this.untilReset = 0;
+    this.scoreTimer = 1;
+    this.vehicles = garages.map(newVehicle);
+    this.parked = garages.map(() => 0);
+    this.points = points.map(newPoint);
+    this.rebalance();
+    for (const c of this.clients.values()) {
+      c.p.kills = c.p.deaths = 0;
+      this.spawn(c);
+    }
+    this.event('reset');
+    this.checkPhase();
+  }
+  event(kind, info = {}) {
+    for (const { ws } of this.clients.values()) say(ws, { t: 'event', kind, ...info });
+  }
+  counts() {
+    const count = [0, 0];
+    for (const { p } of this.clients.values()) count[p.team]++;
+    return count;
+  }
+  rebalance() {
+    const count = this.counts();
+    for (const c of [...this.clients.values()].reverse()) {
+      if (abs(count[0] - count[1]) <= 1) break;
+      const side = count[0] > count[1] ? 0 : 1;
+      if (c.p.team !== side) continue;
+      this.unseat(c.p);
+      c.p.team = 1 - side;
+      count[side]--;
+      count[1 - side]++;
+      this.spawn(c);
+      this.event('team', { id: c.p.id, team: c.p.team });
+    }
+  }
+  checkPhase() {
+    if (this.phase === 'ended') return;
+    const count = this.counts();
+    if (!count[0] || !count[1]) {
+      this.phase = 'waiting';
+      for (const pt of this.points) pt.contested = false;
+      return;
+    }
+    if (this.phase === 'playing') return;
+    if (!this.started) {
+      this.started = true;
+      this.vehicles = garages.map(newVehicle);
+      this.parked.fill(0);
+      for (const c of this.clients.values()) this.spawn(c);
+    }
+    this.phase = 'playing';
+    this.event('start');
+  }
+  spawn(c) {
+    const { p } = c,
+      base = bases[p.team];
+    const occupied = [...this.clients.values()].map((o) => o.p).filter((o) => o !== p && o.hp > 0);
+    let x = base.x,
+      z = base.z;
+    for (let i = 0; i < 24; i++) {
+      x = base.x + (p.team ? -1 : 1) * [0, 2.5, -2.5, 4][Math.floor(i / 6)];
+      z = [0, 2, -2, 4, -4, 5.25][i % 6];
+      const pos = { x, z };
+      if (
+        !occupied.some((o) => dist(pos, o) < 1.15) &&
+        !this.vehicles.some((v) => v.hp > 0 && dist(pos, v) < 3)
+      )
+        break;
+    }
+    Object.assign(p, {
+      x,
+      z,
+      y: height(x, z),
+      vy: 0,
+      yaw: ((p.team ? 1 : -1) * Math.PI) / 2,
+      pitch: 0,
+      hp: 100,
+      gun: 0,
+      ammo: WEAPON.mag,
+      reserve: WEAPON.reserve,
+      reload: 0,
+      respawn: 0,
+      protect: 5,
+      crouch: false,
+      sprint: false,
+      ads: false,
+      moving: false,
+      ground: true,
+      vehicle: -1,
+      seat: -1,
+    });
+    Object.assign(c, {
+      input: idle(p),
+      pending: null,
+      lastInput: this.time,
+      spawned: this.time,
+      shot: 0,
+      use: 0,
+      rest: 0,
+      supply: 1,
+      lastFire: -Infinity,
+      serial: p.seq,
+    });
+  }
+  join(ws, name) {
+    if (this.clients.size >= MAX_PLAYERS) {
+      say(ws, { t: 'error', message: 'La partida está llena.' });
+      ws.close(1008, 'Partida llena');
+      return;
+    }
+    const id = this.nextId++,
+      count = this.counts();
+    const team = count[0] <= count[1] ? 0 : 1;
+    const p = avatar(id, safeName(name) || 'Soldado ' + id, team);
+    const c = { p, ws };
+    this.clients.set(id, c);
+    this.spawn(c);
+    say(ws, { t: 'welcome', id, team });
+    this.checkPhase();
+    say(ws, this.state());
+    return c;
+  }
+  leave(c) {
+    if (!c || !this.clients.delete(c.p.id)) return;
+    this.unseat(c.p);
+    if (!this.clients.size) this.reset();
+    else if (this.phase !== 'ended') {
+      if (this.counts().includes(0)) this.rebalance();
+      this.checkPhase();
+    }
+  }
+  input(c, m) {
+    // Nunca se aceptan coordenadas, tiempos, impactos ni resultados del cliente.
+    if (
+      !Number.isSafeInteger(m.seq) ||
+      m.seq <= c.serial ||
+      m.seq < 0 ||
+      !Number.isFinite(m.yaw) ||
+      !Number.isFinite(m.pitch)
+    )
+      return;
+    c.serial = m.seq;
+    c.lastInput = this.time;
+    const old = c.pending;
+    c.pending = {
+      seq: m.seq,
+      f: axis(m.f),
+      s: axis(m.s),
+      yaw: m.yaw % (2 * Math.PI),
+      pitch: clamp(m.pitch, -1.55, 1.55),
+      sprint: m.sprint === true,
+      crouch: m.crouch === true,
+      ads: m.ads === true,
+      jump: m.jump === true || !!old?.jump,
+      reload: m.reload === true || !!old?.reload,
+      use: m.use === true || !!old?.use,
+      fire: m.fire === true || !!old?.fire,
+    };
+  }
+  unseat(p) {
+    const v = this.vehicles[p.vehicle];
+    if (v && v.seats[p.seat] === p.id) v.seats[p.seat] = null;
+    p.vehicle = p.seat = -1;
+  }
+  useJeep(c) {
+    if (c.use > 0) return;
+    c.use = 0.35;
+    const p = c.p,
+      v = this.vehicles[p.vehicle];
+    if (v) {
+      // Preferir la puerta propia. Probar las demás salidas si hay una pared.
+      const side = p.seat === 0 ? -1 : 1;
+      for (const [lx, lz] of [
+        [2 * side, 0],
+        [-2 * side, 0],
+        [0, 3.25],
+        [0, -3.25],
+        [2 * side, 2],
+        [-2 * side, 2],
+        [2 * side, -2],
+        [-2 * side, -2],
+      ]) {
+        const x = v.x + lx * cos(v.yaw) + lz * sin(v.yaw);
+        const z = v.z - lx * sin(v.yaw) + lz * cos(v.yaw);
+        const out = { ...p, x, z, y: height(x, z), vehicle: -1, seat: -1, vy: 0 };
+        stepPlayer(out, idle(p), DT, this.vehicles);
+        if (hypot(out.x - x, out.z - z) > 0.05 || abs(out.y - v.y) > 1.6) continue;
+        const dx = x - p.x,
+          dz = z - p.z,
+          length = hypot(dx, dz);
+        if (obstacleDistance(p.x, p.y + 1, p.z, dx / length, 0, dz / length, length) < length) continue;
+        this.unseat(p);
+        Object.assign(p, out);
+        break;
+      }
+      return;
+    }
+    const near = this.vehicles
+      .filter(
+        (j) =>
+          j.hp > 0 &&
+          j.team === p.team &&
+          j.seats.includes(null) &&
+          dist(p, j) <= USE_RADIUS &&
+          abs(p.y - j.y) < 2.2,
+      )
+      .sort((a, b) => dist(p, a) - dist(p, b))[0];
+    if (!near) return;
+    const d = dist(p, near);
+    if (d > 0 && obstacleDistance(p.x, p.y + 1, p.z, (near.x - p.x) / d, 0, (near.z - p.z) / d, d) < d)
+      return;
+    p.vehicle = near.id;
+    p.seat = near.seats.indexOf(null);
+    near.seats[p.seat] = p.id;
+    seatPlayer(p, near);
+  }
+  kill(c, attacker, weapon) {
+    const p = c.p;
+    this.unseat(p);
+    p.hp = 0;
+    p.deaths++;
+    p.respawn = 6;
+    p.reload = p.protect = 0;
+    p.ads = p.moving = p.sprint = false;
+    attacker.kills++;
+    this.scores[attacker.team] += 2;
+    this.event('kill', { killer: attacker.id, victim: p.id, weapon });
+  }
+  fire(c) {
+    const p = c.p;
+    if (c.shot > 0 || !p.ammo || p.reload > 0 || p.seat === 0) return;
+    c.shot = 60 / WEAPON.rpm;
+    p.ammo--;
+    p.protect = 0;
+    c.lastFire = this.time;
+    const spread =
+      (p.ads ? 0.0012 : 0.0105) * (p.crouch ? 0.62 : 1) * (p.moving ? 2 : 1) + (!p.ground ? 0.035 : 0);
+    const angle = Math.random() * 2 * Math.PI,
+      radius = Math.sqrt(Math.random()) * spread;
+    const pitch = p.pitch + sin(angle) * radius,
+      yaw = p.yaw + cos(angle) * radius;
+    const dx = -sin(yaw) * cos(pitch),
+      dy = sin(pitch),
+      dz = -cos(yaw) * cos(pitch);
+    const x = p.x,
+      y = p.y + eyeHeight(p),
+      z = p.z;
+    let range = obstacleDistance(x, y, z, dx, dy, dz, 520, DROP),
+      target = null,
+      car = null,
+      head = false;
+    for (const v of this.vehicles) {
+      if (v.hp <= 0 || v.id === p.vehicle) continue;
+      const a = cos(v.yaw),
+        b = sin(v.yaw);
+      const t = rayBox(
+        (x - v.x) * a - (z - v.z) * b,
+        y - v.y,
+        (x - v.x) * b + (z - v.z) * a,
+        dx * a - dz * b,
+        dy,
+        dx * b + dz * a,
+        JEEP_W,
+        1.38,
+        JEEP_D,
+        DROP,
+      );
+      if (t < range) {
+        range = t;
+        car = v;
+      }
+    }
+    for (const other of this.clients.values()) {
+      const q = other.p;
+      if (q.hp <= 0 || q === p || (p.vehicle >= 0 && q.vehicle === p.vehicle)) continue;
+      const hx = x - q.x,
+        hz = z - q.z,
+        hy = y - q.y - eyeHeight(q);
+      const hyAtTarget = hy - DROP * (hx * dx + hy * dy + hz * dz) ** 2;
+      const proj = -(hx * dx + hyAtTarget * dy + hz * dz);
+      const r2 = 0.205 ** 2 - (hx * hx + hyAtTarget * hyAtTarget + hz * hz - proj * proj);
+      const face = proj > 0 && r2 >= 0 ? max(0, proj - Math.sqrt(r2)) : Infinity;
+      const body =
+        q.vehicle >= 0
+          ? Infinity
+          : rayBox(hx, y - q.y, hz, dx, dy, dz, 0.305, eyeHeight(q) - 0.14, 0.305, DROP);
+      if (min(body, face) < range) {
+        range = min(body, face);
+        target = other;
+        car = null;
+        head = face <= body;
+      }
+    }
+    this.event('shot', {
+      id: p.id,
+      weapon: 0,
+      x,
+      y,
+      z,
+      tx: x + dx * range,
+      ty: y + dy * range - DROP * range * range,
+      tz: z + dz * range,
+    });
+    if (this.phase !== 'playing') return;
+    let damage = 0,
+      kill = false;
+    if (target && target.p.team !== p.team && target.p.protect <= 0) {
+      const q = target.p;
+      const scale = 1 - 0.32 * clamp((range - 65) / 135, 0, 1);
+      damage = min(q.hp, Math.round(WEAPON.damage * scale * (head ? 1.85 : 1)));
+      q.hp -= damage;
+      target.rest = 0;
+      say(target.ws, { t: 'event', kind: 'hurt', id: p.id, damage, x: p.x, z: p.z });
+      if (q.hp <= 0) {
+        kill = true;
+        this.kill(target, p, 0);
+      }
+    } else if (car && car.team !== p.team && !inBase(car, car.team)) {
+      damage = min(car.hp, 18);
+      car.hp -= damage;
+      if (!car.hp) {
+        car.speed = 0;
+        car.respawn = 20;
+        for (const id of [...car.seats]) {
+          if (this.clients.has(id)) {
+            this.kill(this.clients.get(id), p, -1);
+            kill = true;
+          }
+        }
+        this.event('destroy', { vehicle: car.id, id: p.id, x: car.x, y: car.y, z: car.z });
+      }
+    }
+    if (damage)
+      say(c.ws, { t: 'event', kind: 'hit', id: p.id, target: target?.p.id ?? -1, damage, head, kill });
+  }
+  capture() {
+    this.scoreTimer = countdown(this.scoreTimer);
+    for (const [i, pt] of this.points.entries()) {
+      const count = [0, 0];
+      for (const { p } of this.clients.values()) {
+        if (p.hp > 0 && dist(p, points[i]) <= CAPTURE_RADIUS) count[p.team]++;
+      }
+      pt.contested = !!(count[0] && count[1]);
+      if (!pt.contested && (count[0] || count[1])) {
+        const team = count[0] ? 0 : 1,
+          sign = team === 0 ? -1 : 1;
+        const speed = min(2, 1 + 0.5 * (count[team] - 1));
+        pt.progress = clamp(pt.progress + (sign * DT * speed) / 8, -1, 1);
+        if (pt.owner !== -1 && pt.owner !== team && pt.progress * sign >= -1e-8) pt.owner = -1;
+        if (pt.progress * sign > 1 - 1e-8 && pt.owner !== team) {
+          pt.owner = team;
+          pt.progress = sign;
+          this.event('capture', { point: i, team });
+        }
+      }
+      if (pt.owner !== -1 && !pt.contested && !this.scoreTimer) this.scores[pt.owner]++;
+    }
+    if (!this.scoreTimer) this.scoreTimer = 1;
+    if (max(...this.scores) >= GOAL && this.scores[0] !== this.scores[1]) {
+      this.phase = 'ended';
+      this.untilReset = 10;
+      this.winner = this.scores[0] > this.scores[1] ? 0 : 1;
+      this.event('win', { team: this.winner });
+    }
+  }
+  updateVehicle(v) {
+    if (v.respawn > 0) v.respawn = countdown(v.respawn);
+    const driver = this.clients.get(v.seats[0]);
+    if (driver || v.seats[1] !== null || (v.hp === JEEP_HP && dist(v, garages[v.id]) < 0.2))
+      this.parked[v.id] = 0;
+    else this.parked[v.id] += DT;
+    if ((!v.hp && !v.respawn) || this.parked[v.id] >= 60) {
+      const spawn = garages[v.id];
+      if (clearVehicle(v, spawn.x, spawn.z, spawn.yaw, this.vehicles)) {
+        this.vehicles[v.id] = newVehicle(spawn, v.id);
+        this.parked[v.id] = 0;
+        return;
+      }
+      if (!v.hp) v.respawn = 1;
+    }
+    if (v.hp > 0) stepVehicle(v, driver?.input ?? {}, DT, this.vehicles);
+  }
+  tick() {
+    this.time += DT;
+    if (!this.clients.size) return;
+    if (this.phase === 'ended') {
+      this.untilReset = countdown(this.untilReset);
+      if (!this.untilReset) this.reset();
+      return;
+    }
+    for (const c of this.clients.values()) {
+      const p = c.p;
+      if (c.pending) {
+        c.input = c.pending;
+        c.pending = null;
+        p.seq = c.input.seq;
+      } else if (this.time - c.lastInput > 0.3) c.input = idle(p);
+      if (p.hp <= 0) {
+        p.respawn = countdown(p.respawn);
+        if (!p.respawn) this.spawn(c);
+        continue;
+      }
+      c.shot = countdown(c.shot);
+      c.use = countdown(c.use);
+      if (c.input.use) this.useJeep(c);
+    }
+    for (const v of this.vehicles) this.updateVehicle(v);
+    for (const c of this.clients.values()) {
+      const { p, input } = c;
+      if (p.hp <= 0 || c.spawned === this.time) continue;
+      stepPlayer(p, input, DT, this.vehicles);
+      p.protect = countdown(p.protect);
+      const home = inBase(p, p.team);
+      if (home && this.time - c.lastFire > 6) p.protect = max(p.protect, 0.1);
+      c.rest += DT;
+      if (p.hp < 100 && c.rest >= (home ? 2 : 8)) {
+        p.hp = min(100, p.hp + 1);
+        c.rest -= home ? 0.04 : 0.1;
+      }
+      c.supply = home ? countdown(c.supply) : 1;
+      if (!c.supply) {
+        p.reserve = min(WEAPON.reserve, p.reserve + WEAPON.mag);
+        c.supply = 1;
+      }
+      if (p.reload > 0) {
+        p.reload = countdown(p.reload);
+        if (!p.reload) {
+          const add = min(WEAPON.mag - p.ammo, p.reserve);
+          p.ammo += add;
+          p.reserve -= add;
+        }
+      } else if ((input.reload || p.ammo === 0) && p.ammo < WEAPON.mag && p.reserve > 0 && p.seat !== 0) {
+        p.reload = WEAPON.reload;
+      }
+      input.jump = input.use = input.reload = false;
+    }
+    for (const c of this.clients.values()) if (c.p.hp > 0 && c.input.fire) this.fire(c);
+    if (this.phase === 'playing') this.capture();
+  }
+  state() {
+    return {
+      t: 'state',
+      time: this.time,
+      phase: this.phase,
+      scores: this.scores,
+      winner: this.winner,
+      reset: this.untilReset,
+      players: [...this.clients.values()].map((c) => c.p),
+      vehicles: this.vehicles,
+      points: this.points,
+    };
+  }
+  publish() {
+    if (!this.clients.size) return;
+    const frame = JSON.stringify(this.state(), (k, v) =>
+      typeof v === 'number' && !Number.isInteger(v) ? Math.round(v * 10000) / 10000 : v,
+    );
+    for (const { ws } of this.clients.values()) {
+      if (ws.readyState === 1 && ws.bufferedAmount < 256 * 1024) ws.send(frame);
+    }
+  }
+}
+
+export function createGameServer() {
+  const match = new Match();
+  const server = createServer(async (req, res) => {
+    const path = req.url.split('?')[0];
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      res.writeHead(405, { Allow: 'GET, HEAD' });
+      res.end();
+      return;
+    }
+    if (path === '/health') {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(
+        JSON.stringify({
+          ok: true,
+          players: match.clients.size,
+          maxPlayers: MAX_PLAYERS,
+          phase: match.phase,
+        }),
+      );
+      return;
+    }
+    if (path === '/' || path === '/index.html') {
+      try {
+        const page = await readFile(new URL('../public/index.html', import.meta.url));
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end(page);
+        return;
+      } catch {
+        /* Es válido instalar únicamente el servidor. */
+      }
+    }
+    res.writeHead(404);
+    res.end('404');
+  });
+  const wss = new WebSocketServer({ server, path: '/', maxPayload: 2048, perMessageDeflate: false });
+  wss.on('connection', (ws) => {
+    if (wss.clients.size > MAX_PLAYERS + 8) {
+      ws.close(1013, 'Servidor ocupado');
+      return;
+    }
+    let client,
+      last = Date.now(),
+      messages = 0;
+    const deadline = setTimeout(() => ws.close(1008, 'Falta nombre'), 10000);
+    ws.alive = true;
+    ws.on('error', () => ws.terminate());
+    ws.on('pong', () => {
+      ws.alive = true;
+    });
+    ws.on('close', () => {
+      clearTimeout(deadline);
+      match.leave(client);
+    });
+    ws.on('message', (data, binary) => {
+      if (ws.readyState !== 1) return;
+      if (Date.now() - last >= 1000) {
+        last = Date.now();
+        messages = 0;
+      }
+      if (++messages > 135 || binary) {
+        ws.close(1008, 'Mensaje fuera de protocolo');
+        return;
+      }
+      let m;
+      try {
+        m = JSON.parse(data.toString());
+      } catch {
+        ws.close(1007, 'JSON incorrecto');
+        return;
+      }
+      if (!m || typeof m !== 'object') return;
+      if (m.t === 'ping' && Number.isFinite(m.n)) say(ws, { t: 'pong', n: m.n });
+      else if (m.t === 'join' && !client) {
+        clearTimeout(deadline);
+        client = match.join(ws, m.name);
+      } else if (m.t === 'input' && client) match.input(client, m);
+    });
+  });
+  const heartbeat = setInterval(() => {
+    for (const ws of wss.clients) {
+      if (!ws.alive) {
+        ws.terminate();
+        continue;
+      }
+      if (ws.readyState === 1) {
+        ws.alive = false;
+        ws.ping();
+      }
+    }
+  }, 10000);
+  // Un reloj fijo de 30 Hz con un máximo de 4 pasos si el sistema se atrasa.
+  let prev = performance.now(),
+    acc = 0,
+    ticks = 0;
+  const clock = setInterval(() => {
+    const now = performance.now();
+    acc = min(DT * 4, acc + (now - prev) / 1000);
+    prev = now;
+    while (acc >= DT) {
+      match.tick();
+      if (++ticks % 2 === 0) match.publish();
+      acc -= DT;
+    }
+  }, 10);
+  server.on('close', () => {
+    clearInterval(clock);
+    clearInterval(heartbeat);
+  });
+  return { server, wss, match };
+}
+
+export function lanAddresses(host, interfaces = networkInterfaces()) {
+  const localIPv4 = /^(?:10\.|192\.168\.|172\.(?:1[6-9]|2[0-9]|3[01])\.)/;
+  const result = [];
+  for (const [label, entries] of Object.entries(interfaces)) {
+    if (
+      /loopback|virtualbox|vmware|bluetooth|vethernet|wsl|vpn|wireguard|tailscale|zerotier|hyper-v/i.test(
+        label,
+      )
+    )
+      continue;
+    for (const net of entries || []) {
+      if (net.internal || net.family !== 'IPv4' || !localIPv4.test(net.address)) continue;
+      if (host === '0.0.0.0' || host === '::' || host === net.address) result.push(net.address);
+    }
+  }
+  return [...new Set(result)];
+}
+
+function showAddress(host, port) {
+  const pc =
+    host === '0.0.0.0' ? '127.0.0.1' : host === '::' ? '[::1]' : host.includes(':') ? '[' + host + ']' : host;
+  console.log('\n  COTA 17   /   VALLE NORTE   /   Servidor activo');
+  console.log('\n  En esta PC, abrí http://' + pc + ':' + port + '/');
+  if (process.platform === 'win32' && host !== '127.0.0.1' && host !== 'localhost') {
+    const ips = lanAddresses(host);
+    if (ips.length) {
+      console.log('\n  En Android, conectate a la misma red privada que la PC.');
+      console.log('  En el campo SERVIDOR del juego, ingresá la dirección de tu red.\n');
+      for (const ip of ips) console.log('      ' + ip + ':' + port);
+      console.log('\n  Cada jugador elige un indicativo y toca ENTRAR EN PARTIDA.');
+      console.log('  Con dos jugadores comienza la puntuación.');
+    } else {
+      console.log('\n  No se encontró una dirección IPv4 de red privada.');
+      console.log('  Revisá la conexión Wi-Fi o Ethernet y reiniciá el servidor.');
+    }
+    console.log('  Si Windows pide permiso, autorizá solo redes privadas de confianza.');
+  }
+  console.log('\n  Dejá esta ventana abierta mientras juegan. Ctrl+C detiene el servidor.\n');
+}
+
+if (import.meta.main ?? (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url)) {
+  const host = process.env.HOST || '127.0.0.1',
+    port = Number(process.env.PORT || 8787);
+  if (!Number.isInteger(port) || port < 0 || port > 65535) {
+    console.error('El puerto no es válido. Usá un número entero entre 1 y 65535.');
+    process.exit(1);
+  }
+  const { server, wss } = createGameServer();
+  wss.on('error', (error) => {
+    if (error.code === 'EADDRINUSE') {
+      console.error('El puerto ' + port + ' está ocupado. Si ya hay un servidor abierto, usá esa ventana.');
+      console.error('Para cambiar de puerto, configurá la variable PORT antes de iniciar el servidor.');
+    } else if (error.code === 'EACCES') {
+      console.error('El sistema denegó el acceso al puerto ' + port + '. Elegí otro puerto con PORT.');
+    } else console.error('No se pudo iniciar el servidor. Revisá HOST y PORT. Código ' + error.code + '.');
+    process.exit(1);
+  });
+  server.listen(port, host, () => showAddress(host, server.address().port));
+}

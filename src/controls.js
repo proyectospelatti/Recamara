@@ -1,0 +1,169 @@
+export const $ = (id) => document.getElementById(id),
+  touch = matchMedia('(pointer:coarse)').matches;
+export const ctl = { yaw: 0, pitch: 0, ads: false, fire: false, crouch: false, look: 0 };
+let keys = {},
+  stick = null,
+  drag = new Map(),
+  joy = [0, 0],
+  tap = {},
+  right = false;
+const allow = () => !$('game').hidden && $('dialog').hidden && $('mapPanel').hidden;
+function look(dx, dy) {
+  let sensitivity = (touch ? 3.35 / innerWidth : 0.00235) * (ctl.ads ? 0.43 : 1);
+  ctl.yaw -= dx * sensitivity;
+  ctl.look -= dx * sensitivity;
+  ctl.pitch = Math.max(-1.38, Math.min(1.38, ctl.pitch - dy * sensitivity));
+}
+function action(k) {
+  if (k === 'ads' || k === 'crouch') {
+    ctl[k] = !ctl[k];
+    $(k).classList.toggle('active', ctl[k]);
+  } else tap[k] = true;
+}
+export function rest() {
+  ctl.look = 0;
+  ctl.fire = ctl.ads = ctl.crouch = right = false;
+  keys = {};
+  tap = {};
+  drag.clear();
+  stick = null;
+  joy = [0, 0];
+  $('joystick').firstElementChild.style.transform = '';
+  for (let k of ['shoot', 'ads', 'crouch']) $(k).classList.remove('active');
+}
+export function controlPacket(seq) {
+  if (!allow()) rest();
+  let m = {
+    t: 'input',
+    seq,
+    yaw: ctl.yaw,
+    pitch: ctl.pitch,
+    weapon: 0,
+    f: Math.max(-1, Math.min(1, joy[1] + +!!keys.KeyW - +!!keys.KeyS)),
+    s: Math.max(-1, Math.min(1, joy[0] + +!!keys.KeyD - +!!keys.KeyA)),
+    sprint: !!(keys.ShiftLeft || keys.ShiftRight || joy[1] > 0.94),
+    ads: ctl.ads,
+    crouch: ctl.crouch,
+    fire: ctl.fire,
+    ...tap,
+  };
+  tap = {};
+  return m;
+}
+function moveJoy(e) {
+  const j = $('joystick'),
+    rect = j.getBoundingClientRect(),
+    r = rect.width * 0.4;
+  let x = (e.clientX - rect.left - rect.width * 0.5) / r,
+    y = (e.clientY - rect.top - rect.height * 0.5) / r;
+  const d = Math.max(1, Math.hypot(x, y));
+  x /= d;
+  y /= d;
+  joy = [Math.abs(x) < 0.12 ? 0 : x, Math.abs(y) < 0.12 ? 0 : -y];
+  j.firstElementChild.style.transform = 'translate(' + x * r * 0.83 + 'px,' + y * r * 0.83 + 'px)';
+}
+function closeMap() {
+  $('mapPanel').hidden = true;
+}
+function mapToggle() {
+  if ($('game').hidden || !$('dialog').hidden) return;
+  rest();
+  $('mapPanel').hidden = !$('mapPanel').hidden;
+}
+export function lock() {
+  if (!touch && allow() && document.pointerLockElement !== $('game')) {
+    try {
+      $('game')
+        .requestPointerLock?.()
+        ?.catch(() => {});
+    } catch {}
+  }
+}
+export function bind(pause) {
+  $('controls').textContent = touch
+    ? 'Mové el joystick izquierdo y deslizá a la derecha para mirar. Llevá el joystick a fondo para correr. Mantené el botón de disparo y arrastrá para corregir la mira. Tocá el mapa para ampliarlo y acercate a un 4×4 aliado para subir.'
+    : 'WASD para moverte, Mayús para correr, C para agacharte, Espacio para saltar. Clic para capturar el mouse, izquierdo para disparar, derecho para apuntar. R recarga, E sube o baja del 4×4, M amplía el mapa y Esc libera el mouse.';
+  $('radar').onclick = mapToggle;
+  $('mapPanel').onclick = closeMap;
+  window.oncontextmenu = (e) => e.preventDefault();
+  document.addEventListener('keydown', (e) => {
+    if ($('game').hidden || !$('dialog').hidden) return;
+    if (e.code === 'Escape') {
+      if (!$('mapPanel').hidden) closeMap();
+      else pause();
+      return;
+    }
+    if (e.code === 'KeyM' && !e.repeat) {
+      mapToggle();
+      return;
+    }
+    if (!allow()) return;
+    keys[e.code] = true;
+    if (!e.repeat) {
+      let k = { KeyC: 'crouch', Space: 'jump', KeyR: 'reload', KeyE: 'use' }[e.code];
+      if (k) action(k);
+    }
+  });
+  document.addEventListener('keyup', (e) => (keys[e.code] = false));
+  window.addEventListener('blur', rest);
+  document.addEventListener('visibilitychange', rest);
+  document.addEventListener('pointerlockchange', () => {
+    if (!document.pointerLockElement) rest();
+  });
+  $('game').addEventListener('pointerdown', (e) => {
+    if (!allow()) return;
+    let id = e.pointerId,
+      button = e.target.closest('button,#joystick')?.id;
+    if (button === 'pause' || button === 'radar') return;
+    if (document.pointerLockElement) button = null;
+    if (button === 'joystick') {
+      stick = id;
+      moveJoy(e);
+    } else if (button && button !== 'shoot') {
+      action(button);
+    } else if (e.pointerType !== 'mouse') {
+      drag.set(id, { x: e.clientX, y: e.clientY, shoot: button === 'shoot' });
+      if (button === 'shoot') {
+        ctl.fire = tap.fire = true;
+        $('shoot').classList.add('active');
+      }
+    } else if (!document.pointerLockElement && document.pointerLockElement !== undefined) {
+      lock();
+    } else if (e.button === 0) {
+      ctl.fire = true;
+      tap.fire = true;
+    } else if (e.button === 2) {
+      right = ctl.ads = true;
+    }
+    try {
+      $('game').setPointerCapture(id);
+    } catch {}
+  });
+  document.addEventListener('pointermove', (e) => {
+    if (!allow()) return;
+    if (e.pointerId === stick) moveJoy(e);
+    else if (drag.has(e.pointerId)) {
+      let p = drag.get(e.pointerId);
+      look(e.clientX - p.x, e.clientY - p.y);
+      p.x = e.clientX;
+      p.y = e.clientY;
+    } else if (document.pointerLockElement && e.pointerType === 'mouse') look(e.movementX, e.movementY);
+  });
+  function up(e) {
+    let id = e.pointerId;
+    if (id === stick) {
+      stick = null;
+      joy = [0, 0];
+      $('joystick').firstElementChild.style.transform = '';
+    }
+    let p = drag.get(id);
+    if (p?.shoot || (e.pointerType === 'mouse' && e.button === 0)) {
+      ctl.fire = false;
+      $('shoot').classList.remove('active');
+    }
+    if (e.button === 2 && right) right = ctl.ads = false;
+    drag.delete(id);
+  }
+  window.addEventListener('pointercancel', up);
+  window.addEventListener('pointerup', up);
+}

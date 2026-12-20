@@ -1,0 +1,14 @@
+**
+!package.json
+!node_modules/
+node_modules/*
+!node_modules/ws/
+!node_modules/ws/**
+!src/
+src/*
+!src/server.js
+!src/map.js
+!src/shared.js
+!public/
+public/*
+!public/index.html

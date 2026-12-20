@@ -1,0 +1,330 @@
+import * as T from 'three';
+import { $, touch, ctl } from './controls.js';
+import { points, bases, height, bounds, objects, road, flank } from './map.js';
+import { CAPTURE_RADIUS, GOAL, USE_RADIUS, JEEP_HP } from './shared.js';
+const tint = ['#84d5fa', '#ff9e71'],
+  team = ['AZUL', 'ÁMBAR'],
+  white = '#f4f2e8';
+export const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+const color = (i) => tint[i] || white;
+function flag(i) {
+  return '<div class="flag" style="--c:' + color(-1) + '"><span>' + 'ABC'[i] + '</span></div>';
+}
+const tags = [],
+  labels = [],
+  view = new T.Vector3();
+for (let i = 0; i < 3; i++) {
+  $('territory').insertAdjacentHTML('beforeend', flag(i));
+  tags[i] = document.createElement('div');
+  tags[i].innerHTML = flag(i) + '<span></span>';
+  $('tags').append(tags[i]);
+}
+const plate = document.createElement('canvas');
+plate.width = 1200;
+plate.height = 840;
+function cartography() {
+  let ctx = plate.getContext('2d');
+  ctx.setTransform(2, 0, 0, 2, 600, 420);
+  for (let z = -210; z < 210; z += 2)
+    for (let x = -300; x < 300; x += 2) {
+      let h = height(x, z),
+        shade = Math.round(5 + 4 * h + 35 * (height(x - 2, z - 1) - h));
+      if (h % 3 >= 0 && h % 3 < 0.25) shade += 20;
+      ctx.fillStyle = 'rgb(' + (47 + shade) + ',' + (58 + shade) + ',' + (48 + 0.85 * shade) + ')';
+      ctx.fillRect(x, z, 2, 2);
+    }
+  ctx.strokeStyle = '#a59e80';
+  for (let f of [1, -1, 0]) {
+    ctx.lineWidth = f ? 2.25 : 4;
+    ctx.beginPath();
+    for (let x = -265; x <= 265; x++) ctx.lineTo(x, f ? flank(x, f) : road(x));
+    ctx.stroke();
+  }
+  for (let b of objects) {
+    ctx.fillStyle = b.kind === 'house' ? '#b6af97' : '#18251ec9';
+    ctx.fillRect(b.x - b.w * 0.5, b.z - b.d * 0.5, b.w, b.d);
+  }
+  ctx.strokeStyle = '#f7eed135';
+  ctx.lineWidth = 0.42;
+  ctx.beginPath();
+  for (let x = -300; x <= 300; x += 50) {
+    ctx.moveTo(x, -210);
+    ctx.lineTo(x, 210);
+  }
+  for (let z = -200; z <= 200; z += 50) {
+    ctx.moveTo(-300, z);
+    ctx.lineTo(300, z);
+  }
+  ctx.stroke();
+}
+cartography();
+function drawMap(state, p, big) {
+  let c = big ? $('map') : $('mini'),
+    x = c.getContext('2d'),
+    k = big ? 2 : 1.13;
+  x.setTransform(1, 0, 0, 1, 0, 0);
+  x.fillStyle = '#161f1e';
+  x.fillRect(0, 0, c.width, c.height);
+  x.translate(c.width / 2, c.height / 2);
+  x.scale(k, k);
+  if (!big) {
+    x.rotate(p.yaw);
+    x.translate(-p.x, -p.z);
+  }
+  x.drawImage(plate, -300, -210, 600, 420);
+  function dot(pt, r, color) {
+    x.beginPath();
+    x.fillStyle = color;
+    x.arc(pt.x, pt.z, r, 0, 6.2832);
+    x.fill();
+  }
+  function text(pt, s, size, color, dy = 0) {
+    x.save();
+    x.translate(pt.x, pt.z);
+    if (!big) x.rotate(-p.yaw);
+    x.textAlign = 'center';
+    x.font = 'bold ' + size + 'px Narrow';
+    x.fillStyle = color;
+    x.fillText(s, 0, dy);
+    x.restore();
+  }
+  points.forEach((pt, i) => {
+    let col = color(state.points[i].owner);
+    dot(pt, 16, col + '44');
+    dot(pt, 10, col);
+    text(pt, 'ABC'[i], 15, '#18201f', 5);
+    if (big) text(pt, pt.name.toUpperCase(), 9, white, 24);
+  });
+  bases.forEach((b, i) => {
+    dot(b, 20, color(i) + '44');
+    text(b, 'BASE', 10, color(i), 3);
+  });
+  for (let v of state.vehicles)
+    if (v.hp > 0 && v.team === p.team) {
+      x.fillStyle = '#1b1d16';
+      x.fillRect(v.x - 5, v.z - 4, 10, 8);
+      x.fillStyle = tint[v.team];
+      x.fillRect(v.x - 4, v.z - 3, 8, 6);
+    }
+  for (let other of state.players)
+    if (other.team === p.team && other.id !== p.id && other.hp > 0) dot(other, 3, tint[p.team]);
+  x.translate(p.x, p.z);
+  x.rotate(-p.yaw);
+  x.beginPath();
+  x.moveTo(0, -10);
+  x.lineTo(6, 6);
+  x.lineTo(0, 3);
+  x.lineTo(-6, 6);
+  x.closePath();
+  x.fillStyle = '#fff';
+  x.fill();
+  x.strokeStyle = '#19221f';
+  x.lineWidth = 1;
+  x.stroke();
+}
+function project(el, target, cam, h) {
+  view.set(target.x, target.y ?? height(target.x, target.z), target.z);
+  view.y += h;
+  view.project(cam);
+  el.hidden = view.z > 1 || view.z < 0 || Math.abs(view.x) > 1.06 || Math.abs(view.y) > 1;
+  if (!el.hidden) {
+    el.style.left = (view.x + 1) * 50 + '%';
+    el.style.top = (1 - view.y) * 50 + '%';
+  }
+}
+function scoreboard(state, me) {
+  const list = $('list');
+  list.replaceChildren();
+  for (let i = 0; i < 2; i++) {
+    let rows = document.createElement('div');
+    list.append(rows);
+    const add = (s, type, accent) => {
+      let x = document.createElement(type);
+      x.textContent = s;
+      if (accent) x.style.color = accent;
+      rows.append(x);
+    };
+    for (let key of [team[i] + '   /   ' + state.scores[i] + ' PTS', 'B', 'M']) add(key, 'b', color(i));
+    for (let p of state.players.filter((p) => p.team === i).sort((a, b) => b.kills - a.kills)) {
+      const active = me.id === p.id ? '#efb85c' : p.hp === 0 ? '#969f9b' : '';
+      add((me.id === p.id ? '▸ ' : '') + p.name, 'span', active);
+      add(p.kills, 'span', active);
+      add(p.deaths, 'span', active);
+    }
+  }
+}
+let message = '',
+  expires = 0,
+  lastMap = 0,
+  hitTime = -1,
+  damage = -1,
+  logs = [];
+export function note(text) {
+  message = text;
+  expires = performance.now() + 3300;
+}
+export function events(m, state, myId) {
+  let t = performance.now(),
+    nick = (id) => state?.players.find((q) => q.id === id)?.name || 'Soldado';
+  if (m.kind === 'start') note('CONQUISTA  /  PRIMERO EN SUMAR ' + GOAL);
+  if (m.kind === 'capture') note(team[m.team] + ' CONTROLA ' + points[m.point].name.toUpperCase());
+  if (m.kind === 'hit') hitTime = t;
+  if (m.kind === 'hurt') damage = t;
+  if (m.kind === 'kill') logs.push([t, nick(m.killer) + '   ›   ' + nick(m.victim)]);
+  if (m.kind === 'team' && m.id === myId) note('NUEVO EQUIPO  /  ' + team[m.team]);
+}
+export function wipe() {
+  logs = [];
+  message = '';
+  expires = 0;
+  hitTime = -1;
+  damage = -1;
+}
+function txt(el, val) {
+  val = String(val);
+  if (el.textContent !== val) el.textContent = val;
+}
+function html(id, val) {
+  let el = $(id);
+  if (el.dataset.html !== val) {
+    el.innerHTML = val;
+    el.dataset.html = val;
+  }
+}
+export function hud(state, p, cam, ping, ads) {
+  let t = performance.now(),
+    live = p.hp > 0,
+    driver = p.seat === 0,
+    vehicle = state.vehicles.find((v) => v.id === p.vehicle);
+  txt($('blue'), state.scores[0]);
+  txt($('red'), state.scores[1]);
+  txt($('net'), state.players.length + '/16   ·   ' + ping + ' ms');
+  txt(
+    $('notice'),
+    state.phase === 'waiting' ? 'ESPERANDO RIVALES  ·  PUNTUACIÓN EN PAUSA' : t < expires ? message : '',
+  );
+  logs = logs.filter((it) => it[0] > t - 3600).slice(-3);
+  txt($('log'), logs.map((e) => e[1]).join('\n'));
+  $('log').style.whiteSpace = 'pre';
+  $('hit').hidden = hitTime <= 0 || t - hitTime > 175;
+  $('damage').style.opacity = damage > 0 ? Math.max(0, 1 - (t - damage) / 650) : 0;
+  $('aim').hidden = driver || !live || ads > 0.48 || p.reload > 0 || p.sprint;
+  $('death').hidden = live && state.phase !== 'ended';
+  if (!$('death').hidden) {
+    let end = state.phase === 'ended';
+    txt(
+      $('death').firstElementChild,
+      end ? (p.team === state.winner ? 'VICTORIA' : 'DERROTA') : 'FUERA DE COMBATE',
+    );
+    txt(
+      $('death').lastElementChild,
+      (end ? 'NUEVA RONDA EN ' : 'REAPARICIÓN EN ') + Math.ceil(end ? state.reset : p.respawn) + ' s',
+    );
+  }
+  html('health', '<small style="color:' + tint[p.team] + '">' + team[p.team] + '</small> ' + Math.ceil(p.hp));
+  html(
+    'ammo',
+    driver
+      ? Math.round(Math.abs(vehicle?.speed || 0) * 3.6) +
+          ' <small>KM/H · 4×4 ' +
+          Math.ceil(((vehicle?.hp || 0) / JEEP_HP) * 100) +
+          '%</small>'
+      : '<small>AR-4</small> ' + p.ammo + ' <small>/ ' + p.reserve + '</small>',
+  );
+  let near = state.vehicles.find(
+    (v) => v.team === p.team && v.hp > 0 && v.seats.includes(null) && dist(v, p) < USE_RADIUS,
+  );
+  $('use').hidden = !live || (!vehicle && !near);
+  txt(
+    $('use'),
+    (touch ? '' : '[E]  ') + (vehicle ? 'BAJAR' : near?.seats[0] ? 'SUBIR · PASAJERO' : 'CONDUCIR 4×4'),
+  );
+  $('touch').classList.toggle('driving', driver);
+  $('game').classList.toggle('driver', driver);
+  let tip = '';
+  if (!touch && !document.pointerLockElement) tip = 'CLIC PARA TOMAR EL CONTROL';
+  else if (driver) tip = touch ? 'JOYSTICK PARA CONDUCIR' : 'WASD PARA CONDUCIR';
+  else if (p.reload > 0) tip = 'RECARGANDO  ' + p.reload.toFixed(1) + ' s';
+  else if (!p.ammo) tip = p.reserve ? 'RECARGÁ EL FUSIL' : 'VOLVÉ A TU BASE PARA REABASTECERTE';
+  else if (p.protect > 0) tip = 'PROTECCIÓN DE BASE';
+  txt($('tip'), tip);
+  let inZone = -1;
+  points.forEach((pt, i) => {
+    const a = state.points[i],
+      d = dist(pt, p),
+      c = color(a.owner),
+      el = tags[i];
+    if (d <= CAPTURE_RADIUS) inZone = i;
+    $('territory').children[i].style.setProperty('--c', c);
+    el.firstElementChild.style.setProperty('--c', c);
+    txt(el.lastElementChild, Math.round(d) + ' m');
+    project(el, pt, cam, 8.4);
+    if (d < 13) el.hidden = true;
+    el.style.opacity = ads > 0.4 ? 0.3 : 0.92;
+    if (Math.abs(view.x) < 0.078 && Math.abs(view.y) < 0.14) el.hidden = true;
+  });
+  $('capture').hidden = inZone < 0 || !live;
+  if (inZone >= 0) {
+    let a = state.points[inZone],
+      frac = Math.round(Math.abs(a.progress) * 100);
+    let tag =
+      state.phase === 'waiting'
+        ? 'EN ESPERA'
+        : a.contested
+          ? 'EN DISPUTA'
+          : a.owner === p.team && frac === 100
+            ? 'BAJO CONTROL'
+            : a.progress * (p.team ? 1 : -1) < 0
+              ? 'NEUTRALIZANDO'
+              : 'CAPTURANDO';
+    txt(
+      $('capture').firstElementChild,
+      points[inZone].name.toUpperCase() + '  ·  ' + tag + '  ' + frac + '%',
+    );
+    let bar = $('capture').lastElementChild.firstElementChild;
+    bar.style.width = frac + '%';
+    bar.style.background = tint[a.progress > 0 ? 1 : 0];
+  }
+  let n = 0;
+  function tag(pt, str, h) {
+    if (!labels[n]) {
+      labels[n] = document.createElement('div');
+      $('tags').append(labels[n]);
+    }
+    let el = labels[n++];
+    el.style.color = color(p.team);
+    txt(el, str);
+    project(el, pt, cam, h);
+  }
+  for (let q of state.players)
+    if (
+      q.id !== p.id &&
+      q.team === p.team &&
+      q.hp > 0 &&
+      dist(q, p) < 100 &&
+      !(p.vehicle >= 0 && q.vehicle === p.vehicle)
+    ) {
+      tag(q, '◆  ' + q.name, q.crouch ? 1.62 : 2.14);
+      const ally = labels[n - 1];
+      if (!ally.hidden)
+        for (let el of tags) {
+          if (el.hidden) continue;
+          let x = Math.abs(parseFloat(ally.style.left) - parseFloat(el.style.left)),
+            y = Math.abs(parseFloat(ally.style.top) - parseFloat(el.style.top));
+          if (x < 5.6 && y < 8.5) el.hidden = true;
+        }
+    }
+  if (!vehicle)
+    for (let v of state.vehicles)
+      if (v.team === p.team && v.hp > 0 && dist(v, p) < 32 && !v.seats[0])
+        tag(v, '4×4  ·  ' + Math.round(dist(v, p)) + ' m', 2.48);
+  for (let i = n; i < labels.length; i++) labels[i].hidden = true;
+  if (t - lastMap > 90) {
+    drawMap(state, p, false);
+    if (!$('mapPanel').hidden) {
+      drawMap(state, p, true);
+      scoreboard(state, p);
+    }
+    lastMap = t;
+  }
+}

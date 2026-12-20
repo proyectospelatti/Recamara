@@ -1,0 +1,1361 @@
+import * as T from 'three';
+import { height, objects, points, bases, vehicles, road, flank, roadDistance, seeded } from './map.js';
+
+// Valle Norte. All surfaces, foliage and sky are synthesized locally.
+const { abs, sin, cos, floor, min, max, sqrt, PI } = Math;
+const tau = 2 * PI,
+  X = 336,
+  Z = 252;
+const skyFog = 0xd9d7c7;
+const lightDir = new T.Vector3(-0.54, 0.58, -0.91).normalize();
+const clamp = (x) => max(0, min(1, x));
+const smooth = (x) => ((x = clamp(x)), x * x * (3 - 2 * x));
+const mix = (a, b, t) => a + (b - a) * t;
+const vec = (x, y, z) => new T.Vector3(x, y, z);
+const field = Float32Array.from({ length: 65536 }, seeded(841252));
+function noise(x, z) {
+  const u = floor(x),
+    v = floor(z),
+    a = smooth(x - u),
+    b = smooth(z - v);
+  const p = (v & 255) * 256,
+    q = ((v + 1) & 255) * 256,
+    i = u & 255,
+    j = (u + 1) & 255;
+  return mix(mix(field[p + i], field[p + j], a), mix(field[q + i], field[q + j], a), b);
+}
+function paint(w, h = w) {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  return c.getContext('2d');
+}
+function texture(ctx) {
+  const t = new T.CanvasTexture(ctx.canvas);
+  t.colorSpace = T.SRGBColorSpace;
+  return t;
+}
+function dataTexture(data, w, h, tile = true) {
+  const tex = new T.DataTexture(data, w, h);
+  tex.minFilter = T.LinearMipmapLinearFilter;
+  tex.magFilter = T.LinearFilter;
+  tex.generateMipmaps = true;
+  if (tile) tex.wrapS = tex.wrapT = T.RepeatWrapping;
+  tex.needsUpdate = true;
+  return tex;
+}
+function cloudNoise() {
+  const n = 256,
+    data = new Uint8Array(n * n * 4);
+  for (let z = 0; z < n; z++)
+    for (let x = 0; x < n; x++) {
+      let val = 0,
+        w = 1;
+      for (let k = 8; k <= 256; k *= 2, w *= 0.55) {
+        const i = (x * k) / n,
+          j = (z * k) / n,
+          a = floor(i),
+          b = floor(j);
+        const f = (u, v) => field[(u % k) + 256 * (v % k)];
+        val +=
+          w *
+          mix(
+            mix(f(a, b), f(a + 1, b), smooth(i - a)),
+            mix(f(a, b + 1), f(a + 1, b + 1), smooth(i - a)),
+            smooth(j - b),
+          );
+      }
+      const i = 4 * (x + n * z);
+      data[i] = val * 116;
+      data[i + 1] = field[x + 256 * z] * 255;
+      data[i + 3] = 255;
+    }
+  return dataTexture(data, n, n);
+}
+function sky(scene) {
+  const time = { value: 0 };
+  const dome = new T.Mesh(
+    new T.SphereGeometry(1500, 36, 22),
+    new T.ShaderMaterial({
+      uniforms: { time, clouds: { value: cloudNoise() }, sunDir: { value: lightDir } },
+      side: T.BackSide,
+      depthWrite: false,
+      vertexShader: `
+      varying vec3 ray;
+      void main() {
+        ray=position;
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+      }`,
+      fragmentShader: `
+      uniform sampler2D clouds;
+      uniform float time;
+      uniform vec3 sunDir;
+      varying vec3 ray;
+      void main() {
+        vec3 v=normalize(ray);
+        float y=max(.0,v.y);
+        float s=max(.0,dot(v,sunDir));
+        vec3 c=mix(vec3(.80,.805,.76),vec3(.113,.302,.53),smoothstep(-.1,.66,pow(y,.74)));
+        c+=vec3(.34,.20,.073)*pow(s,6.)+vec3(.056,.028,0.)*pow(1.-y,5.);
+        vec2 uv=v.xz/(.065+y)*.117+vec2(time*.0008,-time*.00019);
+        float f=texture2D(clouds,uv).r;
+        float b=texture2D(clouds,uv*3.69+.14).r;
+        float a=texture2D(clouds,uv*10.+.24).r;
+        float cc=f*.7+b*.22+a*.08;
+        float cloud=smoothstep(.49,.64,cc)*smoothstep(.02,.16,y);
+        vec3 cumulus=mix(vec3(1.,.965,.88),vec3(.49,.552,.62),smoothstep(.52,.77,cc));
+        cumulus+=vec3(.38,.21,.09)*pow(s,4.);
+        c=mix(c,cumulus,cloud*.93);
+        float glow=pow(s,42.)*.69+pow(s,530.)*1.6+smoothstep(.99981,.99988,s)*8.;
+        c+=vec3(1.,.76,.43)*glow*(1.-cloud*.6);
+        gl_FragColor=vec4(c,1.);
+        #include <colorspace_fragment>
+      }`,
+    }),
+  );
+  dome.renderOrder = 900;
+  dome.frustumCulled = false;
+  scene.add(dome);
+  return (t, p) => {
+    time.value = t;
+    dome.position.copy(p);
+  };
+}
+
+// Two packed detail channels. A blade-strewn sod and a fine granular lane
+// share a fetch. A second, much larger octave hides tile repetition.
+function soilTexture() {
+  const n = 512,
+    c = paint(n),
+    rand = seeded(7739),
+    im = c.createImageData(n, n);
+  for (let j = 0, i = 0; j < n; j++)
+    for (let x = 0; x < n; x++, i += 4) {
+      let a = noise(x / 8, j / 8) - 0.5,
+        b = noise(x / 32, j / 32) - 0.5,
+        d = rand() - 0.5;
+      im.data[i] = 116 + a * 97 + b * 52 + d * 110;
+      im.data[i + 1] = 130 + a * 57 + b * 44 + d * 88;
+      im.data[i + 2] = 128 + a * 66 + d * 84;
+      im.data[i + 3] = 255;
+    }
+  c.putImageData(im, 0, 0);
+  for (let i = 0; i < 23500; i++) {
+    const x = rand() * n,
+      y = rand() * n,
+      l = 1 + rand() * 8,
+      angle = rand() * tau;
+    c.strokeStyle = rand() < 0.54 ? '#ed8a8199' : '#0b6a7655';
+    c.lineWidth = 0.39 + rand() * 0.88;
+    c.beginPath();
+    c.moveTo(x, y);
+    c.lineTo(x + l * cos(angle), y + l * sin(angle));
+    c.stroke();
+  }
+  for (let i = 0; i < 2250; i++) {
+    const x = rand() * n,
+      y = rand() * n,
+      r = 0.16 + rand() ** 3 * 2.55;
+    c.fillStyle = '#613735b0';
+    c.beginPath();
+    c.ellipse(x, y, r, r * 0.74, x, 0, tau);
+    c.fill();
+    c.fillStyle = rand() < 0.38 ? '#9abab6' : '#7b8e88';
+    c.beginPath();
+    c.ellipse(x - 0.3, y - 0.59, r * 0.83, r * 0.56, x, 0, tau);
+    c.fill();
+  }
+  const tex = new T.CanvasTexture(c.canvas);
+  tex.wrapS = tex.wrapT = T.RepeatWrapping;
+  tex.anisotropy = 4;
+  return tex;
+}
+function landTexture() {
+  const w = X * 4,
+    h = Z * 4,
+    data = new Uint8ClampedArray(w * h * 4);
+  const yards = bases.concat(points, vehicles);
+  for (let i = 0; i < w; i++) {
+    const x = (i + 0.5) * 0.5 - X,
+      r = road(x),
+      a = flank(x, -1),
+      b = flank(x, 1);
+    const dr = 1 / sqrt(1 + (road(x + 0.5) - road(x - 0.5)) ** 2);
+    const da = 1 / sqrt(1 + (flank(x + 0.5, -1) - flank(x - 0.5, -1)) ** 2);
+    const db = 1 / sqrt(1 + (flank(x + 0.5, 1) - flank(x - 0.5, 1)) ** 2);
+    for (let j = 0, k = i * 4; j < h; j++, k += 4 * w) {
+      const z = (j + 0.5) * 0.5 - Z;
+      const A = noise(x * 0.019, z * 0.019),
+        B = noise(x * 0.062, z * 0.062);
+      const C = noise(x * 0.29, z * 0.29),
+        F = field[(i & 255) + ((j & 255) << 8)];
+      const s = abs(z - r) * dr,
+        t = min(abs(z - a) * da, abs(z - b) * db);
+      const grain = C - 0.5 + (F - 0.5) * 0.32;
+      const edge = min(s - 2.45, t - 1.39) + grain * 0.8 + (B - 0.5) * 0.93;
+      let dirt = 1 - smooth((edge + 0.25) * 0.68);
+      if (dirt < 1)
+        for (let u = 0; u < yards.length; u++) {
+          const p = yards[u],
+            dx = x - p.x,
+            dz = z - p.z;
+          if (abs(dx) < 16 && abs(dz) < 16)
+            dirt = max(dirt, smooth((11 - sqrt(dx * dx + dz * dz) + grain * 4) * 0.38) * 0.87);
+        }
+      const track = 1 - smooth((abs((s < 4 ? s : t) - 0.85 + grain * 0.17) - 0.11) * 3);
+      const straw = smooth((A * 0.77 + B * 0.36 + C * 0.22 - 0.44) * 2.44);
+      const f = 0.93 + (A - 0.5) * 0.27 + (B - 0.5) * 0.21 + grain * 0.15;
+      const dry = 0.89 + 0.17 * B + grain * 0.15 + (track * 0.087 - 0.055) * dirt;
+      data[k] = mix((99 + 61 * straw) * f, 182 * dry, dirt);
+      data[k + 1] = mix((113 + 27 * straw) * f, 154 * dry, dirt);
+      data[k + 2] = mix((51 + 21 * straw) * f, 119 * dry, dirt);
+      data[k + 3] = 255 * dirt;
+    }
+  }
+  // Baked contact shadows help preserve depth past the sun's shadow frustum.
+  for (const o of objects) {
+    const tree = o.kind === 'tree',
+      oak = tree && !o.variant;
+    const sx = (o.x + X) * 2,
+      sz = (o.z + Z) * 2;
+    const spread = tree ? (oak ? 8 : 6) : 3.5;
+    const u = o.w + spread,
+      v = o.d + spread;
+    for (let i = max(0, floor(sx - u)); i < min(w, sx + u); i++)
+      for (let j = max(0, floor(sz - v)); j < min(h, sz + v); j++) {
+        const a = max(0, abs(i - sx) - o.w),
+          b = max(0, abs(j - sz) - o.d);
+        const shade = 1 - smooth(1 - sqrt(a * a + b * b) / spread) * (tree ? 0.36 : 0.43);
+        const k = (j * w + i) * 4;
+        data[k] *= shade;
+        data[k + 1] *= shade;
+        data[k + 2] *= shade;
+      }
+  }
+  const tex = dataTexture(new Uint8Array(data.buffer), w, h, false);
+  tex.colorSpace = T.SRGBColorSpace;
+  tex.anisotropy = 2;
+  return tex;
+}
+function ground(scene) {
+  const mat = new T.MeshLambertMaterial({ map: landTexture() });
+  const detail = soilTexture();
+  mat.onBeforeCompile = (s) => {
+    s.uniforms.detail = { value: detail };
+    s.fragmentShader =
+      'uniform sampler2D detail;\n' +
+      s.fragmentShader.replace(
+        '#include <map_fragment>',
+        `
+      vec4 biome=texture2D(map,vMapUv,-1.1);
+      vec2 tile=vMapUv*vec2(140.,105.);
+      vec3 grains=texture2D(detail,tile,-.8).rgb;
+      vec3 patches=texture2D(detail,tile.yx*.17,-.65).rgb;
+      vec3 fine=texture2D(detail,tile.yx*3.52).rgb;
+      float intensity=mix(grains.r,grains.g,biome.a);
+      float brightness=.97+(intensity-.5)*1.72+.86*(fine.b-.5)+.72*(patches.r-.5);
+      diffuseColor.rgb*=biome.rgb*max(.14,brightness);
+    `,
+      );
+  };
+  for (let i = -X; i < X; i += 168)
+    for (let j = -Z; j < Z; j += 168) {
+      const geo = new T.PlaneGeometry(168, 168, 48, 48);
+      geo.rotateX(-PI / 2);
+      geo.translate(i + 84, 0, j + 84);
+      const p = geo.attributes.position,
+        n = geo.attributes.normal,
+        uv = geo.attributes.uv;
+      for (let k = 0; k < p.count; k++) {
+        const x = p.getX(k),
+          z = p.getZ(k);
+        p.setY(k, height(x, z));
+        const a = height(x - 1, z) - height(x + 1, z),
+          b = height(x, z - 1) - height(x, z + 1);
+        const f = 1 / sqrt(4 + a * a + b * b);
+        n.setXYZ(k, a * f, 2 * f, b * f);
+        uv.setXY(k, (x + X) / (2 * X), (z + Z) / (2 * Z));
+      }
+      const m = new T.Mesh(geo, mat);
+      m.receiveShadow = true;
+      scene.add(m);
+    }
+}
+
+function hills(scene) {
+  const p = [],
+    col = [],
+    ind = [],
+    N = 256,
+    K = 47;
+  for (let k = 0; k <= K; k++) {
+    const out = 853 * (k / K) ** 1.46;
+    for (let i = 0; i < N; i++) {
+      const a = (4 * i) / N;
+      const u = a < 1 ? -1 + 2 * a : a < 2 ? 1 : a < 3 ? 5 - 2 * a : -1;
+      const v = a < 1 ? -1 : a < 2 ? 2 * a - 3 : a < 3 ? 1 : 7 - 2 * a;
+      const x = (X + out) * u,
+        z = (Z + out) * v;
+      const rolling = height(x, z);
+      const n1 = noise(x * 0.007, z * 0.007),
+        n2 = noise(x * 0.023, z * 0.023),
+        n3 = noise(x * 0.052, z * 0.052);
+      const foothills = smooth(out / 160) * (59 * n1 + 27 * n2 + 12 * n3 - 12);
+      const range = smooth((out - 145) / 435);
+      const ridge = 1 - abs(2 * noise(x * 0.004, z * 0.004) - 1);
+      const y = rolling + foothills + range * (70 + ridge * 107 + 34 * n2 + n3 * 28);
+      p.push(x, y - (k === 0 ? 0.26 : 0), z);
+      const c = new T.Color(0x707646).lerp(new T.Color(0x223b2f), smooth(out / 85) * (0.34 + n3 * 0.56));
+      c.lerp(new T.Color(0x566376), range).multiplyScalar(0.69 + n1 * 0.77);
+      col.push(c.r, c.g, c.b);
+      if (k < K) {
+        const j = k * N + i,
+          b = k * N + ((i + 1) % N);
+        ind.push(j, b, b + N, j, b + N, j + N);
+      }
+    }
+  }
+  const geo = new T.BufferGeometry();
+  geo.setAttribute('position', new T.Float32BufferAttribute(p, 3));
+  geo.setAttribute('color', new T.Float32BufferAttribute(col, 3));
+  geo.setIndex(ind);
+  geo.computeVertexNormals();
+  const slopes = cloudNoise();
+  const mat = new T.MeshLambertMaterial({ vertexColors: true });
+  mat.onBeforeCompile = (s) => {
+    s.uniforms.slopes = { value: slopes };
+    s.vertexShader =
+      'varying vec3 location;\n' +
+      s.vertexShader.replace(
+        '#include <begin_vertex>',
+        `
+      #include <begin_vertex>
+      location=position;
+    `,
+      );
+    s.fragmentShader =
+      'varying vec3 location;uniform sampler2D slopes;\n' +
+      s.fragmentShader
+        .replace(
+          '#include <map_fragment>',
+          `
+      vec2 uvHill=location.xz*.008+location.y*.002;
+      float crags=texture2D(slopes,uvHill).r;
+      float ridge=texture2D(slopes,uvHill*4.1).r;
+      diffuseColor.rgb*=.45+.67*ridge+.51*crags;
+    `,
+        )
+        .replace(
+          '#include <fog_fragment>',
+          `
+      float haze=1.-exp(-max(.0,vFogDepth-30.)*.00225);
+      vec3 distant=mix(fogColor,vec3(.72,.78,.83),smoothstep(200.,760.,vFogDepth));
+      gl_FragColor.rgb=mix(gl_FragColor.rgb,distant,haze);
+    `,
+        );
+  };
+  scene.add(new T.Mesh(geo, mat));
+}
+
+function flags(scene) {
+  const poleMat = new T.MeshLambertMaterial({ color: 0x434746 });
+  const colors = [0xe5e0cd, 0x2997ff, 0xff9c21];
+  const list = points.map((p, i) => {
+    const y = height(p.x, p.z);
+    const pole = new T.Mesh(new T.CylinderGeometry(0.047, 0.087, 7.75, 9), poleMat);
+    pole.position.set(p.x, y + 3.78, p.z);
+    pole.castShadow = true;
+    scene.add(pole);
+    const c = paint(256, 128);
+    c.fillStyle = '#fff';
+    c.fillRect(0, 0, 256, 128);
+    c.fillStyle = '#242e32';
+    c.fillRect(0, 8, 256, 6);
+    c.fillRect(0, 114, 256, 6);
+    c.font = '900 87px sans-serif';
+    c.textAlign = 'center';
+    c.fillText('ABC'[i], 128, 95);
+    const fabric = new T.MeshLambertMaterial({ map: texture(c), side: T.DoubleSide, emissive: 0x191716 });
+    fabric.onBeforeCompile = (s) => {
+      s.fragmentShader = s.fragmentShader.replace(
+        '#include <map_fragment>',
+        `
+        vec2 flagUV=gl_FrontFacing?vMapUv:vec2(1.-vMapUv.x,vMapUv.y);
+        diffuseColor.rgb*=texture2D(map,flagUV).rgb;
+      `,
+      );
+    };
+    const cloth = new T.Mesh(new T.PlaneGeometry(2.7, 1.44, 14, 5), fabric);
+    cloth.position.set(p.x, y + 6.75, p.z);
+    cloth.rotation.y = -1.22;
+    cloth.frustumCulled = false;
+    scene.add(cloth);
+    return cloth;
+  });
+  return (t, owners) => {
+    list.forEach((flag, i) => {
+      flag.material.color.set(colors[(owners?.[i] ?? -1) + 1] || colors[0]);
+      const { position, uv } = flag.geometry.attributes;
+      for (let k = 0; k < position.count; k++) {
+        const u = uv.getX(k),
+          v = uv.getY(k);
+        const f = u * 8 - t * 4.1 + i + v * 0.7;
+        position.setXYZ(
+          k,
+          u * 2.63,
+          (v - 0.5) * 1.45 + u * (0.093 * sin(f) - 0.23),
+          u * (0.31 * sin(f) + 0.11 * sin(1.8 * f - v * 2)),
+        );
+      }
+      position.needsUpdate = true;
+      flag.geometry.computeVertexNormals();
+    });
+  };
+}
+
+export function makeWorld(scene, renderer) {
+  scene.background = new T.Color(skyFog);
+  scene.fog = new T.FogExp2(0xc5c8be, 0.00216);
+  const ambient = new T.HemisphereLight(0xe1edff, 0xb5a07f, 1.77);
+  const sun = new T.DirectionalLight(0xffe2b1, 3.05);
+  const mobile = matchMedia('(pointer: coarse)').matches;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = T.PCFSoftShadowMap;
+  sun.castShadow = true;
+  const pixels = mobile ? 1024 : 2048;
+  sun.shadow.mapSize.set(pixels, pixels);
+  Object.assign(sun.shadow.camera, { left: -39, right: 39, top: 39, bottom: -39, near: 5, far: 205 });
+  sun.shadow.camera.updateProjectionMatrix();
+  sun.shadow.bias = -0.00034;
+  sun.shadow.normalBias = 0.057;
+  scene.add(ambient, sun, sun.target);
+  const horizon = sky(scene),
+    wind = flags(scene);
+  hills(scene);
+  ground(scene);
+  const structures = buildVillage(scene);
+  const grass = vegetation(scene, mobile);
+  const look = vec(0, 0, 0);
+  const sx = vec(0, 1, 0).cross(lightDir).normalize(),
+    sy = lightDir.clone().cross(sx);
+  const unit = 78 / pixels;
+  const follow = (camera) => {
+    camera.getWorldDirection(look);
+    const x = camera.position.x + look.x * 15,
+      z = camera.position.z + look.z * 15;
+    const target = sun.target.position.set(x, height(x, z) + 1, z);
+    const a = target.dot(sx),
+      b = target.dot(sy);
+    target.addScaledVector(sx, Math.round(a / unit) * unit - a);
+    target.addScaledVector(sy, Math.round(b / unit) * unit - b);
+    sun.position.copy(sun.target.position).addScaledVector(lightDir, 105);
+  };
+  sun.position.copy(lightDir).multiplyScalar(105);
+  return {
+    update(t, dt, camera, owners) {
+      follow(camera);
+      horizon(t, camera.position);
+      wind(t, owners);
+      structures(t);
+      grass(t, camera.position);
+    },
+  };
+}
+// A single atlas keeps the chapel, farmhouses, utility poles, military
+// hardware and windmill in just a handful of spatially batched meshes.
+function architecture() {
+  const c = paint(1024),
+    rand = seeded(25177);
+  const box = (s, x, y, w, h) => {
+    c.fillStyle = s;
+    c.fillRect(x, y, w, h);
+  };
+  const line = (s, x, y, X, Y, w) => {
+    c.strokeStyle = s;
+    c.lineWidth = w;
+    c.beginPath();
+    c.moveTo(x, y);
+    c.lineTo(X, Y);
+    c.stroke();
+  };
+  function planks(bg, step) {
+    box(bg, 0, 0, 256, 256);
+    for (let x = 0; x < 256; x += step) {
+      box('#24160893', x, 0, 2, 256);
+      box('#ecd6a953', x + 2, 0, 1, 256);
+      box('rgba(18,13,9,' + rand() * 0.2 + ')', x + 3, 0, step - 3, 256);
+    }
+    for (let j = 0; j < 280; j++)
+      box(rand() < 0.5 ? '#2d1a1144' : '#ffd78d20', rand() * 256, rand() * 256, rand() * 1.7, rand() * 90);
+  }
+  for (let t = 0; t < 16; t++) {
+    c.save();
+    c.translate((t & 3) * 256, (t >> 2) * 256);
+    c.beginPath();
+    c.rect(0, 0, 256, 256);
+    c.clip();
+    box('#ededeb', 0, 0, 256, 256);
+    if (t === 1) {
+      box('#efe6d3', 0, 0, 256, 256);
+      for (let i = 0; i < 630; i++) {
+        const y = rand() * 256;
+        box('#655b4912', rand() * 256, y, 1 + rand() * 9, rand() * 25);
+      }
+      const gradient = c.createLinearGradient(0, 0, 0, 256);
+      gradient.addColorStop(0, '#251a0e77');
+      gradient.addColorStop(0.12, '#241b1200');
+      gradient.addColorStop(0.77, '#201e1300');
+      gradient.addColorStop(1, '#47362695');
+      box(gradient, 0, 0, 256, 256);
+    } else if (t === 2 || t === 14) {
+      const slate = t === 14;
+      box(slate ? '#292c31' : '#583523', 0, 0, 256, 256);
+      for (let y = 0; y < 256; y += 16)
+        for (let x = 0; x < 256; x += 8) {
+          box(slate ? '#5d636a' : '#ae5a38', x, y, 7.5, 14);
+          box('#f5cf9b66', x, y, 2.5, 14);
+          box('rgba(23,14,8,' + rand() * 0.31 + ')', x, y, 8, 16);
+          box('#ffddab73', x, y + 13, 8, 1);
+        }
+    } else if (t === 3) {
+      box('#796d5a', 0, 0, 256, 256);
+      for (let y = 0; y < 256; y += 37) {
+        for (let x = -rand() * 31; x < 256; ) {
+          const w = 19 + rand() * 40;
+          box('#c1b8a3', x, y, w - 1, 33);
+          box('#e9dcc9', x, y, w - 1, 2);
+          box('rgba(54,44,30,' + rand() * 0.46 + ')', x, y, w - 1, 33);
+          x += w;
+        }
+      }
+    } else if (t === 4 || t === 13) {
+      for (let x = 0; x < 256; x += 14) {
+        box('#989894', x, 0, 14, 256);
+        box('#d9dad2', x + 3, 0, 11, 256);
+        box('#fffff7', x + 3, 0, 1, 256);
+        box('#6f716c', x + 1, 0, 1, 256);
+      }
+      if (t === 13) {
+        box('#414644', 0, 0, 256, 256);
+        for (let y = 0; y < 256; y += 12) {
+          box('#686f70', 0, y, 256, 10);
+          box('#94978c', 0, y, 256, 2);
+        }
+      }
+      for (let i = 0; i < 100; i++) box('#653c1d40', rand() * 256, rand() * 248, rand() * 2, rand() * 48);
+      for (let j of [0, 242]) box('#c2c3bc', 0, j, 256, 14);
+      if (t === 4) {
+        box('#e3dbc2', 20, 45, 38, 24);
+        box('#4e514a', 23, 48, 32, 4);
+        box('#e8e6dc', 214, 31, 26, 6);
+        box('#e8e6dc', 214, 40, 26, 6);
+      }
+    } else if (t === 5) planks('#99704f', 12);
+    else if (t === 6) {
+      box('#423e36', 0, 0, 256, 256);
+      for (let x of [1, 202]) {
+        box('#536755', x, 0, 53, 255);
+        for (let y = 9; y < 249; y += 9) {
+          box('#304034', x + 5, y, 43, 6);
+          box('#71816b', x + 5, y + 5, 43, 1);
+        }
+      }
+      box('#e9decd', 60, 0, 136, 256);
+      for (let x of [68, 133])
+        for (let y of [10, 91, 172]) {
+          const g = c.createLinearGradient(0, y, 0, y + 74);
+          g.addColorStop(0, '#11191d');
+          g.addColorStop(1, y > 95 ? '#293435' : '#60757a');
+          box(g, x, y, 55, 73);
+          box('#141c1b', x, y, 55, 4);
+        }
+      box('#070f1175', 0, 0, 256, 15);
+    } else if (t === 7) {
+      planks('#685943', 31);
+      box('#29363b', 21, 20, 214, 74);
+      for (let x of [74, 124, 174]) box('#968771', x, 20, 6, 74);
+      box('#968771', 21, 55, 214, 5);
+      box('#38291c', 0, 99, 256, 7);
+      box('#a4937b', 0, 106, 256, 4);
+      box('#e1bd68', 188, 154, 32, 6);
+      box('#312419', 0, 243, 256, 13);
+    } else if (t === 8) {
+      planks('#7d6350', 16);
+      box('#361f11', 125, 0, 7, 256);
+      for (let x of [0, 129]) {
+        line('#af936e', x, 0, x + 119, 255, 13);
+        line('#af936e', x, 255, x + 119, 0, 13);
+      }
+      for (let y of [7, 229]) box('#b19872', 0, y, 256, 16);
+    } else if (t === 9) {
+      box('#4d4836', 0, 0, 256, 256);
+      for (let j = 0; j < 4; j++)
+        for (let i = -1; i < 6; i++) {
+          const x = (i + (j % 2) * 0.5) * 48,
+            y = j * 64;
+          const g = c.createLinearGradient(0, y, 0, y + 64);
+          g.addColorStop(0, '#776344');
+          g.addColorStop(0.24, '#dfd0a6');
+          g.addColorStop(0.83, '#b0a07d');
+          g.addColorStop(1, '#635535');
+          c.fillStyle = g;
+          c.beginPath();
+          c.roundRect(x, y + 2, 47, 61, 10);
+          c.fill();
+          box('#49382363', x + 5, y + 38, 38, 2);
+        }
+    } else if (t === 10) {
+      planks('#8d875d', 35);
+      for (let x of [0, 233]) {
+        box('#4c5037', x, 0, 24, 256);
+        for (let y of [8, 239, 108]) box('#202622', x + 9, y, 7, 7);
+      }
+      for (let y of [7, 95, 217]) {
+        box('#a5a16e', 0, y, 256, 26);
+        box('#373a2b', 0, y + 26, 256, 6);
+      }
+      box('#2b2e25', 89, 51, 78, 19);
+      box('#d7ceaa', 142, 147, 69, 38);
+      c.fillStyle = '#4d4b3d';
+      c.font = 'bold 20px monospace';
+      c.fillText('C-72', 150, 174);
+      box('#c5b54e', 28, 152, 12, 37);
+      box('#c5b54e', 47, 152, 12, 37);
+    } else if (t === 11) {
+      box('#604b39', 0, 0, 256, 256);
+      for (let i = 0; i < 1600; i++) {
+        const x = rand() * 256,
+          y = rand() * 256;
+        line(
+          rand() < 0.46 ? '#2d201899' : '#96795a88',
+          x,
+          y,
+          x - 3 + rand() * 6,
+          y + rand() * 42,
+          rand() * 4,
+        );
+      }
+    } else if (t === 12) {
+      box('#c1974e', 0, 0, 256, 256);
+      for (let i = 0; i < 3000; i++)
+        box(rand() > 0.46 ? '#eed1808f' : '#80511e8f', rand() * 256, rand() * 256, rand() * 2, rand() * 26);
+      for (let x of [52, 201]) box('#644c31', x, 0, 2, 256);
+    } else if (t === 15) {
+      box('#48483d', 0, 0, 256, 256);
+      for (let x = -64; x < 320; x += 65) line('#c6a44e', x, -5, x + 45, 262, 27);
+    }
+    c.restore();
+  }
+  const im = c.getImageData(0, 0, 1024, 1024);
+  for (let y = 0, k = 0; y < 1024; y++)
+    for (let x = 0; x < 1024; x++, k += 4) {
+      const u =
+        (rand() - 0.5) * 43 + (noise(x * 0.23, y * 0.23) - 0.5) * 21 + (noise(x * 0.04, y * 0.04) - 0.5) * 30;
+      im.data[k] += u;
+      im.data[k + 1] += u;
+      im.data[k + 2] += u;
+    }
+  c.putImageData(im, 0, 0);
+  const atlas = texture(c);
+  atlas.anisotropy = 2;
+  return new T.MeshLambertMaterial({ map: atlas, vertexColors: true });
+}
+
+// Static scenery is submitted as indexed faces, with per-face material tile
+// coordinates. No JS objects or per-building transforms remain at draw time.
+function batch(material) {
+  const pos = [],
+    col = [],
+    index = [],
+    uv = [],
+    color = new T.Color();
+  function face(a, b, c, d, t = 0, tint = 0xffffff) {
+    const i = pos.length / 3,
+      l = (t % 4) * 0.25 + 0.004,
+      bottom = 0.754 - floor(t / 4) * 0.25;
+    color.set(tint);
+    pos.push(...a, ...b, ...c);
+    uv.push(l, bottom, l + 0.242, bottom, l + (d ? 0.242 : 0.121), bottom + 0.242);
+    for (let j = 0; j < (d ? 4 : 3); j++) col.push(color.r, color.g, color.b);
+    index.push(i, i + 1, i + 2);
+    if (d) {
+      pos.push(...d);
+      uv.push(l, bottom + 0.242);
+      index.push(i, i + 2, i + 3);
+    }
+  }
+  function box(x, y, z, w, h, d, tint, t = 0, top = 0, end = t) {
+    const u = x - w / 2,
+      v = x + w / 2,
+      j = z - d / 2,
+      k = z + d / 2,
+      b = y + h;
+    face([u, y, k], [v, y, k], [v, b, k], [u, b, k], t, tint);
+    face([v, y, j], [u, y, j], [u, b, j], [v, b, j], t, tint);
+    face([u, y, j], [u, y, k], [u, b, k], [u, b, j], end, tint);
+    face([v, y, k], [v, y, j], [v, b, j], [v, b, k], end, tint);
+    face([u, b, k], [v, b, k], [v, b, j], [u, b, j], top, tint);
+    face([u, y, j], [v, y, j], [v, y, k], [u, y, k], top, tint);
+  }
+  function rod(a, b, r, R, tint, t = 0, n = 6, cap = false) {
+    const v = vec(...a),
+      w = vec(...b),
+      d = w.clone().sub(v).normalize();
+    const u = d
+      .clone()
+      .cross(abs(d.y) < 0.9 ? vec(0, 1, 0) : vec(0, 0, 1))
+      .normalize();
+    const z = d.clone().cross(u);
+    let A, B;
+    for (let i = 0; i <= n; i++) {
+      const step = (i * tau) / n,
+        delta = u.clone().multiplyScalar(cos(step)).addScaledVector(z, sin(step));
+      const C = v.clone().addScaledVector(delta, r).toArray(),
+        D = w.clone().addScaledVector(delta, R).toArray();
+      if (i) {
+        face(A, C, D, B, t, tint);
+        if (cap) {
+          face(b, B, D, null, t, tint);
+          face(a, C, A, null, t, tint);
+        }
+      }
+      A = C;
+      B = D;
+    }
+  }
+  function mesh() {
+    const g = new T.BufferGeometry();
+    g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+    g.setAttribute('color', new T.Float32BufferAttribute(col, 3));
+    g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
+    g.setIndex(index);
+    g.computeVertexNormals();
+    const m = new T.Mesh(g, material);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    return m;
+  }
+  return { face, box, rod, mesh };
+}
+function buildVillage(scene) {
+  const material = architecture(),
+    cells = new Map();
+  const metal = 0x4d5956,
+    wood = 0x513c29,
+    trim = 0xdbceb7,
+    feld = 0x6a7057,
+    red = 0xad4832,
+    white = 0xf1f0da;
+  const accent = [0x368bcf, 0xdd8829],
+    tin = [0x657875, 0x9a523a];
+  let rotor, previous;
+  for (const o of objects) {
+    const { x, y, z, w, d, h, kind, variant: v } = o;
+    if (kind === 'tree' || kind === 'rock') continue;
+    const u = x - w * 0.5,
+      j = z - d * 0.5,
+      k = z + d * 0.5,
+      a = x + w * 0.5,
+      H = y + h;
+    const key = floor((x + 300) / 125) + 10 * floor((z + 195) / 142);
+    if (!cells.has(key)) cells.set(key, batch(material));
+    const { box, rod, face } = cells.get(key);
+    const beam = (A, B, r = 0.062, color = metal, n = 4) => rod(A, B, r, r, color, 0, n);
+    const front = (px, py, pz, fw, fh, t, s = 1, color = 0xffffff) => {
+      face(
+        [px - fw * s * 0.5, py, pz],
+        [px + fw * s * 0.5, py, pz],
+        [px + fw * s * 0.5, py + fh, pz],
+        [px - fw * s * 0.5, py + fh, pz],
+        t,
+        color,
+      );
+    };
+    const side = (px, py, pz, fw, fh, t, s = 1, color = 0xffffff) => {
+      face(
+        [px, py, pz + fw * s * 0.5],
+        [px, py, pz - fw * s * 0.5],
+        [px, py + fh, pz - fw * s * 0.5],
+        [px, py + fh, pz + fw * s * 0.5],
+        t,
+        color,
+      );
+    };
+    if (kind === 'house' || kind === 'barn' || kind === 'hangar') {
+      const home = kind === 'house',
+        barn = kind === 'barn';
+      const plaster = home ? [0xf9efde, 0xffc992, 0xe1dfc9, 0xe9bb98][v] : barn ? 0xcda48c : 0x819080;
+      const rise = min(2.75, d * (home ? 0.284 : barn ? 0.24 : 0.125)),
+        ridge = H + rise;
+      const t = home ? 1 : barn ? 5 : 4;
+      box(x, y, z, w, h, d, plaster, t);
+      box(x, y - 0.1, z, w + 0.09, max(0.3, h - (home ? (h > 6 ? 5.72 : 2.91) : 3.2)), d + 0.09, 0xb6b29f, 3);
+      for (const s of [-1, 1]) {
+        const px = x + s * w * 0.5,
+          pz = z + s * d * 0.5;
+        face([px, H, z + s * d * 0.5], [px, H, z - s * d * 0.5], [px, ridge, z], null, t, plaster);
+        face(
+          [x - s * (w * 0.5 + 0.39), H - 0.1, pz + 0.34 * s],
+          [x + s * (w * 0.5 + 0.39), H - 0.1, pz + 0.34 * s],
+          [x + s * (w * 0.5 + 0.39), ridge, z],
+          [x - s * (w * 0.5 + 0.39), ridge, z],
+          home ? 2 : barn ? 14 : 4,
+          home ? (v === 1 ? 0xdebda5 : 0xffffff) : 0xb3b4ae,
+        );
+        box(x, H - 0.25, pz + s * 0.315, w + 0.8, 0.16, 0.19, home ? wood : metal);
+        for (const q of [-1, 1])
+          beam(
+            [px + s * 0.37, H - 0.13, z + q * (d * 0.5 + 0.34)],
+            [px + s * 0.37, ridge, z],
+            0.115,
+            home ? wood : metal,
+          );
+        if (home) {
+          const floors = h > 6 ? 2 : 1,
+            count = max(3, floor(w / 2.45));
+          for (let floor = 0; floor < floors; floor++) {
+            const b = H - 2.31 - floor * 2.88;
+            for (let l = 0; l < count; l++) {
+              const cx = x + w * ((l + 0.5) / count - 0.5);
+              if (l === Math.floor(count / 2) && floor === floors - 1) {
+                const base = height(cx, pz);
+                front(cx, base - 0.21, pz + s * 0.041, 1.32, 2.43, 7, s);
+                box(cx, base - 0.15, pz + s * 0.18, 1.59, 0.25, 0.44, trim);
+                box(cx, base + 2.17, pz + s * 0.12, 1.6, 0.14, 0.34, trim);
+              } else {
+                front(cx, b, pz + s * 0.042, 1.75, 1.48, 6, s);
+                box(cx, b - 0.08, pz + s * 0.07, 1.5, 0.09, 0.18, trim);
+              }
+            }
+            for (let q of [-1, 1]) side(px + s * 0.048, b, z + q * d * 0.223, 1.65, 1.49, 6, s);
+          }
+          side(px + s * 0.05, H + 0.26, z, 0.82, 0.77, 6, s);
+          box(px, H - 0.3, pz, 0.135, 0.32, 0.7, wood);
+          beam([px, y, pz], [px, H, pz], 0.082, metal, 5);
+        } else {
+          side(px + s * 0.055, y, z, d * 0.56, h - 0.3, barn ? 8 : 13, s);
+          for (let l of [-1, 0, 1]) front(x + l * w * 0.31, H - 1.53, pz + s * 0.04, 1.98, 0.82, 6, s);
+          for (const q of [-1, 1]) box(px, y, z + q * d * 0.5, 0.16, h, 0.16, wood);
+          if (!barn) box(px + s * 0.07, H - 0.27, z, 0.13, 0.22, d * 0.83, accent[v]);
+        }
+      }
+      beam([u - 0.4, ridge, z], [a + 0.4, ridge, z], 0.12, home ? 0x995036 : metal, 7);
+      if (home) {
+        box(x + w * 0.26, ridge - 0.9, z + 0.55, 0.72, 2.02, 0.69, 0xd3bca0, 3);
+        box(x + w * 0.26, ridge + 1.15, z + 0.55, 0.91, 0.17, 0.82, 0x7a5848);
+      }
+    } else if (kind === 'wall' || kind === 'bags' || kind === 'concrete') {
+      const length = max(w, d),
+        vertical = d > w;
+      const bag = kind === 'bags',
+        stone = kind === 'wall';
+      const n = Math.ceil(length / (bag ? 3.42 : 4.4)),
+        span = length / n;
+      for (let a = 0; a < n; a++) {
+        const dx = span * (a + 0.5) - length / 2,
+          X = x + (vertical ? 0 : dx),
+          Z = z + (vertical ? dx : 0);
+        const hi = H + 0.14 * (height(X, Z) - height(x, z));
+        box(
+          X,
+          y,
+          Z,
+          vertical ? w : span,
+          hi - y,
+          vertical ? span : d,
+          stone ? 0xddd6bf : bag ? 0xf3e2c8 : 0x999b95,
+          bag ? 9 : stone ? 3 : 0,
+          bag ? 9 : 0,
+        );
+        if (!bag)
+          box(
+            X,
+            hi - 0.055,
+            Z,
+            vertical ? w + 0.07 : span,
+            0.11,
+            vertical ? span : d + 0.07,
+            stone ? 0xb9af9d : 0x757967,
+            stone ? 0 : 15,
+          );
+        if (kind === 'concrete')
+          box(X, y, Z, vertical ? w + 0.24 : span, 0.37, vertical ? span : d + 0.24, 0x777d73);
+      }
+    } else if (kind === 'container') {
+      box(x, y, z, w, h, d, tin[v], 4, 4);
+      for (let i of [-1, 1])
+        for (let q of [-1, 1]) {
+          box(x + (i * w) / 2, y, z + (q * d) / 2, 0.13, h, 0.13, metal);
+          box(x + i * w * 0.5, y, z + q * 0.57, 0.077, h, 0.07, 0xc5b99e);
+        }
+      box(x, H - 0.04, z, w + 0.07, 0.13, d + 0.07, tin[v], 0, 4);
+    } else if (kind === 'case') {
+      box(x, y, z, w, h, d, white, 10, 10);
+    } else if (kind === 'silo') {
+      rod([x, y, z], [x, H, z], w * 0.5, w * 0.5, 0xcacbc0, 4, 16, true);
+      rod([x, H, z], [x, H + 1.35, z], w * 0.54, 0.23, 0x606964, 0, 16);
+      for (let i = 1; i < 5; i++)
+        rod([x, y + (h * i) / 5, z], [x, y + (h * i) / 5 + 0.06, z], w * 0.51, w * 0.51, metal, 0, 14);
+    } else if (kind === 'hay') {
+      rod([u, H - w * 0.5, z], [a, H - w * 0.5, z], w * 0.5, w * 0.5, white, 12, 10, true);
+    } else if (kind === 'tower') {
+      const level = H - 2.27;
+      for (const s of [-1, 1]) {
+        for (const q of [-1, 1]) {
+          const X = x + s * w * 0.45,
+            Z = z + q * d * 0.45;
+          box(X, y, Z, 0.22, h, 0.22, wood);
+          beam([X, y, Z], [X, level, 2 * z - Z], 0.104, feld);
+          beam([X, y, Z], [2 * x - X, level, Z], 0.104, feld);
+        }
+      }
+      box(x, level, z, w, 1.06, d, feld, 4);
+      box(x, level + 0.86, z, w + 0.07, 0.13, d + 0.07, accent[v]);
+      box(x, H, z, w + 0.92, 0.17, d + 0.92, feld, 4);
+      box(x, y, z, w * 0.29, level - y, d * 0.29, feld, 4);
+    } else if (kind === 'mill') {
+      rod([x, y, z], [x, H, z], 3.19, 2.16, white, 1, 22, true);
+      rod([x, H, z], [x, H + 3.36, z], 2.64, 0.09, 0x805039, 0, 19);
+      rod([x, H - 0.82, z], [x, H - 0.43, z], 2.39, 2.39, wood, 0, 21);
+      front(x, y, z + 3.24, 1.47, 2.55, 7);
+      side(x + 2.95, H - 7, z, 1.04, 1.56, 6);
+      const blades = batch(material),
+        axis = PI * 0.32;
+      beam([x, H - 0.71, z], [x + 3.64 * sin(axis), H - 0.71, z + 3.64 * cos(axis)], 0.37, wood, 10);
+      for (let i = 0; i < 4; i++) {
+        const s = sin((i * PI) / 2),
+          c = cos((i * PI) / 2);
+        const p = (j, k) => [j * c - k * s, j * s + k * c, 0.01];
+        blades.rod(p(0.0, 0), p(8.22, 0), 0.17, 0.098, wood, 0, 6);
+        blades.face(p(2, 0), p(8.02, 0), p(8.02, 1.24), p(2, 0.88), 1, 0xe1d5b7);
+        blades.face(p(2, 0.88), p(8.02, 1.24), p(8.02, 0), p(2, 0), 1, 0xe1d5b7);
+        blades.rod(p(2, 0.88), p(8.1, 1.24), 0.052, 0.057, wood, 0, 4);
+        for (let l = 2; l <= 8; l += 0.75)
+          blades.rod(p(l, -0.11), p(l, 0.9 + l * 0.06), 0.043, 0.043, wood, 0, 4);
+      }
+      rotor = blades.mesh();
+      rotor.position.set(x + 3.48 * sin(axis), H - 0.71, z + 3.48 * cos(axis));
+      rotor.rotation.y = axis;
+      scene.add(rotor);
+    } else if (kind === 'steeple') {
+      box(x, y, z, w, h, d, 0xe3d2b3, 1);
+      box(x, H, z, w + 0.47, 0.35, d + 0.47, trim);
+      box(x, H - 4.2, z, w + 0.27, 0.36, d + 0.27, trim);
+      for (const s of [-1, 1]) {
+        front(x, H - 3.29, z + s * (d * 0.5 + 0.038), 2.45, 2.63, 6, s);
+        side(x + s * (w * 0.5 + 0.038), H - 3.29, z, 2.45, 2.63, 6, s);
+      }
+      rod([x, H + 0.3, z], [x, H + 7.9, z], 3.38, 0.14, 0xc9cfd2, 14, 8);
+      beam([x, H + 7.65, z], [x, H + 9, z], 0.095);
+    } else if (kind === 'radio' || kind === 'mast') {
+      if (kind === 'radio') {
+        box(x, y, z, w, 3.7, d, feld, 4);
+        for (let j = 0; j < 8; j++) {
+          const p = y + (j * h) / 8,
+            q = p + h / 8;
+          const f = (s, r) => [x + s * (1.94 - j * 0.187), p, z + r * (1.94 - j * 0.187)];
+          const g = (s, r) => [x + s * (1.94 - (j + 1) * 0.187), q, z + r * (1.94 - (j + 1) * 0.187)];
+          const shade = j % 2 ? white : red;
+          for (const s of [-1, 1])
+            for (const r of [-1, 1]) {
+              beam(f(s, r), g(s, r), 0.104, shade, 5);
+              beam(f(s, r), g(s, -r), 0.058, shade);
+              beam(f(s, r), g(-s, r), 0.058, shade);
+              if (s === 1) beam(g(s, r), g(-s, r), 0.089, shade);
+              if (r === 1) beam(g(s, r), g(s, -r), 0.089, shade);
+            }
+        }
+        for (const s of [-1, 1]) {
+          const Y = H - 9 + s * 3;
+          rod([x, Y, z], [x + 2.3 * s, Y + 0.48, z], 0.23, 1.28, white, 0, 16, true);
+          beam([x, Y, z], [x + 3.1 * s, Y + 0.73, z], 0.11, metal);
+        }
+      }
+      beam([x, y, z], [x, H + 2.5, z], 0.127, metal, 7);
+      box(x, H + 2.32, z, 0.41, 0.53, 0.41, red);
+      if (kind === 'mast') box(x, H - 1.13, z, 0.37, 1.26, 0.37, accent[v]);
+    } else if (kind === 'pole') {
+      rod([x, y, z], [x, H, z], 0.19, 0.115, white, 11, 7);
+      box(x, H - 0.54, z, 0.16, 0.18, 2.08, wood);
+      for (const s of [-1, 1]) {
+        box(x, H - 0.37, z + s * 0.83, 0.19, 0.34, 0.18, metal);
+        if (previous) {
+          let last = [x, H, z + s * 0.83];
+          for (let i = 1; i <= 7; i++) {
+            const t = i / 7,
+              b = [
+                mix(x, previous.x, t),
+                mix(H, previous.y + previous.h, t) - sin(t * PI) * 1.08,
+                mix(z, previous.z, t) + s * 0.83,
+              ];
+            beam(last, b, 0.017, 0x292628, 3);
+            last = b;
+          }
+        }
+      }
+      previous = o;
+    }
+  }
+  for (const b of cells.values()) scene.add(b.mesh());
+  return (t) => {
+    if (rotor) rotor.rotation.z = 0.53 + t * 0.136;
+  };
+}
+// Branch hierarchies are painted once, then reused as cutout crowns. Distinct
+// twigs, shadow clusters and sunlit leaves survive the silhouette at midrange.
+function leaves(kind, seed = 0) {
+  const c = paint(512),
+    rnd = seeded(19571 + kind * 718 + seed);
+  const palette =
+    kind === 1
+      ? ['#142722', '#192d25', '#243c2b', '#2b4837', '#39553c', '#496745', '#607749', '#748954', '#91a564']
+      : ['#202c1b', '#26381e', '#384621', '#43552a', '#54672a', '#6b752e', '#808b38', '#9b9c45', '#bdb359'];
+  function stroke(x, y, X, Y, w, s) {
+    c.strokeStyle = s;
+    c.lineWidth = w;
+    c.beginPath();
+    c.moveTo(x, y);
+    c.lineTo(X, Y);
+    c.stroke();
+  }
+  function cluster(x, y, r, v) {
+    const shade = (d) => palette[max(0, min(8, floor(v + d)))];
+    c.fillStyle = shade(-1.7);
+    c.beginPath();
+    c.ellipse(x, y, r * 0.84, r * 0.63, 0, 0, tau);
+    c.fill();
+    for (let i = 0; i < 51; i++) {
+      let a = rnd() * tau,
+        d = r * sqrt(rnd()) * 1.44,
+        dx = cos(a) * d,
+        dy = sin(a) * d * 0.76;
+      const k = 1.2 + rnd() * r * 0.256;
+      c.fillStyle = shade((rnd() - 0.6) * 4 - (dy / r) * 2.35);
+      c.beginPath();
+      c.ellipse(x + dx, y + dy, k * 0.88, k * 0.62, a, 0, tau);
+      c.fill();
+    }
+  }
+  if (kind === 1) {
+    // Spruce. The lower whorls splay downwards, the tip grows vertically.
+    stroke(256, 512, 257, 14, 8, '#403627');
+    for (let i = 88; i >= 0; i--) {
+      const a = i / 88,
+        j = 14 + a * 419,
+        s = i % 2 ? -1 : 1,
+        r = (5 + a ** 0.75 * 205) * (0.45 + rnd() * 0.56);
+      const count = 4 + floor(r / 14);
+      let X = 256,
+        Y = j;
+      for (let q = 0; q <= count; q++) {
+        const p = q / count,
+          x = 256 + s * r * p,
+          y = j + (a * 84 - 15) * p - p * p * 17;
+        stroke(X, Y, x, y, 4 * (1 - p) + 1, '#2f3623');
+        cluster(x, y, 4 + rnd() * 6 + a * 7, 1.9 + p * 2.7 + rnd() * 1.7);
+        const l = (rnd() * 24 + 8) * (1 - 0.5 * p) * (0.41 + a * 0.87);
+        for (let b = 0; b < 9; b++) {
+          const u = rnd() * 6;
+          stroke(
+            x + u,
+            y,
+            x + s * l * 0.5 + u * 2,
+            y - l * rnd(),
+            1.5 + rnd() * 2,
+            palette[floor(rnd() * 4 + 2 + p * 1.5)],
+          );
+        }
+        X = x;
+        Y = y;
+      }
+    }
+  } else {
+    const shrub = kind === 3,
+      slender = kind === 2;
+    const nodes = [];
+    if (!shrub) stroke(256, 512, 253, 93, slender ? 16 : 9, '#4d4233');
+    const forks = [];
+    for (let i = -3; i <= 3; i++) {
+      const y = 409 - rnd() * 69,
+        x = 256 + i * (shrub ? 35 : 19);
+      stroke(256, 461 - rnd() * 36, x, y, 8 + rnd() * 4, '#4e3d28');
+      stroke(x, y, x + i * 22, y - 98, 5, '#413420');
+      forks.push([x, y]);
+    }
+    for (let i = 0; i < (shrub || slender ? 124 : 96); i++) {
+      let a = rnd() * tau,
+        r = sqrt(rnd());
+      let x = 256 + sin(a) * r * 188,
+        y = (shrub ? 301 : 207) + cos(a) * r * (shrub ? 167 : 151);
+      if (seed && !shrub) y += 39 * sin(x * 0.019);
+      if (slender) {
+        y = 40 + r * 409;
+        x = 256 + (rnd() * 2 - 1) * (26 + 189 * sin((PI * y) / 552)) * min(1, y / 185);
+      }
+      const [bx, by] = forks[min(6, max(0, floor((x - 41) / 61)))];
+      const sx = mix(bx, x, 0.49),
+        sy = mix(by, y, 0.6) + rnd() * 21;
+      stroke(bx, by, sx, sy, 2.2 + rnd() * 3, '#443726');
+      stroke(sx, sy, x, y, 1.2 + rnd() * 2, '#4f432c');
+      nodes.push({ x, y, r: 13 + rnd() * 24 });
+    }
+    for (let i = 0; i < nodes.length; i++) {
+      const { x, y, r } = nodes[i];
+      const v = 1.54 + rnd() * 2.25 + (1 - y / 512) * 2.1 + (x / 512) * 0.52;
+      for (let j = 0; j < 6; j++) {
+        const a = rnd() * tau,
+          rr = r * rnd(),
+          dy = rr * sin(a);
+        cluster(x + rr * cos(a), y + dy, r * (0.34 + rnd() * 0.38), v - (dy / r) * 1.34);
+      }
+    }
+  }
+  return texture(c);
+}
+function tuftTexture() {
+  const c = paint(256),
+    rnd = seeded(847);
+  for (let i = 0; i < 260; i++) {
+    const x = 38 + rnd() * 180,
+      dx = (x - 128) * 0.37 + 33 * (rnd() - 0.5);
+    const l = (53 + rnd() ** 1.5 * 174) * (1 - abs(x - 128) / 223);
+    const g = c.createLinearGradient(x, 252, x, 256 - l);
+    g.addColorStop(0, '#3c3a1d');
+    g.addColorStop(0.52, rnd() > 0.3 ? '#81843b' : '#a6924c');
+    g.addColorStop(1, rnd() > 0.23 ? '#b7b563' : '#d8c888');
+    c.fillStyle = g;
+    c.beginPath();
+    c.moveTo(x - 1.7, 256);
+    c.quadraticCurveTo(x + dx * 0.34, 256 - l * 0.73, x + dx, 256 - l);
+    c.quadraticCurveTo(x + dx * 0.41, 256 - l * 0.63, x + 2.8, 256);
+    c.fill();
+    if (l > 144 && rnd() < 0.57) {
+      c.fillStyle = '#d8c183';
+      c.beginPath();
+      c.ellipse(x + dx, 256 - l, 1.6, 8, dx * 0.013, 0, tau);
+      c.fill();
+    }
+  }
+  return texture(c);
+}
+function cards(count, spread = false) {
+  const p = [],
+    uv = [],
+    ind = [],
+    colors = [];
+  for (let i = 0; i < count; i++) {
+    const a = (PI * i) / count,
+      x = 0.5 * cos(a),
+      z = 0.5 * sin(a),
+      j = i * 4;
+    const u = spread ? 0.29 * (i % 2 ? -1 : 1) : 0;
+    p.push(-x, 0, -z, x, 0, z, x - u * z, 1, z + u * x, -x - u * z, 1, -z + u * x);
+    uv.push(0, 0, 1, 0, 1, 1, 0, 1);
+    ind.push(j, j + 1, j + 2, j, j + 2, j + 3);
+    colors.push(0.63, 0.61, 0.56, 0.63, 0.61, 0.56, 1.23, 1.22, 1.13, 1.23, 1.22, 1.13);
+  }
+  const g = new T.BufferGeometry();
+  g.setAttribute('position', new T.Float32BufferAttribute(p, 3));
+  g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
+  g.setAttribute('color', new T.Float32BufferAttribute(colors, 3));
+  g.setIndex(ind);
+  g.computeVertexNormals();
+  return g;
+}
+function plants(tex, time) {
+  const m = new T.MeshLambertMaterial({ map: tex, alphaTest: 0.405, side: T.DoubleSide, vertexColors: true });
+  m.onBeforeCompile = (s) => {
+    s.fragmentShader = s.fragmentShader.replace(
+      '#include <normal_fragment_begin>',
+      `
+      #include <normal_fragment_begin>
+      normal=normalize(normal*.18 + mat3(viewMatrix)*vec3(0.,1.,0.));
+    `,
+    );
+    if (!time) {
+      // Suppress the narrow, edge-on slivers of a crown when the camera
+      // looks directly along one of its cards.
+      s.fragmentShader = s.fragmentShader.replace(
+        '#include <alphatest_fragment>',
+        `
+        diffuseColor.a*=smoothstep(.015,.27,abs(dot(normalize(vNormal),normalize(vViewPosition))));
+        #include <alphatest_fragment>
+      `,
+      );
+    } else {
+      s.uniforms.tuftTime = time;
+      s.vertexShader =
+        'uniform float tuftTime;\n' +
+        s.vertexShader.replace(
+          '#include <begin_vertex>',
+          `
+        #include <begin_vertex>
+        vec2 delta=instanceMatrix[3].xz-cameraPosition.xz;
+        transformed.y*=1.-smoothstep(11.,19.,length(delta));
+        transformed.x+=.061*transformed.y*sin(tuftTime*1.7+dot(instanceMatrix[3].xz,vec2(.61,.44)));
+      `,
+        );
+    }
+  };
+  m.customProgramCacheKey = () => (time ? 'grass' : 'leaf');
+  return m;
+}
+function vegetation(scene, mobile) {
+  const rnd = seeded(1948),
+    dummy = new T.Object3D(),
+    tint = new T.Color(),
+    groups = [[], [], [], [], [], []];
+  const forest = groups[4];
+  function instance(inst, i, x, y, z, w, h, d, a = 0) {
+    dummy.position.set(x, y, z);
+    dummy.scale.set(w, h, d);
+    dummy.rotation.y = a;
+    dummy.updateMatrix();
+    inst.setMatrixAt(i, dummy.matrix);
+  }
+  const geoTrunk = new T.CylinderGeometry(0.31, 0.57, 1, 7).translate(0, 0.5, 0);
+  const bark = paint(128);
+  bark.fillStyle = '#564531';
+  bark.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 950; i++) {
+    bark.fillStyle = rnd() > 0.5 ? '#211a1563' : '#9c8b6448';
+    bark.fillRect(rnd() * 128, rnd() * 128, 1 + rnd() * 3, rnd() * 19);
+  }
+  const trees = objects.filter((o) => o.kind === 'tree');
+  const trunks = new T.InstancedMesh(
+    geoTrunk,
+    new T.MeshLambertMaterial({ map: texture(bark) }),
+    trees.length,
+  );
+  trees.forEach((o, i) => {
+    const { x, z, y, w, h, variant: k } = o;
+    instance(trunks, i, x, y - 0.2, z, w, h * 0.59, w, o.phase * 3);
+    groups[k === 0 && i % 2 ? 5 : k].push({ x, z, y, h });
+  });
+  trunks.castShadow = trunks.receiveShadow = true;
+  scene.add(trunks);
+  // A belt of forest on the unplayable slopes, without extra colliders.
+  for (let i = 0; i < 1050; i++) {
+    let x = rnd() * 660 - 330,
+      z = (rnd() > 0.5 ? 1 : -1) * (210 + 38 * rnd());
+    if (i % 3 === 0) {
+      x = (rnd() > 0.5 ? 1 : -1) * (302 + rnd() * 31);
+      z = rnd() * 472 - 236;
+    }
+    forest.push({ x, z, h: 8 + rnd() * 13, y: height(x, z) - 2.4 });
+  }
+  for (let i = 0; i < 815; i++) {
+    const x = rnd() * 608 - 304,
+      z = rnd() * 422 - 211;
+    if (
+      roadDistance(x, z) < 3.8 ||
+      bases.concat(points, vehicles).some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < 60)
+    )
+      continue;
+    const h = 0.54 + rnd() ** 2 * 1.37;
+    groups[3].push({ x, z, h, y: height(x, z) - 0.15 });
+    if (i % 3 === 0) {
+      for (let k = 0; k < 3; k++) {
+        const a = x + rnd() * 5.5,
+          b = z + rnd() * 4;
+        if (roadDistance(a, b) > 3.4)
+          groups[3].push({ x: a, z: b, h: h * (0.6 + rnd() * 0.42), y: height(a, b) - 0.15 });
+      }
+    }
+  }
+  const green = cards(3, true),
+    low = cards(2),
+    pine = leaves(1),
+    slim = cards(3);
+  for (const [k, group] of groups.entries()) {
+    const shape = k === 0 || k === 5 ? green : k >= 3 ? low : slim;
+    const tex = k === 1 || k === 4 ? pine : k === 5 ? leaves(0, 832) : leaves(k);
+    const stand = new T.InstancedMesh(shape, plants(tex), group.length);
+    group.forEach((tree, i) => {
+      const { x, z, y, h } = tree;
+      const w =
+        [1.055, 0.51, 0.266, 1.53, 0.62, 1.18][k] * h * (0.83 + tree.x * 0.00024 + 0.14 * sin(z * 0.85));
+      const stem = [0.185, 0.055, 0.098, 0, 0, 0.12][k] * h;
+      instance(stand, i, x, y + stem, z, w, h - stem, w, rnd() * tau);
+      const shade = rnd() * 0.24 + 0.79;
+      tint.setRGB(shade * (0.88 + rnd() * 0.41), shade, shade * (0.69 + rnd() * 0.4));
+      stand.setColorAt(i, tint);
+    });
+    stand.castShadow = k < 3 || k === 5;
+    stand.receiveShadow = k !== 4;
+    scene.add(stand);
+  }
+  const stones = objects.filter((o) => o.kind === 'rock'),
+    boulder = new T.IcosahedronGeometry(1, 1);
+  const p = boulder.attributes.position;
+  for (let j = 0; j < p.count; j++) {
+    const x = p.getX(j),
+      y = p.getY(j),
+      z = p.getZ(j);
+    const f = 0.88 + noise(x * 7 - y * 4, z * 7) * 0.28;
+    p.setXYZ(j, x * f, max(-0.64, min(0.72, y * f)), z * f);
+  }
+  const stone = paint(256);
+  for (let i = 0; i < 256; i++)
+    for (let j = 0; j < 256; j++) {
+      const q = 100 + floor(91 * noise(i / 21, j / 21) + rnd() * 33 + 26 * noise(i / 4, j / 4));
+      stone.fillStyle = 'rgb(' + q + ',' + (q - 7) + ',' + (q - 18) + ')';
+      stone.fillRect(i, j, 1, 1);
+    }
+  const rock = new T.InstancedMesh(
+    boulder,
+    new T.MeshLambertMaterial({ map: texture(stone) }),
+    stones.length,
+  );
+  stones.forEach(({ x, y, z, w, h, d, phase }, i) => {
+    instance(rock, i, x, y + h * 0.27, z, w * 0.53, h, d * 0.55, phase * 0.93 - 0.46);
+    rock.setColorAt(i, tint.setScalar(0.42 + phase * 0.36));
+  });
+  rock.castShadow = rock.receiveShadow = true;
+  scene.add(rock);
+
+  const time = { value: 0 },
+    N = mobile ? 23 : 29,
+    step = 20 / N;
+  const tufts = new T.InstancedMesh(low, plants(tuftTexture(), time), 4 * N * N);
+  tufts.receiveShadow = true;
+  tufts.frustumCulled = false;
+  tufts.instanceMatrix.setUsage(T.DynamicDrawUsage);
+  scene.add(tufts);
+  let lastX, lastZ;
+  return (t, p) => {
+    time.value = t;
+    const u = 4 * floor(p.x / (4 * step)),
+      v = 4 * floor(p.z / (4 * step));
+    if (u === lastX && v === lastZ) return;
+    lastX = u;
+    lastZ = v;
+    let n = 0;
+    for (let i = u - N + 2; i < u + N + 2; i++)
+      for (let j = v - N + 2; j < v + N + 2; j++) {
+        const seed = (i & 255) + 256 * (j & 255);
+        const x = (i + field[seed]) * step,
+          z = (j + field[seed ^ 4111]) * step;
+        const dist = roadDistance(x, z);
+        if (dist < 2.93 || (x - p.x) ** 2 + (z - p.z) ** 2 > 22 * 22) continue;
+        if (abs(z) < 55 && (abs(x) > 242 || abs(x) < 149)) {
+          if (
+            bases.some((b) => (b.x - x) ** 2 + z * z < 152) ||
+            vehicles.some((b) => (b.x - x) ** 2 + (b.z - z) ** 2 < 43) ||
+            points.some((b) => (b.x - x) ** 2 + (b.z - z) ** 2 < 68)
+          )
+            continue;
+        }
+        const a = field[seed ^ 14562],
+          b = field[seed ^ 39339],
+          h = 0.22 + 0.37 * a + 0.29 * noise(x * 0.26, z * 0.26);
+        const w = 0.67 + b * 0.83;
+        instance(tufts, n, x, height(x, z) - 0.106, z, w, h, w, b * 13);
+        tint.setRGB(0.68 + a * 0.41, 0.75 + a * 0.37, 0.69 + b * 0.44);
+        tufts.setColorAt(n++, tint);
+      }
+    tufts.count = n;
+    tufts.instanceMatrix.needsUpdate = true;
+    if (tufts.instanceColor) tufts.instanceColor.needsUpdate = true;
+  };
+}

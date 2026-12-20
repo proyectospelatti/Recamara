@@ -1,0 +1,126 @@
+package com.valle.cota17;
+
+import android.annotation.SuppressLint;
+import android.app.Activity;
+import android.os.Build;
+import android.os.Bundle;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowManager;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import java.io.ByteArrayInputStream;
+
+// El único documento de la aplicación va embebido en el APK.
+public final class GameActivity extends Activity {
+    private static final String HOME = "file:///android_asset/index.html";
+    private WebView game;
+
+    @SuppressLint("SetJavaScriptEnabled")
+    @SuppressWarnings("deprecation")
+    @Override protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (Build.VERSION.SDK_INT >= 28) {
+            WindowManager.LayoutParams layout = getWindow().getAttributes();
+            layout.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            getWindow().setAttributes(layout);
+        }
+
+        game = new WebView(this);
+        game.setBackgroundColor(0xff151d19);
+        game.setHorizontalScrollBarEnabled(false);
+        game.setVerticalScrollBarEnabled(false);
+        game.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        game.setKeepScreenOn(true);
+        game.setLongClickable(false);
+        game.setFilterTouchesWhenObscured(true);
+        WebSettings settings = game.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setSupportZoom(false);
+        settings.setBuiltInZoomControls(false);
+        settings.setDisplayZoomControls(false);
+        settings.setUseWideViewPort(true);
+        settings.setTextZoom(100);
+        settings.setMediaPlaybackRequiresUserGesture(true);
+        settings.setJavaScriptCanOpenWindowsAutomatically(false);
+        settings.setSupportMultipleWindows(false);
+        // El manejador de android_asset funciona sin permiso de lectura de archivos.
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setAllowFileAccessFromFileURLs(false);
+        settings.setAllowUniversalAccessFromFileURLs(false);
+
+        // WebSocket de la red local (ws) o de un servidor TLS (wss). Se bloquean
+        // la navegación, los subdocumentos y la carga de recursos web externos.
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+        game.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                return !request.isForMainFrame() || !HOME.equals(request.getUrl().toString());
+            }
+            @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                String scheme = request.getUrl().getScheme();
+                if (HOME.equals(request.getUrl().toString()) || "data".equals(scheme)
+                        || "ws".equals(scheme) || "wss".equals(scheme)) return null;
+                return new WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden",
+                        null, new ByteArrayInputStream(new byte[0]));
+            }
+        });
+        setContentView(game);
+        immerse();
+        game.loadUrl(HOME);
+    }
+
+    @SuppressWarnings("deprecation")
+    private void immerse() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+            WindowInsetsController bars = getWindow().getInsetsController();
+            if (bars != null) {
+                bars.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                bars.hide(WindowInsets.Type.systemBars());
+            }
+        } else {
+            getWindow().getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION |
+                View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION |
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
+        }
+    }
+
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (focused) immerse();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (game != null) game.onResume();
+        immerse();
+    }
+
+    @Override protected void onPause() {
+        if (game != null) {
+            game.evaluateJavascript("window.dispatchEvent(new Event('blur'))", null);
+            game.onPause();
+        }
+        super.onPause();
+    }
+
+    @Override protected void onDestroy() {
+        if (game != null) {
+            if (game.getParent() instanceof ViewGroup) {
+                ((ViewGroup) game.getParent()).removeView(game);
+            }
+            game.destroy();
+            game = null;
+        }
+        super.onDestroy();
+    }
+}

@@ -1,0 +1,203 @@
+// La cámara y la simulación emplean coordenadas de Three.js, en metros y segundos.
+import { height, bounds, bases, solids } from './map.js';
+
+export const DT = 1 / 30;
+export const GOAL = 300;
+export const CAPTURE_RADIUS = 16;
+export const BASE_RADIUS = 20;
+export const USE_RADIUS = 4.6;
+export const JEEP_HP = 450;
+export const WEAPONS = [{ name: 'AR-4', mag: 30, reserve: 120, rpm: 600, reload: 2.4, damage: 34 }];
+export const JEEP_W = 1.01,
+  JEEP_D = 2.25;
+const RADIUS = 0.38,
+  STEP = 0.33;
+const { min, max, abs, cos, sin, hypot } = Math;
+const clamp = (n, a, b) => min(b, max(a, n));
+export const eyeHeight = (p) => (p.vehicle >= 0 ? 1.63 : p.crouch ? 1.08 : 1.62);
+
+// Índice de obstáculos estáticos para el paso de física y la predicción del cliente.
+const cells = new Map(),
+  cell = (v) => Math.floor(v / 12);
+for (const b of solids) {
+  for (let x = cell(b.x - b.w / 2 - 3); x <= cell(b.x + b.w / 2 + 3); x++) {
+    for (let z = cell(b.z - b.d / 2 - 3); z <= cell(b.z + b.d / 2 + 3); z++) {
+      const key = x * 1024 + z;
+      if (!cells.has(key)) cells.set(key, []);
+      cells.get(key).push(b);
+    }
+  }
+}
+const nearby = (x, z) => cells.get(cell(x) * 1024 + cell(z)) || [];
+const overlaps = (x, z, w, d) => max(0, abs(x) - w) ** 2 + max(0, abs(z) - d) ** 2 < RADIUS * RADIUS;
+
+function pushOut(p, cx, cz, w, d, c = 1, s = 0) {
+  const x = (p.x - cx) * c - (p.z - cz) * s,
+    z = (p.x - cx) * s + (p.z - cz) * c;
+  let dx = x - clamp(x, -w, w),
+    dz = z - clamp(z, -d, d);
+  const dist = hypot(dx, dz);
+  if (dist >= RADIUS) return;
+  if (dist > 0.00001) {
+    dx *= RADIUS / dist - 1;
+    dz *= RADIUS / dist - 1;
+  } else if (w - abs(x) < d - abs(z)) dx = (x < 0 ? -1 : 1) * (w + RADIUS) - x;
+  else dz = (z < 0 ? -1 : 1) * (d + RADIUS) - z;
+  p.x += dx * c + dz * s;
+  p.z += dz * c - dx * s;
+}
+
+export function inBase(p, team, radius = BASE_RADIUS) {
+  const b = bases[team];
+  return !!b && (p.x - b.x) ** 2 + (p.z - b.z) ** 2 < radius * radius;
+}
+
+export function seatPlayer(p, v) {
+  const x = p.seat === 0 ? -0.46 : 0.46;
+  p.x = v.x + x * cos(v.yaw) + 0.1 * sin(v.yaw);
+  p.z = v.z - x * sin(v.yaw) + 0.1 * cos(v.yaw);
+  p.y = v.y;
+  p.vy = 0;
+  p.crouch = p.sprint = p.moving = false;
+  p.ground = true;
+  return p;
+}
+
+// A pie, y se refiere al piso bajo los pies. Al subir al jeep se refiere a su chasis.
+export function stepPlayer(p, input, dt, vehicles = []) {
+  if (p.hp <= 0 || dt <= 0) return p;
+  p.yaw = input.yaw ?? p.yaw;
+  p.pitch = input.pitch ?? p.pitch;
+  p.ads = !!input.ads && p.seat !== 0;
+  if (p.vehicle >= 0) {
+    const v = vehicles.find((v) => v.id === p.vehicle);
+    return v ? seatPlayer(p, v) : p;
+  }
+  p.crouch = !!input.crouch;
+  if (!p.crouch) {
+    for (const b of nearby(p.x, p.z)) {
+      if (b.y > p.y + 1.22 && b.y < p.y + 1.81 && overlaps(p.x - b.x, p.z - b.z, b.w / 2, b.d / 2)) {
+        p.crouch = true;
+        break;
+      }
+    }
+  }
+  const f = input.f || 0,
+    s = input.s || 0;
+  const mag = hypot(f, s);
+  p.moving = mag > 0.05;
+  p.sprint = !!input.sprint && !p.ads && !p.crouch && !input.fire && f > 0.1;
+  const speed = (p.crouch ? 2.15 : p.sprint ? 7.4 : p.ads ? 2.4 : 4.4) / max(1, mag);
+  const dx = (-sin(p.yaw) * f + cos(p.yaw) * s) * speed;
+  const dz = (-cos(p.yaw) * f - sin(p.yaw) * s) * speed;
+  if (input.jump && p.ground && !p.crouch) {
+    p.vy = 3.65;
+    p.ground = false;
+  }
+  const n = max(1, Math.ceil(dt / DT - 1e-7)),
+    amount = dt / n;
+  const size = p.crouch ? 1.26 : 1.81;
+  for (let i = 0; i < n; ++i) {
+    p.x += dx * amount;
+    p.z += dz * amount;
+    const ledge = p.y + (p.ground ? STEP : 0.001);
+    for (let pass = 0; pass < 2; pass++) {
+      p.x = clamp(p.x, -bounds.x + RADIUS, bounds.x - RADIUS);
+      p.z = clamp(p.z, -bounds.z + RADIUS, bounds.z - RADIUS);
+      if (inBase(p, 1 - p.team)) {
+        const b = bases[1 - p.team],
+          bx = p.x - b.x,
+          bz = p.z - b.z;
+        const distance = hypot(bx, bz) || 1;
+        p.x = b.x + ((bx || (!bz ? 1 : 0)) * BASE_RADIUS) / distance;
+        p.z = b.z + (bz * BASE_RADIUS) / distance;
+      }
+      for (const b of nearby(p.x, p.z)) {
+        if (b.y + b.h > ledge && b.y < p.y + size) pushOut(p, b.x, b.z, b.w / 2, b.d / 2);
+      }
+      for (const v of vehicles) {
+        if (v.hp > 0 && abs(p.x - v.x) < 3 && abs(p.z - v.z) < 3 && p.y < v.y + 2.05 && p.y + size > v.y)
+          pushOut(p, v.x, v.z, JEEP_W, JEEP_D, cos(v.yaw), sin(v.yaw));
+      }
+    }
+    let floor = height(p.x, p.z),
+      ceiling = Infinity;
+    for (const b of nearby(p.x, p.z)) {
+      if (!overlaps(p.x - b.x, p.z - b.z, b.w / 2, b.d / 2)) continue;
+      if (b.y + b.h <= ledge) floor = max(floor, b.y + b.h);
+      if (b.y >= p.y + size) ceiling = min(ceiling, b.y - size);
+    }
+    p.vy = (p.vy || 0) - 11.5 * amount;
+    p.y += p.vy * amount;
+    if (p.y > ceiling) {
+      p.y = ceiling;
+      p.vy = 0;
+    }
+    p.ground = p.y <= floor + (p.ground ? STEP : 0);
+    if (p.ground) {
+      p.y = floor;
+      p.vy = 0;
+    }
+  }
+  return p;
+}
+
+// Prueba de ejes separadores entre la huella girada del jeep y otra caja.
+function boxOverlap(x, z, c, s, w, d, bc = 1, bs = 0) {
+  const parallel = abs(c * bc + s * bs),
+    cross = abs(c * bs - s * bc);
+  return (
+    abs(x * c - z * s) < JEEP_W + w * parallel + d * cross &&
+    abs(x * s + z * c) < JEEP_D + w * cross + d * parallel &&
+    abs(x * bc - z * bs) < w + JEEP_W * parallel + JEEP_D * cross &&
+    abs(x * bs + z * bc) < d + JEEP_W * cross + JEEP_D * parallel
+  );
+}
+export function clearVehicle(v, x, z, yaw, vehicles = []) {
+  const c = cos(yaw),
+    s = sin(yaw);
+  if (
+    abs(x) + abs(c) * JEEP_W + abs(s) * JEEP_D > bounds.x ||
+    abs(z) + abs(c) * JEEP_D + abs(s) * JEEP_W > bounds.z ||
+    inBase({ x, z }, 1 - v.team, BASE_RADIUS + 2.5)
+  )
+    return false;
+  const y = height(x, z);
+  for (const b of nearby(x, z)) {
+    if (b.y + b.h > y + 0.21 && b.y < y + 2.05 && boxOverlap(x - b.x, z - b.z, c, s, b.w / 2, b.d / 2))
+      return false;
+  }
+  for (const b of vehicles) {
+    if (b.id === v.id || b.hp <= 0 || abs(x - b.x) > 5 || abs(z - b.z) > 5) continue;
+    if (boxOverlap(x - b.x, z - b.z, c, s, JEEP_W, JEEP_D, cos(b.yaw), sin(b.yaw))) return false;
+  }
+  return true;
+}
+
+export function stepVehicle(v, input, dt, vehicles = []) {
+  if (v.hp <= 0 || dt <= 0) return v;
+  const f = clamp(input.f || 0, -1, 1),
+    steer = clamp(input.s || 0, -1, 1);
+  const n = max(1, Math.ceil(dt / DT - 1e-7)),
+    slice = dt / n;
+  for (let i = 0; i < n; ++i) {
+    if (f) v.speed = clamp(v.speed + f * slice * (f * v.speed < 0 ? 19 : 6.5), -7.5, 25);
+    else v.speed = Math.sign(v.speed) * max(0, abs(v.speed) - slice * (8 + abs(v.speed) * 0.25));
+    if (abs(v.speed) < 0.001) {
+      v.speed = 0;
+      break;
+    }
+    const turn = steer * slice * clamp(v.speed / 4, -1, 1) * (1.82 - abs(v.speed) * 0.024);
+    if (turn && clearVehicle(v, v.x, v.z, v.yaw - turn, vehicles)) v.yaw -= turn;
+    const x = v.x - sin(v.yaw) * v.speed * slice,
+      z = v.z - cos(v.yaw) * v.speed * slice;
+    if (!clearVehicle(v, x, z, v.yaw, vehicles)) {
+      v.speed = 0;
+      break;
+    }
+    v.x = x;
+    v.z = z;
+    v.y = height(x, z);
+  }
+  return v;
+}

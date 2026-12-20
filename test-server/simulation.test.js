@@ -1,0 +1,480 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { setTimeout as pause } from 'node:timers/promises';
+import { spawn } from 'node:child_process';
+import { createServer as createTCPServer } from 'node:net';
+import { WebSocket } from 'ws';
+import { Match, createGameServer, lanAddresses } from '../src/server.js';
+import { bases, height, points, vehicles as garages, bounds, solids } from '../src/map.js';
+import { DT, GOAL, stepPlayer, stepVehicle, clearVehicle, eyeHeight, inBase } from '../src/shared.js';
+
+const setAt = (p, x, z) => Object.assign(p, { x, z, y: height(x, z), protect: 0, vy: 0, ground: true });
+const mock = () => ({
+  readyState: 1,
+  bufferedAmount: 0,
+  events: [],
+  send(data) {
+    this.events.push(JSON.parse(data));
+  },
+  close() {
+    this.readyState = 3;
+  },
+});
+const setup = (size = 2) => {
+  const m = new Match();
+  const clients = Array.from({ length: size }, (_, i) => m.join(mock(), 'Jugador ' + i));
+  return [m, ...clients];
+};
+const controls = (m, c, input = {}) =>
+  m.input(c, { seq: c.serial + 1, yaw: c.p.yaw, pitch: c.p.pitch, ...input });
+function advance(m, count) {
+  for (let i = 0; i < count; i++) m.tick();
+}
+function aim(a, b, dy = 0.9) {
+  const dx = b.x - a.x,
+    dz = b.z - a.z;
+  return {
+    fire: true,
+    ads: true,
+    yaw: Math.atan2(-dx, -dz),
+    pitch: Math.atan2(b.y + dy - a.y - eyeHeight(a), Math.hypot(dx, dz)),
+  };
+}
+
+test('La consola ofrece únicamente direcciones IPv4 privadas de las interfaces útiles', () => {
+  const adapter = (address, internal = false) => [{ family: 'IPv4', internal, address }];
+  const interfaces = {
+    'Wi-Fi': adapter('192.168.1.23'),
+    Ethernet: adapter('10.10.0.5'),
+    Otro: adapter('172.20.1.2'),
+    WSL: adapter('172.22.10.5'),
+    Loopback: adapter('127.0.0.1', true),
+    Autoconfig: adapter('169.254.17.85'),
+    'vEthernet (Default Switch)': adapter('172.20.0.2'),
+    Publica: adapter('203.0.113.7'),
+  };
+  assert.deepEqual(lanAddresses('0.0.0.0', interfaces), ['192.168.1.23', '10.10.0.5', '172.20.1.2']);
+  assert.deepEqual(lanAddresses('127.0.0.1', interfaces), []);
+  assert.deepEqual(lanAddresses('192.168.1.23', interfaces), ['192.168.1.23']);
+});
+
+test(
+  'Inicio desde consola, diagnóstico en castellano si el puerto ya está ocupado',
+  { timeout: 5000 },
+  async (t) => {
+    const tcp = createTCPServer();
+    tcp.listen(0, '127.0.0.1');
+    await once(tcp, 'listening');
+    t.after(() => tcp.close());
+    const child = spawn(process.execPath, ['src/server.js'], {
+      cwd: new URL('../', import.meta.url),
+      env: { ...process.env, HOST: '127.0.0.1', PORT: String(tcp.address().port) },
+      windowsHide: true,
+    });
+    t.after(() => {
+      if (child.exitCode === null) child.kill();
+    });
+    let stderr = '';
+    child.stderr.on('data', (buf) => {
+      stderr += buf.toString();
+    });
+    const [exit] = await once(child, 'close');
+    assert.equal(exit, 1);
+    assert.match(stderr, /puerto .+ está ocupado/);
+  },
+);
+
+test('Los cuatro jeeps pueden salir en línea recta los primeros 48 metros', () => {
+  const [m] = setup();
+  for (const v of m.vehicles) {
+    let maxSpeed = 0;
+    for (let i = 0; i < 145; i++) {
+      stepVehicle(v, { f: 1, s: 0 }, DT, m.vehicles);
+      assert.ok(clearVehicle(v, v.x, v.z, v.yaw, m.vehicles));
+      maxSpeed = Math.max(maxSpeed, Math.abs(v.speed));
+      if (Math.abs(v.x - garages[v.id].x) > 48 && v.speed === 25) break;
+    }
+    assert.ok(Math.abs(v.x - garages[v.id].x) > 48, 'Bloqueo de salida en jeep ' + v.id);
+    assert.equal(maxSpeed, 25);
+  }
+});
+
+test('Asignación, límite, validación, reequilibrio y partida vacía', () => {
+  const [m, ...players] = setup(16);
+  assert.deepEqual(m.counts(), [8, 8]);
+  assert.equal(m.join(mock(), 'Más'), undefined);
+  assert.equal(m.clients.size, 16);
+  assert.equal(new Set(players.map((c) => [c.p.x, c.p.z].join())).size, 16);
+  const a = players[0];
+  controls(m, a, { f: 5000, team: 1, hp: 999, kills: 120, vehicle: 2, ammo: 9, x: 250, z: -300, seq: 12 });
+  controls(m, a, { seq: 11, yaw: 0 });
+  controls(m, a, { seq: 13, yaw: NaN });
+  m.tick();
+  assert.equal(a.p.seq, 12);
+  assert.ok(Math.abs(a.p.x - bases[0].x - 4.4 * DT) < 0.0001);
+  assert.deepEqual([a.p.team, a.p.hp, a.p.kills, a.p.vehicle, a.p.ammo], [0, 100, 0, -1, 30]);
+  for (const c of players.filter((c) => c.p.team === 1)) m.leave(c);
+  assert.deepEqual(m.counts(), [4, 4]);
+  for (const c of players) m.leave(c);
+  assert.equal(m.phase, 'waiting');
+  assert.deepEqual(m.state().players, []);
+  assert.deepEqual(m.scores, [0, 0]);
+});
+
+test('Captura, disputa, pausa sin rivales, victoria y nueva partida', () => {
+  const [m, a] = setup(1);
+  setAt(a.p, 0, -30);
+  advance(m, 300);
+  assert.equal(m.points[1].progress, 0);
+  const b = m.join(mock(), 'Segundo');
+  assert.equal(m.phase, 'playing');
+  assert.ok(inBase(a.p, 0));
+  setAt(a.p, 0, -30);
+  advance(m, 240);
+  assert.equal(m.points[1].owner, 0);
+  const initial = m.scores[0];
+  setAt(b.p, 0, -32);
+  advance(m, 90);
+  assert.equal(m.scores[0], initial);
+  assert.equal(m.points[1].contested, true);
+  setAt(a.p, -135, 45);
+  advance(m, 480);
+  assert.equal(m.points[0].owner, 0);
+  assert.equal(m.points[1].owner, 1);
+  m.leave(b);
+  assert.equal(m.phase, 'waiting');
+  const score = [...m.scores];
+  advance(m, 900);
+  assert.deepEqual(m.scores, score);
+  m.join(mock(), 'Otro');
+  assert.equal(m.phase, 'playing');
+  setAt(a.p, 135, 45);
+  advance(m, 240);
+  assert.equal(m.points[2].owner, 0);
+  while (m.phase === 'playing' && m.time < 430) m.tick();
+  assert.equal(m.phase, 'ended');
+  assert.equal(m.winner, 0);
+  assert.ok(m.scores[0] >= GOAL);
+  advance(m, 300);
+  assert.equal(m.phase, 'playing');
+  assert.deepEqual(m.scores, [0, 0]);
+  assert.ok(m.points.every((pt) => pt.owner === -1));
+  assert.ok(inBase(a.p, 0));
+});
+
+test('Disparos, bajas, reaparición, recarga y curación en base', () => {
+  const [m, a, b] = setup();
+  setAt(a.p, -3, -30);
+  setAt(b.p, 3, -30);
+  controls(m, a, aim(a.p, b.p));
+  m.tick();
+  assert.equal(b.p.hp, 66);
+  advance(m, 2);
+  assert.equal(b.p.hp, 66);
+  advance(m, 4);
+  assert.equal(b.p.hp, 0);
+  assert.equal(b.p.respawn, 6);
+  assert.equal(a.p.ammo, 27);
+  assert.deepEqual([a.p.kills, b.p.deaths, m.scores[0]], [1, 1, 2]);
+  assert.ok(a.ws.events.some((e) => e.kind === 'hit' && e.kill));
+  assert.ok(b.ws.events.some((e) => e.kind === 'hurt'));
+  controls(m, a, { reload: true });
+  m.tick();
+  assert.equal(a.p.reload, 2.4);
+  advance(m, 72);
+  assert.deepEqual([a.p.ammo, a.p.reserve], [30, 117]);
+  advance(m, 107);
+  assert.equal(b.p.hp, 100);
+  assert.equal(b.p.protect, 5);
+  assert.ok(inBase(b.p, 1));
+  setAt(a.p, bases[0].x, 0);
+  a.p.hp = 50;
+  a.rest = 0;
+  advance(m, 130);
+  assert.equal(a.p.reserve, 120);
+  assert.equal(a.p.hp, 100);
+  assert.ok(a.p.protect > 0);
+});
+
+test('Disparo a la cabeza, protección, cobertura, munición y fuego amigo', () => {
+  const [m, a, b, c] = setup(3);
+  setAt(a.p, -3, -30);
+  setAt(b.p, 3, -30);
+  b.p.protect = 4;
+  controls(m, a, aim(a.p, b.p, eyeHeight(b.p)));
+  m.tick();
+  assert.equal(b.p.hp, 100);
+  b.p.protect = 0;
+  advance(m, 3);
+  assert.equal(b.p.hp, 37);
+  setAt(c.p, 0, -30);
+  controls(m, a, aim(a.p, c.p));
+  advance(m, 3);
+  assert.equal(c.p.hp, 100);
+  assert.equal(b.p.hp, 37);
+  setAt(a.p, 0, -15);
+  setAt(b.p, 0, -1);
+  controls(m, a, aim(a.p, b.p));
+  advance(m, 3);
+  assert.equal(b.p.hp, 37);
+  assert.ok(a.ws.events.findLast((e) => e.kind === 'shot').tz < -9);
+  a.p.ammo = 1;
+  advance(m, 4);
+  assert.equal(a.p.ammo, 0);
+  assert.ok(a.p.reload > 0);
+});
+
+test('Plazas, conducción, salida, colisión, abandono y destrucción del vehículo', () => {
+  const [m, a, b, c] = setup(3);
+  const v = m.vehicles[0];
+  for (const p of [a, b, c]) {
+    setAt(p.p, v.x, v.z + 2.8);
+    controls(m, p, { use: true });
+  }
+  m.tick();
+  assert.deepEqual(v.seats, [a.p.id, c.p.id]);
+  assert.equal(b.p.vehicle, -1);
+  controls(m, a, { f: 1, fire: true });
+  controls(m, c, { fire: true });
+  advance(m, 7);
+  assert.ok(v.x > garages[0].x);
+  assert.equal(a.p.ammo, 30);
+  assert.equal(c.p.ammo, 27);
+  assert.ok(Math.abs(Math.hypot(c.p.x - a.p.x, c.p.z - a.p.z) - 0.92) < 0.001);
+  advance(m, 6);
+  controls(m, a, { use: true });
+  controls(m, c, { use: true });
+  m.tick();
+  assert.deepEqual(v.seats, [null, null]);
+  assert.equal(a.p.vehicle, -1);
+  assert.equal(c.p.vehicle, -1);
+  advance(m, 1801);
+  const car = m.vehicles[0];
+  assert.equal(car.x, garages[0].x);
+  assert.equal(car.z, garages[0].z);
+  setAt(car, 0, -30);
+  car.hp = 36;
+  setAt(a.p, 0, -27);
+  setAt(b.p, 0, -36);
+  controls(m, a, { use: true });
+  controls(m, b, aim(b.p, car));
+  advance(m, 4);
+  assert.equal(car.hp, 0);
+  assert.equal(car.respawn, 20);
+  assert.equal(a.p.hp, 0);
+  assert.equal(b.p.kills, 1);
+  advance(m, 600);
+  assert.equal(m.vehicles[0].hp, 450);
+});
+
+test('Paridad de movimiento, salto, agacharse, colisión contra una pared y límite del mapa', () => {
+  const [m, a] = setup(1);
+  const p = { ...a.p };
+  for (let i = 0; i < 110; i++) {
+    const inp = {
+      yaw: -Math.PI / 2,
+      pitch: 0,
+      f: 1,
+      s: 0,
+      jump: i === 10,
+      crouch: i > 30 && i < 60,
+      sprint: i >= 60,
+    };
+    controls(m, a, inp);
+    stepPlayer(p, inp, DT, m.vehicles);
+    m.tick();
+    assert.equal(p.x, a.p.x);
+    assert.equal(p.y, a.p.y);
+    assert.equal(p.z, a.p.z);
+    if (i === 13) assert.equal(p.ground, false);
+    if (i === 45) assert.equal(eyeHeight(p), 1.08);
+    if (i === 70) assert.equal(p.sprint, true);
+  }
+  setAt(p, 0, -30);
+  for (let i = 0; i < 140; i++) stepPlayer(p, { f: 1, sprint: true, yaw: 0 }, DT);
+  assert.ok(p.z > -40 && p.z < -37);
+  setAt(p, -bounds.x + 1, 0);
+  for (let i = 0; i < 12; i++) stepPlayer(p, { f: 1, sprint: true, yaw: Math.PI / 2 }, DT);
+  assert.ok(p.x > -bounds.x);
+  const v = m.vehicles[0];
+  setAt(v, 0, -30);
+  v.yaw = 0;
+  for (let i = 0; i < 300; i++) stepVehicle(v, { f: 1, s: 0 }, DT, m.vehicles);
+  assert.ok(v.z > -40 && v.z < -33);
+  assert.ok(clearVehicle(v, v.x, v.z, v.yaw, m.vehicles));
+  assert.equal(v.speed, 0);
+  assert.ok(solids.length > 100 && points.length === 3);
+});
+
+test(
+  '16 clientes WS simultáneos, sala llena, mensajes no válidos y apertura de una plaza',
+  { timeout: 12000 },
+  async (t) => {
+    const { server, wss, match } = createGameServer();
+    const peers = [];
+    t.after(async () => {
+      for (const p of peers) p.ws.terminate();
+      for (const socket of wss.clients) socket.terminate();
+      wss.close();
+      await new Promise((resolve) => server.close(resolve));
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const url = 'ws://127.0.0.1:' + server.address().port + '/';
+    async function join(name) {
+      const ws = new WebSocket(url);
+      const p = { ws, frames: 0, shots: 0 };
+      peers.push(p);
+      ws.on('message', (raw) => {
+        const m = JSON.parse(raw.toString());
+        if (m.t === 'welcome') p.id = m.id;
+        if (m.t === 'error') p.error = m.message;
+        if (m.t === 'state') {
+          p.state = m;
+          p.frames++;
+        }
+        if (m.kind === 'shot') p.shots++;
+      });
+      await once(ws, 'open');
+      ws.send(JSON.stringify({ t: 'join', name }));
+      return p;
+    }
+    const clients = await Promise.all(Array.from({ length: 16 }, (_, i) => join('Prueba ' + i)));
+    await pause(160);
+    assert.equal(match.clients.size, 16);
+    assert.deepEqual(match.counts(), [8, 8]);
+    const extra = await join('Extra');
+    await once(extra.ws, 'close');
+    assert.match(extra.error, /llena/);
+    assert.equal(match.clients.size, 16);
+    let seq = 0;
+    const sender = setInterval(() => {
+      seq++;
+      for (const p of clients)
+        p.ws.send(
+          JSON.stringify({
+            t: 'input',
+            seq,
+            yaw: p.id % 2 ? 1.57 : -1.57,
+            pitch: 0.08,
+            fire: true,
+            s: 0,
+            f: 1,
+            ads: true,
+          }),
+        );
+    }, 33);
+    try {
+      for (let i = 0; i < 140; i++) {
+        if (
+          clients.every((p) => p.frames >= 16 && p.shots >= 120 && p.state.players.every((q) => q.seq > 15))
+        )
+          break;
+        await pause(30);
+      }
+    } finally {
+      clearInterval(sender);
+    }
+    for (const p of clients) {
+      assert.equal(p.state.players.length, 16);
+      assert.ok(p.frames >= 16);
+      assert.ok(p.shots >= 120);
+      assert.ok(p.state.players.every((q) => q.seq > 15 && q.ammo < 30 && q.hp > 0));
+    }
+    clients[0].ws.send('invalid');
+    const [code] = await once(clients[0].ws, 'close');
+    assert.equal(code, 1007);
+    await pause(80);
+    const replacement = await join('Reemplazo');
+    await pause(140);
+    assert.ok(replacement.id);
+    assert.deepEqual(match.counts(), [8, 8]);
+  },
+);
+
+test(
+  'HTTP y WebSocket reales, dos clientes, entrada y salida de jeep, desconexión',
+  { timeout: 12000 },
+  async (t) => {
+    const { server, wss } = createGameServer();
+    const peers = [];
+    t.after(async () => {
+      for (const p of peers) p.ws.terminate();
+      for (const socket of wss.clients) socket.terminate();
+      wss.close();
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const addr = '127.0.0.1:' + server.address().port;
+    const health = async () => (await fetch('http://' + addr + '/health')).json();
+    assert.equal((await health()).players, 0);
+    assert.equal((await fetch('http://' + addr + '/src/server.js')).status, 404);
+    assert.equal((await fetch('http://' + addr + '/health', { method: 'POST' })).status, 405);
+    const waitFor = async (pred) => {
+      for (let i = 0; i < 150; i++) {
+        if (pred()) return;
+        await pause(20);
+      }
+      throw Error('No llegó el estado esperado');
+    };
+    async function connect(name) {
+      const ws = new WebSocket('ws://' + addr + '/');
+      const peer = { ws, events: [], seq: 0, send: (m) => ws.send(JSON.stringify(m)) };
+      peers.push(peer);
+      ws.on('message', (raw) => {
+        const m = JSON.parse(raw.toString());
+        if (m.t === 'welcome') peer.id = m.id;
+        if (m.t === 'state') {
+          peer.state = m;
+          peer.me = m.players.find((p) => p.id === peer.id);
+        } else peer.events.push(m);
+      });
+      await once(ws, 'open');
+      peer.send({ t: 'join', name });
+      await waitFor(() => peer.me);
+      peer.control = (input) =>
+        peer.send({ t: 'input', seq: ++peer.seq, yaw: peer.me.yaw, pitch: 0, ...input });
+      return peer;
+    }
+    const a = await connect('Ana!');
+    assert.equal(a.me.name, 'Ana');
+    assert.equal(a.state.phase, 'waiting');
+    const b = await connect('Luis');
+    await waitFor(() => a.state.phase === 'playing' && b.state.phase === 'playing');
+    assert.notEqual(a.me.team, b.me.team);
+    assert.equal((await health()).players, 2);
+    a.send({ t: 'ping', n: 88 });
+    a.control({ fire: true, ammo: 5000, x: 0, team: 1 });
+    await waitFor(
+      () =>
+        a.events.some((e) => e.t === 'pong' && e.n === 88) &&
+        b.events.some((e) => e.kind === 'shot' && e.id === a.id),
+    );
+    assert.equal(a.me.team, 0);
+    assert.ok(a.me.ammo <= 30 && a.me.x < -260);
+    const car = a.state.vehicles[0];
+    const walking = setInterval(() => {
+      const yaw = Math.atan2(a.me.x - car.x, a.me.z - car.z);
+      a.control({ f: 1, yaw, sprint: true });
+    }, DT * 1000);
+    try {
+      await waitFor(() => Math.hypot(a.me.x - car.x, a.me.z - car.z) < 3.8);
+    } finally {
+      clearInterval(walking);
+    }
+    a.control({ use: true });
+    await waitFor(() => a.me.vehicle === 0 && b.state.vehicles[0].seats[0] === a.id);
+    a.control({ f: 1 });
+    await waitFor(() => b.state.vehicles[0].speed > 0);
+    await pause(400);
+    a.control({ use: true });
+    await waitFor(() => a.me.vehicle === -1 && b.state.vehicles[0].seats[0] === null);
+    b.ws.close();
+    await waitFor(() => a.state.phase === 'waiting');
+    assert.equal(a.state.players.length, 1);
+    assert.equal((await health()).players, 1);
+  },
+);

@@ -1,0 +1,115 @@
+COTA 17     /     VALLE NORTE
+Prototipo 0.1 · FPS de conquista multijugador para Android y PC
+
+PRIMERA PARTIDA EN LA MISMA RED
+
+1. Extraé la carpeta completa del ZIP en la PC. Abrí Iniciar-servidor.cmd con doble clic.
+   Requiere Node.js 24 o posterior. La dependencia ws del servidor ya va incluida.
+   Mantené la ventana abierta mientras juegan. Ctrl+C cierra el servidor.
+2. Instalá el APK de prueba en un Android con WebView actualizado, WebGL 2 y OpenGL ES 3.
+   Usá el teléfono en horizontal. En la misma red privada de la PC, ingresá en
+   SERVIDOR la IP y el puerto que muestra la consola. Por ejemplo, 192.168.1.25:8787.
+   Usá la dirección que te muestre tu PC, que puede ser diferente.
+3. Elegí un indicativo y tocá ENTRAR EN PARTIDA. Cada participante usa la misma dirección.
+   Para que un segundo jugador se conecte desde la PC que ejecuta el servidor,
+   abrí http://127.0.0.1:8787/ en un navegador moderno con WebGL 2.
+4. Con una sola persona conectada podés explorar. La primera vez que entra el rival
+   se reinician posiciones y vehículos. La puntuación se pausa si falta un equipo.
+   No se agregan bots. Se admiten hasta 16 conexiones por partida.
+
+Si falla la conexión, probá http://IP-DE-LA-PC:8787/health desde el navegador del teléfono.
+Si no responde, revisá que la IP esté bien, que el servidor siga abierto, que los dispositivos
+se vean entre sí y que la red no sea de invitados. Si Windows consulta por el acceso, limitá
+el permiso a una red privada de confianza. 127.0.0.1 apunta al equipo desde el que se escribe.
+
+VALLE NORTE
+
+Cada bando aparece en su propia base. Azul lleva camuflaje verde y Ámbar usa tonos arena.
+El mapa abierto de 600 × 420 m tiene dos 4×4 por base. El primer jugador en subir conduce
+y el segundo puede disparar como acompañante. Solo se pueden usar vehículos del propio equipo.
+Los vehículos abandonados vuelven a su base tras un minuto. Los destruidos tardan 20 s.
+
+A · Molino                B · Aldea                C · Antena
+Ocupá el área de 16 m alrededor de la bandera. Un jugador tarda 8 s en tomar una zona neutral.
+Si la controla el rival hay que neutralizarla primero. Los aliados aceleran la captura.
+Si hay dos equipos dentro, se frena la captura y esa zona deja de puntuar mientras se disputa.
+Cada zona bajo control aporta 1 punto por segundo. Cada baja suma 2. Gana el primer bando
+que llega a 300 con ventaja. La ronda siguiente comienza a los 10 s.
+
+El fusil AR-4 tiene 30 cartuchos y 120 de reserva. Recargá a cubierto y volvé a la base
+para recuperar reservas. La precisión mejora al apuntar y agacharse. Hay dispersión,
+caída del proyectil, daño por distancia y protección de base. Reaparecés tras 6 s.
+
+CONTROLES
+
+Android      Joystick izquierdo para moverte. Empujalo a fondo hacia adelante para correr.
+             Arrastrá a la derecha de la pantalla para mirar. El botón con bala dispara
+             y permite ajustar la puntería al arrastrar. Usá la mira, la flecha circular
+             de recarga, el salto y el botón para agacharte. Tocá el minimapa para ver
+             zonas y equipos. En el marcador, B son bajas y M son muertes.
+             Acercate al 4×4 y usá el botón de interacción. El joystick acelera, dobla,
+             frena y da marcha atrás. BAJAR sale del vehículo.
+
+PC           WASD para caminar o conducir. Mayús para correr, C para agacharte, Espacio
+             para saltar, E para subir o bajar, R para recargar y M para el mapa.
+             Hacé clic en el mundo para tomar el mouse. Botón izquierdo para disparar,
+             derecho para apuntar. Esc libera el mouse. El menú no pausa la partida.
+
+JUGAR DESDE DISTINTAS REDES
+
+El servidor se entrega para alojarlo por cuenta propia. No hay un servicio público activo.
+Para una prueba privada por Internet se necesita un servidor accesible que admita WebSocket
+y una dirección wss:// con TLS. Se incluye un Dockerfile y una ruta GET /health.
+En un entorno de pruebas con Docker, dentro de la carpeta extraída, se puede ejecutar
+
+  docker build -t cota17 .
+  docker run --rm -p 127.0.0.1:8787:8787 cota17
+
+La orden anterior deja el servicio en el equipo anfitrión. Para conectarse desde otra red,
+el alojamiento debe dirigir HTTPS y WebSocket seguro al puerto interno 8787 y permitir el
+cambio de protocolo en /. Usá una sola instancia por partida. Elegí una dirección del tipo
+wss://juego.tudominio.example para el campo SERVIDOR. El puerto puede configurarse con PORT.
+El prototipo no tiene cuentas, moderación, salas privadas, sistema antitrampas avanzado ni
+persistencia. Cualquier persona que alcance el servidor puede intentar entrar. Reservalo
+para pruebas de confianza. Al cerrar el servidor se pierden los resultados de la sesión.
+
+FUENTES Y COMPILACIÓN
+
+- src/map.js y src/shared.js definen el terreno, las colisiones y el movimiento compartido.
+- src/server.js mantiene posiciones, vehículos, disparos y puntuaciones a 30 pasos/s.
+- src/world.js genera el paisaje. Las casas cerradas y las colisiones rectangulares son
+  simplificaciones para reducir el costo de renderizado y de la simulación.
+- src/soldier.js, rifle.js, parts.js y jeep.js generan los modelos 3D, las texturas y
+  las animaciones por código. Las poses usan un esqueleto con cinemática inversa.
+- src/main.js, controls.js, hud.js y sound.js integran la partida y la interfaz.
+- public/index.html es el cliente compilado que usa tanto el navegador como el APK.
+
+Para desarrollar, ejecutá en la raíz con Node.js 24 y npm
+
+  npm ci
+  npm test
+  npm run build
+  npm start
+
+npm start solo escucha en esta PC, salvo que se defina HOST. El lanzador de Windows usa
+las interfaces de red y muestra las direcciones locales candidatas.
+El script Android usa PowerShell, el JDK de Android Studio y el Android SDK con plataforma 34
+y Build Tools 36.0.0. Sus rutas se pueden indicar con los parámetros -Jdk y -Sdk.
+
+  .\android\build.ps1 -Html .\public\index.html -Apk .\Cota17.apk
+
+Cada entorno nuevo genera su propia llave de prueba local en android/build. Esa carpeta
+no se distribuye. Una compilación firmada con otra llave no puede actualizar directamente
+el APK adjunto. El APK entregado está firmado para pruebas, sin publicación en tiendas.
+
+VERIFICACIÓN Y LÍMITES
+
+Se ejecutaron las pruebas del servidor en la PC y se revisó el cliente en Chromium,
+incluidos controles táctiles simulados y partidas con varios clientes. Se comprobó
+la firma, la alineación y el contenido del APK. Faltan pruebas físicas de rendimiento,
+de conexión entre dispositivos y del despliegue por Internet. No se ejecutó Docker.
+
+Tecnología de cliente Three.js (MIT), servidor ws (MIT), compilación con esbuild (MIT).
+Tipografías Barlow y Barlow Condensed de The Barlow Project Authors (SIL OFL 1.1).
+Las licencias correspondientes se incluyen en la carpeta licencias y en fonts.
+Los personajes, el equipo, los vehículos, el terreno y los movimientos son originales.

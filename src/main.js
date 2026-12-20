@@ -1,0 +1,541 @@
+import * as T from 'three';
+import { makeSoldier } from './soldier.js';
+import { makeWorld } from './world.js';
+import { height, bases, vehicles as garages } from './map.js';
+import { stepVehicle, stepPlayer, eyeHeight, DT, WEAPONS } from './shared.js';
+import { V, shadow } from './parts.js';
+import { rifle, firstPerson } from './rifle.js';
+import { jeep, drivingHands, hideHands, updateJeep } from './jeep.js';
+import { $, ctl, touch, bind, controlPacket, rest, lock } from './controls.js';
+import { hud, events, wipe, note, dist } from './hud.js';
+import * as audio from './sound.js';
+const { max, min, abs, cos, sin, PI } = Math,
+  mix = T.MathUtils.lerp;
+const lerpAngle = (a, b, f) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * f;
+const read = (k) => {
+  try {
+    return localStorage.getItem('c17.' + k);
+  } catch {}
+};
+const write = (k, v) => {
+  try {
+    localStorage.setItem('c17.' + k, v);
+  } catch {}
+};
+let renderer;
+try {
+  renderer = new T.WebGLRenderer({
+    canvas: $('scene'),
+    antialias: !touch,
+    alpha: false,
+    powerPreference: 'high-performance',
+  });
+} catch (e) {
+  $('boot').innerHTML = '<small>SE NECESITA WEBGL 2. ACTUALIZÁ EL NAVEGADOR O WEBVIEW.</small>';
+  throw e;
+}
+renderer.autoClear = false;
+const scene = new T.Scene(),
+  cam = new T.PerspectiveCamera(70, 1, 0.06, 1800),
+  world = makeWorld(scene, renderer);
+const drawGun = firstPerson(),
+  vehicles = garages.map((g) => {
+    let m = jeep(g.team);
+    scene.add(m);
+    return m;
+  });
+let aspect = 2,
+  detail = 1;
+function resize() {
+  aspect = innerWidth / innerHeight;
+  cam.aspect = aspect;
+  cam.updateProjectionMatrix();
+  renderer.setPixelRatio(
+    Math.min(devicePixelRatio || 1, Math.sqrt((touch ? 1.08e6 : 2.24e6) / (innerWidth * innerHeight))) *
+      detail,
+  );
+  renderer.setSize(innerWidth, innerHeight, false);
+}
+window.addEventListener('resize', resize);
+resize();
+const cover = new T.Scene(),
+  hero = makeSoldier(1, rifle(true)),
+  portrait = new T.PerspectiveCamera(32, aspect, 0.15, 12);
+cover.add(hero, new T.HemisphereLight(0xe3edfb, 0xbfa27d, 1.24));
+let key = new T.DirectionalLight(0xffe2bc, 2.5);
+key.position.set(-3, 4, 2);
+cover.add(key);
+let rim = new T.DirectionalLight(0xffe1a9, 4);
+rim.position.set(5, 2, -2);
+cover.add(rim);
+key.castShadow = true;
+key.target.position.set(0, 1.28, 0);
+cover.add(key.target);
+Object.assign(key.shadow.camera, { near: 0.1, far: 12, left: -1, right: 1, top: 1, bottom: -1 });
+key.shadow.camera.updateProjectionMatrix();
+key.shadow.mapSize.set(1024, 1024);
+key.shadow.bias = -0.00025;
+key.shadow.normalBias = 0.0028;
+function menuScene(t, dt) {
+  const x = -68,
+    z = 37;
+  cam.position.set(x, height(x, z) + 4.65, z);
+  cam.rotation.set(-0.047, -0.65 + 0.031 * sin(t * 0.115), 0, 'YXZ');
+  cam.fov = 47;
+  cam.updateProjectionMatrix();
+  world.update(t, dt, cam, [-1, -1, -1]);
+  renderer.clear();
+  renderer.render(scene, cam);
+  portrait.aspect = aspect;
+  portrait.position.set(0, 1.39, 1.98);
+  portrait.lookAt(0, 1.36, 0);
+  portrait.setViewOffset(innerWidth, innerHeight, -innerWidth * 0.206, 0, innerWidth, innerHeight);
+  hero.rotation.y = PI + 0.63 + 0.05 * cos(t * 0.38);
+  hero.animate({ t, dt, ready: 1 });
+  renderer.clearDepth();
+  renderer.render(cover, portrait);
+}
+let ws = null,
+  id = -1,
+  state = null,
+  me = null,
+  seq = 0,
+  history = [],
+  stamp = 0,
+  expected = -1,
+  ping = 0;
+let car = null,
+  lastVAngle = 0,
+  actual = V(),
+  zoom = 0,
+  flash = 0,
+  raise = 0,
+  fall = 0,
+  lag = 0,
+  lastTime = 0,
+  nextPing = 0,
+  error = '',
+  timer;
+const others = new Map(),
+  available = [[], []],
+  shots = [],
+  carState = [];
+function discard(o) {
+  o.root.removeFromParent();
+  available[o.team].push(o.root);
+}
+function leave(msg = '') {
+  let socket = ws;
+  ws = null;
+  if (socket) {
+    socket.onmessage = socket.onclose = socket.onerror = null;
+    socket.close();
+  }
+  clearTimeout(timer);
+  rest();
+  wipe();
+  document.exitPointerLock?.();
+  id = -1;
+  state = me = car = null;
+  history = [];
+  seq = 0;
+  expected = -1;
+  ping = 0;
+  carState.length = 0;
+  zoom = flash = fall = lag = 0;
+  others.forEach(discard);
+  others.clear();
+  hideHands();
+  for (let m of vehicles) m.visible = false;
+  for (let s of shots) {
+    scene.remove(s.o);
+    s.o.geometry.dispose();
+    s.o.material.dispose();
+  }
+  shots.length = 0;
+  $('menu').hidden = false;
+  $('game').hidden = $('dialog').hidden = $('mapPanel').hidden = true;
+  $('enter').disabled = false;
+  $('status').textContent = msg;
+  audio.soundStep(0, false, false, null);
+}
+function pause() {
+  if (!$('dialog').hidden) {
+    $('back').click();
+    return;
+  }
+  rest();
+  document.exitPointerLock?.();
+  $('mapPanel').hidden = true;
+  $('dialog').hidden = false;
+  $('lobbyInfo').hidden = !!state;
+  $('disconnect').hidden = !state;
+  $('back').textContent = state ? 'CONTINUAR' : 'VOLVER';
+}
+bind(pause);
+$('pause').onclick = $('guide').onclick = pause;
+$('disconnect').onclick = () => leave();
+$('back').onclick = () => {
+  $('dialog').hidden = true;
+  if (state) lock();
+};
+$('sound').onclick = () => {
+  $('sound').classList.toggle('mute', !audio.toggle());
+  audio.beep();
+};
+$('name').value = read('name') || 'Lince ' + (10 + Math.floor(Math.random() * 90));
+$('server').value = location.host || read('host') || '';
+function endpoint(raw) {
+  raw = raw.trim().replace(/^http/i, 'ws');
+  if (!raw) throw Error('Ingresá la IP del servidor. Tocá ? para ver cómo conectarte.');
+  let own = /^wss?:\/\//i.test(raw),
+    prefix = location.protocol === 'https:' ? 'wss://' : 'ws://';
+  let url = new URL(own ? raw : prefix + raw);
+  if (!url.host || url.username || url.password || url.search || url.hash || url.pathname !== '/')
+    throw Error();
+  if (!own && !url.port && url.protocol === 'ws:' && !location.host) url.port = '8787';
+  return url.href;
+}
+$('join').onsubmit = (e) => {
+  e.preventDefault();
+  if (ws) return;
+  let name = $('name').value.trim(),
+    addr = $('server').value.trim(),
+    url;
+  if (!name) {
+    $('status').textContent = 'Escribí un indicativo.';
+    return;
+  }
+  try {
+    url = endpoint(addr);
+    ws = new WebSocket(url);
+  } catch (err) {
+    $('status').textContent = addr ? 'Dirección inválida. Ingresá IP:puerto o wss://servidor.' : err.message;
+    return;
+  }
+  audio.bootSound();
+  $('enter').disabled = true;
+  $('status').textContent = 'Conectando al servidor…';
+  error = '';
+  timer = setTimeout(() => leave('Sin respuesta. Revisá la dirección y la red.'), 10000);
+  ws.onopen = () => ws.send(JSON.stringify({ t: 'join', name }));
+  ws.onmessage = (e) => {
+    let m;
+    try {
+      m = JSON.parse(e.data);
+    } catch {
+      return;
+    }
+    if (m.t === 'welcome') {
+      id = m.id;
+      write('name', name);
+      write('host', addr);
+    }
+    if (m.t === 'error') {
+      error = String(m.message || 'No fue posible entrar.');
+      leave(error);
+    }
+    if (m.t === 'event') onEvent(m);
+    if (m.t === 'state' && id >= 0) sync(m);
+    if (m.t === 'pong') ping = Math.round(performance.now() - m.n);
+  };
+  ws.onerror = () => {
+    error = 'Sin conexión. Comprobá que el servidor esté activo.';
+  };
+  ws.onclose = () => leave(error || 'Terminó la conexión al servidor.');
+};
+function onEvent(m) {
+  events(m, state, id);
+  if (m.kind === 'shot') {
+    if (m.id === id) {
+      flash = 1;
+      raise = min(raise + 0.016, 0.055);
+      ctl.pitch = min(1.38, ctl.pitch + 0.0035);
+      audio.report(0, 0);
+    } else {
+      let other = others.get(m.id);
+      if (other) other.fire = 1;
+      let d = Math.hypot(m.x - cam.position.x, m.z - cam.position.z);
+      if (d < 260)
+        audio.report(
+          d,
+          Math.max(
+            -1,
+            Math.min(
+              1,
+              ((m.x - cam.position.x) * cos(ctl.yaw) - (m.z - cam.position.z) * sin(ctl.yaw)) / max(1, d),
+            ),
+          ),
+        );
+    }
+    let a = V(m.x, m.y, m.z),
+      b = V(m.tx, m.ty, m.tz);
+    if (m.id === id) {
+      a = V(0.07, -0.1, -1).applyQuaternion(cam.quaternion).add(cam.position);
+    }
+    if (a.distanceTo(b) > 1.3) {
+      let line = new T.Line(
+        new T.BufferGeometry().setFromPoints([a.lerp(b, 0.13), b]),
+        new T.LineBasicMaterial({ color: 0xffc478, opacity: 0.45, transparent: true, depthWrite: false }),
+      );
+      scene.add(line);
+      shots.push({ o: line, life: 0.08 });
+    }
+  }
+  if (m.kind === 'hit' || m.kind === 'capture' || m.kind === 'start') audio.beep();
+  if (m.kind === 'hurt') audio.beep(false);
+  if (m.kind === 'destroy') audio.report(Math.hypot(cam.position.x - m.x, cam.position.z - m.z), 0, true);
+  if (m.kind === 'reset' || (m.kind === 'team' && m.id === id)) expected = -1;
+}
+function predict(m) {
+  if (!me || me.hp <= 0 || state.phase === 'ended') return;
+  if (car && me.seat === 0) stepVehicle(car, m, DT, state.vehicles);
+  stepPlayer(me, m, DT, car ? [car] : state.vehicles);
+}
+function sync(s) {
+  const p = s.players.find((p) => p.id === id);
+  if (!p) return;
+  const old = me,
+    first = !state,
+    waiting = state?.phase === 'waiting' && s.phase === 'playing';
+  const snap =
+    first || expected !== id || p.team !== old.team || (!old.hp && p.hp) || waiting || dist(old, p) > 8;
+  let switchSeat = snap || old.vehicle !== p.vehicle || old.seat !== p.seat;
+  if (first) {
+    clearTimeout(timer);
+    $('menu').hidden = true;
+    $('game').hidden = false;
+    $('dialog').hidden = true;
+    $('name').blur();
+    $('server').blur();
+    audio.beep();
+    lastTime = performance.now();
+    nextPing = 0;
+  }
+  expected = id;
+  stamp = performance.now();
+  state = s;
+  me = { ...p };
+  car = p.vehicle < 0 ? null : { ...s.vehicles[p.vehicle] };
+  if (switchSeat) {
+    history = [];
+    ctl.ads = ctl.fire = ctl.crouch = false;
+    $('ads').classList.remove('active');
+    $('crouch').classList.remove('active');
+    if (snap || car) {
+      ctl.yaw = car ? car.yaw : p.yaw;
+      ctl.pitch = car ? -0.127 : p.pitch;
+      raise = 0;
+    }
+    hideHands();
+    if (car && me.seat === 0) drivingHands(vehicles[car.id].getObjectByName('helm'));
+    if (car) {
+      lastVAngle = car.yaw;
+      note(me.seat ? '4×4  /  PASAJERO' : '4×4  /  CONDUCTOR');
+    }
+    actual.set(p.x, p.y + eyeHeight(p), p.z);
+  }
+  if (!p.hp || s.phase === 'ended') {
+    history = [];
+    rest();
+  }
+  if (p.reload > 0 && !old?.reload) audio.click();
+  history = history.filter((m) => m.seq > p.seq).slice(-15);
+  for (const m of history) predict(m);
+  for (let [k, other] of others) {
+    if (!s.players.some((q) => q.id === k && q.team === other.team)) {
+      discard(other);
+      others.delete(k);
+    }
+  }
+  for (let q of s.players)
+    if (q.id !== id && !others.has(q.id)) {
+      let root = available[q.team].pop();
+      if (!root) {
+        root = makeSoldier(q.team, rifle());
+        let shade = shadow(1.36, 1.21);
+        root.add(shade);
+        shade.name = 'shade';
+      }
+      scene.add(root);
+      root.position.set(q.x, q.y, q.z);
+      root.rotation.y = q.yaw;
+      others.set(q.id, { root, team: q.team, fire: 0, crouch: 0, dead: 0 });
+    }
+}
+function tick() {
+  if (!ws || !me || ws.readyState !== 1 || ws.bufferedAmount > 60000) return;
+  let m = controlPacket(++seq);
+  if (me.seat === 0) {
+    m.fire = m.ads = m.crouch = false;
+  }
+  ws.send(JSON.stringify(m));
+  history.push(m);
+  if (history.length > 30) history.shift();
+  predict(m);
+}
+function animatePlayers(t, dt) {
+  let f = 1 - Math.exp(-dt * 15);
+  for (let s of state.vehicles) {
+    let d = carState[s.id];
+    if (!d || dist(d, s) > 6 || car?.id === s.id) d = carState[s.id] = { ...(car?.id === s.id ? car : s) };
+    else {
+      for (let k of ['x', 'y', 'z', 'speed']) d[k] = mix(d[k], s[k], f);
+      d.yaw = lerpAngle(d.yaw, s.yaw, f);
+      d.hp = s.hp;
+    }
+    updateJeep(vehicles[s.id], d, dt, car?.id === s.id ? history.at(-1)?.s || 0 : 0);
+  }
+  for (let p of state.players) {
+    const o = others.get(p.id);
+    if (!o) continue;
+    let root = o.root,
+      v = carState[p.vehicle];
+    o.dead = p.hp === 0 ? min(1, o.dead + dt * 1.65) : 0;
+    o.fire = max(0, o.fire - dt * 10);
+    o.crouch = mix(o.crouch, +p.crouch, f);
+    root.visible = dist(me, p) < 465 && (!o.dead || p.respawn > 2);
+    if (!root.visible) continue;
+    let strafe = 0;
+    if (v) {
+      let motor = vehicles[v.id];
+      root.position
+        .set(p.seat ? 0.46 : -0.46, 0, 0.1)
+        .applyQuaternion(motor.quaternion)
+        .add(motor.position);
+      root.rotation.copy(motor.rotation);
+      if (p.seat) root.rotation.y = p.yaw;
+    } else {
+      let d = dist(p, root.position);
+      strafe =
+        d > 0.08 ? ((p.x - root.position.x) * cos(p.yaw) - (p.z - root.position.z) * sin(p.yaw)) / d : 0;
+      root.position.lerp(V(p.x, p.y, p.z), d > 3 || !p.hp ? 1 : f);
+      root.rotation.set(0, lerpAngle(root.rotation.y, p.yaw, f), 0);
+    }
+    root.getObjectByName('shade').visible = !v;
+    root.animate({
+      t,
+      dt,
+      speed: p.moving ? (p.sprint ? 6.1 : p.ads ? 1.65 : 3) : 0,
+      crouch: o.crouch,
+      pitch: p.pitch,
+      reload: p.reload > 0 ? 1 - p.reload / WEAPONS[0].reload : 0,
+      fire: o.fire,
+      dead: o.dead,
+      strafe,
+      seated: !!v,
+      driver: p.seat === 0,
+    });
+    let flashNode = root.getObjectByName('flash');
+    if (flashNode) flashNode.visible = o.fire > 0.62;
+  }
+  for (let i = shots.length - 1; i >= 0; i--) {
+    let s = shots[i];
+    s.life -= dt;
+    if (s.life <= 0) {
+      scene.remove(s.o);
+      s.o.geometry.dispose();
+      s.o.material.dispose();
+      shots.splice(i, 1);
+    }
+  }
+}
+function match(t, dt) {
+  if (t * 1000 - stamp > 12000) {
+    leave('Sin respuesta del servidor. Volvé a conectarte.');
+    return;
+  }
+  if (t > nextPing && ws.readyState === 1) {
+    ws.send(JSON.stringify({ t: 'ping', n: performance.now() }));
+    nextPing = t + 1.6;
+  }
+  lag += dt;
+  while (lag >= DT) {
+    tick();
+    lag -= DT;
+  }
+  animatePlayers(t, dt);
+  const moving = me.moving && me.ground && me.hp > 0,
+    run = me.sprint && moving,
+    shoot = me.hp > 0 && me.seat !== 0;
+  zoom = mix(zoom, +(ctl.ads && shoot && !me.reload), 1 - Math.exp(-dt * 16));
+  fall = mix(fall, me.hp > 0 ? 0 : 1, 1 - Math.exp(-dt * 5));
+  const walk = moving ? sin(t * (run ? 16 : 11)) * (run ? 0.052 : 0.03) * (1 - zoom) : 0;
+  if (car) {
+    let obj = vehicles[car.id];
+    cam.position
+      .set(me.seat ? 0.46 : -0.46, 1.63, 0.1)
+      .applyQuaternion(obj.quaternion)
+      .add(obj.position);
+    if (me.seat === 0) {
+      ctl.yaw += car.yaw - lastVAngle;
+      lastVAngle = car.yaw;
+    }
+  } else {
+    actual.lerp(V(me.x, me.y + eyeHeight(me), me.z), 1 - Math.exp(-dt * 23));
+    cam.position.copy(actual);
+    cam.position.y += walk - 1.25 * fall;
+  }
+  cam.rotation.set(
+    ctl.pitch + raise + (car ? vehicles[car.id].rotation.x : 0) - fall * 0.18,
+    ctl.yaw,
+    (car ? vehicles[car.id].rotation.z : walk * 0.105) + fall * 1.12,
+    'YXZ',
+  );
+  cam.fov = mix(68 + (run ? 3 : 0), 33, zoom);
+  cam.updateProjectionMatrix();
+  world.update(
+    t,
+    dt,
+    cam,
+    state.points.map((o) => o.owner),
+  );
+  renderer.clear();
+  renderer.render(scene, cam);
+  if (shoot)
+    drawGun(
+      renderer,
+      aspect,
+      t,
+      zoom,
+      +run,
+      +moving,
+      flash,
+      me.reload > 0 ? 1 - me.reload / 2.4 : 0,
+      ctl.look,
+    );
+  ctl.look = 0;
+  flash = max(0, flash - dt * 9);
+  raise *= Math.exp(-dt * 12);
+  hud(state, me, cam, ping, zoom);
+  audio.soundStep(t, moving, run, car?.speed);
+}
+let frames = 0,
+  since = 0;
+function frame(now) {
+  requestAnimationFrame(frame);
+  if (document.hidden || (!state && now - lastTime < 33)) return;
+  let dt = min(0.115, max(0.001, (now - lastTime) * 0.001)),
+    t = now * 0.001;
+  lastTime = now;
+  if (state) match(t, dt);
+  else menuScene(t, dt);
+  $('boot').hidden = true;
+  if (touch && state) {
+    if (!since) since = t;
+    frames++;
+    if (t - since > 3) {
+      let fps = frames / (t - since);
+      if (fps < 27 && detail > 0.63) {
+        detail *= 0.83;
+        resize();
+      }
+      frames = 0;
+      since = t;
+    }
+  } else {
+    since = frames = 0;
+  }
+}
+leave();
+requestAnimationFrame(frame);

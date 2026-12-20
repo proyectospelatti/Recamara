@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="es">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Cota 17 • Valle Norte</title>
+<style>/*CSS*/</style></head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
+ <symbol id="badge" viewBox="0 0 42 32"><path d="M1 29L18 2L35 29H27L18 14L8 29ZM26 4H34L41 16V28ZM13 29L18 21L23 29Z" fill="currentColor" stroke="none"/></symbol>
+ <symbol id="volume" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zM16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></symbol>
+ <symbol id="help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 5 2.2Q12 12 12 14m0 2v1"/></symbol>
+ <symbol id="play" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+ <symbol id="pauseIcon" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+ <symbol id="target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 1v6m11 5h-6m-5 11v-6M1 12h6m6 0h-2"/></symbol>
+ <symbol id="bullet" viewBox="0 0 24 24"><path d="M8.5 18V8L12 2l3.5 6v10zM8 21h8M9 10h6" transform="rotate(40,12,12)"/></symbol>
+ <symbol id="mag" viewBox="0 0 24 24"><path d="M5 8a8 8 0 1 1-1 8M5 3v6h6"/></symbol>
+ <symbol id="jumpIcon" viewBox="0 0 24 24"><path d="M12 18V4M6 10l6-6 6 6M5 21h14"/></symbol>
+ <symbol id="crouchIcon" viewBox="0 0 24 24"><circle cx="14" cy="5" r="2"/><path d="M5 21h8l-4-6 3-6 3 4h5m-11 2h7l2 6"/></symbol>
+ <symbol id="pin" viewBox="0 0 24 24"><path d="M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16m6-14v16"/></symbol>
+</svg>
+<canvas id="scene"></canvas>
+<section id="menu">
+ <div class="shade"></div>
+ <div class="tools"><button id="sound" aria-label="Sonido"><svg><use href="#volume"/></svg></button><button id="guide" aria-label="Cómo jugar"><svg><use href="#help"/></svg></button></div>
+ <main>
+  <header><svg><use href="#badge"/></svg> VALLE NORTE <i></i> CONQUISTA</header>
+  <h1>COTA <strong>17</strong></h1>
+  <p>Dos bandos. Tres posiciones. Controlá el valle.</p>
+  <form id="join">
+   <label>INDICATIVO<input id="name" maxlength="16" required autocomplete="off" spellcheck="false"></label>
+   <label>SERVIDOR<input id="server" placeholder="IP:puerto o wss://…" maxlength="160" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+   <button type="submit" class="cta" id="enter"><span>ENTRAR EN PARTIDA</span><svg><use href="#play"/></svg></button>
+  </form>
+  <div id="status" aria-live="polite"></div>
+ </main>
+ <footer><span class="tag">JcJ</span> HASTA 16 JUGADORES <i></i> SOLO MULTIJUGADOR</footer>
+ <div id="version">PRUEBA DE CAMPO &nbsp; / &nbsp; 0.1</div>
+</section>
+<section id="game" hidden>
+ <div id="damage"></div>
+ <div id="tags"></div>
+ <div id="scores"><b id="blue">0</b><div id="territory"></div><b id="red">0</b></div>
+ <div id="notice"></div><div id="log"></div>
+ <div id="capture" hidden><span></span><div><b></b></div></div>
+ <div id="aim"><u></u></div><div id="hit" hidden></div>
+ <div id="net"></div>
+ <button id="pause" class="hudbutton" aria-label="Menú"><svg><use href="#pauseIcon"/></svg></button>
+ <button id="radar" aria-label="Mapa"><canvas width="264" height="264" id="mini"></canvas><span>M</span></button>
+ <div id="touch">
+  <div id="joystick"><div></div></div>
+  <button id="ads" aria-label="Apuntar"><svg><use href="#target"/></svg></button>
+  <button id="shoot" aria-label="Disparar"><svg><use href="#bullet"/></svg></button>
+  <button id="reload" aria-label="Recargar"><svg><use href="#mag"/></svg></button>
+  <button id="jump" aria-label="Saltar"><svg><use href="#jumpIcon"/></svg></button>
+  <button id="crouch" aria-label="Agacharse"><svg><use href="#crouchIcon"/></svg></button>
+ </div>
+ <button id="use" hidden>SUBIR AL 4×4</button>
+ <div id="vitals"><div id="health"></div><div id="ammo"></div></div>
+ <div id="tip"></div>
+ <div id="mapPanel" hidden><div id="board"><div><canvas width="1200" height="840" id="map"></canvas><div class="mapfooter">VALLE NORTE &nbsp; / &nbsp; 600 × 420 m &nbsp; · &nbsp; TOCÁ PARA CERRAR</div></div><div id="list"></div></div></div>
+ <div id="death" hidden><h2></h2><span></span></div>
+</section>
+<section id="dialog" hidden>
+ <article>
+  <header><svg><use href="#badge"/></svg> COTA 17 <i></i> MANUAL DE CAMPO</header>
+  <h2>CONTROL DEL VALLE</h2>
+  <p>Ocupá A, B y C. Cada zona suma un punto por segundo y cada baja suma dos. Gana el primer equipo en llegar a 300.</p>
+  <div id="lobbyInfo"><h3>CONEXIÓN</h3><p>En la PC iniciá el servidor incluido. En el celular, conectado a la misma red, ingresá la dirección que aparece en la consola. Para jugar por Internet, usá la dirección de tu servidor WSS.</p></div>
+  <h3>CONTROLES</h3>
+  <p id="controls"></p>
+  <div class="row"><button id="back" class="cta">VOLVER</button><button id="disconnect" hidden>SALIR DE LA PARTIDA</button></div>
+ </article>
+</section>
+<div id="rotate">Girá el teléfono para jugar en horizontal.</div>
+<div id="boot">COTA <strong>17</strong><small>PREPARANDO EL VALLE</small></div>
+<script>/*JS*/</script>
+</body></html>
