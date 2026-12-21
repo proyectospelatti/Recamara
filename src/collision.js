@@ -1,4 +1,4 @@
-import {solids,height,bounds} from './map.js';
+import {solids,height,bounds,roofOf,chimneyOf} from './map.js';
 import {stoneVertices} from './stone.js';
 const {abs,min,max,cos,sin}=Math;
 export function rayBox(x, y, z, dx, dy, dz, w, h, d, drop = 0) {
@@ -42,6 +42,76 @@ export function rayBox(x, y, z, dx, dy, dz, w, h, d, drop = 0) {
   return lo <= hi ? lo : Infinity;
 }
 
+// Prisma a dos aguas: intersección de caja horizontal, piso y dos planos inclinados.
+function rayGable(u, v, w, dx, dy, dz, hw, hd, R, drop = 0) {
+  let lo = 0,
+    hi = Infinity;
+  if (abs(dx) < 1e-9) {
+    if (abs(u) > hw) return Infinity;
+  } else {
+    const a = (-hw - u) / dx,
+      b = (hw - u) / dx;
+    lo = max(lo, min(a, b));
+    hi = min(hi, max(a, b));
+    if (lo > hi) return Infinity;
+  }
+  if (abs(dz) < 1e-9) {
+    if (abs(w) > hd) return Infinity;
+  } else {
+    const a = (-hd - w) / dz,
+      b = (hd - w) / dz;
+    lo = max(lo, min(a, b));
+    hi = min(hi, max(a, b));
+    if (lo > hi) return Infinity;
+  }
+  const slope = R / hd;
+  if (drop) {
+    const inside = (t) => {
+      const y = v + t * (dy - drop * t),
+        z = w + t * dz;
+      return y >= 0 && y + slope * abs(z) <= R;
+    };
+    if (inside(lo)) return lo;
+    let best = Infinity;
+    for (const sgn of [-1, 1]) {
+      // y(t) + sgn*slope*z(t) = R -> -drop*t² + (dy + sgn*slope*dz)*t + (v + sgn*slope*w - R) = 0
+      const A = -drop,
+        B = dy + sgn * slope * dz,
+        C = v + sgn * slope * w - R,
+        disc = B * B - 4 * A * C;
+      if (disc < 0) continue;
+      const sq = Math.sqrt(disc);
+      for (const t of [(-B + sq) / (2 * A), (-B - sq) / (2 * A)]) {
+        if (t >= lo && t <= hi && t < best) {
+          const y = v + t * (dy - drop * t),
+            z = w + t * dz;
+          if (y >= -1e-4 && sgn * z >= -1e-4 && abs(z) <= hd + 1e-4) best = t;
+        }
+      }
+    }
+    const disc0 = dy * dy + 4 * drop * v;
+    if (disc0 >= 0) {
+      for (const t of [(dy + Math.sqrt(disc0)) / (2 * drop), (dy - Math.sqrt(disc0)) / (2 * drop)]) {
+        if (t >= lo && t <= hi && t < best && abs(w + t * dz) <= hd + 1e-4) best = t;
+      }
+    }
+    return best;
+  }
+  for (const [nY, nZ, lim] of [[-1, 0, 0], [1, slope, R], [1, -slope, R]]) {
+    const den = nY * dy + nZ * dz,
+      num = lim - (nY * v + nZ * w);
+    if (abs(den) < 1e-9) {
+      if (num < 0) return Infinity;
+    } else {
+      const t = num / den;
+      if (den > 0) hi = min(hi, t);
+      else lo = max(lo, t);
+      if (lo > hi) return Infinity;
+    }
+  }
+  return lo <= hi ? lo : Infinity;
+}
+
 // Las caras de las rocas coinciden con la instancia que se dibuja.
 function stone(o,x,y,z,dx,dy,dz,drop,lo){
   const yaw=o.phase*.93-.46,a=cos(yaw),b=sin(yaw);
@@ -75,18 +145,34 @@ for(const b of solids){
       shapes.push({...b,x:X,z:Z,w:w>d?span:w,d:d>w?span:d,h:h+.14*(height(X,Z)-height(x,z))});
     }
   }else if(kind==='tree')shapes.push({...b,y:y-.2,h:h*.59,w:w*1.14,d:d*1.14});
-  else shapes.push(b);
+  else {
+    shapes.push(b);
+    const rf = roofOf(b);
+    if (rf?.type === 'gable') {
+      shapes.push({ kind: 'gable', x: rf.x, y: rf.base, z: rf.z, w: rf.hw * 2, d: rf.hd * 2, h: rf.top - rf.base });
+      const ch = chimneyOf(b);
+      if (ch) shapes.push(ch);
+    } else if (rf?.type === 'cone') {
+      if (kind === 'steeple') shapes.push({ kind: 'cornice', x, y: y + h, z, w: w + 0.47, d: d + 0.47, h: 0.35 });
+      shapes.push({ kind: 'cone', x: rf.x, y: rf.base, z: rf.z, w: rf.r * 2, d: rf.r * 2, h: rf.top - rf.base, rTop: rf.rTop });
+    }
+  }
 }
 export function obstacleDistance(x,y,z,dx,dy,dz,range,drop=0){
   for(const b of shapes){
     const u=x-b.x,v=y-b.y,w=z-b.z;
     if(abs(u)>range+b.w || abs(w)>range+b.d)continue;
+    if (b.kind === 'gable') {
+      const t = rayGable(u, v, w, dx, dy, dz, b.w * 0.5, b.d * 0.5, b.h, drop);
+      if (t < range) range = t;
+      continue;
+    }
     const rock=b.kind==='rock';
     let t=rayBox(u,v,w,dx,dy,dz,b.w*(rock?.82:.5),b.h,b.d*(rock?.82:.5),drop);
     if(t>=range)continue;
     if(rock)t=stone(b,u,v,w,dx,dy,dz,drop,t);
-    if(['tree','pole','silo','mill'].includes(b.kind)){
-      const k=b.kind==='tree'?.456:b.kind==='pole'?.39:b.kind==='mill'?.32:0;
+    if(['tree','pole','silo','mill','cone'].includes(b.kind)){
+      const k=b.kind==='tree'?.456:b.kind==='pole'?.39:b.kind==='mill'?.32:b.kind==='cone'?1-b.rTop/(b.w*.5):0;
       const radius=b.w*.5*(1-k*v/b.h),dr=-b.w*.5*k*(dy-drop*t)/b.h;
       const A=dx*dx+dz*dz-dr*dr,B=u*dx+w*dz-dr*radius,C=u*u+w*w-radius*radius;
       if(A*t*t+2*B*t+C>0){

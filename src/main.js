@@ -6,8 +6,8 @@ import * as T from 'three';
 import { makeSoldier } from './soldier.js';
 import { makeWorld, vehicleSurface } from './world.js';
 import { height, bases, vehicles as garages, roadDistance } from './map.js';
-import { stepVehicle, stepPlayer, eyeHeight, DT, gunKit, velocity, WEAPONS, aimTurret, CANNON, COAX } from './shared.js';
-import { V, shadow } from './parts.js';
+import { stepVehicle, stepPlayer, eyeHeight, DT, gunKit, loadoutOf, cleanLoadout, velocity, WEAPONS, aimTurret, CANNON, COAX } from './shared.js';
+import { V, shadow, applyEnv } from './parts.js';
 import { rifle, firstPerson } from './rifle.js';
 import { jeep, drivingHands, hideHands, updateJeep, deformJeep } from './jeep.js';
 import { armor, updateArmor, fireArmor } from './armor.js';
@@ -17,7 +17,7 @@ import * as audio from './sound.js';
 import { makeFx } from './fx.js';
 import { settings, onChange, buildPanel } from './settings.js';
 import { readMessage } from './codec.js';
-import { SUPP, LASER, SCOPE, fitKit, laserOn, makeLasers, loadKit, saveKit, scopeFov } from './kit.js';
+import { SUPP, LASER, SCOPE, fitKit, laserOn, makeLasers, loadKit, saveKit, loadLoadout, saveLoadout, scopeFov } from './kit.js';
 import { buildArmory } from './armory.js';
 // Los demás se dibujan un poco en el pasado, entre dos estados reales del servidor.
 const INTERP = 0.1;
@@ -95,6 +95,7 @@ renderer.autoClear = false;
 const scene = new T.Scene(),
   cam = new T.PerspectiveCamera(70, 1, 0.06, 1800),
   world = makeWorld(scene, renderer);
+applyEnv(scene, renderer, false);
 const fx = makeFx(scene);
 const lasers = makeLasers(scene);
 // Granada de mano: cuerpo verde oliva con bandas, espoleta y palanca.
@@ -144,6 +145,7 @@ const cover = new T.Scene(),
   heroGun = rifle(true),
   hero = makeSoldier(1, heroGun),
   portrait = new T.PerspectiveCamera(32, aspect, 0.15, 12);
+applyEnv(cover, renderer, false);
 cover.add(hero, new T.HemisphereLight(0xe3edfb, 0xbfa27d, 1.24));
 let key = new T.DirectionalLight(0xffe2bc, 2.5);
 key.position.set(-3, 4, 2);
@@ -213,17 +215,45 @@ const others = new Map(),
 // kit: lo elegido en la armería. El servidor lo monta al reaparecer o en la base, y el
 // equipo real de cada uno llega en el estado (p.kit).
 let kit = loadKit(),
-  worn = -1;
-fitKit(heroGun, kit);
+  loadout = loadLoadout(),
+  mounted = { ...loadout },
+  worn = -1,
+  shownGun = -1,
+  swapTo = -1,
+  swapT = 1;
+fitKit(heroGun, gunKit(loadout.primary, kit));
+equip(heroGun, loadout.primary);
+function syncLoadout() {
+  if (ws?.readyState === 1 && me)
+    ws.send(JSON.stringify({ t: 'kit', kit, primary: loadout.primary, secondary: loadout.secondary }));
+}
 const armory = buildArmory($('armory'), {
   get: () => kit,
+  getLoadout: () => loadout,
   set(k) {
     kit = k;
     saveKit(k);
-    fitKit(heroGun, k);
-    if (ws?.readyState === 1 && me) ws.send(JSON.stringify({ t: 'kit', kit: k }));
+    fitKit(heroGun, gunKit(loadout.primary, k));
+    equip(heroGun, loadout.primary);
+    syncLoadout();
   },
-  note: () => (!state || !me ? 'PISTOLAS · SOLO SILENCIADOR' : me.kit === gunKit(me.gun,kit) ? (me.gun===5?'CUCHILLO SIN ACCESORIOS':me.gun>=3?'PISTOLAS · SOLO SILENCIADOR':'EQUIPADO') : 'SE MONTA AL REAPARECER O AL VOLVER A TU BASE'),
+  setLoadout(l) {
+    loadout = cleanLoadout(l);
+    saveLoadout(loadout);
+    fitKit(heroGun, gunKit(loadout.primary, kit));
+    equip(heroGun, loadout.primary);
+    syncLoadout();
+  },
+  note: () =>
+    !state || !me
+      ? '1 PRIMARIA · 1 SECUNDARIA · P-9 / P-45 SOLO SILENCIADOR'
+      : me.kit === gunKit(me.gun, kit) && mounted.primary === loadout.primary && mounted.secondary === loadout.secondary
+        ? me.gun === 5
+          ? 'CUCHILLO SIN ACCESORIOS'
+          : me.gun >= 3
+            ? 'P-9 / P-45 · SOLO SILENCIADOR'
+            : 'EQUIPADO'
+        : 'SE MONTA AL REAPARECER O AL VOLVER A TU BASE',
   click: (on) => audio.attach(on),
   pause: () => {
     rest();
@@ -268,6 +298,9 @@ function leave(msg = '') {
   fx.clear();
   lasers.clear();
   worn = -1;
+  shownGun = swapTo = -1;
+  swapT = 1;
+  mounted = { ...loadout };
   scopeView = 0;
   for (const mesh of grenadeMeshes.values()) scene.remove(mesh);
   grenadeMeshes.clear();
@@ -387,7 +420,7 @@ function connect(solo){
   error = '';
   timer = setTimeout(() => leave('Sin respuesta. Revisá la dirección y la red.'), 10000);
   ws.binaryType = 'arraybuffer';
-  ws.onopen = () => ws.send(JSON.stringify({ t: 'join', name, kit }));
+  ws.onopen = () => ws.send(JSON.stringify({ t: 'join', name, kit, primary: loadout.primary, secondary: loadout.secondary }));
   ws.onmessage = (e) => {
     let m;
     try {
@@ -401,6 +434,10 @@ function connect(solo){
       id = m.id;
       write('name', name);
       if(!solo) write('host', addr);
+    }
+    if (m.t === 'loadout') {
+      mounted = cleanLoadout(m);
+      armory.refresh();
     }
     if (m.t === 'error') {
       error = String(m.message || 'No fue posible entrar.');
@@ -442,7 +479,12 @@ function coaxShot(m) {
   const seen = state ? state.vehicles.map((w) => (carState[w.id] ? { ...w, ...carState[w.id], hp: w.hp } : w)) : [];
   fx.shot(m, true, muzzle, cam, state ? state.players.filter((p) => p.id !== id) : [], seen, null);
 }
-ctl.changeGun=(gun)=>{if(me && ws?.readyState===1)ws.send(JSON.stringify({t:'weapon',gun:gun??((me.gun+1)%6)}))};
+ctl.changeGun = (index) => {
+  if (!me || ws?.readyState !== 1) return;
+  const order = loadoutOf(mounted.primary, mounted.secondary);
+  const gun = index === undefined ? order[(order.indexOf(me.gun) + 1) % order.length] : order[index];
+  if (gun !== undefined) ws.send(JSON.stringify({ t: 'weapon', gun }));
+};
 function onEvent(m) {
   if(m.kind==='shot')m.speed=m.weapon===1?850:velocity(m.gun,m.quiet);
   // Los disparos ajenos y las explosiones se muestran al ritmo en que se dibuja a los demás.
@@ -828,25 +870,27 @@ function animatePlayers(t, dt) {
 const eyeAt = V(),
   gunDir = V(),
   hitAt = V(),
+  ownDir = V(),
   rq = new T.Quaternion();
-function laserEndpoint(p,yaw,pitch,out){
-  const dir=V(-sin(yaw)*cos(pitch),sin(pitch),-cos(yaw)*cos(pitch));
-  const x=p.x,y=p.y+eyeHeight(p),z=p.z;
-  let range=obstacleDistance(x,y,z,dir.x,dir.y,dir.z,300);
-  for(const v of state.vehicles)if(v.id!==p.vehicle)
-    range=min(range,vehicleHit(v,x,y,z,dir.x,dir.y,dir.z).t);
-  for(const q of state.players)if(q.id!==p.id && q.hp>0 && q.vehicle<0){
-    const hit=soldierHit(q,x,y,z,dir.x,dir.y,dir.z,0);
-    range=min(range,hit.body,hit.face);
+function raycastLaser(origin, dir, playerId, vehicleId, out) {
+  let range = obstacleDistance(origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, 300);
+  for (const v of state.vehicles) if (v.id !== vehicleId)
+    range = min(range, vehicleHit(v, origin.x, origin.y, origin.z, dir.x, dir.y, dir.z).t);
+  for (const q of state.players) if (q.id !== playerId && q.hp > 0 && q.vehicle < 0) {
+    const hit = soldierHit(q, origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, 0);
+    range = min(range, hit.body, hit.face);
   }
-  return out.set(x,y,z).addScaledVector(dir,range);
+  return out.copy(origin).addScaledVector(dir, range);
 }
-// Láser de otro soldado.
+// Láser de otro soldado: sigue la dirección real del arma en el mundo.
 function beamOf(gun, ip, o, p) {
   const eye = gun.getObjectByName('laserEye');
   if (!eye) return;
+  eye.updateWorldMatrix(true, false);
   eye.getWorldPosition(eyeAt);
-  laserEndpoint({...p,x:ip.x,y:ip.y,z:ip.z},ip.yaw,ip.pitch,hitAt);
+  gun.getWorldQuaternion(rq);
+  gunDir.set(0, 0, -1).applyQuaternion(rq).normalize();
+  raycastLaser(eyeAt, gunDir, p.id, p.vehicle, hitAt);
   lasers.set(p.id, eyeAt, hitAt, 1, cam);
 }
 // Mira 2×: cuánto se ve el ocular (0 a 1) y el campo visual al apuntar.
@@ -878,20 +922,46 @@ function match(t, dt) {
     run = me.sprint && moving,
     armored = car?.kind === 1,
     shoot = me.hp > 0 && me.seat !== 0 && !armored;
-  // Equipo montado: cambia el arma en primera persona y la mira.
-  if (me.kit !== worn) {
-    if (worn >= 0 && drawGun.gun.userData.slot===me.gun) {
+  // Cambio de arma con animación (guardar y desenfundar) y equipo montado al punto medio.
+  if (me.gun !== shownGun) {
+    if (shownGun < 0) {
+      shownGun = swapTo = me.gun;
+      swapT = 1;
+      worn = me.kit;
+      drawGun.kit(worn);
+      equip(drawGun.gun, shownGun);
+      armory.refresh();
+      $('laser').hidden = !(ctl.hasLaser = !!(worn & LASER));
+    } else if (swapTo !== me.gun) {
+      swapTo = me.gun;
+      swapT = swapT < 0.5 ? swapT : 0;
+      audio.aim();
+    }
+  }
+  if (swapT < 1) {
+    swapT = min(1, swapT + dt / 0.36);
+    if (swapT >= 0.5 && shownGun !== swapTo) {
+      shownGun = swapTo;
+      worn = me.kit;
+      drawGun.kit(worn);
+      equip(drawGun.gun, shownGun);
+      armory.refresh();
+      $('laser').hidden = !(ctl.hasLaser = !!(worn & LASER));
+    }
+  } else if (me.kit !== worn) {
+    if (worn >= 0 && drawGun.gun.userData.slot === me.gun) {
       note('ACCESORIOS MONTADOS');
       audio.attach(true);
     }
     worn = me.kit;
     drawGun.kit(worn);
+    equip(drawGun.gun, shownGun);
     armory.refresh();
     $('laser').hidden = !(ctl.hasLaser = !!(worn & LASER));
   }
-  equip(drawGun.gun,me.gun); const scoped = !!(me.kit & SCOPE);
-  // Con la mira 2× subir el arma tarda un poco más.
-  zoom = mix(zoom, +(ctl.ads && shoot && me.gun!==5 && !me.reload), 1 - Math.exp(-dt * (scoped ? 10.5 : 16)));
+  const scoped = !!(worn & SCOPE);
+  // Con la mira 2× subir el arma tarda un poco más; durante el cambio se suelta el apuntado.
+  zoom = mix(zoom, +(ctl.ads && shoot && shownGun !== 5 && !me.reload && swapT >= 0.85), 1 - Math.exp(-dt * (scoped ? 10.5 : 16)));
   const optic=armored && me.seat===0 && ctl.gunner;
   $('viewTank').hidden=!armored || me.seat!==0;
   $('cycleGun').hidden=!!car;
@@ -1028,14 +1098,14 @@ function match(t, dt) {
   wasThrowing = me.throwing || 0;
   $('tossCount').textContent = me.grenades ?? 0;
   $('toss').classList.toggle('empty', !me.grenades);
-  // Láser propio: sale de la lente y va siempre por donde apunta el arma, cuadro a cuadro
-  // (también mientras vuelve a su lugar después de correr o recargar). La dirección del arma
-  // en primera persona se pasa a la vista del mundo con el mismo punto de fuga en pantalla.
-  const beam = shoot && !!(me.kit & LASER) && ctl.beam;
+  // Láser propio: sale de la lente y sigue la orientación real del arma en primera persona
+  // (al correr, recargar, cambiar de arma o lanzar granadas).
+  const beam = shoot && !!(worn & LASER) && ctl.beam && (swapT < 0.5 || shownGun === me.gun);
   laserOn(drawGun.gun, beam);
-  if (beam) {
+  if (beam && drawGun.laser.z < -0.05) {
     fpToWorld(drawGun.laser, ownEye);
-    laserEndpoint(me,ctl.yaw,ctl.pitch,ownHit);
+    ownDir.copy(drawGun.laserDir).applyQuaternion(cam.quaternion).normalize();
+    raycastLaser(ownEye, ownDir, me.id, me.vehicle, ownHit);
     lasers.set('own', ownEye, ownHit, 1, cam, true);
   }
   lasers.sweep();
@@ -1069,10 +1139,11 @@ function match(t, dt) {
       +run,
       +moving,
       flash,
-      progress('r' + id, WEAPONS[me.gun].reload, serverNow()),
+      progress('r' + id, WEAPONS[shownGun >= 0 ? shownGun : me.gun].reload, serverNow()),
       ctl.look,
       progress('t' + id, 0.6, serverNow()),
       ctl.lift,
+      swapT,
     );
   ctl.look = ctl.lift = 0;
   // Sonido: oyente en la cámara, motores, latidos con poca vida y ambiente.

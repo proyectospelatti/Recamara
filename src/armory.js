@@ -1,12 +1,52 @@
-// Armería: el AR-4 en un banco giratorio y los tres lugares para accesorios.
+// Armería: elección de arma primaria, secundaria y accesorios en un banco giratorio.
 // Tiene su propio renderer chico para mostrar el arma desde el menú o desde la pausa.
 import * as T from 'three';
 import { rifle } from './rifle.js';
 import { SUPP, LASER, SCOPE, fitKit } from './kit.js';
+import { WEAPONS, gunKit } from './shared.js';
+import { equip } from './variants.js';
+import { applyEnv } from './parts.js';
 
-const optics=[0,4,12,16,24];
+const WEAPON_INFO = [
+  ['AR-4', 'RIFLE DE ASALTO'],
+  ['FAL-7', 'RIFLE DE ASALTO'],
+  ['C-9', 'SUBFUSIL'],
+  ['P-9', 'SUBFUSIL · 9 MM'],
+  ['P-45', 'PISTOLA .45'],
+];
+const optics = [0, 4, 12, 16, 24];
 const SLOTS = [
   {
+    kind: 'primary',
+    title: 'PRIMARIA',
+    focus: [0, 0.1, -0.2],
+    groups: [
+      {
+        label: 'RIFLES DE ASALTO',
+        options: [
+          { id: 0, name: 'AR-4', text: 'Asalto · 30 cart.' },
+          { id: 1, name: 'FAL-7', text: 'Batalla · 20 cart.' },
+        ],
+      },
+      {
+        label: 'SUBFUSIL',
+        options: [
+          { id: 2, name: 'C-9', text: 'Subfusil · 32 cart.' },
+          { id: 3, name: 'P-9', text: 'Subfusil 9 mm · 17 cart.' },
+        ],
+      },
+    ],
+  },
+  {
+    kind: 'secondary',
+    title: 'SECUNDARIA',
+    focus: [0, 0.08, -0.02],
+    options: [
+      { id: 4, name: 'P-45', text: '.45 · 10 cart.' },
+    ],
+  },
+  {
+    kind: 'kit',
     bit: SCOPE,
     title: 'ÓPTICA',
     focus: [0, 0.19, -0.03],
@@ -14,11 +54,12 @@ const SLOTS = [
       { name: 'HIERRO', text: 'Alza y guion · 1×' },
       { name: 'MIRA 2×', text: 'Doble aumento.' },
       { name: 'MIRA 4×', text: 'Tubo largo · 4×' },
-      { name:'HOLO C', text:'Compacta · 1× roja' },
-      { name:'HOLO L', text:'Arena · 1× verde' },
+      { name: 'HOLO C', text: 'Compacta · 1× roja' },
+      { name: 'HOLO L', text: 'Arena · 1× verde' },
     ],
   },
   {
+    kind: 'kit',
     bit: SUPP,
     title: 'BOCA DEL CAÑÓN',
     focus: [0, 0.09, -0.68],
@@ -28,6 +69,7 @@ const SLOTS = [
     ],
   },
   {
+    kind: 'kit',
     bit: LASER,
     title: 'RIEL LATERAL',
     focus: [0.06, 0.09, -0.37],
@@ -58,6 +100,8 @@ export function buildArmory(panel, deps) {
     slotsBox = panel.querySelector('.slots'),
     statsBox = panel.querySelector('.stats'),
     note = panel.querySelector('#armoryNote'),
+    benchTitle = panel.querySelector('.benchName b'),
+    benchSub = panel.querySelector('.benchName span'),
     chips = document.getElementById('kitChips');
   let renderer = null,
     scene,
@@ -74,23 +118,44 @@ export function buildArmory(panel, deps) {
     want = focus.clone(),
     zoomIn = 0,
     anims = [],
-    built = false;
+    built = false,
+    previewGun = deps.getLoadout().primary;
 
   // ---------- Lista de opciones ----------
   const buttons = [];
   SLOTS.forEach((slot, i) => {
     const box = document.createElement('div');
     box.className = 'slot';
-    box.style.setProperty('--d', 0.08 + i * 0.07 + 's');
-    box.innerHTML = '<h4><small>0' + (i + 1) + '</small>' + slot.title + '</h4><div class="choices"></div>';
-    slot.options.forEach((o, on) => {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.innerHTML = '<b>' + o.name + '</b><span>' + o.text + '</span><i></i>';
-      b.onclick = () => choose(slot, on);
-      box.lastChild.appendChild(b);
-      buttons.push({ b, slot, on: on });
-    });
+    box.style.setProperty('--d', 0.06 + i * 0.05 + 's');
+    box.innerHTML = '<h4><small>0' + (i + 1) + '</small>' + slot.title + '</h4>';
+    if (slot.groups) {
+      slot.groups.forEach((g) => {
+        const sub = document.createElement('div');
+        sub.className = 'subcat';
+        sub.innerHTML = '<h5>' + g.label + '</h5><div class="choices"></div>';
+        g.options.forEach((o) => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.innerHTML = '<b>' + o.name + '</b><span>' + o.text + '</span><i></i>';
+          b.onclick = () => choose(slot, o.id);
+          sub.lastChild.appendChild(b);
+          buttons.push({ b, slot, on: o.id, o });
+        });
+        box.appendChild(sub);
+      });
+    } else {
+      const choices = document.createElement('div');
+      choices.className = 'choices';
+      slot.options.forEach((o, on) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.innerHTML = '<b>' + o.name + '</b><span>' + o.text + '</span><i></i>';
+        b.onclick = () => choose(slot, slot.kind === 'secondary' ? o.id : on);
+        choices.appendChild(b);
+        buttons.push({ b, slot, on: slot.kind === 'secondary' ? o.id : on, o });
+      });
+      box.appendChild(choices);
+    }
     slotsBox.appendChild(box);
   });
   const bars = STATS.map(([name], i) => {
@@ -102,12 +167,34 @@ export function buildArmory(panel, deps) {
     return row;
   });
 
+  function syncGun() {
+    if (benchTitle && benchSub && WEAPON_INFO[previewGun]) {
+      benchTitle.textContent = WEAPON_INFO[previewGun][0];
+      benchSub.textContent = WEAPON_INFO[previewGun][1];
+    }
+    if (!gun) return;
+    gun.position.set(0, -0.1, previewGun >= 3 ? 0.05 : 0.2);
+    fitKit(gun, gunKit(previewGun, deps.get()));
+    equip(gun, previewGun);
+  }
+
   function paint(prev) {
-    const kit = deps.get();
-    for (const { b, slot, on } of buttons) b.classList.toggle('picked', (slot.bit===SCOPE?optics.indexOf(kit&28):+!!(kit & slot.bit)) === on);
+    const kit = deps.get(),
+      loadout = deps.getLoadout(),
+      shownKit = gunKit(previewGun, kit),
+      prevKit = prev === undefined ? shownKit : gunKit(previewGun, prev);
+    for (const { b, slot, on, o } of buttons) {
+      const picked =
+        slot.kind === 'primary'
+          ? loadout.primary === o.id
+          : slot.kind === 'secondary'
+            ? loadout.secondary === o.id
+            : (slot.bit === SCOPE ? optics.indexOf(kit & 28) : +!!(kit & slot.bit)) === on;
+      b.classList.toggle('picked', picked);
+    }
     STATS.forEach(([, f], i) => {
-      const v = f(kit),
-        before = prev === undefined ? v : f(prev),
+      const v = f(shownKit),
+        before = f(prevKit),
         row = bars[i];
       row.style.setProperty('--v', v / 10);
       if (v !== before) {
@@ -116,16 +203,41 @@ export function buildArmory(panel, deps) {
         row.classList.add(v > before ? 'up' : 'down');
       }
     });
-    const list = NAMES.filter(([bit]) => kit & bit).map(([bit,n]) => bit===SCOPE && (kit&8)?'MIRA 4×':n);
-    if(kit&16)list.unshift(kit&8?'HOLO L':'HOLO C');
-    if (chips) chips.textContent = list.length ? list.join('  ·  ') : 'SIN ACCESORIOS';
+    const list = NAMES.filter(([bit]) => kit & bit).map(([bit, n]) => (bit === SCOPE && kit & 8 ? 'MIRA 4×' : n));
+    if (kit & 16) list.unshift(kit & 8 ? 'HOLO L' : 'HOLO C');
+    const summary = [WEAPONS[loadout.primary].name, WEAPONS[loadout.secondary].name, list.length ? list.join(' · ') : 'SIN ACCESORIOS'];
+    if (chips) chips.textContent = summary.join('  ·  ');
     note.textContent = deps.note();
   }
 
   function choose(slot, on) {
-    const before = deps.get();
-    if ((slot.bit===SCOPE?optics.indexOf(before&28):+!!(before & slot.bit)) === on) return;
-    const kit = slot.bit===SCOPE ? (before&3)|optics[on] : on ? before | slot.bit : before & ~slot.bit;
+    const before = deps.get(),
+      loadout = deps.getLoadout();
+    if (slot.kind === 'primary' || slot.kind === 'secondary') {
+      const id = on;
+      if (loadout[slot.kind] === id && previewGun === id) return;
+      const next = { ...loadout, [slot.kind]: id };
+      const wasShort = previewGun >= 3;
+      previewGun = id;
+      anims = [];
+      if (wasShort !== (id >= 3)) spin = -0.55;
+      deps.setLoadout(next);
+      deps.click(true);
+      want.set(...(id >= 3 ? [0, 0.08, -0.02] : slot.focus));
+      zoomIn = id >= 3 ? 0.45 : 0;
+      idle = 0;
+      syncGun();
+      paint();
+      return;
+    }
+    if ((slot.bit === SCOPE ? optics.indexOf(before & 28) : +!!(before & slot.bit)) === on) return;
+    const kit = slot.bit === SCOPE ? (before & 3) | optics[on] : on ? before | slot.bit : before & ~slot.bit;
+    const needPrimary = slot.bit !== SUPP && previewGun >= 3;
+    if (needPrimary) {
+      previewGun = loadout.primary;
+      anims = [];
+      syncGun();
+    }
     deps.set(kit);
     deps.click(on);
     want.set(...slot.focus);
@@ -140,18 +252,21 @@ export function buildArmory(panel, deps) {
     built = true;
     renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true });
     renderer.setClearColor(0x000000, 0);
+    renderer.toneMapping = T.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.22;
     scene = new T.Scene();
+    applyEnv(scene, renderer, true);
     cam = new T.PerspectiveCamera(26, 1, 0.05, 20);
     pivot = new T.Group();
     gun = rifle(true);
-    gun.position.set(0, -0.12, 0.2);
+    gun.position.set(0, -0.1, previewGun >= 3 ? 0.05 : 0.2);
     pivot.add(gun);
     scene.add(pivot);
-    fitKit(gun, deps.get());
-    scene.add(new T.HemisphereLight(0xf2ecdc, 0x3a3428, 1.5));
-    const key = new T.DirectionalLight(0xffe6c0, 3.2);
+    syncGun();
+    scene.add(new T.HemisphereLight(0xf6f0e0, 0x52493b, 2.0));
+    const key = new T.DirectionalLight(0xffe9c8, 3.6);
     key.position.set(2, 3, 2.5);
-    const rim = new T.DirectionalLight(0x8fd2ff, 2.6);
+    const rim = new T.DirectionalLight(0x9bd7ff, 3.1);
     rim.position.set(-2.5, 1.2, -2);
     const under = new T.DirectionalLight(0xefb85c, 0.9);
     under.position.set(0, -2, 1);
@@ -173,20 +288,29 @@ export function buildArmory(panel, deps) {
     canvas.addEventListener('pointercancel', up);
   }
   // Los accesorios que cambian entran deslizándose y encastran; los que salen se retiran.
+  function pushAnim(node, from, t, out, kit) {
+    if (!node) return;
+    anims = anims.filter((a) => a.node !== node);
+    const base = [node.position.x, node.position.y, node.position.z];
+    anims.push({ node, from, base, t, out, kit });
+  }
   function swap(before, kit, bit) {
+    const shownKit = gunKit(previewGun, kit);
     const name = { [SUPP]: 'kit-supp', [LASER]: 'kit-laser', [SCOPE]: 'kit-scope' }[bit];
-    const adding = bit===SCOPE ? !!(kit&28) : !!(kit & bit);
+    const adding = bit === SCOPE ? !!(shownKit & 28) : !!(shownKit & bit);
     if (adding) {
-      fitKit(gun, kit);
-      anims.push({ node: gun.getObjectByName(name), from: ENTRY[name], t: 0, out: false });
+      syncGun();
+      pushAnim(gun.getObjectByName(name), ENTRY[name], 0, false);
       if (bit === SCOPE) hideSight();
     } else {
       // Sale primero; recién al final se saca del arma.
-      anims.push({ node: gun.getObjectByName(name), from: ENTRY[name], t: 0, out: true, kit });
-      if (bit === SCOPE) {
+      pushAnim(gun.getObjectByName(name), ENTRY[name], 0, true, kit);
+      if (bit === SCOPE && previewGun < 3) {
         const sight = gun.getObjectByName('sight');
-        sight.visible = true;
-        anims.push({ node: sight, from: ENTRY.sight, t: -0.12, out: false });
+        if (sight) {
+          sight.visible = true;
+          pushAnim(sight, ENTRY.sight, -0.12, false);
+        }
       }
     }
   }
@@ -216,10 +340,15 @@ export function buildArmory(panel, deps) {
     pivot.rotation.set(0.05 * Math.sin(t * 0.7), yaw, 0.025 * Math.sin(t * 0.9));
     pivot.position.y = 0.006 * Math.sin(t * 1.3);
     zoomIn = Math.max(0, zoomIn - dt * 0.45);
-    if (zoomIn <= 0) want.set(0, 0.12, -0.2);
+    const supp = !!(deps.get() & SUPP);
+    if (zoomIn <= 0) want.set(0, previewGun >= 3 ? 0.035 : 0.09, previewGun >= 3 ? (supp ? -0.11 : -0.05) : supp ? -0.25 : -0.17);
     focus.lerp(want, 1 - Math.exp(-dt * 3.5));
-    const target = focus.clone().applyEuler(pivot.rotation).add(pivot.position).add(gun.position.clone().applyEuler(pivot.rotation));
-    const dist = 1.95 - 0.6 * Math.min(1, zoomIn * 1.6);
+    const localCenter = focus.clone().add(gun.position);
+    const target = localCenter.applyEuler(pivot.rotation).add(pivot.position);
+    const halfLen = previewGun >= 3 ? (supp ? 0.27 : 0.18) : supp ? 0.66 : 0.58;
+    const hHalf = Math.tan(T.MathUtils.degToRad(cam.fov * 0.5)) * Math.max(0.35, cam.aspect);
+    const baseDist = Math.max(previewGun >= 3 ? 1.05 : 2.1, halfLen / hHalf);
+    const dist = baseDist - (previewGun >= 3 ? 0.18 : 0.38) * Math.min(1, zoomIn * 1.4);
     cam.position.set(target.x + dist, target.y + 0.18, target.z + 0.05);
     cam.lookAt(target);
     for (let i = anims.length - 1; i >= 0; i--) {
@@ -227,11 +356,16 @@ export function buildArmory(panel, deps) {
       a.t += dt / 0.42;
       const x = Math.max(0, Math.min(1, a.t)),
         k = a.out ? 1 - x * x : ease(x);
-      if (a.node) a.node.position.set(a.from[0] * (1 - k), a.from[1] * (1 - k), a.from[2] * (1 - k));
+      if (a.node)
+        a.node.position.set(
+          a.base[0] + a.from[0] * (1 - k),
+          a.base[1] + a.from[1] * (1 - k),
+          a.base[2] + a.from[2] * (1 - k),
+        );
       if (a.t >= 1) {
         if (a.out) {
-          if (a.node) a.node.position.set(0, 0, 0);
-          fitKit(gun, deps.get());
+          if (a.node) a.node.position.set(...a.base);
+          syncGun();
         }
         anims.splice(i, 1);
       }
@@ -255,8 +389,11 @@ export function buildArmory(panel, deps) {
     open() {
       deps.pause?.();
       panel.hidden = false;
+      previewGun = deps.getLoadout().primary;
+      spin = -0.55;
+      anims = [];
       if (!built) build();
-      fitKit(gun, deps.get());
+      syncGun();
       paint();
       open = true;
       last = performance.now();

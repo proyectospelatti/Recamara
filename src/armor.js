@@ -77,9 +77,7 @@ function linkMesh() {
     b(rubber, [0, 0.032, 0], [0.5, 0.03, 0.045]);
     b(steel, [0, -0.05, 0], [0.06, 0.07, LINK * 0.55]);
     for (const s of [-1, 1]) rod(steel, [s * 0.27, 0, LINK * 0.43], [s * 0.3, 0, LINK * 0.43], 0.022, 0.022, 6);
-    const m = end(true);
-    m.material.metalness = 0.35;
-    m.material.roughness = 0.75;
+    const m = end('metal');
     linkParts = { geometry: m.geometry, material: m.material };
   }
   const { count } = trackLoop(),
@@ -302,22 +300,58 @@ export function armor(team,light=false) {
     placeLinks(b, 0);
     v.add(b);
   }
-  if(light){
-    v.scale.set(.88,1,.82);
-    const turret=v.getObjectByName('turret');
-    const plate=(parent,x,y,z,w,h,d,color)=>{
-      const m=new T.Mesh(new T.BoxGeometry(w,h,d),new T.MeshStandardMaterial({color,roughness:.81}));
-      m.position.set(x,y,z);parent.add(m);m.castShadow=true;
-    };
-    for(const sign of [-1,1]){
-      for(let i=0;i<6;i++)plate(v,sign*1.48,1.09,-2.5+i, .14,.58,.96,team?0x515943:0x877d60);
-      if(!team)plate(turret,sign*1.13,.47,.12,.45,.59,1.54,0x726b52);
+  if (light) {
+    v.scale.set(0.88, 1, 0.82);
+    const turret = v.getObjectByName('turret');
+    const eraCol = team ? 0x515943 : 0x877d60,
+      turretEraCol = 0x726b52,
+      boltCol = 0x2a2d27;
+    const { b: eb, rod: er, end: ee } = parts();
+    // Faldones laterales con bloques ERA biselados montados por fuera del faldón, con riel y bulones.
+    for (const sign of [-1, 1]) {
+      eb(dark, [sign * 1.56, 1.09, 0.0], [0.06, 0.62, 5.95], null, 0.015);
+      eb(black, [sign * 1.58, 0.77, 0.0], [0.05, 0.08, 5.95]);
+      for (let i = 0; i < 6; i++) {
+        const z = -2.5 + i;
+        eb(eraCol, [sign * 1.64, 1.09, z], [0.12, 0.56, 0.92], null, 0.025);
+        eb(dark, [sign * 1.7, 1.09, z], [0.02, 0.05, 0.86]);
+        for (const dy of [-0.21, 0.21])
+          for (const dz of [-0.36, 0.36])
+            er(boltCol, [sign * 1.69, 1.09 + dy, z + dz], [sign * 1.715, 1.09 + dy, z + dz], 0.022, 0.022, 6);
+      }
     }
-    if(team){
-      const pod=new T.Mesh(new T.CylinderGeometry(.135,.135,2,12),new T.MeshStandardMaterial({color:0x454c38}));
-      pod.rotation.x=Math.PI/2;pod.position.set(0,1.15,0);turret.add(pod);
+    const hullEra = ee('paint');
+    weather(hullEra.geometry);
+    v.add(hullEra);
+    if (!team) {
+      const { b: tb, rod: tr, end: te } = parts();
+      for (const sign of [-1, 1]) {
+        tb(dark, [sign * 1.0, 0.47, 0.12], [0.1, 0.56, 1.58], null, 0.02);
+        tb(turretEraCol, [sign * 1.15, 0.47, 0.12], [0.34, 0.55, 1.48], null, 0.035);
+        for (const z of [-0.42, 0.12, 0.66]) {
+          tb(black, [sign * 1.32, 0.47, z], [0.02, 0.5, 0.04]);
+          tr(boltCol, [sign * 1.32, 0.64, z], [sign * 1.345, 0.64, z], 0.02, 0.02, 6);
+          tr(boltCol, [sign * 1.32, 0.3, z], [sign * 1.345, 0.3, z], 0.02, 0.02, 6);
+        }
+      }
+      const tEra = te('paint');
+      weather(tEra.geometry, 1.62);
+      turret.add(tEra);
+    } else {
+      // Lanzamisiles ATGM detallado: soporte, tubo con aros, banda táctica, mira y tapa oscura.
+      const { b: pb, rod: pr, ring: pg, end: pe } = parts();
+      pb(dark, [0, 0.85, 0.08], [0.16, 0.44, 0.24], null, 0.02);
+      pr(0x454c38, [0, 1.15, 0.96], [0, 1.15, -0.96], 0.135, 0.135, 18);
+      for (const z of [-0.94, -0.45, 0.45, 0.94]) pg(dark, [0, 1.15, z], 0.142, 0.02, [0, 0, 0], 18);
+      pr(0xd4a442, [0, 1.15, -0.64], [0, 1.15, -0.56], 0.139, 0.139, 18);
+      pr(black, [0, 1.15, -0.965], [0, 1.15, -0.99], 0.112, 0.112, 16);
+      pr(black, [0, 1.15, 0.965], [0, 1.15, 1.0], 0.125, 0.12, 16);
+      pb(dark, [-0.18, 1.08, -0.2], [0.16, 0.16, 0.3], null, 0.02);
+      pr(0x5d8fa6, [-0.18, 1.08, -0.35], [-0.18, 1.08, -0.365], 0.055, 0.055, 12);
+      const pod = pe('metal');
+      turret.add(pod);
     }
-    v.getObjectByName('tube').scale.set(.55,.55,1);
+    v.getObjectByName('tube').scale.set(0.55, 0.55, 1);
   }
   v.userData = { recoil: 0, belts, left: 0, right: 0 };
   return v;

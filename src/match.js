@@ -6,7 +6,7 @@ import {
   GOAL,
   USE_RADIUS,
   CAPTURE_RADIUS,
-  gunKit, lightArmor, velocity, WEAPONS,
+  gunKit, lightArmor, velocity, WEAPONS, SECONDARIES, allowedGun, cleanPrimary, cleanSecondary, cleanLoadout,
   JEEP_W,
   JEEP_D,
   JEEP_HP,
@@ -171,7 +171,7 @@ export class Match {
   }
   changeGun(c,gun){
     const p=c.p;
-    if(!Number.isInteger(gun)||!WEAPONS[gun]||p.gun===gun||p.hp<=0||p.vehicle>=0||p.throwing||c.switchAt>this.time)return;
+    if(!Number.isInteger(gun)||!WEAPONS[gun]||!allowedGun(gun,c.primary,c.secondary)||p.gun===gun||p.hp<=0||p.vehicle>=0||p.throwing||c.switchAt>this.time)return;
     c.inventory[p.gun]={ammo:p.ammo,reserve:p.reserve};
     const w=WEAPONS[gun];
     Object.assign(p,{gun,reload:0},c.inventory[gun]||{ammo:w.mag,reserve:w.reserve});
@@ -181,7 +181,11 @@ export class Match {
   }
   spawn(c) {
     c.inventory=[];c.switchAt=0;c.mounted=c.nextKit||0;
+    c.primary=cleanPrimary(c.nextPrimary);
+    c.secondary=cleanSecondary(c.nextSecondary);
     const { p } = c,
+      gun = c.primary,
+      w = WEAPONS[gun],
       base = bases[p.team];
     const occupied = [...this.clients.values()].map((o) => o.p).filter((o) => o !== p && o.hp > 0);
     let x = base.x,
@@ -204,12 +208,12 @@ export class Match {
       yaw: ((p.team ? 1 : -1) * Math.PI) / 2,
       pitch: 0,
       hp: 100,
-      gun: 0,
+      gun,
       // Al reaparecer se monta el equipo elegido en la armería.
-      kit: c.nextKit ?? p.kit ?? 0,
+      kit: gunKit(gun, c.mounted),
       beam: false,
-      ammo: WEAPON.mag,
-      reserve: WEAPON.reserve,
+      ammo: w.mag,
+      reserve: w.reserve,
       grenades: GRENADE.max,
       throwing: 0,
       reload: 0,
@@ -237,8 +241,9 @@ export class Match {
       lastFire: -Infinity,
       serial: p.seq,
     });
+    say(c.ws, { t: 'loadout', primary: c.primary, secondary: c.secondary });
   }
-  join(ws, name, kit) {
+  join(ws, name, kit, loadout) {
     if (this.clients.size >= MAX_PLAYERS) {
       say(ws, { t: 'error', message: 'La partida está llena.' });
       ws.close(1008, 'Partida llena');
@@ -248,7 +253,8 @@ export class Match {
       count = this.counts();
     const team = count[0] <= count[1] ? 0 : 1;
     const p = avatar(id, safeName(name) || 'Soldado ' + id, team);
-    const c = { p, ws, nextKit: cleanKit(kit) };
+    const { primary, secondary } = cleanLoadout(loadout);
+    const c = { p, ws, nextKit: cleanKit(kit), nextPrimary: primary, nextSecondary: secondary };
     this.clients.set(id, c);
     this.spawn(c);
     say(ws, { t: 'welcome', id, team });
@@ -259,15 +265,36 @@ export class Match {
   }
   // Armería: el cambio se aplica enseguida si está muerto, en su base o fuera de juego;
   // si no, al reaparecer o al volver a la base.
-  setKit(c, kit) {
+  setKit(c, kit, loadout) {
     const p = c.p;
     c.nextKit = cleanKit(kit);
+    if (loadout && typeof loadout === 'object') {
+      if (loadout.primary !== undefined) c.nextPrimary = cleanPrimary(loadout.primary);
+      if (loadout.secondary !== undefined) c.nextSecondary = cleanSecondary(loadout.secondary);
+    }
     if (p.hp <= 0 || this.phase !== 'playing' || inBase(p, p.team)) this.mount(c);
   }
   mount(c) {
     const p = c.p;
-    c.mounted=c.nextKit; p.kit = gunKit(p.gun,c.nextKit);
+    const oldPrimary = c.primary, oldSecondary = c.secondary;
+    c.primary = cleanPrimary(c.nextPrimary);
+    c.secondary = cleanSecondary(c.nextSecondary);
+    if (c.inventory) {
+      if (oldPrimary !== c.primary) delete c.inventory[oldPrimary];
+      if (oldSecondary !== c.secondary) delete c.inventory[oldSecondary];
+    }
+    if (!allowedGun(p.gun, c.primary, c.secondary)) {
+      const nextGun = SECONDARIES.includes(p.gun) ? c.secondary : c.primary;
+      const w = WEAPONS[nextGun];
+      Object.assign(p, { gun: nextGun, reload: 0, ammo: w.mag, reserve: w.reserve });
+      c.pending = false;
+    }
+    c.mounted = c.nextKit;
+    p.kit = gunKit(p.gun, c.nextKit);
     if (!(p.kit & KIT.LASER)) p.beam = false;
+    if (oldPrimary !== c.primary || oldSecondary !== c.secondary) {
+      say(c.ws, { t: 'loadout', primary: c.primary, secondary: c.secondary });
+    }
   }
   leave(c) {
     if (!c || !this.clients.delete(c.p.id)) return;
@@ -865,7 +892,7 @@ export class Match {
         p.hp = min(100, p.hp + 1);
         c.rest -= home ? 0.04 : 0.1;
       }
-      if (home && c.nextKit !== undefined && c.mounted !== c.nextKit) this.mount(c);
+      if (home && ((c.nextKit !== undefined && c.mounted !== c.nextKit) || c.primary !== cleanPrimary(c.nextPrimary) || c.secondary !== cleanSecondary(c.nextSecondary))) this.mount(c);
       c.supply = home ? countdown(c.supply) : 1;
       if (!c.supply) {
         p.reserve = min(WEAPON.reserve, p.reserve + WEAPON.mag);

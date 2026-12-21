@@ -17,6 +17,10 @@ import pared1 from './sonidos/impacto-pared-1.mp3';
 import pared2 from './sonidos/impacto-pared-2.mp3';
 import pared3 from './sonidos/impacto-pared-3.mp3';
 import pared4 from './sonidos/impacto-pared-4.mp3';
+import maderaImp1 from './sonidos/impacto-madera-1.mp3';
+import maderaImp2 from './sonidos/impacto-madera-2.mp3';
+import maderaImp3 from './sonidos/impacto-madera-3.mp3';
+import maderaImp4 from './sonidos/impacto-madera-4.mp3';
 import casquillo1 from './sonidos/casquillo-metal-1.mp3';
 import casquillo2 from './sonidos/casquillo-metal-2.mp3';
 import casquillo3 from './sonidos/casquillo-metal-3.mp3';
@@ -76,6 +80,8 @@ let a = null,
   lastDirt = -1,
   wallHits = [],
   lastWall = -1,
+  woodHits = [],
+  lastWood = -1,
   casingSets = { metal: [], concrete: [], wood: [], grass: [] },
   lastCasing = {},
   rifleShot = null,
@@ -93,7 +99,8 @@ let a = null,
   loadedVoice = null,
   lastAim = -1,
   gearLoops = [],
-  lastOwn = null;
+  lastOwn = null,
+  lastEcho = -99;
 export let active = true;
 // Volúmenes por categoría: combate (armas, impactos, motores, pasos), ambiente y avisos.
 const vol = { master: 0.85, combat: 1, ambient: 0.8, ui: 0.9 };
@@ -288,7 +295,13 @@ function voice(o) {
     node.connect(s).connect(b.wet);
   }
   voices++;
-  src.onended = () => voices--;
+  let ended = false;
+  src.onended = () => {
+    if (!ended) {
+      ended = true;
+      voices = max(0, voices - 1);
+    }
+  };
   src.start(t, o.tone ? 0 : random() * 1.6);
   src.stop(t + dur + 0.02);
 }
@@ -322,6 +335,7 @@ function loadSamples() {
   const hits = [tierra1, tierra2, tierra3, pared1, pared2, pared3, pared4];
   hits.push(casquillo1, casquillo2, casquillo3, casquillo4, concreto1, concreto2, concreto3, concreto4);
   hits.push(madera1, madera2, madera3, madera4, pasto1, pasto2, pasto3, pasto4);
+  hits.push(maderaImp1, maderaImp2, maderaImp3, maderaImp4);
   hits.forEach((bytes, i) => {
     try {
       const p = a.decodeAudioData(
@@ -333,7 +347,8 @@ function loadSamples() {
           else if (s && i < 11) casingSets.metal[i - 7] = s;
           else if (s && i < 15) casingSets.concrete[i - 11] = s;
           else if (s && i < 19) casingSets.wood[i - 15] = s;
-          else if (s) casingSets.grass[i - 19] = s;
+          else if (s && i < 23) casingSets.grass[i - 19] = s;
+          else if (s) woodHits[i - 23] = s;
         },
         () => {},
       );
@@ -393,7 +408,7 @@ function loadSamples() {
 //      cut (segundos que dura como máximo), lowpass (tope de agudos) }
 function sample(s, pos, vol, rate, ref, o = {}) {
   if (!a || !active || !dry || !s) return null;
-  if (voices > (mobile ? 36 : 72) * 1.3) return false;
+  if (!o.priority && voices > (mobile ? 36 : 72) * 1.3) return false;
   const d = far(pos),
     t = a.currentTime + (o.at || 0) + d / SPEED_OF_SOUND,
     skip = o.skip || 0,
@@ -421,9 +436,25 @@ function sample(s, pos, vol, rate, ref, o = {}) {
   send.gain.value = (o.wet ?? 0.1) + (pos ? 0.45 * sat(d / 280) : 0);
   node.connect(send).connect(bus.combat.wet);
   voices++;
-  src.onended = () => voices--;
+  let ended = false;
+  src.onended = () => {
+    if (!ended) {
+      ended = true;
+      voices = max(0, voices - 1);
+    }
+  };
   src.start(t, s.start + skip, len * rate);
-  return { choke, t };
+  return { choke, src, t };
+}
+// En automático, apaga suave y detiene el tiro anterior para que no se acumulen colas ni se
+// sature el límite de voces o el compresor.
+function chokeOwn(prev, t) {
+  if (!prev || t - prev.t > 2.2) return;
+  try {
+    prev.choke.gain.cancelScheduledValues(t);
+    prev.choke.gain.setTargetAtTime(0.0001, t, 0.022);
+    prev.src.stop(t + 0.12);
+  } catch {}
 }
 function panner3d(pos, ref) {
   const p = a.createPanner();
@@ -456,6 +487,15 @@ function wallHit(pos) {
   lastWall = i;
   return sample(wallHits[i], pos, rnd(0.45, 0.58), rnd(0.9, 1.1), 4) !== null;
 }
+// Bala contra madera (árboles, cajones, graneros, postes): una de las cuatro grabaciones,
+// nunca la misma dos veces seguidas, con variación sutil de tono y volumen.
+function woodHit(pos) {
+  const ready = woodHits.map((s, i) => (s ? i : -1)).filter((i) => i >= 0 && i !== lastWood);
+  if (!ready.length) return false;
+  const i = ready[Math.floor(random() * ready.length)];
+  lastWood = i;
+  return sample(woodHits[i], pos, rnd(0.5, 0.65), rnd(0.92, 1.08), 4) !== null;
+}
 // Bala contra la tierra: una de las tres grabaciones al azar, nunca la misma dos veces
 // seguidas, con un poco de cambio de tono y de volumen en cada una.
 function dirtHit(pos) {
@@ -478,23 +518,25 @@ export function shot(pos = null, o = {}) {
     quiet = !!o.suppressed;
   lastCombat = a ? a.currentTime : 0;
   const s = quiet
-    ? { vol: own ? 0.34 : 0.42, lowpass: 1500, cut: 0.32, wet: 0.04 }
-    : { vol: own ? 0.82 : 1.05, lowpass: 20000, cut: null, wet: own ? 0.06 : 0.1 };
+    ? { vol: own ? 0.34 : 0.42, lowpass: 1500, cut: 0.32, wet: 0.04, priority: own }
+    : { vol: own ? 0.82 : 1.05, lowpass: 20000, cut: null, wet: own ? 0.06 : 0.1, priority: own };
   const played = sample(rifleShot, pos, s.vol * rnd(0.9, 1.05), rnd(0.95, 1.05)*([1,.88,1.14,1.24,1.06][o.gun]||1), quiet ? 6 : 14, s);
   if (played === null) return synthShot(pos, quiet);
   if (!played) return;
   if (own) {
-    // En ráfaga la cola del tiro anterior baja para que no se amontonen.
-    if (lastOwn && played.t - lastOwn.t < 0.6) lastOwn.choke.gain.setTargetAtTime(0.3, played.t, 0.04);
+    chokeOwn(lastOwn, played.t);
     lastOwn = played;
   }
   if (quiet) return;
   // Lejos solo llega el "pop" grave.
   if (!own && d > 140) voice({ pos, dur: 0.34, freq: 520 * rnd(0.93, 1.07), filter: 'lowpass', vol: 0.8, wet: 0.5, ref: 25 });
-  // Eco del valle: rebotes en las lomas con retardo y pan al azar.
-  const echo = own ? 0.09 : 0.07;
-  voice({ at: rnd(0.42, 0.75), dur: 0.45, freq: 700, filter: 'lowpass', vol: echo, pan: rnd(-0.8, 0.8), wet: 0.5, pos: null });
-  voice({ at: rnd(1.0, 1.5), dur: 0.6, freq: 480, filter: 'lowpass', vol: echo * 0.5, pan: rnd(-0.9, 0.9), wet: 0.6 });
+  // Eco del valle: espaciado en ráfaga para no acumular voces ni tapar cada disparo.
+  if (!own || played.t - lastEcho > 0.45) {
+    if (own) lastEcho = played.t;
+    const echo = own ? 0.09 : 0.07;
+    voice({ at: rnd(0.42, 0.75), dur: 0.45, freq: 700, filter: 'lowpass', vol: echo, pan: rnd(-0.8, 0.8), wet: 0.5, pos: null });
+    voice({ at: rnd(1.0, 1.5), dur: 0.6, freq: 480, filter: 'lowpass', vol: echo * 0.5, pan: rnd(-0.9, 0.9), wet: 0.6 });
+  }
 }
 // Disparo sintetizado: el de antes, para los primeros instantes mientras se carga la grabación.
 function synthShot(pos, quiet) {
@@ -562,7 +604,12 @@ export function grenadeDrop(pos){if(!clip(kitClips.drop,pos,.74,rnd(.92,1.08),4,
 export function bounce(pos){if(!clip(kitClips.bounce,pos,1,rnd(.94,1.06),12,400))impact('metal',pos)}
 export function slash(pos){voice({pos,dur:.19,freq:940,sweep:170,vol:.46,ref:2})}
 export function impact(kind, pos) {
-  if(kind==='wood'){if(!clip(kitClips.wood,pos,.85,rnd(.91,1.07),5,140))casing('wood',pos);return}
+  if (kind === 'wood') {
+    if (far(pos) > 140) return;
+    if (woodHit(pos)) return;
+    if (!clip(kitClips.wood, pos, 0.85, rnd(0.91, 1.07), 5, 140)) casing('wood', pos);
+    return;
+  }
   if (far(pos) > 140) return;
   if (kind === 'dirt') {
     if (dirtHit(pos)) return;
@@ -913,11 +960,11 @@ function loadKitSamples() {
   }
 }
 // Grabación propia (pos nula) o en un punto del mundo, con alcance máximo en metros.
-function clip(s, pos, vol, rate, ref, range, wet = 0.12) {
+function clip(s, pos, vol, rate, ref, range, wet = 0.12, o = {}) {
   if (!a || !active || !dry || !s) return false;
   const d = far(pos);
   if (pos && d > range) return true;
-  if (voices > (mobile ? 36 : 72) * 1.3) return true;
+  if (!o.priority && voices > (mobile ? 36 : 72) * 1.3) return true;
   const t = a.currentTime + (pos ? d / SPEED_OF_SOUND : 0),
     len = s.dur / rate;
   const src = a.createBufferSource();
@@ -932,7 +979,9 @@ function clip(s, pos, vol, rate, ref, range, wet = 0.12) {
   g.gain.setValueAtTime(v, t);
   g.gain.setValueAtTime(v, t + max(0, len - 0.04));
   g.gain.linearRampToValueAtTime(0.0001, t + len);
+  const choke = o.choke ? a.createGain() : null;
   let node = src.connect(f).connect(g);
+  if (choke) node = node.connect(choke);
   if (pos) {
     const p = a.createPanner();
     p.panningModel = mobile ? 'equalpower' : 'HRTF';
@@ -952,15 +1001,29 @@ function clip(s, pos, vol, rate, ref, range, wet = 0.12) {
   send.gain.value = wet;
   node.connect(send).connect(bus.combat.wet);
   voices++;
-  src.onended = () => voices--;
+  let ended = false;
+  src.onended = () => {
+    if (!ended) {
+      ended = true;
+      voices = max(0, voices - 1);
+    }
+  };
   src.start(t, s.start, len * rate);
-  return true;
+  return choke ? { choke, src, t } : true;
 }
-// Disparo con silenciador: casi sin estampido ni eco. Los demás lo oyen solo de cerca.
+// Disparo con silenciador: usa la misma grabación en ráfaga para mantener ritmo parejo.
 export function shotQuiet(pos = null) {
   const own = !pos;
   lastCombat = a ? a.currentTime : 0;
-  if (clip(Math.random()<.5 ? kitClips.sfx : kitClips.quiet, pos, own ? 0.62 : 0.85, rnd(0.96, 1.04), 3, 75)) return;
+  const quietClip = kitClips.quiet || kitClips.sfx;
+  const played = clip(quietClip, pos, own ? 0.62 : 0.85, rnd(0.96, 1.04), 3, 75, 0.05, { priority: own, choke: own });
+  if (played) {
+    if (own && played !== true) {
+      chokeOwn(lastOwn, played.t);
+      lastOwn = played;
+    }
+    return;
+  }
   if (pos && far(pos) > 75) return;
   const k = rnd(0.93, 1.07);
   voice({ pos, tone: true, dur: 0.09, freq: 120 * k, to: 45, vol: own ? 0.55 : 0.7, wet: 0.04, ref: 3, range: 75 });
@@ -986,10 +1049,10 @@ let lastCoax = null;
 export function coax(pos = null) {
   const own = !pos;
   lastCombat = a ? a.currentTime : 0;
-  const played = sample(kitClips.coax, pos, (own ? 0.62 : 0.95) * rnd(0.9, 1.05), rnd(0.95, 1.05), 16, { wet: own ? 0.08 : 0.14 });
+  const played = sample(kitClips.coax, pos, (own ? 0.62 : 0.95) * rnd(0.9, 1.05), rnd(0.95, 1.05), 16, { wet: own ? 0.08 : 0.14, priority: own });
   if (!played) return;
   if (own) {
-    if (lastCoax && played.t - lastCoax.t < 0.5) lastCoax.choke.gain.setTargetAtTime(0.25, played.t, 0.03);
+    chokeOwn(lastCoax, played.t);
     lastCoax = played;
   }
   // Eco del valle, más corto que el del fusil porque la ráfaga lo tapa.

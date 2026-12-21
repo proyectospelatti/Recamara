@@ -36,7 +36,7 @@ function gloves() {
     // Muñeca: tapa el corte entre el guante y el puño de la manga.
     e(0x33312b, [s * 0.158, 0.078, 0.048], [0.045, 0.045, 0.045]);
   }
-  return end();
+  return end('polymer');
 }
 // Antebrazo a lo largo de +Y: de la muñeca (0) al codo (FORE).
 function forearm() {
@@ -46,7 +46,7 @@ function forearm() {
   for (let j = 0; j < 6; j++)
     rod(j % 2 ? 0x626248 : 0x434536, [0, 0.13 + 0.02 * j, 0], [0, 0.152 + 0.02 * j, 0], 0.066 + 0.002 * j, 0.064 + 0.002 * j, 11);
   rod(0x51513e, [0, 0.25, 0], [0, FORE + 0.02, 0], 0.07, 0.078);
-  return end();
+  return end('polymer');
 }
 // Brazo a lo largo de +Y: del codo (0) al hombro (UPPER), y sigue hacia el cuerpo.
 function upperArm() {
@@ -55,7 +55,7 @@ function upperArm() {
   rod(0x51513e, [0, 0, 0], [0, UPPER, 0], 0.079, 0.088);
   e(0x4a4a39, [0, UPPER, 0], [0.095, 0.095, 0.095]);
   rod(0x4a4a39, [0, UPPER, 0], [0, UPPER + 0.25, 0], 0.095, 0.11);
-  return end();
+  return end('polymer');
 }
 export function drivingHands(helm) {
   if (!driverRig) {
@@ -148,7 +148,7 @@ function wheelMold() {
       rod(steel, [x * 1.58, 0.055 * Math.cos(a), 0.055 * Math.sin(a)], [x * 1.66, 0.055 * Math.cos(a), 0.055 * Math.sin(a)], 0.013, 0.013, 6);
     }
   }
-  const mold = end();
+  const mold = end('rubber');
   // Cubiertas con tierra seca pegada
   const c = mold.geometry.attributes.color,
     dirt = new T.Color(0x7a6a50),
@@ -306,7 +306,7 @@ export function jeep(team) {
     if (z < 0) plate.rotation.y = Math.PI;
     v.add(plate);
   }
-  const body = end(true);
+  const body = end('paint');
   weather(body.geometry);
   body.name = 'body';
   v.add(body);
@@ -326,7 +326,7 @@ export function jeep(team) {
   for (let i = 0; i < 3; i++)
     rod(dark, [0, 0, 0], [0.17 * Math.sin(i * 2.094), -0.17 * Math.cos(i * 2.094), 0], 0.018);
   rod(black, [0, 0, -0.028], [0, 0, 0.025], 0.054);
-  let helm = end();
+  let helm = end('rubber');
   helm.name = 'helm';
   helm.position.set(-0.46, 1.265, -0.296);
   v.add(helm);

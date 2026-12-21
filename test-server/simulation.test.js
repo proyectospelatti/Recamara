@@ -834,9 +834,9 @@ test('Armas, cargadores individuales, cuchillo, postura y 4x viajan en estado',(
   const [m,a]=setup();
   m.setKit(a,15);
   a.p.ammo=12;
-  m.changeGun(a,3);
-  assert.equal(a.p.ammo,17);
-  assert.ok(velocity(3,false)<velocity(0,false));
+  m.changeGun(a,4);
+  assert.equal(a.p.ammo,10);
+  assert.ok(velocity(4,false)<velocity(0,false));
   advance(m,11);
   m.changeGun(a,5);
   assert.equal(a.p.kit,0);
@@ -882,8 +882,8 @@ test('Ambas pistolas solo admiten silenciador, incluso si se cambia el equipo en
   const [m,a]=setup();
   m.setKit(a,15);
   for(const gun of [3,4]){
-    a.p.beam=true;
-    m.changeGun(a,gun);
+    m.setKit(a,15,gun===3?{primary:3}:{primary:0,secondary:4});
+    if(a.p.gun!==gun){m.changeGun(a,gun);advance(m,11);}
     assert.equal(a.p.kit,1);assert.equal(a.p.beam,false);
     m.setKit(a,14);assert.equal(a.p.kit,0);
     m.setKit(a,15);assert.equal(a.p.kit,1);
@@ -935,6 +935,106 @@ test('Ópticas, sin pérdida de los bits de postura y accesorios',()=>{
   assert.equal(q.kit,optic|3);
   assert.equal(q.prone,true);
  }
+ m.setKit(c,24|3,{secondary:4});
  m.changeGun(c,4);
  assert.equal(c.p.kit,1);
+});
+
+test('Solo una primaria y una secundaria activas según lo elegido en la armería',async()=>{
+ const [m,a]=setup();
+ // P-9 ahora es primaria (subfusil) y P-45 la secundaria.
+ m.setKit(a,1,{primary:3,secondary:4});
+ assert.equal(a.p.gun,3);
+ assert.equal(a.p.ammo,17);
+ assert.equal(a.p.reserve,68);
+ m.changeGun(a,0);assert.equal(a.p.gun,3);
+ m.changeGun(a,1);assert.equal(a.p.gun,3);
+ m.changeGun(a,2);assert.equal(a.p.gun,3);
+ // Cambiar a FAL-7 y P-45 en base: aplica enseguida y rechaza armas no equipadas.
+ m.setKit(a,1,{primary:1,secondary:4});
+ assert.equal(a.p.gun,1);
+ assert.equal(a.p.ammo,20);
+ assert.equal(a.p.reserve,100);
+ m.changeGun(a,0);assert.equal(a.p.gun,1);
+ m.changeGun(a,2);assert.equal(a.p.gun,1);
+ m.changeGun(a,3);assert.equal(a.p.gun,1);
+ m.changeGun(a,4);assert.equal(a.p.gun,4);
+ assert.equal(a.p.ammo,10);
+ advance(m,11);
+ m.changeGun(a,5);assert.equal(a.p.gun,5);
+ advance(m,11);
+ a.p.ammo=1;
+ m.changeGun(a,1);assert.equal(a.p.gun,1);
+ assert.equal(a.p.ammo,20);
+ a.p.ammo=13;
+ // Fuera de base, cambiar en la armería no cambia las armas hasta volver o reaparecer.
+ setAt(a.p,0,0);
+ m.setKit(a,0,{primary:2,secondary:4});
+ assert.equal(a.p.gun,1);
+ assert.equal(a.p.ammo,13);
+ advance(m,11);
+ m.changeGun(a,2);assert.equal(a.p.gun,1);
+ m.changeGun(a,3);assert.equal(a.p.gun,1);
+ // Al volver a la base, se monta el nuevo loadout y se descartan las armas anteriores.
+ setAt(a.p,bases[a.p.team].x,bases[a.p.team].z);
+ m.tick();
+ assert.equal(a.p.gun,2);
+ assert.equal(a.p.ammo,32);
+ assert.equal(a.p.reserve,128);
+ advance(m,11);
+ m.changeGun(a,1);assert.equal(a.p.gun,2);
+ m.changeGun(a,4);assert.equal(a.p.gun,4);
+ // Práctica local reenvía primaria/secundaria y avisa loadout activo.
+ const socket=practice(), events=[], roster=new Map();
+ socket.onmessage=({data})=>events.push(readMessage(data,roster));
+ await Promise.resolve();
+ const send=msg=>socket.send(JSON.stringify(msg));
+ send({t:'join',name:'Local',kit:16,primary:1,secondary:4});
+ send({t:'input',seq:1,yaw:0,pitch:0});
+ await Promise.resolve();
+ const lo=events.findLast(e=>e.t==='loadout');
+ assert.deepEqual({primary:lo.primary,secondary:lo.secondary},{primary:1,secondary:4});
+ const st=events.findLast(e=>e.t==='state');
+ assert.equal(st.players[0].gun,1);
+ assert.equal(st.players[0].ammo,20);
+ send({t:'weapon',gun:0});
+ send({t:'input',seq:2,yaw:0,pitch:0});
+ await Promise.resolve();
+ assert.equal(events.findLast(e=>e.t==='state').players[0].gun,1);
+ socket.close();
+});
+
+import {roofOf,roofTopAt} from '../src/map.js';
+import {stepGrenade} from '../src/shared.js';
+test('Los techos de todas las casas frenan balas, jugadores y granadas',()=>{
+ const houses=solids.filter(b=>b.kind==='house');
+ assert.ok(houses.length>10);
+ for(const h of houses){
+  const rf=roofOf(h);
+  const midY=rf.base+(rf.top-rf.base)*0.45;
+  // Bala horizontal a través de la buhardilla/techo debe impactar antes de cruzar la casa.
+  const d=obstacleDistance(h.x,midY,h.z-rf.hd-3,0,0,1,rf.hd*2+6);
+  assert.ok(d<rf.hd+3,'bala traspasó el techo de una casa');
+  // Bala vertical desde arriba debe golpear la altura del techo real (cumbrera).
+  const vd=obstacleDistance(h.x,rf.top+4,h.z,0,-1,0,10);
+  assert.ok(Math.abs((rf.top+4-vd)-rf.top)<0.05,'bala vertical traspasó la cumbrera');
+ }
+ // Granada sobre el techo inclinado rebota sobre la pendiente y no cae adentro.
+ const h=houses[0], rf=roofOf(h), rz=h.z+rf.hd*0.4;
+ const expected=roofTopAt(h,h.x,rz);
+ const g={x:h.x,y:expected+0.02,z:rz,vx:0,vy:-4,vz:0};
+ stepGrenade(g,DT);
+ assert.ok(g.y>=expected,'granada traspasó el techo');
+ assert.ok(g.bounced>=1);
+ // Jugador cayendo sobre la cumbrera queda apoyado arriba del techo, no adentro.
+ const p={x:h.x,y:rf.top+0.02,z:h.z,vy:-1,team:0,hp:100,vehicle:-1,seat:-1,ground:false};
+ stepPlayer(p,{yaw:0,f:0,s:0},DT,[]);
+ assert.ok(p.y>=rf.top-0.02,'jugador atravesó el techo de la casa');
+ // Silo, molino, granero, hangar y campanario también frenan balas en el techo.
+ for(const k of ['barn','hangar','silo','mill','steeple']){
+  const b=solids.find(o=>o.kind===k);
+  const r=roofOf(b), y=(r.base+r.top)*0.5;
+  const dist=obstacleDistance(b.x,y,b.z-(r.hd??r.r)-4,0,0,1,(r.hd??r.r)*2+8);
+  assert.ok(dist<(r.hd??r.r)+4,'bala traspasó el techo de '+k);
+ }
 });

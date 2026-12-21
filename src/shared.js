@@ -1,5 +1,5 @@
 // La cámara y la simulación emplean coordenadas de Three.js, en metros y segundos.
-import { height, bounds, bases, solids } from './map.js';
+import { height, bounds, bases, solids, roofOf, roofTopAt, chimneyOf } from './map.js';
 
 export const DT = 1 / 30;
 // Lo que tarda el fusil en salir de la posición de pique y quedar listo para disparar.
@@ -15,6 +15,14 @@ export const WEAPONS = [{ name: 'AR-4', mag: 30, reserve: 120, rpm: 600, reload:
  {name:'P-9',mag:17,reserve:68,rpm:375,reload:1.6,damage:29,speed:365},
  {name:'P-45',mag:10,reserve:50,rpm:305,reload:1.85,damage:41,speed:285},
  {name:'CUCHILLO',mag:1,reserve:0,rpm:88,reload:1,damage:80,speed:Infinity}];
+export const PRIMARIES = [0, 1, 2, 3];
+export const SECONDARIES = [4];
+export const KNIFE = 5;
+export const cleanPrimary = (g) => (PRIMARIES.includes(g) ? g : 0);
+export const cleanSecondary = (g) => (SECONDARIES.includes(g) ? g : 4);
+export const cleanLoadout = (l) => ({ primary: cleanPrimary(l?.primary), secondary: cleanSecondary(l?.secondary) });
+export const loadoutOf = (primary = 0, secondary = 4) => [cleanPrimary(primary), cleanSecondary(secondary), KNIFE];
+export const allowedGun = (gun, primary = 0, secondary = 4) => loadoutOf(primary, secondary).includes(gun);
 export const velocity=(gun,quiet)=>WEAPONS[gun||0].speed*(quiet?.95:1);
 // Accesorios del fusil, como bits: silenciador, láser y mira 2×.
 export const KIT = { SUPP: 1, LASER: 2, SCOPE: 4 };
@@ -158,6 +166,27 @@ export function stepPlayer(p, input, dt, vehicles = []) {
       }
       for (const b of nearby(p.x, p.z)) {
         if (b.y + b.h > ledge && b.y < p.y + size) pushOut(p, b.x, b.z, b.w / 2, b.d / 2);
+        const ch = chimneyOf(b);
+        if (ch && ch.y + ch.h > ledge && ch.y < p.y + size) pushOut(p, ch.x, ch.z, ch.w / 2, ch.d / 2);
+        const rf = roofOf(b);
+        if (rf && p.y + size > rf.base && p.y < rf.top) {
+          const top = roofTopAt(b, p.x, p.z);
+          if (top !== null && top > ledge + (p.ground && p.y >= rf.base - 0.1 ? 0.08 : 0)) {
+            if (rf.type === 'gable' || rf.type === 'slab') pushOut(p, rf.x, rf.z, rf.hw, rf.hd);
+            else {
+              const rx = p.x - rf.x,
+                rz = p.z - rf.z,
+                rd = hypot(rx, rz) || 1;
+              if (rd < rf.r + RADIUS) {
+                const want = max(0, rf.r * (1 - (max(0, p.y - rf.base) / max(0.01, rf.top - rf.base)) * (1 - rf.rTop / rf.r))) + RADIUS;
+                if (rd < want) {
+                  p.x = rf.x + (rx / rd) * want;
+                  p.z = rf.z + (rz / rd) * want;
+                }
+              }
+            }
+          }
+        }
       }
       for (const v of vehicles) {
         const k = kindOf(v);
@@ -168,9 +197,16 @@ export function stepPlayer(p, input, dt, vehicles = []) {
     let floor = height(p.x, p.z),
       ceiling = Infinity;
     for (const b of nearby(p.x, p.z)) {
-      if (!overlaps(p.x - b.x, p.z - b.z, b.w / 2, b.d / 2)) continue;
-      if (b.y + b.h <= ledge) floor = max(floor, b.y + b.h);
-      if (b.y >= p.y + size) ceiling = min(ceiling, b.y - size);
+      if (overlaps(p.x - b.x, p.z - b.z, b.w / 2, b.d / 2)) {
+        if (b.y + b.h <= ledge) floor = max(floor, b.y + b.h);
+        if (b.y >= p.y + size) ceiling = min(ceiling, b.y - size);
+      }
+      const ch = chimneyOf(b);
+      if (ch && overlaps(p.x - ch.x, p.z - ch.z, ch.w / 2, ch.d / 2) && ch.y + ch.h <= ledge)
+        floor = max(floor, ch.y + ch.h);
+      const top = roofTopAt(b, p.x, p.z);
+      if (top !== null && top <= ledge + 0.08 && p.y >= (roofOf(b).eave ?? roofOf(b).base) - 0.35)
+        floor = max(floor, top);
     }
     p.vy = (p.vy || 0) - 11.5 * amount;
     p.y += p.vy * amount;
@@ -275,6 +311,32 @@ export function stepGrenade(g, dt) {
     g.y += g.vy * h;
     g.z += g.vz * h;
     for (const b of nearby(g.x, g.z)) {
+      const top = roofTopAt(b, g.x, g.z);
+      const rf = top !== null ? roofOf(b) : null;
+      if (top !== null && g.y - R < top && g.y + R >= rf.base) {
+        g.bounced = (g.bounced || 0) + 1;
+        g.y = top + R;
+        let nx = 0, ny = 1, nz = 0;
+        if (rf.type === 'gable') {
+          const slope = (rf.top - rf.base) / rf.hd;
+          nz = (g.z >= rf.z ? 1 : -1) * slope;
+        } else if (rf.type === 'cone') {
+          const dx = g.x - rf.x, dz = g.z - rf.z, dl = hypot(dx, dz) || 1;
+          const slope = (rf.top - rf.base) / max(0.01, rf.r - rf.rTop);
+          nx = (dx / dl) * slope;
+          nz = (dz / dl) * slope;
+        }
+        const nl = hypot(nx, ny, nz);
+        nx /= nl; ny /= nl; nz /= nl;
+        const dot = g.vx * nx + g.vy * ny + g.vz * nz;
+        if (dot < 0) {
+          g.vx = (g.vx - 1.3 * dot * nx) * 0.72;
+          g.vy = g.vy - 1.3 * dot * ny;
+          g.vz = (g.vz - 1.3 * dot * nz) * 0.72;
+          if (abs(g.vy) < 0.5) g.vy = 0;
+        }
+        continue;
+      }
       if (abs(g.x - b.x) > b.w / 2 + R || abs(g.z - b.z) > b.d / 2 + R || g.y < b.y - R || g.y > b.y + b.h + R) continue;
       g.bounced = (g.bounced || 0) + 1;
       if (oy >= b.y + b.h + R - 1e-6) {

@@ -242,3 +242,39 @@ for (let i = 0; i < 86; i++) {
 for (const x of [-242, -230, -221, -195, 195, 221, 230, 242]) {
   plant(x, road(x) + (x > 0 ? 1 : -1) * 12, 2, 0.94);
 }
+
+// Techos reales de casas, graneros, hangares, silos, molino, campanario y torre (coinciden con world.js).
+export function roofOf(b) {
+  const { kind, x, y, z, w, d, h } = b,
+    H = y + h;
+  if (kind === 'house' || kind === 'barn' || kind === 'hangar') {
+    const rise = min(2.75, d * (kind === 'house' ? 0.284 : kind === 'barn' ? 0.24 : 0.125));
+    return { type: 'gable', x, z, hw: w * 0.5 + 0.39, hd: d * 0.5 + 0.34, base: H - 0.1, top: H + rise, eave: H };
+  }
+  if (kind === 'silo') return { type: 'cone', x, z, r: w * 0.54, rTop: 0.23, base: H, top: H + 1.35 };
+  if (kind === 'mill') return { type: 'cone', x, z, r: 2.64, rTop: 0.09, base: H, top: H + 3.36 };
+  if (kind === 'steeple') return { type: 'cone', x, z, r: 3.38, rTop: 0.14, base: H + 0.3, top: H + 7.9 };
+  if (kind === 'tower') return { type: 'slab', x, z, hw: w * 0.5 + 0.46, hd: d * 0.5 + 0.46, base: H, top: H + 0.17 };
+  return null;
+}
+export function roofTopAt(b, px, pz) {
+  const rf = roofOf(b);
+  if (!rf) return null;
+  if (rf.type === 'gable') {
+    if (abs(px - rf.x) > rf.hw || abs(pz - rf.z) > rf.hd) return null;
+    const t = min(1, abs(pz - rf.z) / rf.hd);
+    return rf.base + (rf.top - rf.base) * (1 - t);
+  }
+  if (rf.type === 'slab') {
+    if (abs(px - rf.x) > rf.hw || abs(pz - rf.z) > rf.hd) return null;
+    return rf.top;
+  }
+  const dist = Math.hypot(px - rf.x, pz - rf.z);
+  if (dist > rf.r) return null;
+  return rf.base + (rf.top - rf.base) * min(1, (rf.r - dist) / max(0.01, rf.r - rf.rTop));
+}
+export function chimneyOf(b) {
+  if (b.kind !== 'house') return null;
+  const rf = roofOf(b);
+  return { x: b.x + b.w * 0.26, y: rf.top - 0.9, z: b.z + 0.55, w: 0.72, d: 0.69, h: 2.22, kind: 'chimney' };
+}

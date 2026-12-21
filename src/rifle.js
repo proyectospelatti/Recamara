@@ -1,6 +1,6 @@
 import {glove} from './gloves.js';
 import * as T from 'three';
-import { parts, label, group, rad, V } from './parts.js';
+import { parts, label, group, rad, V, applyEnv } from './parts.js';
 import { fitKit, scopeLensMaterial, SUPP, LASER, SCOPE } from './kit.js';
 const k = 0x1a1d1c,
   d = 0x303331,
@@ -20,8 +20,8 @@ export function rifle(detail = false) {
   b(g, [0, 0.09, 0.211], [0.058, 0.036, 0.143], null, round);
   b(k, [0, 0.041, 0.282], [0.053, 0.133, 0.025], [0.08, 0, 0], round);
   b(d, [0, 0.012, 0.238], [0.037, 0.03, 0.092], [0.56, 0, 0]);
-  b(k, [0, 0.006, 0.012], [0.039, 0.105, 0.047], [0.29, 0, 0], round);
-  b(g, [0, -0.043, 0.027], [0.042, 0.011, 0.051], [0.29, 0, 0]);
+  b(k, [0, 0.006, 0.012], [0.039, 0.105, 0.047], [-0.29, 0, 0], round);
+  b(g, [0, -0.043, 0.027], [0.042, 0.011, 0.051], [-0.29, 0, 0]);
   b(k, [0, 0.012, -0.038], [0.015, 0.008, 0.057]);
   b(d, [0, 0.027, -0.03], [0.009, 0.025, 0.009], [0.24, 0, 0]);
   // Cajón de mecanismos y guardamanos ventilado
@@ -58,7 +58,12 @@ export function rifle(detail = false) {
   }
   b(d, [0, 0.046, -0.1], [0.056, 0.04, 0.067], [0.07, 0, 0], round);
   b(k, [0, 0.03, -0.307], [0.035, 0.082, 0.041], [-0.22, 0, 0], round);
-  root.add(end(true));
+  root.add(end('metal'));
+  // Boca oscura del cañón para evitar un tapón plano.
+  const muzzleBore = new T.Mesh(new T.CircleGeometry(0.0055, 14), new T.MeshBasicMaterial({ color: 0x050606 }));
+  muzzleBore.position.set(0, 0.09, -0.613);
+  muzzleBore.rotation.y = Math.PI;
+  root.add(muzzleBore);
   // Alza de apertura y guion protegido, montados sobre el riel.
   for(const z of [.026,-.387]){
     b(d,[0,.14,z],[.041,.028,.034],null,round);
@@ -72,7 +77,7 @@ export function rifle(detail = false) {
   b(k,[0,.154,.026],[.012,.014,.012]);
   b(k,[0,.163,-.387],[.004,.021,.005]);
   b(0xd5c695,[0,.173,-.387],[.003,.002,.005]);
-  const sight=end(true);
+  const sight=end('metal');
   sight.name='sight';
   root.add(sight);
   for (let i = 0; i < 4; i++) {
@@ -81,7 +86,7 @@ export function rifle(detail = false) {
       for (let a of [-1, 1])
         b(k, [a * 0.019, -i * 0.033, -0.005 * i * i], [0.002, 0.022, 0.04], [i * 0.18, 0, 0]);
   }
-  let mag = end(true);
+  let mag = end('polymer');
   mag.position.set(0, 0.026, -0.1);
   mag.name = 'mag';
   root.add(mag);
@@ -211,7 +216,7 @@ export function firstPerson() {
       j = (v + w * d) * dt;
     return [target + (d + j) * e, (v - w * j) * e];
   };
-  const draw = function (renderer, aspect, t, ads, run, moving, fire, reload, dy, toss = 0, lift = 0) {
+  const draw = function (renderer, aspect, t, ads, run, moving, fire, reload, dy, toss = 0, lift = 0, swap = 1) {
     if (fire > last + 0.3) {
       // Disparo nuevo: forma distinta cada vez y un pequeño golpe lateral.
       star.rotation.z = Math.random() * Math.PI * 2;
@@ -309,8 +314,10 @@ export function firstPerson() {
     loading.visible=loadingMag;
     rail.visible=!pistol&&!loadingMag;
     support.visible=pistol&&!loadingMag;
-    blade.visible=gun.userData.slot===5;
-    trigger.visible=!blade.visible;
+    const isKnife=gun.userData.slot===5;
+    blade.visible=isKnife;
+    trigger.visible=!isKnife;
+    rh.position.set(0,isKnife?.086:0,isKnife?.012:0);
     if(pistol)lh.position.set(-.025,-.014-.2*a,-.024);
     else lh.position.set(-.018*grab,.027-.25*a-.092*grab,-.307+.2*grab+.03*a);
     lh.rotation.z = 0.24 * r;
@@ -323,8 +330,21 @@ export function firstPerson() {
       rig.rotation.x -= 0.5 * dip;
       rig.rotation.z -= 0.45 * dip;
     }
+    // Cambio de arma: guarda la actual hacia abajo y levanta la nueva con asentamiento.
+    if (swap < 1) {
+      const dip =
+        swap < 0.5
+          ? (swap * 2) ** 2
+          : (1 - (swap - 0.5) * 2) ** 2;
+      rig.position.y -= 0.36 * dip;
+      rig.position.x += 0.08 * dip;
+      rig.position.z += 0.06 * dip;
+      rig.rotation.x -= 0.72 * dip;
+      rig.rotation.y += 0.18 * dip;
+      rig.rotation.z -= 0.42 * dip;
+    }
     // Mantener el centro óptico sobre la línea de visión al apoyar la culata.
-    if(ads>.4 && !toss && !reload){
+    if(ads>.4 && !toss && !reload && swap>=.85){
       const eye=lens?lens.position:V(0,pistol?.12:holo?.194:.174,holo?.039:.026);
       const projected=eye.clone().applyQuaternion(rig.quaternion).add(rig.position);
       const weight=T.MathUtils.smoothstep(ads,.4,.98);
@@ -337,24 +357,27 @@ export function firstPerson() {
       center.x=center.y=0;
       holo.parent.worldToLocal(center);
       holo.position.set(0,.194,.039).lerp(center,ads);
-      holo.visible=ads>.4 && Math.abs(center.x)<.028 && Math.abs(center.y-.194)<.021;
+      holo.visible=ads>.4 && swap>=.85 && Math.abs(center.x)<.028 && Math.abs(center.y-.194)<.021;
     }
     flash.visible = fire > 0.62;
     star.material.opacity = Math.min(1, (fire - 0.62) * 4);
     blaze.position.set(rig.position.x, rig.position.y + 0.05, rig.position.z - 0.55);
     blaze.intensity = fire > 0.55 ? (quiet ? 0.25 : 1.6) * fire * fire : 0;
-    flash.updateWorldMatrix(true, false);
+    rig.updateMatrixWorld(true);
     flash.getWorldPosition(draw.muzzle);
     if (lens) {
       lens.material.uniforms.map.value = draw.scope.map;
       lens.material.uniforms.uOn.value = draw.scope.on;
     }
     if (gun.userData.kit & LASER) {
-      eye ??= gun.getObjectByName('laserEye');
-      eye.getWorldPosition(draw.laser);
-      draw.laserDir.set(0, 0, -1).applyQuaternion(rig.quaternion);
+      eye = gun.getObjectByName('laserEye');
+      if (eye) {
+        eye.getWorldPosition(draw.laser);
+        draw.laserDir.set(0, 0, -1).applyQuaternion(rig.quaternion).normalize();
+      }
     }
     renderer.clearDepth();
+    if (!scene.environment) applyEnv(scene, renderer, false);
     renderer.render(scene, cam);
   };
   draw.muzzle = new T.Vector3(0.18, -0.1, -1.04);
@@ -368,6 +391,8 @@ export function firstPerson() {
   draw.kit = (kit) => {
     fitKit(gun, kit);
     quiet = !!(kit & SUPP);
+    eye = kit & LASER ? gun.getObjectByName('laserEye') : null;
+    draw.laser.set(0, 0, 0);
     eyeIn = kit & SCOPE ? 0.14 : kit&16?.052:0;
     holo = kit&16 ? gun.getObjectByName('holoDot') : null;
     lensMat.uniforms.uFour.value=kit&8?1:0;

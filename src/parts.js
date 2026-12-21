@@ -4,32 +4,302 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 export const V = (...p) => new T.Vector3(...p),
   rad = Math.PI / 2,
   group = () => new T.Group();
-let tex;
-function grain() {
-  if (tex) return tex;
-  let a = new Uint8Array(128 * 128 * 4),
-    s = 42;
-  for (let i = 0; i < a.length; i += 4) {
-    s = (s * 16807) % 2147483647;
-    let v = 202 + Math.floor((54 * s) / 2147483647);
-    a.set([v, v, v, 255], i);
-  }
-  tex = new T.DataTexture(a, 128, 128);
-  tex.wrapS = tex.wrapT = T.RepeatWrapping;
-  tex.magFilter = T.LinearFilter;
-  tex.minFilter = T.LinearMipMapLinearFilter;
-  tex.generateMipmaps = true;
-  tex.needsUpdate = true;
-  return tex;
+
+const matCache = new Map(),
+  envCache = new WeakMap();
+
+function rng(seed) {
+  let s = seed >>> 0;
+  return () => {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
 }
+function hash2(x, y, seed) {
+  let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(seed, 1442695041)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+function vnoise(x, y, period, seed) {
+  const xi = Math.floor(x),
+    yi = Math.floor(y),
+    fx = x - xi,
+    fy = y - yi,
+    ux = fx * fx * (3 - 2 * fx),
+    uy = fy * fy * (3 - 2 * fy);
+  const x0 = ((xi % period) + period) % period,
+    x1 = (x0 + 1) % period,
+    y0 = ((yi % period) + period) % period,
+    y1 = (y0 + 1) % period;
+  const a = hash2(x0, y0, seed),
+    b = hash2(x1, y0, seed),
+    c = hash2(x0, y1, seed),
+    d = hash2(x1, y1, seed);
+  return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+}
+function fbm(u, v, base, seed, oct = 4) {
+  let sum = 0,
+    amp = 0.5,
+    norm = 0,
+    freq = base;
+  for (let i = 0; i < oct; i++) {
+    sum += amp * vnoise(u * freq, v * freq, freq, seed + i * 31);
+    norm += amp;
+    amp *= 0.5;
+    freq *= 2;
+  }
+  return sum / norm;
+}
+function makeTex(data, n, srgb = false, repeat = 1) {
+  const t = new T.DataTexture(data, n, n);
+  t.wrapS = t.wrapT = T.RepeatWrapping;
+  t.repeat.set(repeat, repeat);
+  t.magFilter = T.LinearFilter;
+  t.minFilter = T.LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  if (srgb) t.colorSpace = T.SRGBColorSpace;
+  t.needsUpdate = true;
+  return t;
+}
+
+// Genera mapas PBR (albedo neutro, bump y rugosidad) sin assets externos.
+function buildSet(style) {
+  const n = 256,
+    alb = new Uint8Array(n * n * 4),
+    bump = new Uint8Array(n * n * 4),
+    rough = new Uint8Array(n * n * 4),
+    r = rng(style.length * 9173 + style.charCodeAt(0) * 131);
+  const clampB = (v) => Math.max(0, Math.min(255, Math.round(v)));
+  const put = (i, a, b, ro) => {
+    const A = clampB(a),
+      B = clampB(b),
+      R = clampB(ro);
+    alb.set([A, A, A, 255], i);
+    bump.set([B, B, B, 255], i);
+    rough.set([R, R, R, 255], i);
+  };
+  if (style === 'metal' || style === 'steel') {
+    const isSteel = style === 'steel';
+    const streak = new Float32Array(n);
+    for (let y = 0; y < n; y++) streak[y] = (r() - 0.5) * 2;
+    for (let y = 0; y < n; y++)
+      for (let x = 0; x < n; x++) {
+        const u = x / n,
+          v = y / n;
+        const brush = streak[y] * 0.45 + (vnoise(u * 8, v * 96, 96, 17) - 0.5) * 0.7;
+        const mottle = fbm(u, v, 6, 43, 3) - 0.5;
+        const speck = r() > 0.996 ? (r() - 0.5) * 2 : 0;
+        const baseA = isSteel ? 236 : 222;
+        const a = baseA + brush * (isSteel ? 22 : 16) + mottle * (isSteel ? 14 : 24) + speck * 35;
+        const b = 128 + brush * 48 + mottle * 26 + speck * 60;
+        const ro = (isSteel ? 56 : 96) - brush * 12 + mottle * 28;
+        put(4 * (y * n + x), a, b, ro);
+      }
+    const map = makeTex(alb, n, true, 1.5),
+      bumpMap = makeTex(bump, n, false, 1.5),
+      roughnessMap = makeTex(rough, n, false, 1.5);
+    return new T.MeshStandardMaterial({
+      vertexColors: true,
+      map,
+      bumpMap,
+      bumpScale: isSteel ? 0.0009 : 0.0014,
+      roughnessMap,
+      roughness: 1,
+      metalness: isSteel ? 0.86 : 0.64,
+      envMapIntensity: isSteel ? 1.05 : 0.82,
+    });
+  }
+  if (style === 'wood') {
+    for (let y = 0; y < n; y++)
+      for (let x = 0; x < n; x++) {
+        const u = x / n,
+          v = y / n;
+        const warp = fbm(u, v, 4, 71, 3) * 0.42;
+        const ring = Math.sin((v * 14 + warp * 9) * Math.PI * 2) * 0.5 + 0.5;
+        const pore = vnoise(u * 48, v * 16, 48, 103);
+        const streak = fbm(u, v, 8, 211, 2);
+        const a = 186 + ring * 54 + streak * 24 - (pore > 0.78 ? 38 : 0);
+        const b = 112 + ring * 44 - (pore > 0.78 ? 55 : 0);
+        const ro = 132 + (1 - ring) * 28 + (pore > 0.78 ? 42 : 0);
+        put(4 * (y * n + x), a, b, ro);
+      }
+    const map = makeTex(alb, n, true, 1.2),
+      bumpMap = makeTex(bump, n, false, 1.2),
+      roughnessMap = makeTex(rough, n, false, 1.2);
+    return new T.MeshStandardMaterial({
+      vertexColors: true,
+      map,
+      bumpMap,
+      bumpScale: 0.0022,
+      roughnessMap,
+      roughness: 1,
+      metalness: 0.02,
+      envMapIntensity: 0.45,
+    });
+  }
+  if (style === 'polymer') {
+    for (let y = 0; y < n; y++)
+      for (let x = 0; x < n; x++) {
+        const u = x / n,
+          v = y / n;
+        const stipple = (r() - 0.5) * 0.7 + (vnoise(u * 64, v * 64, 64, 157) - 0.5) * 0.9;
+        const mott = fbm(u, v, 8, 193, 3) - 0.5;
+        const a = 228 + stipple * 22 + mott * 18;
+        const b = 128 + stipple * 68;
+        const ro = 198 + mott * 24 - stipple * 14;
+        put(4 * (y * n + x), a, b, ro);
+      }
+    const map = makeTex(alb, n, true, 2),
+      bumpMap = makeTex(bump, n, false, 2),
+      roughnessMap = makeTex(rough, n, false, 2);
+    return new T.MeshStandardMaterial({
+      vertexColors: true,
+      map,
+      bumpMap,
+      bumpScale: 0.0024,
+      roughnessMap,
+      roughness: 1,
+      metalness: 0.04,
+      envMapIntensity: 0.35,
+    });
+  }
+  if (style === 'rubber') {
+    for (let y = 0; y < n; y++)
+      for (let x = 0; x < n; x++) {
+        const u = x / n,
+          v = y / n;
+        const grain = (r() - 0.5) * 0.9;
+        const mott = fbm(u, v, 10, 311, 3) - 0.5;
+        const a = 220 + grain * 24 + mott * 28;
+        const b = 128 + grain * 70 + mott * 26;
+        const ro = 230 + mott * 16 - grain * 10;
+        put(4 * (y * n + x), a, b, ro);
+      }
+    const map = makeTex(alb, n, true, 2.5),
+      bumpMap = makeTex(bump, n, false, 2.5),
+      roughnessMap = makeTex(rough, n, false, 2.5);
+    return new T.MeshStandardMaterial({
+      vertexColors: true,
+      map,
+      bumpMap,
+      bumpScale: 0.0028,
+      roughnessMap,
+      roughness: 1,
+      metalness: 0.02,
+      envMapIntensity: 0.22,
+    });
+  }
+  // 'paint': chapa militar pintada con desgaste sutil, uniones de panel y remaches.
+  for (let y = 0; y < n; y++)
+    for (let x = 0; x < n; x++) {
+      const u = x / n,
+        v = y / n;
+      const mott = fbm(u, v, 5, 509, 4) - 0.5;
+      const fine = (r() - 0.5) * 0.45;
+      const seam = x === 0 || y === 0 || x === 128 || y === 128 ? -1 : x === 1 || y === 1 || x === 129 || y === 129 ? 0.35 : 0;
+      const rx = ((x + 8) % 128) - 8,
+        ry = ((y + 8) % 128) - 8;
+      const rivet =
+        (Math.abs(rx) < 3 && (y % 32 === 16 || y % 32 === 15) && Math.hypot(rx - 0, (y % 32) - 15.5) < 2.2) ||
+        (Math.abs(ry) < 3 && (x % 32 === 16 || x % 32 === 15) && Math.hypot((x % 32) - 15.5, ry - 0) < 2.2)
+          ? 1
+          : 0;
+      const edgeWear = (x < 3 || x > 253 || y < 3 || y > 253 || Math.abs(x - 128) < 2 || Math.abs(y - 128) < 2) && mott > 0.08 ? 18 : 0;
+      const a = 224 + mott * 34 + fine * 14 + seam * 38 + rivet * 16 + edgeWear;
+      const b = 128 + mott * 32 + fine * 20 + seam * 60 + rivet * 46;
+      const ro = 160 + mott * 36 - edgeWear * 1.4 - rivet * 18;
+      put(4 * (y * n + x), a, b, ro);
+    }
+  const map = makeTex(alb, n, true, 1.5),
+    bumpMap = makeTex(bump, n, false, 1.5),
+    roughnessMap = makeTex(rough, n, false, 1.5);
+  return new T.MeshStandardMaterial({
+    vertexColors: true,
+    map,
+    bumpMap,
+    bumpScale: 0.003,
+    roughnessMap,
+    roughness: 1,
+    metalness: 0.16,
+    envMapIntensity: 0.55,
+  });
+}
+
+export function materialFor(style = 'paint') {
+  if (!matCache.has(style)) matCache.set(style, buildSet(style));
+  return matCache.get(style);
+}
+
+// Mapa de entorno procedural (PMREM): da reflejos realistas al acero, miras y vidrios.
+export function applyEnv(scene, renderer, studio = false) {
+  if (!renderer || !scene) return;
+  let store = envCache.get(renderer);
+  if (!store) {
+    store = {};
+    envCache.set(renderer, store);
+  }
+  const key = studio ? 'studio' : 'outdoor';
+  if (!store[key]) {
+    const c = document.createElement('canvas');
+    c.width = 128;
+    c.height = 64;
+    const x = c.getContext('2d');
+    const g = x.createLinearGradient(0, 0, 0, 64);
+    if (studio) {
+      g.addColorStop(0.0, '#f4efe4');
+      g.addColorStop(0.28, '#c5d4e2');
+      g.addColorStop(0.5, '#595f62');
+      g.addColorStop(0.56, '#38342d');
+      g.addColorStop(1.0, '#181a1b');
+    } else {
+      g.addColorStop(0.0, '#6a97c7');
+      g.addColorStop(0.32, '#bfd0da');
+      g.addColorStop(0.5, '#ded7c5');
+      g.addColorStop(0.56, '#7a6f52');
+      g.addColorStop(1.0, '#3a3829');
+    }
+    x.fillStyle = g;
+    x.fillRect(0, 0, 128, 64);
+    // Luz principal cálida y contra-luz fría suave.
+    const drawSpot = (px, py, r, col) => {
+      const rg = x.createRadialGradient(px, py, 0, px, py, r);
+      rg.addColorStop(0, col);
+      rg.addColorStop(1, 'rgba(0,0,0,0)');
+      x.fillStyle = rg;
+      x.fillRect(0, 0, 128, 64);
+    };
+    if (studio) {
+      drawSpot(32, 16, 22, 'rgba(255,244,218,0.95)');
+      drawSpot(98, 22, 20, 'rgba(170,214,255,0.85)');
+      drawSpot(64, 52, 28, 'rgba(239,184,92,0.35)');
+    } else {
+      drawSpot(42, 17, 16, 'rgba(255,235,190,0.95)');
+      drawSpot(104, 24, 20, 'rgba(190,220,248,0.45)');
+    }
+    const tex = new T.CanvasTexture(c);
+    tex.mapping = T.EquirectangularReflectionMapping;
+    tex.colorSpace = T.SRGBColorSpace;
+    const pmrem = new T.PMREMGenerator(renderer);
+    pmrem.compileEquirectangularShader();
+    store[key] = pmrem.fromEquirectangular(tex).texture;
+    tex.dispose();
+    pmrem.dispose();
+  }
+  scene.environment = store[key];
+}
+
 export function parts() {
   let g = [];
   function add(geo, c, p, r) {
-    if (!geo.index) {
-    } else {
+    if (geo.index) {
       let tmp = geo;
       geo = tmp.toNonIndexed();
       tmp.dispose();
+    }
+    if (!geo.attributes.normal) geo.computeVertexNormals();
+    if (!geo.attributes.uv) {
+      const count = geo.attributes.position.count;
+      geo.setAttribute('uv', new T.BufferAttribute(new Float32Array(count * 2), 2));
     }
     let col = new T.Color(c),
       a = new Float32Array(geo.attributes.position.count * 3);
@@ -41,7 +311,7 @@ export function parts() {
     g.push(geo);
   }
   function b(c, p, d, r, k = 0) {
-    add(k ? new RoundedBoxGeometry(...d, 1, k) : new T.BoxGeometry(...d), c, p, r);
+    add(k ? new RoundedBoxGeometry(...d, 2, k) : new T.BoxGeometry(...d), c, p, r);
   }
   function e(c, p, d, r, n = 12) {
     add(new T.SphereGeometry(1, n, Math.round(n * 0.7)).scale(...d), c, p, r);
@@ -56,20 +326,13 @@ export function parts() {
   function ring(c, p, R, r, rot = [0, 0, 0], n = 24) {
     add(new T.TorusGeometry(R, r, 7, n), c, p, rot);
   }
-  function end(shiny = false) {
+  function end(style = false) {
     if (!g.length) return new T.Group();
     let geo = mergeGeometries(g);
     g.forEach((o) => o.dispose());
     g = [];
-    let m = new T.Mesh(
-      geo,
-      new T.MeshStandardMaterial({
-        vertexColors: true,
-        map: grain(),
-        roughness: shiny ? 0.58 : 0.91,
-        metalness: shiny ? 0.19 : 0.02,
-      }),
-    );
+    const key = typeof style === 'string' ? style : style ? 'metal' : 'paint';
+    let m = new T.Mesh(geo, materialFor(key));
     m.receiveShadow = true;
     m.castShadow = true;
     return m;

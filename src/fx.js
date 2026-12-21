@@ -1,7 +1,7 @@
 // Efectos de combate: fogonazos, trazadoras, impactos por material, humo, chispas,
 // casquillos, marcas de bala y la explosión del 4×4. Todo en pocas llamadas de dibujo.
 import * as T from 'three';
-import { height, solids, roadDistance } from './map.js';
+import { height, solids, roadDistance, roofOf, roofTopAt, chimneyOf } from './map.js';
 import { kindOf } from './shared.js';
 import { touch } from './controls.js';
 import * as audio from './sound.js';
@@ -540,6 +540,26 @@ export function makeFx(scene) {
       if (abs(x) < k.w + 0.25 && abs(z) < k.d + 0.25 && p.y > v.y - 0.1 && p.y < v.y + k.h + 0.9) return { kind: 'metal', n: dir.clone().negate() };
     }
     for (const b of solids) {
+      const ch = chimneyOf(b);
+      if (ch && abs(p.x - ch.x) <= ch.w / 2 + 0.12 && abs(p.z - ch.z) <= ch.d / 2 + 0.12 && p.y >= ch.y - 0.12 && p.y <= ch.y + ch.h + 0.12)
+        return { kind: 'stone', y: p.y, n: dir.clone().negate() };
+      const top = roofTopAt(b, p.x, p.z);
+      if (top !== null) {
+        const rf = roofOf(b);
+        if (p.y >= rf.base - 0.15 && p.y <= top + 0.2) {
+          let n = V(0, 1, 0);
+          if (rf.type === 'gable') {
+            const slope = (rf.top - rf.base) / rf.hd;
+            n = V(0, 1, (p.z >= rf.z ? 1 : -1) * slope).normalize();
+          } else if (rf.type === 'cone') {
+            const dx = p.x - rf.x, dz = p.z - rf.z, dl = hypot(dx, dz) || 1;
+            const slope = (rf.top - rf.base) / max(0.01, rf.r - rf.rTop);
+            n = V((dx / dl) * slope, 1, (dz / dl) * slope).normalize();
+          }
+          const mat = b.kind === 'hangar' || b.kind === 'silo' || b.kind === 'barn' || b.kind === 'tower' ? 'metal' : 'stone';
+          return { kind: mat, y: p.y, n };
+        }
+      }
       const x = p.x - b.x,
         z = p.z - b.z,
         e = 0.12;

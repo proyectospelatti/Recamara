@@ -5,8 +5,8 @@ import * as T from 'three';
 import { parts, label, group, V } from './parts.js';
 import { height, bounds, solids } from './map.js';
 
-import { KIT, cleanKit } from './shared.js';
-export { cleanKit };
+import { KIT, cleanKit, cleanLoadout } from './shared.js';
+export { cleanKit, cleanLoadout };
 export const { SUPP, LASER, SCOPE } = KIT;
 // Campo visual de la cámara que dibuja el interior del ocular.
 export const scopeFov = (adsFov, power=2) => (Math.atan(Math.tan((adsFov * Math.PI) / 360) / power) * 360) / Math.PI;
@@ -20,6 +20,18 @@ export function loadKit() {
 export function saveKit(k) {
   try {
     localStorage.setItem('c17.kit', String(cleanKit(k)));
+  } catch {}
+}
+export function loadLoadout() {
+  try {
+    return cleanLoadout(JSON.parse(localStorage.getItem('c17.loadout') || 'null'));
+  } catch {
+    return { primary: 0, secondary: 4 };
+  }
+}
+export function saveLoadout(l) {
+  try {
+    localStorage.setItem('c17.loadout', JSON.stringify(cleanLoadout(l)));
   } catch {}
 }
 
@@ -94,8 +106,7 @@ function suppressor(detail) {
     ring(l, [0, 0.09, -0.6], 0.0207, 0.0012, undefined, 32);
     ring(0x3a3c38, [0, 0.09, -0.77], 0.0245, 0.0015, undefined, 32);
   }
-  const body = end(true);
-  body.material.roughness = 0.5;
+  const body = end('metal');
   root.add(body);
   // Boca: agujero negro en la tapa
   const bore = new T.Mesh(new T.CircleGeometry(0.0065, 16), new T.MeshBasicMaterial({ color: 0x020202 }));
@@ -116,7 +127,7 @@ function laser(detail) {
     { b, rod, add, end } = parts(),
     x = 0.059;
   // Abrazadera al riel derecho, caja con botones y dos ventanas al frente
-  b(k, [0.041, 0.09, -0.37], [0.012, 0.03, 0.052]);
+  b(k, [0.039, 0.09, -0.37], [0.02, 0.03, 0.052]);
   b(ranger, [x, 0.091, -0.37], [0.032, 0.046, 0.078], null, detail ? 0.005 : 0);
   b(0x4b4935, [x, 0.115, -0.37], [0.026, 0.004, 0.064]);
   b(k, [x, 0.118, -0.352], [0.012, 0.004, 0.014], null, detail ? 0.002 : 0);
@@ -137,8 +148,7 @@ function laser(detail) {
     add(new T.TubeGeometry(curve, 16, 0.0024, 6), k, [0, 0, 0]);
     b(k, [0.038, 0.064, -0.205], [0.008, 0.02, 0.04], null, 0.003);
   }
-  const body = end(true);
-  body.material.roughness = 0.72;
+  const body = end('polymer');
   root.add(body);
   // Lente del láser: se enciende y apaga con el haz.
   const eye = new T.Mesh(new T.CircleGeometry(0.0052, 16), glow(0xff3020));
@@ -186,8 +196,7 @@ function scope(detail) {
     // Palanca de la base
     b(k, [0.022, 0.168, -0.005], [0.008, 0.01, 0.03], [0, 0.2, 0], 0.002);
   }
-  const body = end(true);
-  body.material.roughness = 0.46;
+  const body = end('metal');
   root.add(body);
   // Fibra óptica que ilumina el retículo: la tira ámbar de arriba.
   const fiber = new T.Mesh(new T.BoxGeometry(0.0065, 0.004, 0.032), glow(0xffa53a, 0.95));
@@ -231,7 +240,7 @@ function longScope(detail){
     b(i%5?g:l,[.016*Math.sin(a),.232,-.068+.016*Math.cos(a)],[.001,i%5?.006:.011,.001]);
   }
   b(0xcda760,[0,.226,.061],[.003,.001,.013]);
-  root.add(end(true),lens(.032,-.2225,-1));
+  root.add(end('metal'),lens(.032,-.2225,-1));
   const ocular=lens(.028,.0845,1,.92);ocular.name='scopeLens';root.add(ocular);
   if(detail){
     const txt=label('4 × 40','#e5dfc6','bold 50px monospace');
@@ -251,10 +260,10 @@ function holographic(detail,tan){
   }
   b(metal,[0,.223,.009],[.052,.007,.046],null,.003);
   b(k,[0,.217,.012],[.056,.005,.042]);
-  if(tan)b(metal,[0,.151,-.083],[.058,.037,.079],null,.006);
+  if(tan)b(metal,[0,.149,-.083],[.058,.041,.079],null,.006);
   else rod(d,[-.035,.148,-.061],[.035,.148,-.061],.017);
   for(const x of [-.014,0,.014])b(x?g:0x232624,[x,.15,.037],[.011,.012,.005],null,.002);
-  root.add(end(true));
+  root.add(end('metal'));
   const glassPanel=new T.Mesh(new T.PlaneGeometry(.057,.05),new T.MeshBasicMaterial({color:0x66bdba,opacity:.105,transparent:true,depthWrite:false,side:T.DoubleSide}));
   glassPanel.position.set(0,.19,.019);root.add(glassPanel);
   if(detail){

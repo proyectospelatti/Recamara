@@ -113,7 +113,7 @@ export function lock() {
 export function bind(pause) {
   $('controls').textContent = touch
     ? 'Mové el joystick izquierdo y deslizá a la derecha para mirar. Llevá el joystick a fondo para correr. Mantené el botón de disparo y arrastrá para corregir la mira. Tocá el mapa para ampliarlo y acercate a un 4×4 aliado para subir. Si llevás láser, el botón rojo lo prende y lo apaga. En el blindado, el botón grande dispara el cañón y el de las balas en fila, la ametralladora coaxial.'
-    : '1–6 para armas, Z cuerpo a tierra, V visor del tanque, Espacio para trepar. WASD para moverte, Mayús para correr, C para agacharte, Espacio para saltar. Clic para capturar el mouse, izquierdo para disparar, derecho para apuntar. R recarga, G lanza una granada, L prende o apaga el láser, E sube o baja del 4×4, M amplía el mapa y Esc libera el mouse. En el blindado, clic izquierdo dispara el cañón y clic derecho la ametralladora coaxial.';
+    : '1 primaria, 2 secundaria, 3 cuchillo, Z cuerpo a tierra, V visor del tanque, Espacio para trepar. WASD para moverte, Mayús para correr, C para agacharte, Espacio para saltar. Clic para capturar el mouse, izquierdo para disparar, derecho para apuntar. R recarga, G lanza una granada, L prende o apaga el láser, E sube o baja del 4×4, M amplía el mapa y Esc libera el mouse. En el blindado, clic izquierdo dispara el cañón y clic derecho la ametralladora coaxial.';
   $('radar').onclick = mapToggle;
   $('mapPanel').onclick = closeMap;
   window.oncontextmenu = (e) => e.preventDefault();
@@ -131,7 +131,7 @@ export function bind(pause) {
     if (!allow()) return;
     keys[e.code] = true;
     if (!e.repeat) {
-      if(/^Digit[1-6]$/.test(e.code))ctl.changeGun?.(+e.code.slice(-1)-1);
+      if(/^Digit[1-3]$/.test(e.code))ctl.changeGun?.(+e.code.slice(-1)-1);
       let k = { KeyZ:'prone',KeyV:'viewTank',KeyC: 'crouch', Space: 'jump', KeyR: 'reload', KeyE: 'use', KeyG: 'toss', KeyL: 'laser' }[e.code];
       if (k) action(k);
     }
