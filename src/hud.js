@@ -2,7 +2,12 @@ import { WEAPONS } from './shared.js';
 import * as T from 'three';
 import { $, touch, ctl } from './controls.js';
 import { points, bases, height, bounds, objects, road, flank } from './map.js';
-import { CAPTURE_RADIUS, GOAL, USE_RADIUS, JEEP_HP, kindOf, isQuad } from './shared.js';
+import { CAPTURE_RADIUS, GOAL, USE_RADIUS, JEEP_HP, kindOf, isQuad, ROLES } from './shared.js';
+// Rivales marcados por un tirador del equipo: id -> hasta cuándo (ms).
+const marks = new Map();
+export const spotted = (id, dur) => marks.set(id, performance.now() + dur * 1000);
+const glyph = (q) => ROLES[q.role ?? 0]?.glyph || '';
+const isMarked = (q, t) => (marks.get(q.id) || 0) > t && q.hp > 0;
 const tint = ['#84d5fa', '#ff9e71'],
   team = ['AZUL', 'ÁMBAR'],
   white = '#f4f2e8';
@@ -165,6 +170,16 @@ function drawMap(state, p, big) {
       x.stroke();
       x.restore();
     }
+    else if (other.team !== p.team && isMarked(other, now)) {
+      // Marcado por el tirador: rombo rojo con un anillo que late.
+      const k = 1 + 0.35 * Math.sin(now / 160);
+      x.strokeStyle = '#ff6b4a';
+      x.lineWidth = 1.4;
+      x.beginPath();
+      x.arc(other.x, other.z, 6.5 * k, 0, 6.2832);
+      x.stroke();
+      dot(other, 3.6, '#ff6b4a');
+    }
   for (const m of threats)
     if (now - m.t < 2600) {
       const a = 1 - (now - m.t) / 2600;
@@ -234,7 +249,7 @@ function scoreboard(state, me) {
     for (let key of [team[i] + '   /   ' + state.scores[i] + ' PTS', 'B', 'M']) add(key, 'b', color(i));
     for (let p of state.players.filter((p) => p.team === i).sort((a, b) => a.squad-b.squad || b.kills-a.kills)) {
       const active = me.id === p.id ? '#efb85c' : p.hp === 0 ? '#969f9b' : '';
-      add((me.id === p.id ? '▸ ' : '') + (p.squad==null?'':namesSQ[p.squad][0]+' · ') + p.name, 'span', active);
+      add((me.id === p.id ? '▸ ' : '') + (p.squad==null?'':namesSQ[p.squad][0]+' · ') + glyph(p) + ' ' + p.name, 'span', active);
       add(p.kills, 'span', active);
       add(p.deaths, 'span', active);
     }
@@ -268,7 +283,6 @@ let message = '',
   respawnMax = 1;
 const placeName = { Molino: 'EL MOLINO', Aldea: 'LA ALDEA', Antena: 'LA ANTENA' },
   place = (i) => placeName[points[i].name] || points[i].name.toUpperCase(),
-  roles = ['ASALTO', 'MÉDICO', 'APOYO', 'TIRADOR'],
   cardinal = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'],
   streakName = ['', 'BAJA', 'DOBLE BAJA', 'TRIPLE BAJA'];
 export function note(text, t = '') {
@@ -324,6 +338,29 @@ function feed(m, state, myId) {
   log.prepend(row);
   while (log.children.length > 4) log.lastElementChild.remove();
 }
+// Reanimación en la lista de bajas: médico ✚ compañero.
+function revived(m, state, myId) {
+  const who = (id) => state?.players.find((q) => q.id === id),
+    row = document.createElement('div'),
+    name = (q) => {
+      const b = document.createElement('b');
+      b.textContent = q?.name || 'Soldado';
+      b.style.color = q?.id === myId ? 'var(--gold)' : '#a8ee91';
+      return b;
+    },
+    w = document.createElement('span'),
+    small = document.createElement('small');
+  row.className = 'k revive';
+  row.dataset.t = performance.now();
+  if (m.id === myId || m.to === myId) row.classList.add('mine');
+  w.append(icon('medIcon'));
+  small.textContent = 'REANIMÓ';
+  w.append(small);
+  row.append(name(who(m.id)), w, name(who(m.to)));
+  const log = $('log');
+  log.prepend(row);
+  while (log.children.length > 4) log.lastElementChild.remove();
+}
 function replay(el, c) {
   el.classList.remove(c);
   void el.offsetWidth;
@@ -371,9 +408,11 @@ export function events(m, state, myId) {
       fallen = { name: m.killer === myId || m.weapon === -2 ? '' : nick(m.killer), weapon: name, ic };
     }
   }
+  if (m.kind === 'revive') revived(m, state, myId);
   if (m.kind === 'team' && m.id === myId) note('NUEVO EQUIPO  ·  ' + team[m.team], m.team ? 'ambar' : 'azul');
 }
 export function wipe() {
+  marks.clear();
   message = shown = '';
   expires = 0;
   hitTime = damage = -1;
@@ -418,13 +457,11 @@ export function hud(state, p, cam, ping, ads) {
   const game = $('game'),
     yaw = cam?.rotation?.y ?? p.yaw ?? 0;
   prop(game, '--team', tint[p.team] || white);
-  // Placa de identidad: equipo, escuadra y clase (si el juego ya la manda).
-  const mates = p.squad == null ? 0 : state.players.filter((q) => squadMate(p, q)).length;
+  // Placa de identidad sobre la vida: equipo y clase (la escuadra va en su panel, arriba).
   html(
     'squad',
     (p.squad == null && p.role == null ? '' : '<i></i><span>' + team[p.team] + '</span>') +
-      (p.squad == null ? '' : '<b>' + namesSQ[p.squad].toUpperCase() + '</b><em>' + mates + '/4</em>') +
-      (p.role == null || !roles[p.role] ? '' : '<u>' + roles[p.role] + '</u>'),
+      (p.role == null || !ROLES[p.role] ? '' : '<u>' + ROLES[p.role].glyph + '  ' + ROLES[p.role].name + '</u>'),
   );
   // Rumbo debajo del radar; el bisel gira para que la N marque el norte.
   const deg = (((-yaw * 180) / Math.PI) % 360 + 360) % 360;
@@ -689,7 +726,7 @@ export function hud(state, p, cam, ping, ads) {
       dist(q, p) < 100 &&
       !(p.vehicle >= 0 && q.vehicle === p.vehicle)
     ) {
-      tag(q, (squadMate(p, q) ? '★ ' : '') + q.name, q.crouch ? 1.62 : 2.14);
+      tag(q, (squadMate(p, q) ? '★ ' : '') + glyph(q) + '  ' + q.name, q.crouch ? 1.62 : 2.14);
       const ally = labels[n - 1];
       if (squadMate(p, q)) ally.style.color = '#a8ee91';
       if (!ally.hidden)
@@ -700,6 +737,19 @@ export function hud(state, p, cam, ping, ads) {
           if (x < 5.6 && y < 8.5) el.hidden = true;
         }
     }
+  // Compañeros caídos (el médico los ve de lejos) y rivales marcados por un tirador.
+  for (let q of state.players) {
+    if (q.team === p.team && q.id !== p.id && q.hp <= 0 && q.respawn > 0.4 && state.phase === 'playing') {
+      const d = dist(q, p);
+      if (d < ((p.role ?? 0) === 1 ? 70 : 25)) {
+        tag(q, '✚  ' + ((p.role ?? 0) === 1 ? 'REANIMAR' : 'CAÍDO') + '  ·  ' + Math.round(d) + ' m', 0.7);
+        labels[n - 1].style.color = (p.role ?? 0) === 1 ? '#a8ee91' : '#ff8a6a';
+      }
+    } else if (q.team !== p.team && isMarked(q, t) && dist(q, p) < 300) {
+      tag(q, '◆', q.crouch ? 1.75 : 2.3);
+      labels[n - 1].style.color = '#ff6b4a';
+    }
+  }
   if (!vehicle && ads < 0.4)
     for (let v of state.vehicles)
       if (v.team === p.team && v.hp > 0 && dist(v, p) < 32 && !v.seats[0])

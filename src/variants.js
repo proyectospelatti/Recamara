@@ -131,6 +131,134 @@ function model(slot) {
     return out;
   }
 
+  if (slot === 7) {
+    // AL-100: ametralladora liviana del apoyo. Cajón largo con tapa de alimentación abisagrada,
+    // caja de 100 cartuchos de polímero con la cinta entrando por la izquierda, cañón pesado con
+    // camisa ventilada y asa de transporte, bípode plegado, culata esqueletada y riel arriba.
+    const tan = 0x5a5440,
+      tanDark = 0x433f30,
+      brass = 0xb08a3e;
+    // Cajón de mecanismos y tapa de alimentación con su bisagra y traba.
+    metal.b(gun, [0, 0.078, -0.09], [0.054, 0.056, 0.32], null, 0.005);
+    metal.b(park, [0, 0.106, -0.07], [0.058, 0.02, 0.22], null, 0.004);
+    metal.rod(blk, [-0.03, 0.104, 0.04], [0.03, 0.104, 0.04], 0.006, 0.006, 10);
+    steel.b(0x7d817c, [0.031, 0.1, -0.18], [0.006, 0.014, 0.03], null, 0.002);
+    for (let i = 0; i < 6; i++) metal.b(blk, [0, 0.117, -0.0 - i * 0.03], [0.05, 0.004, 0.012]);
+    // Riel corto sobre la tapa, a la altura de las miras de las demás armas.
+    metal.b(blk, [0, 0.116, -0.115], [0.032, 0.02, 0.27], null, 0.002);
+    for (let i = 0; i < 24; i++)
+      metal.b(i % 4 === 0 ? 0x454a46 : 0x333735, [0, 0.129, 0.01 - i * 0.01125], [0.037, 0.008, 0.007]);
+    // Ventana de expulsión, palanca de carga derecha y selector.
+    metal.b(blk, [0.028, 0.072, -0.12], [0.005, 0.024, 0.09]);
+    steel.b(0x8c908b, [0.027, 0.072, -0.12], [0.004, 0.019, 0.072]);
+    metal.b(blk, [0.031, 0.088, -0.21], [0.006, 0.014, 0.05]);
+    poly.rod(blk, [0.034, 0.088, -0.225], [0.052, 0.088, -0.225], 0.007, 0.006, 10);
+    metal.b(blk, [-0.028, 0.062, -0.012], [0.005, 0.01, 0.03], [0.3, 0, 0]);
+    // Caja de munición con tapa, refuerzos y la cinta de cartuchos que sube al cajón.
+    poly.b(tan, [-0.012, 0.0, -0.1], [0.07, 0.1, 0.12], null, 0.008);
+    poly.b(tanDark, [-0.012, 0.052, -0.1], [0.074, 0.012, 0.124], null, 0.004);
+    for (const z of [-0.06, -0.14]) poly.b(tanDark, [-0.012, 0.0, z], [0.073, 0.094, 0.008], null, 0.002);
+    poly.b(tanDark, [-0.049, -0.005, -0.1], [0.004, 0.05, 0.07], null, 0.002);
+    for (let i = 0; i < 5; i++) {
+      const y = 0.058 + i * 0.007,
+        x = -0.03 - i * 0.0025;
+      steel.rod(brass, [x - 0.012, y, -0.088 - i * 0.004], [x + 0.012, y, -0.088 - i * 0.004], 0.0042, 0.0034, 8);
+      metal.b(blk, [x, y, -0.081 - i * 0.004], [0.026, 0.003, 0.004]);
+    }
+    // Guardamonte, gatillo y empuñadura con estrías.
+    metal.b(blk, [0, 0.017, 0.012], [0.014, 0.007, 0.06]);
+    steel.b(0x7c807c, [0, 0.032, 0.02], [0.007, 0.022, 0.006], [0.28, 0, 0]);
+    poly.b(0x202421, [0, 0.004, 0.05], [0.037, 0.118, 0.047], [-0.27, 0, 0], 0.005);
+    for (let i = 0; i < 6; i++) rub.b(0x161816, [0, 0.043 - i * 0.014, 0.044 + i * 0.004], [0.039, 0.005, 0.038], [-0.27, 0, 0]);
+    // Culata esqueletada fija con cantonera de goma y monópode plegado.
+    poly.b(od, [0, 0.086, 0.12], [0.046, 0.03, 0.17], [0.04, 0, 0], 0.005);
+    poly.b(od, [0, 0.03, 0.15], [0.042, 0.022, 0.15], [-0.22, 0, 0], 0.005);
+    poly.b(od, [0, 0.055, 0.215], [0.044, 0.1, 0.03], [0.06, 0, 0], 0.005);
+    rub.b(blk, [0, 0.058, 0.238], [0.05, 0.13, 0.02], [0.06, 0, 0], 0.006);
+    steel.rod(0x5c605c, [0, 0.0, 0.2], [0, 0.0, 0.1], 0.006, 0.006, 8);
+    // Camisa del cañón ventilada, asa de transporte y cañón pesado con apagallamas.
+    metal.rod(park, [0, 0.085, -0.25], [0, 0.085, -0.5], 0.022, 0.022, 18);
+    for (let i = 0; i < 7; i++)
+      for (const a of [0.6, -0.6, Math.PI])
+        metal.b(0x0b0c0c, [Math.sin(a) * 0.021, 0.085 + Math.cos(a) * 0.021, -0.28 - i * 0.03], [0.008, 0.008, 0.016], [0, 0, -a]);
+    metal.b(gun, [0, 0.085, -0.25], [0.05, 0.05, 0.02], null, 0.004);
+    steel.rod(0x4b504e, [0, 0.09, -0.5], [0, 0.09, -0.585], 0.013, 0.012, 16);
+    metal.rod(blk, [0, 0.09, -0.58], [0, 0.09, -0.624], 0.0155, 0.014, 16);
+    for (let k = 0; k < 4; k++) {
+      const a = (k * Math.PI) / 2 + 0.4;
+      metal.b(0x0b0c0c, [Math.cos(a) * 0.0145, 0.09 + Math.sin(a) * 0.0145, -0.604], [0.004, 0.004, 0.026]);
+    }
+    metal.rod(blk, [-0.02, 0.112, -0.31], [-0.02, 0.155, -0.33], 0.005, 0.005, 8);
+    metal.rod(blk, [-0.02, 0.112, -0.43], [-0.02, 0.155, -0.41], 0.005, 0.005, 8);
+    poly.rod(0x202421, [-0.02, 0.158, -0.32], [-0.02, 0.158, -0.42], 0.009, 0.009, 12);
+    // Bípode plegado bajo la camisa: bloque, dos patas y sus pies.
+    metal.b(blk, [0, 0.056, -0.47], [0.04, 0.02, 0.03], null, 0.003);
+    for (const sx of [-1, 1]) {
+      steel.rod(0x3b3f3c, [sx * 0.016, 0.052, -0.465], [sx * 0.016, 0.052, -0.27], 0.0055, 0.0055, 8);
+      rub.b(blk, [sx * 0.016, 0.052, -0.265], [0.016, 0.012, 0.022], null, 0.003);
+    }
+    out.add(metal.end('metal'), steel.end('steel'), poly.end('polymer'), rub.end('rubber'), bore(-0.625, 0.0058));
+    return out;
+  }
+
+  if (slot === 8) {
+    // TP-8: rifle de cerrojo del tirador. Chasis de aluminio color arena con culata de agujero
+    // para el pulgar, carrillera regulable y cantonera; cajón redondo con cerrojo de bola a la
+    // derecha, riel para la mira, cargador de 5, guardamanos flotante con ranuras, cañón grueso
+    // acanalado, freno de boca con lumbreras y bípode plegado.
+    const fde = 0x8a7b5c,
+      fdeDark = 0x6c6047;
+    // Cajón redondo y riel de la mira.
+    steel.rod(gun, [0, 0.094, 0.04], [0, 0.094, -0.21], 0.021, 0.021, 18);
+    metal.b(blk, [0, 0.116, -0.085], [0.03, 0.02, 0.27], null, 0.002);
+    for (let i = 0; i < 24; i++)
+      metal.b(i % 4 === 0 ? 0x454a46 : 0x333735, [0, 0.129, 0.035 - i * 0.01125], [0.035, 0.008, 0.007]);
+    // Cerrojo: manija con bola a la derecha y cola del cerrojo atrás.
+    steel.rod(0x7e827d, [0.012, 0.094, -0.012], [0.05, 0.07, -0.004], 0.0045, 0.0045, 8);
+    steel.e(0x6c706b, [0.053, 0.067, -0.003], [0.009, 0.009, 0.009], null, 10);
+    steel.rod(0x8c908b, [0, 0.094, 0.04], [0, 0.094, 0.058], 0.014, 0.012, 14);
+    metal.b(blk, [0.021, 0.092, -0.09], [0.004, 0.02, 0.06]);
+    // Chasis: cuerpo bajo el cajón, pozo del cargador y cargador de 5.
+    metal.b(fde, [0, 0.06, -0.08], [0.05, 0.04, 0.28], null, 0.005);
+    metal.b(blk, [0, 0.02, -0.075], [0.04, 0.06, 0.06], null, 0.004);
+    metal.b(fdeDark, [0, -0.012, -0.075], [0.044, 0.01, 0.064], null, 0.003);
+    // Guardamonte, gatillo y empuñadura con apoyo para el pulgar.
+    metal.b(fde, [0, 0.017, 0.012], [0.014, 0.007, 0.064]);
+    steel.b(0x7c807c, [0, 0.032, 0.02], [0.007, 0.022, 0.006], [0.28, 0, 0]);
+    poly.b(0x23251f, [0, 0.004, 0.05], [0.038, 0.118, 0.048], [-0.2, 0, 0], 0.006);
+    for (let i = 0; i < 6; i++) rub.b(0x171914, [0, 0.043 - i * 0.014, 0.046 + i * 0.003], [0.04, 0.005, 0.04], [-0.2, 0, 0]);
+    // Culata: travesaño superior, carrillera regulable, apoyo inferior y cantonera.
+    metal.b(fde, [0, 0.088, 0.17], [0.044, 0.03, 0.24], null, 0.006);
+    metal.b(fdeDark, [0, 0.115, 0.17], [0.042, 0.022, 0.15], null, 0.006);
+    for (const z of [0.12, 0.2]) steel.rod(0x9ea29d, [0, 0.1, z], [0, 0.112, z], 0.004, 0.004, 8);
+    metal.b(fde, [0, 0.022, 0.215], [0.042, 0.024, 0.12], [-0.12, 0, 0], 0.006);
+    metal.b(fde, [0, 0.06, 0.08], [0.044, 0.07, 0.024], null, 0.005);
+    rub.b(blk, [0, 0.055, 0.292], [0.05, 0.13, 0.024], [0.04, 0, 0], 0.007);
+    rub.b(0x2e2f2a, [0, -0.005, 0.27], [0.03, 0.03, 0.03], null, 0.004);
+    // Guardamanos flotante con ranuras y riel inferior.
+    metal.rod(fde, [0, 0.086, -0.2], [0, 0.086, -0.47], 0.03, 0.03, 8);
+    for (let i = 0; i < 6; i++)
+      for (const sx of [-1, 1]) metal.b(0x2c2a22, [sx * 0.028, 0.086, -0.235 - i * 0.04], [0.006, 0.012, 0.026]);
+    metal.b(fdeDark, [0, 0.052, -0.335], [0.026, 0.012, 0.26], null, 0.002);
+    // Cañón acanalado y freno de boca con lumbreras.
+    steel.rod(0x3a3e3c, [0, 0.09, -0.47], [0, 0.09, -0.578], 0.0125, 0.0115, 16);
+    for (let k = 0; k < 6; k++) {
+      const a = (k * Math.PI) / 3;
+      metal.b(0x151716, [Math.cos(a) * 0.012, 0.09 + Math.sin(a) * 0.012, -0.525], [0.003, 0.003, 0.09], [0, 0, a]);
+    }
+    metal.b(blk, [0, 0.09, -0.601], [0.034, 0.026, 0.046], null, 0.004);
+    for (const z of [-0.588, -0.604])
+      for (const sx of [-1, 1]) metal.b(0x050606, [sx * 0.0172, 0.09, z], [0.002, 0.014, 0.008]);
+    // Bípode plegado bajo el guardamanos.
+    metal.b(blk, [0, 0.04, -0.44], [0.036, 0.016, 0.03], null, 0.003);
+    for (const sx of [-1, 1]) {
+      steel.rod(0x3b3f3c, [sx * 0.014, 0.036, -0.435], [sx * 0.014, 0.036, -0.26], 0.005, 0.005, 8);
+      rub.b(blk, [sx * 0.014, 0.036, -0.255], [0.014, 0.012, 0.02], null, 0.003);
+    }
+    out.add(metal.end('metal'), steel.end('steel'), poly.end('polymer'), rub.end('rubber'), bore(-0.625, 0.0056));
+    return out;
+  }
+
   if (slot === 1) {
     // FAL-7: fusil de batalla clásico con madera de nogal, acero fosfatado y riel Picatinny continuo.
     // Cajón de mecanismos superior e inferior con biseles, ventana de expulsión y palanca de montar.
@@ -288,20 +416,22 @@ function model(slot) {
   return out;
 }
 
+// Pistolas (y el cuchillo): se arman más atrás, con su propio cañón corto.
+const short = (slot) => slot === 3 || slot === 4 || slot === 5;
 export function equip(gun, slot = 0) {
   if (gun.userData.slot === slot && gun.userData.mounted === gun.userData.kit) return;
   gun.userData.slot = slot;
   gun.userData.mounted = gun.userData.kit;
   for (const obj of gun.children) {
     if (obj.name.startsWith('kit-')) {
-      obj.position.z = slot >= 3 ? (obj.name === 'kit-supp' ? 0.414 : obj.name === 'kit-laser' ? 0.22 : 0) : 0;
+      obj.position.z = short(slot) ? (obj.name === 'kit-supp' ? 0.414 : obj.name === 'kit-laser' ? 0.22 : 0) : 0;
       if (slot === 6) obj.visible = false;
     } else if (obj.name === 'flash') {
       // El lanzacohetes tira desde la boca del tubo, más alta que el cañón del fusil.
-      obj.position.z = slot === 6 ? -0.62 : (gun.userData.kit & 1 ? -0.797 : -0.624) + (slot >= 3 ? 0.414 : 0);
+      obj.position.z = slot === 6 ? -0.62 : (gun.userData.kit & 1 ? -0.797 : -0.624) + (short(slot) ? 0.414 : 0);
       obj.position.y = slot === 6 ? 0.12 : 0.09;
     }
-    else if (obj.name === 'sight') obj.visible = slot < 3 && !(gun.userData.kit & 28);
+    else if (obj.name === 'sight') obj.visible = (slot < 3 || slot === 7) && !(gun.userData.kit & 28);
     else if (obj.name === 'mag') obj.visible = slot < 3;
     else obj.visible = slot === 0 && !obj.name.startsWith('variant');
   }

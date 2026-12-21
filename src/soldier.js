@@ -1255,7 +1255,7 @@ export function makeSoldier(team, rifle) {
       tumble = 0;
     }
     const slot=rifle.userData.slot||0;
-    const open=(slot<3||slot===6)&&!seated&&reload<.1;
+    const open=(slot<3||slot>=6)&&!seated&&reload<.1;
     hands[0].visible=lod.levels[0].object.visible && open;
     hands[1].visible=lod.levels[0].object.visible && !open;
     hands[2].visible=lod.levels[0].object.visible && slot!==5;
@@ -1433,7 +1433,7 @@ export function makeSoldier(team, rifle) {
         .applyQuaternion(chest.quaternion)
         .add(chest.position);
       arm.position
-        .set(i ? 0.019 : -0.006, i ? 0.002 : 0.029, i ? 0.006 : rifle.userData.slot>=3 && rifle.userData.slot!==6 ? -.045 : -0.324)
+        .set(i ? 0.019 : -0.006, i ? 0.002 : 0.029, i ? 0.006 : rifle.userData.slot>=3 && rifle.userData.slot<=5 ? -.045 : -0.324)
         .applyQuaternion(rifle.quaternion)
         .add(rifle.position);
       if (i === 0 && reload > 0) {

@@ -14,14 +14,15 @@ export function practice(){
     send(text){
       if(this.readyState!==1)return;
       const m=JSON.parse(text);
-      if(m.t==='join'&&!player)player=match.join(peer,m.name,m.kit,{primary:m.primary,secondary:m.secondary});
+      if(m.t==='join'&&!player)player=match.join(peer,m.name,m.kit,{role:m.role,primary:m.primary,secondary:m.secondary,squad:m.squad});
       else if(m.t==='ping')peer.send(JSON.stringify({t:'pong',n:m.n}));
       else if(player){
         if(m.t==='input'){
           match.input(player,m);
           match.tick();
           match.publish();
-        }else if(m.t==='kit')match.setKit(player,m.kit,(m.primary!==undefined||m.secondary!==undefined)?{primary:m.primary,secondary:m.secondary}:undefined);
+        }else if(m.t==='kit')match.setKit(player,m.kit,(m.primary!==undefined||m.secondary!==undefined||m.role!==undefined)?{role:m.role,primary:m.primary,secondary:m.secondary}:undefined);
+        else if(m.t==='squad')match.setSquad(player,m.squad);
         else if(m.t==='weapon')match.changeGun(player,m.gun);
       }
     },

@@ -2766,6 +2766,34 @@ article p {
   background: var(--glass) !important;
   clip-path: var(--plate);
 }
+/* Panel de la escuadra (lo arma deploy.js): mismas placas que el resto del HUD. En PC va debajo
+   del radar; en el celular, a la derecha del radar, lejos de los botones. */
+#game #squadPanel {
+  left: var(--pad);
+  top: 11.4rem;
+  gap: 0.2rem;
+}
+#game #squadPanel .h {
+  background: var(--glass);
+  clip-path: var(--plate);
+  border-left: none;
+  box-shadow: inset 3px 0 var(--ok);
+  padding: 0.22rem 0.7rem;
+}
+#game #squadPanel .m {
+  background: var(--glass);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 0.35rem 100%, 0 calc(100% - 0.35rem));
+}
+#game #squadPanel .m .hp {
+  -webkit-mask: repeating-linear-gradient(90deg, #000 0 calc(10% - 1px), transparent 0 10%);
+  mask: repeating-linear-gradient(90deg, #000 0 calc(10% - 1px), transparent 0 10%);
+}
+@media (pointer: coarse) {
+  #game #squadPanel {
+    left: calc(var(--pad) + 10.3rem);
+    top: 1.2rem;
+  }
+}
 /* Celulares bajos: todo un poco más compacto. */
 @media (max-height: 430px) {
   #scores .side > i {
