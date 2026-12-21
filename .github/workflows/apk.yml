@@ -6,7 +6,8 @@ on:
 permissions:
   contents: write
 concurrency:
-  group: apk
+  # Por rama: una prueba en otra rama nunca corta la compilación de main.
+  group: apk-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   compilar:
@@ -58,6 +59,8 @@ jobs:
           (cd salida && zip -q -r -9 Cota17-PC.zip Cota17-PC)
           ls -la salida
       - name: Publicar en "Última versión"
+        # Solo main publica; en otra rama queda el APK y el ZIP como artefactos para probar.
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
