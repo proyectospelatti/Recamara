@@ -38,6 +38,9 @@ import apuntar from './sonidos/apuntar.mp3';
 import agacharse from './sonidos/agacharse.mp3';
 import sinBalas from './sonidos/sin-balas.mp3';
 import proyectil from './sonidos/proyectil-tanque.mp3';
+import proyectil2 from './sonidos/proyectil-tanque-2.mp3';
+import proyectil3 from './sonidos/proyectil-tanque-3.mp3';
+import proyectil4 from './sonidos/proyectil-tanque-4.mp3';
 import granada from './sonidos/granada.mp3';
 import seguro from './sonidos/seguro-granada.mp3';
 import seguro2 from './sonidos/seguro-granada-2.mp3';
@@ -79,7 +82,8 @@ let a = null,
   crouchSound = null,
   standSound = null,
   drySound = null,
-  shellSound = null,
+  shellSounds = [],
+  lastShell = -1,
   grenadeSound = null,
   pinSound = null,
   pinSound2 = null,
@@ -347,7 +351,7 @@ function loadSamples() {
       p?.catch?.(() => {});
     } catch {}
   });
-  [metal1, metal2, metal3, metal4, fusil, tanque, recarga, apuntar, agacharse, sinBalas, proyectil, granada, seguro, seguro2, vozCargado, pararse].forEach((bytes, i) => {
+  [metal1, metal2, metal3, metal4, fusil, tanque, recarga, apuntar, agacharse, sinBalas, proyectil, granada, seguro, seguro2, vozCargado, pararse, proyectil2, proyectil3, proyectil4].forEach((bytes, i) => {
     try {
       const done = (buf) => {
         // El de apuntar empieza suave (la tela y el arma que suben): se conserva el comienzo.
@@ -371,7 +375,7 @@ function loadSamples() {
             from = Math.floor(s.start * buf.sampleRate);
           let at = from;
           for (let k = from; k < d.length; k++) if (abs(d[k]) > abs(d[at])) at = k;
-          shellSound = { ...s, peak: (at - from) / buf.sampleRate };
+          shellSounds[i === 10 ? 0 : i - 15] = { ...s, peak: (at - from) / buf.sampleRate };
         }
       };
       const p = a.decodeAudioData(bytes.slice().buffer, done, () => {});
@@ -516,11 +520,17 @@ export function aim() {
 // Proyectil de tanque que pasa cerca: el silbido grave que se acerca y se aleja, con el
 // momento más fuerte justo cuando pasa. pos = punto más cercano, at = cuándo pasa,
 // closeness = 0 (a 12 m) a 1 (rozando).
+// Hay cuatro versiones (la grabación original, una más grave, una más aguda y una que llega
+// de golpe y se aleja lenta): sale una al azar, nunca la misma dos veces seguidas.
 export function shellby(pos, at, closeness) {
-  if (!a || !shellSound) return;
+  const ready = shellSounds.map((s, i) => (s ? i : -1)).filter((i) => i >= 0 && i !== lastShell);
+  if (!a || !ready.length) return;
+  const i = ready[Math.floor(random() * ready.length)],
+    shell = shellSounds[i];
+  lastShell = i;
   lastCombat = a.currentTime;
-  const lead = shellSound.peak;
-  sample(shellSound, pos, 0.5 + 0.6 * closeness, rnd(0.96, 1.04), 6, {
+  const lead = shell.peak;
+  sample(shell, pos, 0.5 + 0.6 * closeness, rnd(0.96, 1.04), 6, {
     at: max(0, at - lead),
     skip: max(0, lead - at),
     wet: 0.06,
