@@ -16,6 +16,7 @@ import { $, ctl, touch, bind, controlPacket, rest, lock } from './controls.js';
 import { hud, events, wipe, note, dist } from './hud.js';
 import * as audio from './sound.js';
 import { makeFx } from './fx.js';
+import { armorEffects } from './armorfx.js';
 import { settings, onChange, buildPanel } from './settings.js';
 import { readMessage } from './codec.js';
 import { SUPP, LASER, SCOPE, fitKit, laserOn, makeLasers, loadKit, saveKit, loadLoadout, saveLoadout, scopeFov } from './kit.js';
@@ -98,6 +99,7 @@ const scene = new T.Scene(),
   world = makeWorld(scene, renderer);
 applyEnv(scene, renderer, false);
 const fx = makeFx(scene);
+const onPlate = armorEffects(fx, () => ({ id, car }));
 const lasers = makeLasers(scene);
 // Granada de mano: cuerpo verde oliva con bandas, espoleta y palanca.
 const grenadeModel = (() => {
@@ -525,11 +527,8 @@ function onEvent(m) {
   }
   if(m.kind==='blood')return fx.blood(m,cam);
   if(m.kind==='drop')return audio.grenadeDrop(m);
-  if(m.kind==='plate'){
-    if(!m.penetrated)audio.bounce(m);
-    if(m.id===id)note((m.penetrated?'PENETRACION':'REBOTE')+' / '+m.zone+' / '+m.angle+'°');
-    return;
-  }
+  // Impacto del cañón contra un blindado: rebote, sin perforar o perforación, con su sonido y aviso.
+  if(m.kind==='plate')return onPlate(m);
   events(m, state, id);
   if(m.kind==='shot' && m.gun===5){
     audio.slash(m.id===id?null:m);

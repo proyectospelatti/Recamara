@@ -757,8 +757,8 @@ export function makeFx(scene) {
     const len = a.distanceTo(b);
     if (len > 6)
       glow.add({ pos: a.clone().addScaledVector(dir, 3), vel: dir.clone().multiplyScalar(CANNON_SPEED).add(V(0,4.905*len/CANNON_SPEED,0)),grav:9.81, dir, life: (len - 3) / CANNON_SPEED, size: [0.07, 0.07], stretch: 3, color: 0xffcf80, alpha: 1, frame: STREAK, curve: 0.1 });
-    // Impacto
-    pending.push({ at: len / CANNON_SPEED, p: b, dir, hit: { kind: m.bounce?'metal':'shell', n: UP } });
+    // Impacto. Si rebota en un blindado no explota: el rebote lo dibuja armorfx.js con el aviso 'plate'.
+    if (!m.bounce) pending.push({ at: len / CANNON_SPEED, p: b, dir, hit: { kind: 'shell', n: UP } });
   }
 
   // Motor dañado: humo que sube (más negro cuanto peor) y llamas al final.
@@ -863,6 +863,11 @@ export function makeFx(scene) {
       light.intensity = lightPeak * (lightLife / lightDur) ** 2;
     },
     debug: { glow, dust, holes, shells, pending },
+    // Para efectos de otros módulos (blindaje, restos): mismas partículas y la misma luz.
+    flash(p, power, dur) {
+      flashLight(p, power, dur);
+    },
+    many,
     clear() {
       pending.length = 0;
       glow.p.length = dust.p.length = shells.list.length = 0;

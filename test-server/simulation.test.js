@@ -900,8 +900,9 @@ test('El blindaje frontal del pesado rechaza al ligero y la trasera recibe daño
  Object.assign(heavy,{x:0,z:-12,y:46,yaw:Math.PI});
  const hp=heavy.hp;
  m.cannon(a,light);
- assert.equal(heavy.hp,hp);
- assert.ok(a.ws.events.some(e=>e.kind==='plate' && !e.penetrated && e.zone==='FRENTE'));
+ // Sin perforar solo queda el golpe en la chapa (o un raspón si rebota).
+ assert.ok(heavy.hp>=hp-20,'sin perforar: '+(hp-heavy.hp));
+ assert.ok(a.ws.events.some(e=>e.kind==='plate' && !e.penetrated && ['GLACIS','FRENTE BAJO'].includes(e.zone)));
  heavy.yaw=0;light.cool=0;
  m.cannon(a,light);
  assert.ok(heavy.hp<hp);

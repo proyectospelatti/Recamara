@@ -69,6 +69,7 @@ const avatar = (id, name, team) => ({ id, name, team, kills: 0, deaths: 0, seq: 
 
 // Intersección rayo-caja, en el sistema de coordenadas de la caja.
 import {soldierHit,vehicleHit} from './targets.js';
+import { armorHit, wreckFate, PLATES, RICOCHET, PIERCED } from './penetration.js';
 export {soldierHit,vehicleHit};
 export class Match {
   constructor() {
@@ -602,7 +603,8 @@ export class Match {
     v.dents[zone] = min(1, v.dents[zone] + amount);
   }
   // Daña un vehículo. Devuelve el daño, negativo si además mató a alguien.
-  hurtVehicle(v, amount, attacker) {
+  // plate: placa del blindado perforada por el cañón (-1 si fue otra cosa); ammo: detonó la munición.
+  hurtVehicle(v, amount, attacker, plate = -1, ammo = false) {
     const damage = min(v.hp, Math.round(amount));
     v.hp -= damage;
     let killed = false;
@@ -615,7 +617,10 @@ export class Match {
           killed = true;
         }
       }
-      this.event('destroy', { vehicle: v.id, id: attacker.id, x: v.x, y: v.y, z: v.z, type: v.kind || 0 });
+      // Cómo terminan los restos del blindado (la torreta vuela, la munición se cocina o arde)
+      // y la semilla con la que todos ven volar las mismas piezas.
+      const wreck = v.kind === 1 ? wreckFate(plate, ammo) : 0;
+      this.event('destroy', { vehicle: v.id, id: attacker.id, x: v.x, y: v.y, z: v.z, type: v.kind || 0, yaw: v.yaw, ty: v.ty || 0, wreck, plate, seed: (Math.random() * 1e9) | 0 });
     }
     return killed ? -damage : damage;
   }
@@ -658,7 +663,15 @@ export class Match {
     const tx = x + dx * range,
       ty = y + dy * range - drop * range * range,
       tz = z + dz * range;
-    const penetrated=car?.kind!==1 || (plate.effective<=(lightArmor(v)?.72:1.15) && plate.angle<74);
+    // Contra otro blindado decide la placa: inclinación, espesor efectivo, perforación a esa
+    // distancia y la chance de rebotar (penetration.js).
+    let armor = null;
+    if (car?.kind === 1 && car.hp > 0) {
+      const hit = armorHit(car, { x: tx, y: ty, z: tz }, { x: dx, y: dy - 2 * drop * range, z: dz }, range, Math.random, lightArmor(v));
+      armor = { target: car.id, shooter: p.id, res: hit.result, plate: hit.plate, angle: hit.angle, eff: hit.eff, pen: hit.pen, ammo: hit.ammo };
+      if (hit.ricochet) Object.assign(armor, { rx: hit.ricochet.x, ry: hit.ricochet.y, rz: hit.ricochet.z });
+    }
+    const penetrated = armor?.res !== RICOCHET;
     this.event('cannon', { bounce:!penetrated, id: p.id, vehicle: v.id, x, y, z, tx, ty, tz });
     if (this.phase !== 'playing') return;
     this.flight(range/CANNON.speed,()=>{
@@ -666,14 +679,27 @@ export class Match {
       kills = 0;
     if (car && car.hp > 0 && car.team !== p.team && !inBase(car, car.team)) {
       const light=lightArmor(v);
-      if(car.kind===1){
-
-        this.event('plate',{x:tx,y:ty,z:tz,id:p.id,zone:plate.zone,angle:plate.angle,penetrated});
-        if(!penetrated)return;
+      let amount = (light ? 0.42 : 1) * CANNON.jeep;
+      if (armor) {
+        this.event('plate', { x: tx, y: ty, z: tz, id: p.id, zone: PLATES[armor.plate].name, angle: armor.angle, penetrated: armor.res === PIERCED, dx, dy: dy - 2 * drop * range, dz, ...armor });
+        // Perforación: daño según la zona (la munición detonada lo destruye de una). Sin
+        // perforar, solo el golpe y las esquirlas de adentro; el rebote apenas raspa.
+        const base = (light ? 0.42 : 1) * CANNON.direct;
+        amount =
+          armor.res === PIERCED
+            ? armor.ammo
+              ? car.hp
+              : base * PLATES[armor.plate].dmg * (0.9 + 0.2 * Math.random())
+            : base * (armor.res === RICOCHET ? 0.03 : 0.1);
       }
-      const r = this.hurtVehicle(car,(light?.42:1)*(car.kind===1?CANNON.direct*plate.factor:CANNON.jeep),p);
+      const r = this.hurtVehicle(car, amount, p, armor?.res === PIERCED ? armor.plate : -1, !!armor?.ammo);
       hits++;
       if (r < 0) kills++;
+      // Al rebotar el proyectil sigue de largo: no explota contra la chapa.
+      if (armor?.res === RICOCHET) {
+        if (hits) say(c.ws, { t: 'event', kind: 'hit', id: p.id, target: -1, damage: 0, head: false, kill: kills > 0 });
+        return;
+      }
     }
     if (target && target.p.hp>0 && target.p.team !== p.team && target.p.protect <= 0) {
       target.p.hp = 0;

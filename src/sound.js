@@ -186,6 +186,7 @@ export function bootSound() {
     for (let i = 0; i < data.length; i++) data[i] = random() * 2 - 1;
     loadSamples();
     loadKitSamples();
+    extraClips.forEach(decodeClip);
     initVehicles({ a, bus, L, mobile, isOn: () => active });
     // Viento con ráfagas
     const src = a.createBufferSource();
@@ -485,6 +486,27 @@ function chokeOwn(prev, t) {
     prev.choke.gain.setTargetAtTime(0.0001, t, 0.022);
     prev.src.stop(t + 0.12);
   } catch {}
+}
+// Grabaciones de otros módulos (blindaje, restos): se decodifican con el mismo contexto y
+// suenan con el mismo viaje que las demás. loadClip() devuelve un contenedor que se llena al decodificar.
+const extraClips = [];
+function decodeClip(h) {
+  if (!a || h.busy) return;
+  h.busy = true;
+  try {
+    const p = a.decodeAudioData(h.bytes.slice().buffer, (buf) => (h.s = trim(buf, h.lead)), () => {});
+    p?.catch?.(() => {});
+  } catch {}
+}
+export function loadClip(bytes, lead = 0.02) {
+  const h = { bytes, lead, s: null, busy: false };
+  extraClips.push(h);
+  decodeClip(h);
+  return h;
+}
+export function playClip(h, pos, vol, rate, ref, o) {
+  lastCombat = a ? a.currentTime : 0;
+  return sample(h?.s, pos, vol, rate, ref, o);
 }
 function panner3d(pos, ref) {
   const p = a.createPanner();
