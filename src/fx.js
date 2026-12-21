@@ -636,7 +636,7 @@ export function makeFx(scene) {
         dust.add({ pos: p, vel: cone(dir, 0.6).multiplyScalar(rnd(1, 3)), life: rnd(0.3, 0.5), size: [0.02, 0.012], color: 0x5a120d, alpha: 0.9, frame: SMOKE, grav: 9.8, curve: 0.5 });
     }
   }
-  function explosion(p, camPos) {
+  function explosion(p, camPos, silent = false) {
     const near = p.distanceTo(camPos);
     flashLight(p.clone().add(V(0, 1.8, 0)), 1100, 0.55);
     glow.add({ pos: p.clone().add(V(0, 1.1, 0)), life: 0.14, size: [2.2, 6.5], color: 0xffffff, alpha: 1, frame: GLOW, curve: 1.6 });
@@ -692,7 +692,8 @@ export function makeFx(scene) {
     for (let i = 0; i < many(24); i++)
       dust.add({ pos: p.clone().add(V(0, 1, 0)), vel: V(rnd(-1, 1), rnd(0.4, 1.4), rnd(-1, 1)).normalize().multiplyScalar(rnd(4.5, 14)), life: rnd(1.2, 2.5), size: [rnd(0.06, 0.17), 0.06], color: 0x1d1b18, alpha: 1, frame: SMOKE, grav: 9.8, bounce: 0.3, spin: rnd(-8, 8), curve: 0.2 });
     holes.add(V(p.x, height(p.x, p.z), p.z), UP, 5.5, 0.85);
-    audio.explosion(p);
+    // Los vehículos suenan con sus grabaciones (wreck.js); el sintetizado queda de respaldo.
+    if (!silent) audio.explosion(p);
   }
 
   // Granada: más seca que la del 4×4, con tierra que salta, onda rasante y esquirlas.
@@ -845,7 +846,7 @@ export function makeFx(scene) {
       if (hit && hit.kind!=="flesh") pending.push({ at: range / (m.speed||850), p: b, dir, hit });
     },
     explode(m, cam) {
-      explosion(V(m.x, m.y, m.z), cam.position);
+      explosion(V(m.x, m.y, m.z), cam.position, !!m.silent);
     },
     update(dt, cam) {
       for (let i = pending.length - 1; i >= 0; i--) {

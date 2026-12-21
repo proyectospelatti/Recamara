@@ -1,0 +1,307 @@
+// Vehículos que se desarman al explotar. El 4×4 y el cuatriciclo pierden ruedas y chapas que
+// salen volando y quedan desparramadas. El blindado termina de tres maneras, según dónde lo
+// perforaron (penetration.js decide y el servidor avisa en 'destroy'):
+//  - la munición detona: la torreta sale despedida, gira en el aire y cae a unos metros,
+//    con una columna de fuego que sigue saliendo del anillo;
+//  - la munición se cocina: estallidos y chorros de fuego por las escotillas durante unos
+//    segundos, y a veces termina volando la torreta igual;
+//  - solo se incendia: chapas y ruedas sueltas y el fuego de siempre.
+// Las piezas usan la semilla del aviso, así todos ven lo mismo. Al reaparecer el vehículo
+// vuelve entero y los restos se limpian.
+import * as T from 'three';
+import * as audio from './sound.js';
+import { height } from './map.js';
+import { WRECK_POP, WRECK_COOK } from './penetration.js';
+import explosionJeep from './sonidos/explosion-jeep.mp3';
+import torretaVuela from './sonidos/torreta-vuela.mp3';
+import municion from './sonidos/municion-cocinandose.mp3';
+import restos from './sonidos/restos-caen.mp3';
+
+const V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z);
+const GLOW = 0,
+  SMOKE = 1,
+  STREAK = 2,
+  STAR = 3;
+const MAX_PIECES = 70;
+const sounds = {
+  jeep: audio.loadClip(explosionJeep),
+  pop: audio.loadClip(torretaVuela),
+  cook: audio.loadClip(municion),
+  debris: audio.loadClip(restos),
+};
+// Azar con semilla (mulberry32): mismas piezas en todos los clientes.
+function seeded(seed) {
+  let s = seed >>> 0 || 1;
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = s;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export function makeWrecks(scene, fx) {
+  const { glow, dust } = fx.debug,
+    many = fx.many;
+  const pieces = [],
+    wrecks = new Map(); // id del vehículo -> estado de sus restos
+  const burnt = new T.MeshStandardMaterial({ color: 0x2b2723, roughness: 1, metalness: 0.2 }),
+    scorched = new T.MeshStandardMaterial({ color: 0x4a4334, roughness: 0.95, metalness: 0.25 }),
+    _m = new T.Matrix4(),
+    _inv = new T.Matrix4(),
+    _q = new T.Quaternion(),
+    _e = new T.Euler(),
+    _s = V(1, 1, 1);
+
+  function play(clip, p, vol, ref, o = {}) {
+    return audio.playClip(clip, p ? { x: p.x, y: p.y, z: p.z } : null, vol, o.rate ?? 1, ref, { wet: 0.32, ...o });
+  }
+
+  // Pieza suelta: una malla (rueda o chapa) con su propia física simple.
+  function piece(mesh, pos, vel, spin, owner, life = 40, fire = 0) {
+    mesh.position.copy(pos);
+    mesh.castShadow = true;
+    scene.add(mesh);
+    const p = { mesh, vel, spin, owner, life, fire, rest: false, size: 0.4 };
+    const box = new T.Box3().setFromObject(mesh);
+    p.size = Math.max(0.15, box.getSize(V()).length() * 0.3);
+    pieces.push(p);
+    while (pieces.length > MAX_PIECES) drop(pieces[0]);
+    return p;
+  }
+  function drop(p) {
+    scene.remove(p.mesh);
+    pieces.splice(pieces.indexOf(p), 1);
+  }
+
+  // Chapas: cajas finas con el color del vehículo quemado.
+  function panels(at, yaw, count, rnd, owner, power, big) {
+    for (let i = 0; i < count; i++) {
+      const w = (big ? 0.5 : 0.3) + rnd() * (big ? 0.8 : 0.6),
+        d = (big ? 0.4 : 0.25) + rnd() * (big ? 0.7 : 0.5);
+      const m = new T.Mesh(new T.BoxGeometry(w, 0.04 + rnd() * 0.05, d), rnd() < 0.5 ? burnt : scorched);
+      m.rotation.set(rnd() * 6, rnd() * 6, rnd() * 6);
+      const a = yaw + rnd() * Math.PI * 2,
+        out = power * (0.4 + rnd() * 0.8);
+      piece(m, at.clone().add(V(Math.sin(a) * 0.6, 0.6 + rnd() * 0.8, Math.cos(a) * 0.6)), V(Math.sin(a) * out, power * (0.8 + rnd() * 1.1), Math.cos(a) * out), V(rnd() * 12 - 6, rnd() * 12 - 6, rnd() * 12 - 6), owner, 40, rnd() < 0.4 ? 2 + rnd() * 3 : 0);
+    }
+  }
+  // Ruedas que salen despedidas: se esconden las del vehículo y vuela una copia quemada.
+  function wheels(obj, count, rnd, owner, power) {
+    const list = obj.children.filter((m) => m.name === 'wheel' && m.visible);
+    const out = [];
+    for (let i = 0; i < count && list.length; i++) {
+      const w = list.splice(Math.floor(rnd() * list.length), 1)[0];
+      obj.updateMatrixWorld(true);
+      const pos = w.getWorldPosition(V()),
+        side = pos.clone().sub(obj.position).setY(0).normalize();
+      w.visible = false;
+      out.push(w);
+      const copy = w.clone();
+      copy.traverse((m) => m.isMesh && (m.material = burnt));
+      w.getWorldQuaternion(copy.quaternion);
+      piece(copy, pos, side.multiplyScalar(power * (0.6 + rnd() * 0.7)).add(V(0, power * (0.9 + rnd() * 0.8), 0)), V(rnd() * 8 - 4, rnd() * 8 - 4, rnd() * 8 - 4), owner, 40, rnd() < 0.5 ? 3 : 0);
+    }
+    return out;
+  }
+
+  // Columna de fuego hacia arriba (munición que detona o chorro por las escotillas).
+  function jet(p, power, k = 1) {
+    for (let i = 0; i < many(6 * k); i++)
+      glow.add({ pos: p.clone().add(V(Math.random() * 0.6 - 0.3, 0, Math.random() * 0.6 - 0.3)), vel: V(Math.random() * 2 - 1, power * (0.6 + Math.random() * 0.6), Math.random() * 2 - 1), life: 0.35 + Math.random() * 0.4, size: [0.6, 1.8 + power * 0.08], color: Math.random() < 0.5 ? 0xff8a2a : 0xffc060, alpha: 0.9, frame: SMOKE, drag: 1.6, spin: Math.random() * 4 - 2, curve: 1.3 });
+    for (let i = 0; i < many(5 * k); i++)
+      glow.add({ pos: p, vel: V(Math.random() * 4 - 2, power * (0.7 + Math.random() * 0.8), Math.random() * 4 - 2), life: 0.3 + Math.random() * 0.6, size: [0.03, 0.02], stretch: 0.5, color: 0xffd090, frame: STREAK, grav: 9.8, cool: 1 });
+  }
+  function pop(p, big) {
+    fx.flash(p.clone().add(V(0, 1, 0)), big ? 1400 : 300, big ? 0.6 : 0.12);
+    glow.add({ pos: p, life: big ? 0.3 : 0.1, size: big ? [3, 10] : [0.6, 2.2], color: 0xfff0c0, alpha: 1, frame: big ? GLOW : STAR, curve: 1.4 });
+    jet(p, big ? 18 : 9, big ? 3 : 1);
+    if (big)
+      for (let i = 0; i < many(24); i++)
+        dust.add({ pos: p.clone().add(V(Math.random() * 2 - 1, 1 + Math.random() * 3, Math.random() * 2 - 1)), vel: V(Math.random() * 2 - 1, 3 + Math.random() * 6, Math.random() * 2 - 1), delay: Math.random() * 0.8, life: 4 + Math.random() * 4, size: [1, 4 + Math.random() * 3], color: Math.random() < 0.6 ? 0x24201c : 0x3d3630, alpha: 0.55, frame: SMOKE, drag: 0.8, spin: Math.random() - 0.5, fadeIn: 0.2 });
+  }
+
+  // La torreta sale despedida: se simula en el mundo y cada cuadro se lleva al marco del casco.
+  function launch(w, obj, rnd) {
+    const turret = obj.getObjectByName('turret');
+    if (!turret || w.turret) return;
+    obj.updateMatrixWorld(true);
+    const pos = V(),
+      quat = new T.Quaternion(),
+      scale = V();
+    turret.matrixWorld.decompose(pos, quat, scale);
+    const a = rnd() * Math.PI * 2,
+      side = 1.5 + rnd() * 3;
+    w.turret = {
+      node: turret,
+      home: turret.position.clone(),
+      pos,
+      quat,
+      scale,
+      vel: V(Math.sin(a) * side, 11 + rnd() * 5, Math.cos(a) * side),
+      spin: V(rnd() * 5 - 2.5, rnd() * 4 - 2, rnd() * 5 - 2.5),
+      landed: 0,
+    };
+    pop(pos, true);
+    w.burn = Math.max(w.burn, 9);
+  }
+
+  function destroy(m, obj) {
+    if (!obj) return;
+    const rnd = seeded(m.seed ?? (Math.random() * 1e9) | 0),
+      p = V(m.x, m.y, m.z),
+      yaw = m.yaw ?? obj.rotation.y,
+      tank = m.type === 1;
+    const old = wrecks.get(m.vehicle);
+    if (old) reset(m.vehicle, obj);
+    const w = { id: m.vehicle, obj, t: 0, rnd, p, hidden: [], burn: 0, cook: 0, nextPop: 0, popAt: -1, clips: [], fate: m.wreck | 0 };
+    wrecks.set(m.vehicle, w);
+    if (!tank) {
+      // 4×4 o cuatriciclo: tanque de nafta que revienta, ruedas y chapas por el aire.
+      w.clips.push(play(sounds.jeep, p, 1.25, 30));
+      w.hidden = wheels(obj, 1 + Math.floor(rnd() * 3), rnd, m.vehicle, 6);
+      panels(p, yaw, 7 + Math.floor(rnd() * 5), rnd, m.vehicle, 7, false);
+      w.burn = 5;
+      w.debrisAt = 1.1;
+      return;
+    }
+    w.hidden = wheels(obj, 1 + Math.floor(rnd() * 2), rnd, m.vehicle, 5);
+    panels(p, yaw, 5 + Math.floor(rnd() * 4), rnd, m.vehicle, 6, true);
+    w.debrisAt = 1.4;
+    if (w.fate === WRECK_POP) {
+      w.clips.push(play(sounds.pop, p, 1.4, 40));
+      launch(w, obj, rnd);
+    } else {
+      w.clips.push(play(sounds.jeep, p, 1.3, 34, { rate: 0.82 }));
+      if (w.fate === WRECK_COOK) {
+        w.cook = 11 + rnd() * 4;
+        w.clips.push(play(sounds.cook, p, 1.15, 22, { at: 0.6 }));
+        // A veces la munición que se cocina termina volando la torreta igual.
+        if (rnd() < 0.35) w.popAt = 4 + rnd() * 5;
+      }
+      w.burn = 6;
+    }
+  }
+
+  // Vuelve el vehículo entero (reaparición) y limpia sus restos.
+  function reset(id, obj) {
+    const w = wrecks.get(id);
+    if (!w) return;
+    wrecks.delete(id);
+    for (const h of w.hidden) h.visible = true;
+    if (w.turret) {
+      w.turret.node.position.copy(w.turret.home);
+      w.turret.node.rotation.set(0, 0, 0);
+    }
+    for (const c of w.clips) if (c && c.choke) c.choke.gain.value = 0;
+    for (const p of [...pieces]) if (p.owner === id) drop(p);
+  }
+
+  // Cada cuadro, después de dibujar el vehículo: restos encima y torreta en su vuelo.
+  function vehicle(s, obj, dt) {
+    const w = wrecks.get(s.id);
+    if (!w) return;
+    if (s.hp > 0) return reset(s.id, obj);
+    w.t += dt;
+    const hull = obj.position;
+    if (w.debrisAt && w.t >= w.debrisAt) {
+      w.debrisAt = 0;
+      play(sounds.debris, hull, 0.9, 14);
+    }
+    // Munición que se cocina: estallidos y chorros por las escotillas.
+    if (w.cook > 0) {
+      w.cook -= dt;
+      w.nextPop -= dt;
+      if (w.nextPop <= 0) {
+        w.nextPop = 0.12 + w.rnd() * 0.55;
+        obj.updateMatrixWorld(true);
+        const hatch = V(w.rnd() * 1.2 - 0.6, 2.1, w.rnd() * 2.4 - 0.8).applyMatrix4(obj.matrixWorld);
+        pop(hatch, false);
+      }
+    }
+    if (w.popAt > 0 && w.t >= w.popAt) {
+      w.popAt = -1;
+      w.cook = Math.min(w.cook, 1.5);
+      w.clips.push(play(sounds.pop, hull, 1.35, 40));
+      launch(w, obj, w.rnd);
+    }
+    // Fuego que sale del anillo de la torreta o del casco abierto.
+    if (w.burn > 0) {
+      w.burn -= dt;
+      if (Math.random() < dt * 22) jet(V(hull.x, hull.y + (w.turret ? 1.6 : 1.9), hull.z), w.turret ? 7 : 4, 0.6);
+    }
+    const tt = w.turret;
+    if (tt) {
+      if (tt.landed < 2) {
+        tt.vel.y -= 9.81 * dt;
+        tt.pos.addScaledVector(tt.vel, dt);
+        _q.setFromEuler(_e.set(tt.spin.x * dt, tt.spin.y * dt, tt.spin.z * dt));
+        tt.quat.premultiply(_q);
+        if (tt.landed === 0 && Math.random() < dt * 30)
+          dust.add({ pos: tt.pos.clone(), vel: V(0, 0.5, 0), life: 2.4, size: [0.6, 2.2], color: 0x262220, alpha: 0.5, frame: SMOKE, drag: 1, spin: Math.random() - 0.5 });
+        const ground = height(tt.pos.x, tt.pos.z) + 0.3;
+        if (tt.pos.y < ground && tt.vel.y < 0) {
+          tt.pos.y = ground;
+          if (!tt.landed) {
+            play(sounds.debris, tt.pos, 1.1, 16, { rate: 0.85 });
+            for (let i = 0; i < many(14); i++)
+              dust.add({ pos: tt.pos.clone(), vel: V(Math.random() * 6 - 3, 1 + Math.random() * 2.5, Math.random() * 6 - 3), life: 1.4 + Math.random(), size: [0.6, 2.4], color: 0x8c7658, alpha: 0.6, frame: SMOKE, drag: 2.2, spin: Math.random() * 2 - 1 });
+          }
+          tt.landed++;
+          tt.vel.multiplyScalar(0.3);
+          tt.vel.y = Math.abs(tt.vel.y) * 0.6 + 1.5;
+          tt.spin.multiplyScalar(0.35);
+          if (tt.landed >= 2) tt.vel.set(0, 0, 0);
+        }
+      }
+      // Del mundo al marco del casco, que puede seguir hundiéndose o inclinándose.
+      obj.updateMatrixWorld(true);
+      _m.compose(tt.pos, tt.quat, tt.scale);
+      _inv.copy(obj.matrixWorld).invert().multiply(_m);
+      _inv.decompose(tt.node.position, tt.node.quaternion, _s);
+    }
+  }
+
+  function update(dt) {
+    for (const p of [...pieces]) {
+      p.life -= dt;
+      if (p.life <= 0) {
+        drop(p);
+        continue;
+      }
+      if (p.life < 3) p.mesh.scale.setScalar(Math.max(0.01, p.life / 3));
+      if (p.rest) continue;
+      p.vel.y -= 9.81 * dt;
+      p.mesh.position.addScaledVector(p.vel, dt);
+      p.mesh.rotation.x += p.spin.x * dt;
+      p.mesh.rotation.y += p.spin.y * dt;
+      p.mesh.rotation.z += p.spin.z * dt;
+      if (p.fire > 0) {
+        p.fire -= dt;
+        if (Math.random() < dt * 25)
+          glow.add({ pos: p.mesh.position.clone(), vel: V(0, 1.2, 0), life: 0.3 + Math.random() * 0.3, size: [0.25, 0.7], color: 0xff9a3c, alpha: 0.8, frame: SMOKE, curve: 1.2, spin: Math.random() * 2 - 1 });
+        if (Math.random() < dt * 10)
+          dust.add({ pos: p.mesh.position.clone(), vel: V(0, 1.4, 0), life: 1.8, size: [0.3, 1.3], color: 0x2a2622, alpha: 0.4, frame: SMOKE, drag: 1, fadeIn: 0.1 });
+      }
+      const ground = height(p.mesh.position.x, p.mesh.position.z) + p.size * 0.35;
+      if (p.mesh.position.y < ground) {
+        p.mesh.position.y = ground;
+        if (p.vel.y < -3 && Math.random() < 0.5)
+          dust.add({ pos: p.mesh.position.clone(), vel: V(0, 0.8, 0), life: 1, size: [0.3, 1.2], color: 0x8c7658, alpha: 0.5, frame: SMOKE, drag: 2 });
+        p.vel.y = Math.abs(p.vel.y) * 0.28;
+        p.vel.x *= 0.55;
+        p.vel.z *= 0.55;
+        p.spin.multiplyScalar(0.5);
+        if (p.vel.lengthSq() < 0.6) p.rest = true;
+      }
+    }
+  }
+
+  function clear() {
+    for (const [id, w] of wrecks) reset(id, w.obj);
+    for (const p of [...pieces]) drop(p);
+  }
+
+  return { destroy, vehicle, update, clear };
+}

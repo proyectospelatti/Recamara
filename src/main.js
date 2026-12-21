@@ -17,6 +17,7 @@ import { hud, events, wipe, note, dist } from './hud.js';
 import * as audio from './sound.js';
 import { makeFx } from './fx.js';
 import { armorEffects } from './armorfx.js';
+import { makeWrecks } from './wreck.js';
 import { settings, onChange, buildPanel } from './settings.js';
 import { readMessage } from './codec.js';
 import { SUPP, LASER, SCOPE, fitKit, laserOn, makeLasers, loadKit, saveKit, loadLoadout, saveLoadout, scopeFov } from './kit.js';
@@ -100,6 +101,7 @@ const scene = new T.Scene(),
 applyEnv(scene, renderer, false);
 const fx = makeFx(scene);
 const onPlate = armorEffects(fx, () => ({ id, car }));
+const wrecks = makeWrecks(scene, fx);
 const lasers = makeLasers(scene);
 // Granada de mano: cuerpo verde oliva con bandas, espoleta y palanca.
 const grenadeModel = (() => {
@@ -299,6 +301,7 @@ function leave(msg = '') {
   hideHands();
   for (let m of vehicles) m.visible = false;
   fx.clear();
+  wrecks.clear();
   lasers.clear();
   worn = -1;
   shownGun = swapTo = -1;
@@ -581,7 +584,11 @@ function onEvent(m) {
     const seen = state ? state.vehicles.map((v) => (carState[v.id] ? { ...v, ...carState[v.id], hp: v.hp } : v)) : [];
     fx.shot(m, own, muzzle, cam, state ? state.players.filter((p) => p.id !== id) : [], seen, eject, m.quiet);
   }
-  if (m.kind === 'destroy') fx.explode(m, cam);
+  if (m.kind === 'destroy') {
+    // Bola de fuego de siempre, sin el sonido sintetizado: el vehículo se desarma con sus grabaciones.
+    fx.explode({ ...m, silent: true }, cam);
+    wrecks.destroy(m, vehicles[m.vehicle]);
+  }
   if (m.kind === 'cannon') {
     const obj = vehicles[m.vehicle],
       mine = car?.id === m.vehicle;
@@ -812,6 +819,8 @@ function animatePlayers(t, dt) {
       // Los restos quedan bien abollados; al reaparecer el 4×4 vuelve sano.
       if (s.dents) deformJeep(vehicles[s.id], s.hp > 0 ? s.dents : s.dents.map((x, k) => Math.max(x, [0.45, 0.3, 0.35, 0.4][k])));
     }
+    // Restos: piezas sueltas, torreta despedida y munición que se cocina.
+    wrecks.vehicle(s, vehicles[s.id], dt);
     // Motor dañado: humo y, al final, fuego.
     const life = s.hp / kindOf(s).hp;
     if (life < 0.4 && dist(d, me) < 260) {
@@ -1198,6 +1207,7 @@ function match(t, dt) {
   }
   lasers.sweep();
   fx.update(dt, cam);
+  wrecks.update(dt);
   renderer.clear();
   renderer.render(scene, cam);
   // Mira 2×: una segunda cámara con el doble de aumento que el punto rojo se dibuja en una
