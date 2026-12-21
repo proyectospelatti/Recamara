@@ -2,6 +2,7 @@ import {glove} from './gloves.js';
 import * as T from 'three';
 import { parts, label, group, rad, V, applyEnv } from './parts.js';
 import { fitKit, scopeLensMaterial, SUPP, LASER, SCOPE } from './kit.js';
+import { rocketModel } from './rocket-model.js';
 const k = 0x1a1d1c,
   d = 0x303331,
   g = 0x51554e,
@@ -319,7 +320,41 @@ export function firstPerson() {
     lh.visible=gun.userData.slot!==5;
     if(tube){
       const w=(gun.userData.warhead??=gun.getObjectByName('warhead'));
-      if(w)w.visible=gun.userData.loaded!==false;
+      let rr=gun.userData.reloadRocket;
+      if(!rr){
+        rr=rocketModel();
+        rr.name='reloadRocket';
+        const fl=rr.getObjectByName('flame');
+        if(fl)fl.visible=false;
+        rr.scale.setScalar(0.92);
+        rr.visible=false;
+        gun.add(rr);
+        gun.userData.reloadRocket=rr;
+      }
+      if(reload>0){
+        // Recarga realista por la boca: baja e inclina el tubo, acerca un cohete nuevo con la mano
+        // izquierda, lo empuja adentro hasta trabar y vuelve el lanzacohetes al hombro.
+        const ease=(x)=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x);};
+        const outK=ease(reload/0.22);
+        const backK=ease((reload-0.76)/0.24);
+        const hold=Math.max(0,outK*(1-backK));
+        const slide=ease((reload-0.2)/0.44);
+        const seat=reload>0.58&&reload<0.78?Math.sin(Math.PI*(reload-0.58)/0.2):0;
+        rig.position.x+=0.085*hold;
+        rig.position.y-=0.11*hold;
+        rig.position.z-=0.06*hold+0.045*seat;
+        rig.rotation.x-=0.32*hold-0.06*seat;
+        rig.rotation.y+=0.42*hold;
+        rig.rotation.z-=0.24*hold;
+        rr.visible=reload>0.12&&reload<0.66;
+        const zIn=-1.18+0.78*slide;
+        rr.position.set(-0.08*(1-slide),0.12-0.06*(1-slide),zIn);
+        rr.rotation.set(0.08*(1-slide),-0.18*(1-slide),0);
+        if(w)w.visible=reload>0.6;
+      }else{
+        rr.visible=false;
+        if(w)w.visible=gun.userData.loaded!==false;
+      }
     }
     if(gun.userData.slot===5){
       const u=(performance.now()-(gun.userData.slash||-1000))/400;
@@ -329,16 +364,25 @@ export function firstPerson() {
     rig.rotation.z += 0.004 * bx - lagY * 0.35;
     let a = Math.sin(Math.PI * Math.min(1, reload * 1.7)),
       grab = Math.min(1, reload * 9, (1 - reload) * 4);
-    mag.position.set(0, 0.026 - a * 0.255, -0.1 + 0.04 * a);
+    mag.position.set(0, tube ? 0.026 : 0.026 - a * 0.255, tube ? -0.1 : -0.1 + 0.04 * a);
     const loadingMag=grab>.5;
-    loading.visible=loadingMag;
+    loading.visible=!tube&&loadingMag;
     rail.visible=!pistol&&!loadingMag;
     support.visible=pistol&&!loadingMag;
     const isKnife=gun.userData.slot===5;
     blade.visible=isKnife;
     trigger.visible=!isKnife;
     rh.position.set(0,isKnife?.086:0,isKnife?.012:0);
-    if(pistol)lh.position.set(-.025,-.014-.2*a,-.024);
+    if(tube&&reload>0){
+      const ease=(x)=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x);};
+      const slide=ease((reload-0.2)/0.44);
+      const backK=ease((reload-0.76)/0.24);
+      const mix=(p,q,t)=>p+(q-p)*t;
+      const hx=mix(-0.08*(1-slide),0,backK);
+      const hy=mix(0.08-0.06*(1-slide),0.027,backK);
+      const hz=mix(-0.92+0.54*slide,-0.307,backK);
+      lh.position.set(hx,hy,hz);
+    }else if(pistol)lh.position.set(-.025,-.014-.2*a,-.024);
     else lh.position.set(-.018*grab,.027-.25*a-.092*grab,-.307+.2*grab+.03*a);
     lh.rotation.z = 0.24 * r;
     rig.rotation.z += kick;
@@ -365,11 +409,12 @@ export function firstPerson() {
     }
     // Mantener el centro óptico sobre la línea de visión al apoyar la culata.
     if(ads>.4 && !toss && !reload && swap>=.85){
-      const eye=tube?V(-.068,.19,-.04):lens?lens.position:V(0,pistol?.12:holo?.194:.174,holo?.039:.026);
+      const eye=tube?V(-.078,.204,-.065):lens?lens.position:V(0,pistol?.12:holo?.194:.174,holo?.039:.026);
       const projected=eye.clone().applyQuaternion(rig.quaternion).add(rig.position);
       const weight=T.MathUtils.smoothstep(ads,.4,.98);
       rig.position.x-=projected.x*weight;
       rig.position.y-=projected.y*weight;
+      if(tube)rig.position.z-=0.06*weight;
     }
     if(holo){
       rig.updateMatrixWorld();

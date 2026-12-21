@@ -69,36 +69,113 @@ function model(slot) {
   }
 
   if (slot === 6) {
-    // LC-90: lanzacohetes antitanque de un tubo de fibra verde oliva. Tubo con anillos de refuerzo,
-    // paragolpes de goma adelante, tobera trasera abocinada para el chorro, empuñadura con
-    // gatillo y seguro, empuñadura delantera, apoyo de hombro y mira plegable a la izquierda
-    // con anillo y retícula. La punta del cohete se ve en la boca mientras está cargado.
-    const fiber = 0x4c5338,
-      fiberDark = 0x3a402b,
-      band = 0xc9a33a,
-      Y = 0.12,
+    // LC-90: lanzacohetes antitanque con tubo de fibra de vidrio texturizado (tejido, desgaste,
+    // rayones y franja de advertencia), abrazaderas metálicas con bulones, tobera trasera
+    // quemada y mira lateral abierta con retícula verde iluminada para apuntar con claridad.
+    const Y = 0.12,
       R = 0.045;
-    // Tubo principal en tres tramos (el del medio, un poco más claro y gastado).
-    poly.rod(fiber, [0, Y, 0.42], [0, Y, 0.12], R, R, 24);
-    poly.rod(0x535b3e, [0, Y, 0.12], [0, Y, -0.3], R, R, 24);
-    poly.rod(fiber, [0, Y, -0.3], [0, Y, -0.56], R, R, 24);
-    // Anillos de refuerzo y franja amarilla de carga explosiva.
-    for (const z of [0.36, 0.12, -0.3]) metal.rod(fiberDark, [0, Y, z + 0.012], [0, Y, z - 0.012], R + 0.004, R + 0.004, 24);
-    poly.rod(band, [0, Y, -0.47], [0, Y, -0.49], R + 0.0012, R + 0.0012, 24);
+    let tubeMap = null;
+    if (typeof document !== 'undefined') {
+      const cv = document.createElement('canvas');
+      cv.width = 512;
+      cv.height = 256;
+      const cx = cv.getContext('2d');
+      const grad = cx.createLinearGradient(0, 0, 0, 256);
+      grad.addColorStop(0, '#444c33');
+      grad.addColorStop(0.5, '#596342');
+      grad.addColorStop(1, '#3c432d');
+      cx.fillStyle = grad;
+      cx.fillRect(0, 0, 512, 256);
+      // Trama sutil de fibra de vidrio.
+      cx.strokeStyle = 'rgba(20,24,14,0.18)';
+      cx.lineWidth = 1;
+      for (let i = 0; i < 512; i += 8) {
+        cx.beginPath();
+        cx.moveTo(i, 0);
+        cx.lineTo(i, 256);
+        cx.stroke();
+      }
+      for (let j = 0; j < 256; j += 8) {
+        cx.beginPath();
+        cx.moveTo(0, j);
+        cx.lineTo(512, j);
+        cx.stroke();
+      }
+      // Manchas de aceite/polvo y rayones de uso.
+      for (let k = 0; k < 220; k++) {
+        const x = (k * 73) % 512,
+          y = (k * 41) % 256,
+          w = 6 + (k % 24),
+          h = 2 + (k % 8);
+        cx.fillStyle = k % 3 ? 'rgba(24,26,18,0.08)' : 'rgba(165,160,128,0.08)';
+        cx.fillRect(x, y, w, h);
+      }
+      cx.strokeStyle = 'rgba(195,195,175,0.22)';
+      cx.lineWidth = 1.2;
+      for (let k = 0; k < 26; k++) {
+        const x = (k * 97) % 490,
+          y = (k * 53) % 240;
+        cx.beginPath();
+        cx.moveTo(x, y);
+        cx.lineTo(x + 14 + (k % 18), y + ((k % 3) - 1) * 4);
+        cx.stroke();
+      }
+      // Franja amarilla de carga HEAT y esténcil táctico.
+      cx.fillStyle = '#c9a33a';
+      cx.fillRect(426, 0, 16, 256);
+      cx.fillStyle = 'rgba(16,18,12,0.72)';
+      cx.font = 'bold 20px monospace';
+      cx.fillText('LC-90 AT', 220, 72);
+      cx.fillText('HEAT-90', 220, 198);
+      cx.font = 'bold 12px monospace';
+      cx.fillStyle = 'rgba(218,194,108,0.78)';
+      cx.fillText('ATENCION · CHORRO TRASERO', 56, 134);
+      tubeMap = new T.CanvasTexture(cv);
+      tubeMap.colorSpace = T.SRGBColorSpace;
+      tubeMap.wrapS = T.ClampToEdgeWrapping;
+      tubeMap.wrapT = T.RepeatWrapping;
+      tubeMap.anisotropy = 4;
+    }
+    const tubeMat = new T.MeshStandardMaterial({
+      color: tubeMap ? 0xffffff : 0x525a3e,
+      map: tubeMap,
+      roughness: 0.72,
+      metalness: 0.14,
+    });
+    const tubeGeo = new T.CylinderGeometry(R, R, 0.98, 28, 1, false);
+    tubeGeo.rotateX(Math.PI / 2);
+    const tubeMesh = new T.Mesh(tubeGeo, tubeMat);
+    tubeMesh.position.set(0, Y, -0.07);
+    tubeMesh.rotation.z = Math.PI / 2;
+    tubeMesh.castShadow = true;
+    tubeMesh.receiveShadow = true;
+    out.add(tubeMesh);
+
+    const fiberDark = 0x303624;
+    // Abrazaderas metálicas de refuerzo con bulones.
+    for (const z of [0.36, 0.12, -0.04, -0.3]) {
+      metal.rod(fiberDark, [0, Y, z + 0.014], [0, Y, z - 0.014], R + 0.0045, R + 0.0045, 24);
+      for (const s of [-1, 1]) steel.b(0x7c827b, [s * (R + 0.004), Y + 0.012, z], [0.006, 0.008, 0.008], null, 0.001);
+    }
+    // Franja amarilla de relieve y banda de agarre delantera texturizada.
+    rub.rod(0x1f221d, [0, Y, -0.18], [0, Y, -0.28], R + 0.0022, R + 0.0022, 24);
+    for (let i = 0; i < 4; i++) rub.rod(0x171916, [0, Y, -0.19 - i * 0.025], [0, Y, -0.2 - i * 0.025], R + 0.004, R + 0.004, 24);
     // Paragolpes de goma adelante y boca oscura.
-    rub.rod(0x1b1d1a, [0, Y, -0.552], [0, Y, -0.61], R + 0.009, R + 0.007, 24);
+    rub.rod(0x191b18, [0, Y, -0.552], [0, Y, -0.61], R + 0.01, R + 0.0075, 24);
     out.add(bore(-0.612, R - 0.004));
     out.children[out.children.length - 1].position.y = Y;
-    // Tobera trasera abocinada, con su interior quemado.
-    metal.rod(0x2b2e28, [0, Y, 0.42], [0, Y, 0.505], R + 0.002, R + 0.016, 24);
-    const back = new T.Mesh(new T.CircleGeometry(R + 0.012, 20), new T.MeshBasicMaterial({ color: 0x0a0a09 }));
-    back.position.set(0, Y, 0.5);
+    // Tobera trasera abocinada, anillo metálico y centro quemado.
+    metal.rod(0x282b26, [0, Y, 0.42], [0, Y, 0.51], R + 0.003, R + 0.019, 24);
+    steel.rod(0x4b473e, [0, Y, 0.495], [0, Y, 0.512], R + 0.016, R + 0.0195, 24);
+    const back = new T.Mesh(new T.CircleGeometry(R + 0.013, 20), new T.MeshBasicMaterial({ color: 0x0a0a09 }));
+    back.position.set(0, Y, 0.506);
     out.add(back);
     // Correa: dos argollas y la cinta por debajo.
     for (const z of [0.3, -0.42]) metal.ring(0x2a2d27, [0, Y - R - 0.006, z], 0.012, 0.003, [0, Math.PI / 2, 0], 12);
     rub.b(0x262a20, [0.0, Y - R - 0.03, -0.06], [0.03, 0.004, 0.66], [0.04, 0, 0]);
-    // Apoyo de hombro acolchado bajo el tubo, detrás de la empuñadura.
-    rub.b(0x23261f, [0, Y - R - 0.012, 0.19], [0.05, 0.026, 0.16], null, 0.006);
+    // Apoyo de hombro acolchado con nervaduras bajo el tubo.
+    rub.b(0x20231c, [0, Y - R - 0.012, 0.19], [0.052, 0.026, 0.16], null, 0.006);
+    for (let i = 0; i < 4; i++) rub.b(0x161814, [0, Y - R - 0.025, 0.14 + i * 0.032], [0.054, 0.006, 0.012]);
     // Caja del disparador con seguro, empuñadura con gatillo (en el mismo lugar que la del fusil).
     poly.b(od, [0, Y - R - 0.016, 0.0], [0.04, 0.034, 0.12], null, 0.005);
     poly.b(blk, [0, 0.006, 0.012], [0.039, 0.105, 0.047], [-0.29, 0, 0], 0.005);
@@ -109,24 +186,45 @@ function model(slot) {
     // Empuñadura delantera vertical bajo el tubo.
     poly.b(od, [0, Y - R - 0.012, -0.3], [0.036, 0.024, 0.06], null, 0.004);
     poly.b(blk, [0, 0.03, -0.3], [0.032, 0.08, 0.036], [0.12, 0, 0], 0.006);
-    // Mira plegable a la izquierda: soporte, marco, anillo con retícula y alza trasera.
-    metal.b(0x20221e, [-R - 0.006, Y + 0.012, -0.02], [0.014, 0.03, 0.06], null, 0.003);
-    metal.b(0x20221e, [-0.068, 0.178, -0.04], [0.006, 0.07, 0.008], null, 0.001);
-    metal.ring(0x161816, [-0.068, 0.19, -0.04], 0.017, 0.0024, [0, 0, 0], 20);
-    steel.b(0x9adf72, [-0.068, 0.19, -0.04], [0.0012, 0.026, 0.0008]);
-    steel.b(0x9adf72, [-0.068, 0.19, -0.04], [0.026, 0.0012, 0.0008]);
-    for (let i = 0; i < 3; i++) steel.b(0x9adf72, [-0.068, 0.181 - i * 0.006, -0.04], [0.008 - i * 0.002, 0.0008, 0.0008]);
-    metal.b(0x20221e, [-0.068, 0.17, 0.1], [0.006, 0.05, 0.006], null, 0.001);
-    metal.ring(0x161816, [-0.068, 0.19, 0.1], 0.004, 0.0016, [0, 0, 0], 12);
+    // Mira óptica lateral despejada a la izquierda: ventana amplia y sin poste ni alza que tapen.
+    const SX = -0.078,
+      SY = 0.204,
+      SZ = -0.065;
+    metal.b(0x20221e, [-R - 0.01, Y + 0.022, SZ + 0.01], [0.038, 0.018, 0.046], [0, 0, -0.3], 0.003);
+    metal.b(0x20221e, [SX, SY - 0.046, SZ], [0.007, 0.042, 0.01], null, 0.001);
+    metal.ring(0x161916, [SX, SY, SZ], 0.027, 0.0022, [0, 0, 0], 28);
+    // Retícula verde iluminada con punto central y marcas de caída por distancia.
+    const retMat = new T.MeshBasicMaterial({ color: 0x7eff72, toneMapped: false, transparent: true, opacity: 0.92, depthWrite: false });
+    const ret = new T.Group();
+    ret.position.set(SX, SY, SZ);
+    const rAdd = (w, h, x, y) => {
+      const m = new T.Mesh(new T.BoxGeometry(w, h, 0.0008), retMat);
+      m.position.set(x, y, 0);
+      ret.add(m);
+    };
+    rAdd(0.0022, 0.0022, 0, 0); // punto central
+    rAdd(0.0012, 0.012, 0, 0.014); // línea superior
+    rAdd(0.014, 0.0012, -0.015, 0); // brazo izquierdo
+    rAdd(0.014, 0.0012, 0.015, 0); // brazo derecho
+    // Marcas de caída (50 m, 100 m, 150 m) debajo del centro.
+    rAdd(0.011, 0.0011, 0, -0.006);
+    rAdd(0.0085, 0.0011, 0, -0.012);
+    rAdd(0.006, 0.0011, 0, -0.018);
+    rAdd(0.001, 0.018, 0, -0.011);
+    out.add(ret);
+    // Alza trasera baja tipo guía (no tapa el centro de la ventana).
+    metal.b(0x1d201c, [SX, SY - 0.029, 0.06], [0.012, 0.008, 0.012], null, 0.001);
     out.add(metal.end('metal'), steel.end('steel'), poly.end('polymer'), rub.end('rubber'));
     // Punta del cohete asomando en la boca: se ve solo con el tubo cargado.
     const warhead = group();
     warhead.name = 'warhead';
-    const nose = new T.Mesh(new T.ConeGeometry(R - 0.008, 0.07, 20).rotateX(-Math.PI / 2), new T.MeshStandardMaterial({ color: 0x55594f, metalness: 0.55, roughness: 0.45 }));
-    nose.position.set(0, Y, -0.585);
-    const tip = new T.Mesh(new T.SphereGeometry(0.008, 10, 8), new T.MeshStandardMaterial({ color: 0xa08a52, metalness: 0.8, roughness: 0.3 }));
-    tip.position.set(0, Y, -0.62);
-    warhead.add(nose, tip);
+    const nose = new T.Mesh(new T.ConeGeometry(R - 0.007, 0.085, 22).rotateX(-Math.PI / 2), new T.MeshStandardMaterial({ color: 0x5d6256, metalness: 0.58, roughness: 0.42 }));
+    nose.position.set(0, Y, -0.592);
+    const noseBand = new T.Mesh(new T.CylinderGeometry(R - 0.011, R - 0.007, 0.012, 22).rotateX(-Math.PI / 2), new T.MeshStandardMaterial({ color: 0xc9a33a, roughness: 0.5, metalness: 0.1 }));
+    noseBand.position.set(0, Y, -0.562);
+    const tip = new T.Mesh(new T.SphereGeometry(0.0085, 10, 8), new T.MeshStandardMaterial({ color: 0xb08f4c, metalness: 0.85, roughness: 0.28 }));
+    tip.position.set(0, Y, -0.634);
+    warhead.add(nose, noseBand, tip);
     out.add(warhead);
     return out;
   }
