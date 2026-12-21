@@ -107,11 +107,22 @@ function panner(ref) {
   p.refDistance = ref;
   p.rolloffFactor = 1;
   p.maxDistance = 4000;
+  // Posición calculada por bloque y no muestra por muestra (ver kRate en sound.js).
+  if (p.positionX) p.k = core.kRate ? core.kRate(p.positionX, p.positionY, p.positionZ) : false;
   return p;
 }
 function place(p, x, y, z, t, tau = 0.03) {
   if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z) || !Number.isFinite(t)) return;
-  if (p.positionX) {
+  if (p.positionX && !p.k) {
+    // Sin k-rate: valor directo, solo si se movió (una curva sin fin fuerza el cálculo por muestra).
+    if (abs((p.lx ?? NaN) - x) + abs((p.ly ?? NaN) - y) + abs((p.lz ?? NaN) - z) <= 0.01) return;
+    p.lx = x;
+    p.ly = y;
+    p.lz = z;
+    p.positionX.value = x;
+    p.positionY.value = y;
+    p.positionZ.value = z;
+  } else if (p.positionX) {
     p.positionX.setTargetAtTime(x, t, tau);
     p.positionY.setTargetAtTime(y, t, tau);
     p.positionZ.setTargetAtTime(z, t, tau);

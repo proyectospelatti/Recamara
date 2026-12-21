@@ -108,7 +108,8 @@ let a = null,
   lastAim = -1,
   gearLoops = [],
   lastOwn = null,
-  lastEcho = -99;
+  lastEcho = -99,
+  lastEchoOther = -99;
 export let active = true;
 // Volúmenes por categoría: combate (armas, impactos, motores, pasos), ambiente y avisos.
 const vol = { master: 0.85, combat: 1, ambient: 0.8, ui: 0.9 };
@@ -125,6 +126,28 @@ export function volumes(s) {
 }
 const L = { x: 0, y: 0, z: 0 };
 const gears = new Map();
+// Límite de voces: por encima del blando se descartan los sonidos chicos. Los importantes
+// (important: disparos ajenos, granada, cañón, silbidos) pasan hasta el duro, para que en un
+// tiroteo no se pierdan; los propios (priority) suenan siempre, como antes.
+const soft = () => (mobile ? 36 : 72);
+const hard = () => (mobile ? 72 : 130);
+const full = (o) => !o?.priority && voices > (o?.important ? hard() : soft() * 1.3);
+// Posiciones 3D calculadas una vez por bloque (128 muestras) y no muestra por muestra.
+// Con el oyente moviéndose en cada cuadro, Chrome recalculaba la mezcla 3D de cada sonido
+// muestra por muestra: con muchos sonidos a la vez el hilo de audio no daba abasto y el
+// sonido se cortaba. Devuelve true si el navegador lo acepta.
+export function kRate(...params) {
+  let ok = true;
+  for (const p of params) {
+    try {
+      p.automationRate = 'k-rate';
+    } catch {}
+    if (p.automationRate !== 'k-rate') ok = false;
+  }
+  return ok;
+}
+let listenerK = false;
+const heard = { px: NaN, py: NaN, pz: NaN, fx: NaN, fy: NaN, fz: NaN, ux: NaN, uy: NaN, uz: NaN };
 
 // ---------- Arranque ----------
 function impulse(seconds) {
@@ -219,7 +242,9 @@ export function bootSound() {
     loadSamples();
     loadKitSamples();
     extraClips.forEach(decodeClip);
-    initVehicles({ a, bus, L, mobile, isOn: () => active });
+    const l = a.listener;
+    if (l.positionX) listenerK = kRate(l.positionX, l.positionY, l.positionZ, l.forwardX, l.forwardY, l.forwardZ, l.upX, l.upY, l.upZ);
+    initVehicles({ a, bus, L, mobile, isOn: () => active, kRate });
     // Viento con ráfagas
     const src = a.createBufferSource();
     src.buffer = noiseBuf;
@@ -260,15 +285,23 @@ export function listen(cam) {
   L.y = py;
   L.z = pz;
   if (l.positionX) {
-    l.positionX.setTargetAtTime(L.x, t, 0.01);
-    l.positionY.setTargetAtTime(L.y, t, 0.01);
-    l.positionZ.setTargetAtTime(L.z, t, 0.01);
-    l.forwardX.setTargetAtTime(f[0], t, 0.01);
-    l.forwardY.setTargetAtTime(f[1], t, 0.01);
-    l.forwardZ.setTargetAtTime(f[2], t, 0.01);
-    l.upX.setTargetAtTime(u[0], t, 0.01);
-    l.upY.setTargetAtTime(u[1], t, 0.01);
-    l.upZ.setTargetAtTime(u[2], t, 0.01);
+    // Solo se toca lo que cambió. Sin k-rate se fija el valor directo: una curva que nunca
+    // termina (setTargetAtTime en cada cuadro) obliga a recalcular todo muestra por muestra.
+    const set = (param, key, v, eps) => {
+      if (abs(heard[key] - v) <= eps) return;
+      heard[key] = v;
+      if (listenerK) param.setTargetAtTime(v, t, 0.01);
+      else param.value = v;
+    };
+    set(l.positionX, 'px', px, 0.005);
+    set(l.positionY, 'py', py, 0.005);
+    set(l.positionZ, 'pz', pz, 0.005);
+    set(l.forwardX, 'fx', f[0], 0.001);
+    set(l.forwardY, 'fy', f[1], 0.001);
+    set(l.forwardZ, 'fz', f[2], 0.001);
+    set(l.upX, 'ux', u[0], 0.001);
+    set(l.upY, 'uy', u[1], 0.001);
+    set(l.upZ, 'uz', u[2], 0.001);
   } else {
     l.setPosition?.(L.x, L.y, L.z);
     l.setOrientation?.(...f, ...u);
@@ -283,7 +316,7 @@ function voice(o) {
   if (o.pos && !fin(o.pos)) return;
   const d = far(o.pos);
   if (o.pos && d > (o.range ?? 600)) return;
-  if (voices > (mobile ? 36 : 72) && (o.vol || 1) < 0.5) return;
+  if ((voices > soft() && (o.vol || 1) < 0.5) || voices > hard()) return;
   const dur = o.dur;
   if (!Number.isFinite(dur) || dur <= 0) return;
   const t = a.currentTime + (o.at || 0) + (o.pos ? d / SPEED_OF_SOUND : 0);
@@ -328,6 +361,7 @@ function voice(o) {
     p.rolloffFactor = 0.9;
     p.maxDistance = 3000;
     if (p.positionX) {
+      kRate(p.positionX, p.positionY, p.positionZ);
       p.positionX.value = o.pos.x;
       p.positionY.value = o.pos.y ?? L.y;
       p.positionZ.value = o.pos.z;
@@ -468,7 +502,7 @@ function sample(s, pos, vol, rate, ref, o = {}) {
   if (!a || !active || !dry || !s) return null;
   if (pos && !fin(pos)) return null;
   if (!Number.isFinite(rate) || rate <= 0) return false;
-  if (!o.priority && voices > (mobile ? 36 : 72) * 1.3) return false;
+  if (full(o)) return false;
   const d = far(pos),
     t = a.currentTime + (o.at || 0) + d / SPEED_OF_SOUND,
     skip = o.skip || 0,
@@ -554,6 +588,7 @@ function panner3d(pos, ref) {
   p.rolloffFactor = 0.9;
   p.maxDistance = 3000;
   if (p.positionX) {
+    kRate(p.positionX, p.positionY, p.positionZ);
     p.positionX.value = pos.x;
     p.positionY.value = pos.y ?? L.y;
     p.positionZ.value = pos.z;
@@ -621,6 +656,8 @@ export function shot(pos = null, o = {}) {
     cut: null,
     wet: own ? prof.wet : prof.wet + 0.08,
     priority: own,
+    // Los disparos ajenos no se descartan por el límite blando.
+    important: true,
   };
   const gunClip = (gun > 0 && kitClips['gun' + gun]) || rifleShot;
   const pitchBase = gun > 0 && kitClips['gun' + gun] ? 1 : [1, 0.88, 1.14, 1.24, 1.06][gun] || 1;
@@ -644,8 +681,11 @@ export function shot(pos = null, o = {}) {
   // Lejos solo llega el "pop" grave.
   if (!own && d > 120) voice({ pos, dur: 0.36, freq: 520 * k, filter: 'lowpass', vol: 1.05, wet: 0.55, ref: 28 });
   // Eco del valle: espaciado en ráfaga para no acumular voces ni tapar cada disparo.
-  if (!own || played.t - lastEcho > 0.38) {
+  // Ajenos: un eco cada 0,3 s como mucho entre todos, si no cuatro tiradores llenan el límite
+  // de voces solo con ecos y se pierden los sonidos que importan.
+  if (own ? played.t - lastEcho > 0.38 : played.t - lastEchoOther > 0.3) {
     if (own) lastEcho = played.t;
+    else lastEchoOther = played.t;
     const echo = own ? prof.echo : prof.echo * 0.72;
     voice({ at: rnd(0.32, 0.62), dur: 0.48, freq: 780, filter: 'lowpass', vol: echo, pan: rnd(-0.85, 0.85), wet: 0.55, pos: null });
     voice({ at: rnd(0.85, 1.35), dur: 0.65, freq: 500, filter: 'lowpass', vol: echo * 0.52, pan: rnd(-0.9, 0.9), wet: 0.65 });
@@ -692,6 +732,7 @@ export function shellby(pos, at, closeness) {
     at: max(0, at - lead),
     skip: max(0, lead - at),
     wet: 0.06,
+    important: true,
   });
 }
 // Agacharse: ropa y equipo que se acomodan. pos nula es el propio; los demás se oyen de cerca.
@@ -709,7 +750,7 @@ export function stand(pos = null) {
 export function flyby(pos, at, closeness) {
   lastCombat = a ? a.currentTime : 0;
   const v = 0.35 + 0.65 * closeness;
-  if(kitClips.fly)setTimeout(()=>clip(kitClips.fly,pos,0.83*v,rnd(.96,1.16),4,10),1000*at);
+  if(kitClips.fly)setTimeout(()=>clip(kitClips.fly,pos,0.83*v,rnd(.96,1.16),4,10,0.12,{important:true}),1000*at);
   voice({ pos, at, dur: 0.028, freq: 3800, filter: 'highpass', vol: 1.1 * v, wet: 0.08, ref: 3 });
   voice({ pos, at, dur: 0.2, freq: 3400, sweep: 1100, q: 5, vol: 0.45 * v, wet: 0.05, ref: 3, attack: 0.01 });
 }
@@ -880,7 +921,7 @@ export function explosion(pos) {
 // apaga los agudos de lejos; encima, tierra que cae y eco largo del valle.
 export function grenade(pos) {
   lastCombat = a ? a.currentTime : 0;
-  const played = sample(grenadeSound, pos, rnd(0.95, 1.05), rnd(0.94, 1.04), 20, { wet: 0.3 });
+  const played = sample(grenadeSound, pos, rnd(0.95, 1.05), rnd(0.94, 1.04), 20, { wet: 0.3, important: true });
   if (played === null) synthGrenade(pos);
   if (played === false) return;
   for (let i = 0; i < 9; i++)
@@ -899,7 +940,7 @@ export function cannon(pos, own,light=false) {
   lastCombat = a ? a.currentTime : 0;
   const p = own ? null : pos,
     v = own ? 1 : 1.3;
-  const played = sample(tankShot, p, (own ? 0.95 : 1.2) * rnd(0.92, 1.04), rnd(0.96, 1.04), 30, { wet: own ? 0.12 : 0.25 });
+  const played = sample(tankShot, p, (own ? 0.95 : 1.2) * rnd(0.92, 1.04), rnd(0.96, 1.04), 30, { wet: own ? 0.12 : 0.25, priority: own, important: true });
   if (played === null) synthCannon(p, v);
   if (played === false) return;
   voice({ at: rnd(0.5, 0.8), dur: 1.4, freq: 420, filter: 'lowpass', vol: 0.3, pan: rnd(-0.8, 0.8), wet: 0.9 });
@@ -978,6 +1019,7 @@ export function gear(id, pos, pace) {
       p.distanceModel = 'inverse';
       p.refDistance = 3;
       p.rolloffFactor = 1.2;
+      if (p.positionX) p.k = kRate(p.positionX, p.positionY, p.positionZ);
       out.connect(p).connect(bus.combat.dry);
     } else out.connect(bus.combat.dry);
     g = { p, layers: [gearLayer(0, out), gearLayer(1, out)] };
@@ -993,10 +1035,14 @@ export function gear(id, pos, pace) {
   g.seen = t;
   if (on) g.on = t;
   if (g.p && pos) {
-    if (g.p.positionX) {
+    if (g.p.positionX && g.p.k) {
       g.p.positionX.setTargetAtTime(pos.x, t, 0.03);
       g.p.positionY.setTargetAtTime(pos.y + 1, t, 0.03);
       g.p.positionZ.setTargetAtTime(pos.z, t, 0.03);
+    } else if (g.p.positionX) {
+      g.p.positionX.value = pos.x;
+      g.p.positionY.value = pos.y + 1;
+      g.p.positionZ.value = pos.z;
     } else g.p.setPosition(pos.x, pos.y + 1, pos.z);
   }
 }
@@ -1136,7 +1182,7 @@ function clip(s, pos, vol, rate, ref, range, wet = 0.12, o = {}) {
   if (!Number.isFinite(rate) || rate <= 0) return false;
   const d = far(pos);
   if (pos && d > range) return true;
-  if (!o.priority && voices > (mobile ? 36 : 72) * 1.3) return true;
+  if (full(o)) return true;
   const t = a.currentTime + (pos ? d / SPEED_OF_SOUND : 0),
     len = s.dur / rate;
   const src = a.createBufferSource();
@@ -1164,6 +1210,7 @@ function clip(s, pos, vol, rate, ref, range, wet = 0.12, o = {}) {
     p.rolloffFactor = 1.4;
     p.maxDistance = range;
     if (p.positionX) {
+      kRate(p.positionX, p.positionY, p.positionZ);
       p.positionX.value = pos.x;
       p.positionY.value = pos.y ?? L.y;
       p.positionZ.value = pos.z;
