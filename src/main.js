@@ -13,7 +13,9 @@ import { jeep, drivingHands, hideHands, updateJeep, deformJeep } from './jeep.js
 import { quad, updateQuad } from './quad.js';
 import { armor, updateArmor, fireArmor } from './armor.js';
 import { $, ctl, touch, bind, controlPacket, rest, lock } from './controls.js';
-import { hud, events, wipe, note, dist } from './hud.js';
+import { hud, events, wipe, note, dist, spotted } from './hud.js';
+import { buildDeploy } from './deploy.js';
+import { ROLES, isShort } from './shared.js';
 import * as audio from './sound.js';
 import { makeFx } from './fx.js';
 import { armorEffects } from './armorfx.js';
@@ -232,7 +234,7 @@ fitKit(heroGun, gunKit(loadout.primary, kit));
 equip(heroGun, loadout.primary);
 function syncLoadout() {
   if (ws?.readyState === 1 && me)
-    ws.send(JSON.stringify({ t: 'kit', kit, primary: loadout.primary, secondary: loadout.secondary }));
+    ws.send(JSON.stringify({ t: 'kit', kit, role: loadout.role, primary: loadout.primary, secondary: loadout.secondary }));
 }
 const armory = buildArmory($('armory'), {
   get: () => kit,
@@ -250,6 +252,7 @@ const armory = buildArmory($('armory'), {
     fitKit(heroGun, gunKit(loadout.primary, kit));
     equip(heroGun, loadout.primary);
     syncLoadout();
+    deploy?.refresh();
   },
   note: () =>
     !state || !me
@@ -257,7 +260,9 @@ const armory = buildArmory($('armory'), {
       : me.kit === gunKit(me.gun, kit) && mounted.primary === loadout.primary && mounted.secondary === loadout.secondary
         ? me.gun === 5
           ? 'CUCHILLO SIN ACCESORIOS'
-          : me.gun >= 3
+          : me.gun === 8
+            ? 'TP-8 · MIRA 4× FIJA'
+          : isShort(me.gun)
             ? 'P-9 / P-45 · SOLO SILENCIADOR'
             : 'EQUIPADO'
         : 'SE MONTA AL REAPARECER O AL VOLVER A TU BASE',
@@ -268,6 +273,36 @@ const armory = buildArmory($('armory'), {
   },
 });
 $('armoryOpen').onclick = $('openArmory').onclick = () => armory.open();
+// Despliegue: clase y escuadrón. Se abre sola al entrar y al caer.
+let deathSeen = -1;
+const deploy = buildDeploy({
+  getLoadout: () => loadout,
+  setLoadout(l) {
+    loadout = cleanLoadout(l);
+    saveLoadout(loadout);
+    fitKit(heroGun, gunKit(loadout.primary, kit));
+    equip(heroGun, loadout.primary);
+    syncLoadout();
+    armory.refresh();
+  },
+  mounted: () => mounted,
+  me: () => me,
+  state: () => state,
+  squad: (squad) => ws?.readyState === 1 && ws.send(JSON.stringify({ t: 'squad', squad })),
+  click: (on) => audio.attach(on),
+  pause: () => {
+    rest();
+    document.exitPointerLock?.();
+    $('mapPanel').hidden = true;
+  },
+  lock: () => state && me?.hp > 0 && lock(),
+});
+const openDeploy = $('openDeploy');
+if (openDeploy)
+  openDeploy.onclick = () => {
+    $('dialog').hidden = true;
+    deploy.open('menu');
+  };
 ctl.onLaser = () => {
   if (me && me.kit & LASER && me.hp > 0) audio.laserToggle();
 };
@@ -314,6 +349,9 @@ function leave(msg = '') {
   for (const mesh of grenadeMeshes.values()) scene.remove(mesh);
   grenadeMeshes.clear();
   shake = 0;
+  deploy.close();
+  deploy.clearPanel();
+  deathSeen = -1;
   $('menu').hidden = false;
   $('game').hidden = $('dialog').hidden = $('mapPanel').hidden = true;
   $('enter').disabled = false;
@@ -459,7 +497,7 @@ function connect(solo){
   error = '';
   timer = setTimeout(() => leave('Sin respuesta. Revisá la dirección y la red.'), 10000);
   ws.binaryType = 'arraybuffer';
-  ws.onopen = () => ws.send(JSON.stringify({ t: 'join', name, kit, primary: loadout.primary, secondary: loadout.secondary }));
+  ws.onopen = () => ws.send(JSON.stringify({ t: 'join', name, kit, role: loadout.role, primary: loadout.primary, secondary: loadout.secondary }));
   ws.onmessage = (e) => {
     let m;
     try {
@@ -477,6 +515,7 @@ function connect(solo){
     if (m.t === 'loadout') {
       mounted = cleanLoadout(m);
       armory.refresh();
+      deploy.refresh();
     }
     if (m.t === 'error') {
       error = String(m.message || 'No fue posible entrar.');
@@ -522,15 +561,44 @@ function coaxShot(m) {
 }
 // Lanzacohetes: lo saca o vuelve al arma principal (botón del celu).
 ctl.toggleLauncher = () => {
-  if (!me) return;
+  if (!me || !ROLES[mounted.role || 0].launcher) return;
   ctl.changeGun(me.gun === 6 ? 0 : 3);
 };
 ctl.changeGun = (index) => {
   if (!me || ws?.readyState !== 1) return;
-  const order = loadoutOf(mounted.primary, mounted.secondary);
+  const order = loadoutOf(mounted.primary, mounted.secondary, mounted.role);
   const gun = index === undefined ? order[(order.indexOf(me.gun) + 1) % order.length] : order[index];
   if (gun !== undefined) ws.send(JSON.stringify({ t: 'weapon', gun }));
 };
+// Ayudas entre clases: curación, munición, reanimación y marcas del tirador.
+function aid(m) {
+  const nick = (pid) => state?.players.find((q) => q.id === pid)?.name || 'Soldado';
+  if (m.kind === 'spot') {
+    spotted(m.id, m.dur);
+    if (m.by === id) deploy.toast('◎  RIVAL MARCADO', 'spot');
+    return;
+  }
+  if (m.kind === 'reviving') {
+    if (m.to === undefined && m.id !== id) deploy.reviving(nick(m.id));
+    else if (m.to !== undefined && m.id === id) deploy.toast('✚  REANIMANDO A ' + nick(m.to), 'heal');
+    return;
+  }
+  if (m.kind === 'revive') {
+    if (m.to === id) (note('TE REANIMÓ ' + nick(m.id).toUpperCase()), audio.beep());
+    else if (m.id === id) (deploy.toast('✚  REANIMASTE A ' + nick(m.to) + '  +1', 'rev'), audio.beep());
+    return;
+  }
+  const mine = m.to === id,
+    gave = m.id === id;
+  if (m.type === 'heal') {
+    if (mine && !gave) deploy.toast('+ VIDA  ·  ' + nick(m.id), 'heal');
+    else if (gave) deploy.toast('✚  CURANDO A ' + nick(m.to), 'heal');
+  } else if (m.type === 'ammo') {
+    if (mine) deploy.toast(gave ? '+ MUNICIÓN' : '+ MUNICIÓN  ·  ' + nick(m.id), 'ammo');
+    else if (gave) deploy.toast('■  MUNICIÓN PARA ' + nick(m.to), 'ammo');
+    if (mine) audio.attach(true);
+  }
+}
 function onEvent(m) {
   if(m.kind==='shot')m.speed=m.weapon===1?850:velocity(m.gun,m.quiet);
   // Los disparos ajenos y las explosiones se muestran al ritmo en que se dibuja a los demás.
@@ -567,6 +635,7 @@ function onEvent(m) {
     return;
   }
   events(m, state, id);
+  if (m.kind === 'aid' || m.kind === 'revive' || m.kind === 'reviving' || m.kind === 'spot') aid(m);
   if(m.kind==='shot' && m.gun===5){
     audio.slash(m.id===id?null:m);
     if(m.id===id)drawGun.gun.userData.slash=performance.now();
@@ -698,6 +767,9 @@ function sync(s) {
     clearTimeout(timer);
     $('menu').hidden = true;
     $('game').hidden = false;
+    deathSeen = p.deaths;
+    // Al entrar: elegir clase y escuadrón (se juega en la base, protegido, mientras tanto).
+    queueMicrotask(() => state && deploy.open('join'));
     $('dialog').hidden = true;
     $('name').blur();
     $('server').blur();
@@ -1087,7 +1159,7 @@ function match(t, dt) {
   vt.hidden = !car || (armored && me.seat !== 0);
   vt.textContent = armored ? 'VISOR' : (jeepThird ? '1ª P' : '3ª P');
   $('cycleGun').hidden=!!car;
-  $('launcher').hidden = !!car;
+  $('launcher').hidden = !!car || !ROLES[mounted.role || 0].launcher;
   $('launcher').classList.toggle('on', me.gun === 6);
   ctl.zoomSens = optic ? .32 : scoped ? ((me.kit & 8) ? .29 : .55) : 1;
   // Sonido del arma que sube a la cara al empezar a apuntar.
@@ -1372,6 +1444,15 @@ function match(t, dt) {
   flash = max(0, flash - dt * 9);
   raise *= Math.exp(-dt * 12);
   hud(state, me, cam, ping, zoom);
+  // Despliegue: al caer se abre sola una vez por muerte; al reaparecer o ser reanimado se cierra.
+  if (me.hp <= 0 && state.phase === 'playing' && deathSeen !== me.deaths) {
+    deathSeen = me.deaths;
+    if (!deploy.visible && $('dialog').hidden) deploy.open('death');
+  }
+  if (me.hp > 0 && deploy.visible && deploy.mode === 'death') deploy.close();
+  deploy.frame();
+  if (deploy.visible) $('death').hidden = true;
+  deploy.squadPanel(state, me);
 
 }
 let frames = 0,

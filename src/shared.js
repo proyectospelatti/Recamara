@@ -17,11 +17,37 @@ export const WEAPONS = [{ name: 'AR-4', mag: 30, reserve: 120, rpm: 600, reload:
  {name:'P-45',mag:10,reserve:50,rpm:305,reload:1.85,damage:41,speed:285},
  {name:'CUCHILLO',mag:1,reserve:0,rpm:88,reload:1,damage:80,speed:Infinity},
  // Lanzacohetes antitanque: un cohete en el tubo y uno de repuesto por vida.
- {name:'LC-90',mag:1,reserve:1,rpm:20,reload:3.4,damage:0,speed:115,rocket:true}];
-export const PRIMARIES = [0, 1, 2, 3];
+ {name:'LC-90',mag:1,reserve:1,rpm:20,reload:3.4,damage:0,speed:115,rocket:true},
+ // Ametralladora liviana del apoyo: caja de 100, pesada de pie y precisa apoyada (agachado o
+ // cuerpo a tierra). hip y ads multiplican la dispersión; brace, la de apoyada.
+ {name:'AL-100',mag:100,reserve:200,rpm:680,reload:5.2,damage:28,speed:830,hip:1.3,ads:2.6,brace:0.45,move:1.4},
+ // Rifle de cerrojo del tirador: mira 4× fija, casi sin dispersión al apuntar y muy imprecisa
+ // desde la cadera. A la cabeza mata de un tiro; al cuerpo deja al rival con muy poca vida.
+ // falloff: daño que pierde lejos (el resto pierde 0,32).
+ {name:'TP-8',mag:5,reserve:25,rpm:48,reload:3.6,damage:92,speed:900,hip:3.4,ads:0.18,move:2,falloff:0.08}];
+export const PRIMARIES = [0, 1, 2, 3, 7, 8];
 export const SECONDARIES = [4];
 export const KNIFE = 5;
 export const LAUNCHER = 6;
+export const LMG = 7;
+export const SNIPER = 8;
+// Armas cortas (pistolas): se montan más atrás y solo aceptan silenciador.
+export const isShort = (g) => g === 3 || g === 4;
+// Clases. primaries: fusiles que puede elegir; launcher: lleva el LC-90; grenades: granadas por vida.
+// glyph: marca corta que se ve en las etiquetas, el mapa y la tabla.
+export const ROLES = [
+  { key: 'asalto', name: 'ASALTO', glyph: '▲', primaries: [0, 1], launcher: true, grenades: 2 },
+  { key: 'medico', name: 'MÉDICO', glyph: '✚', primaries: [2, 3], launcher: false, grenades: 1 },
+  { key: 'apoyo', name: 'APOYO', glyph: '■', primaries: [LMG], launcher: false, grenades: 2 },
+  { key: 'tirador', name: 'TIRADOR', glyph: '◎', primaries: [SNIPER], launcher: false, grenades: 1 },
+];
+export const cleanRole = (r) => (Number.isInteger(r) && ROLES[r] ? r : 0);
+// Médico: cura a los aliados cercanos que no reciben daño hace un rato y reanima a los caídos.
+export const MEDIC = { radius: 6, heal: 7, calm: 1.5, reach: 2.6, revive: 1.5, reviveHp: 50, selfRest: 4 };
+// Apoyo: los aliados cerca (y él mismo) recuperan munición, granadas y cohetes con el tiempo.
+export const SUPPORT = { radius: 8, every: 3.5, grenadeEvery: 3, rocketEvery: 3 };
+// Tirador: el rival que recibe un tiro suyo queda marcado en el mapa del equipo.
+export const SPOT = 8;
 // Cohete del LC-90 (carga hueca). speed y gravity: vuelo lento con poca caída, hay que
 // adelantar al blanco. pen: mm que perfora a cualquier distancia (no pierde con el vuelo);
 // ricochet: ángulos contra la placa entre los que la espoleta puede no funcionar y el cohete
@@ -36,11 +62,20 @@ export const ROCKET = {
   // volar un tanque entero de un solo cohete muy seguido.
   ammo: 0.5,
 };
-export const cleanPrimary = (g) => (PRIMARIES.includes(g) ? g : 0);
+export const cleanPrimary = (g, role = 0) => {
+  const list = ROLES[cleanRole(role)].primaries;
+  return list.includes(g) ? g : list[0];
+};
 export const cleanSecondary = (g) => (SECONDARIES.includes(g) ? g : 4);
-export const cleanLoadout = (l) => ({ primary: cleanPrimary(l?.primary), secondary: cleanSecondary(l?.secondary) });
-export const loadoutOf = (primary = 0, secondary = 4) => [cleanPrimary(primary), cleanSecondary(secondary), KNIFE, LAUNCHER];
-export const allowedGun = (gun, primary = 0, secondary = 4) => loadoutOf(primary, secondary).includes(gun);
+export const cleanLoadout = (l) => {
+  const role = cleanRole(l?.role);
+  return { role, primary: cleanPrimary(l?.primary, role), secondary: cleanSecondary(l?.secondary) };
+};
+export const loadoutOf = (primary = 0, secondary = 4, role = 0) => {
+  const r = cleanRole(role);
+  return [cleanPrimary(primary, r), cleanSecondary(secondary), KNIFE, ...(ROLES[r].launcher ? [LAUNCHER] : [])];
+};
+export const allowedGun = (gun, primary = 0, secondary = 4, role = 0) => loadoutOf(primary, secondary, role).includes(gun);
 export const velocity=(gun,quiet)=>WEAPONS[gun||0].speed*(quiet?.95:1);
 // Accesorios del fusil, como bits: silenciador, láser y mira 2×.
 export const KIT = { SUPP: 1, LASER: 2, SCOPE: 4 };
@@ -48,7 +83,8 @@ export const cleanKit = (k) => (Number.isInteger(k) ? (k & 3) | ([0,4,12,16,24].
 // El fusil conserva la configuración al pasar a pistola o cuchillo.
 export function gunKit(gun,selection){
   const k=cleanKit(selection);
-  return gun===5 || gun===6 ? 0 : gun===3 || gun===4 ? k & KIT.SUPP : k;
+  // El rifle del tirador lleva siempre su mira 4×.
+  return gun===5 || gun===6 ? 0 : isShort(gun) ? k & KIT.SUPP : gun === SNIPER ? (k & 3) | 12 : k;
 }
 export const JEEP_W = 1.01,
   JEEP_D = 2.25;

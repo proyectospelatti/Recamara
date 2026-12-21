@@ -885,7 +885,7 @@ test('Ambas pistolas solo admiten silenciador, incluso si se cambia el equipo en
   const [m,a]=setup();
   m.setKit(a,15);
   for(const gun of [3,4]){
-    m.setKit(a,15,gun===3?{primary:3}:{primary:0,secondary:4});
+    m.setKit(a,15,gun===3?{role:1,primary:3}:{role:0,primary:0,secondary:4});
     if(a.p.gun!==gun){m.changeGun(a,gun);advance(m,11);}
     assert.equal(a.p.kit,1);assert.equal(a.p.beam,false);
     m.setKit(a,14);assert.equal(a.p.kit,0);
@@ -946,8 +946,8 @@ test('Ópticas, sin pérdida de los bits de postura y accesorios',()=>{
 
 test('Solo una primaria y una secundaria activas según lo elegido en la armería',async()=>{
  const [m,a]=setup();
- // P-9 ahora es primaria (subfusil) y P-45 la secundaria.
- m.setKit(a,1,{primary:3,secondary:4});
+ // P-9 es primaria del médico (subfusil) y P-45 la secundaria.
+ m.setKit(a,1,{role:1,primary:3,secondary:4});
  assert.equal(a.p.gun,3);
  assert.equal(a.p.ammo,17);
  assert.equal(a.p.reserve,68);
@@ -955,7 +955,7 @@ test('Solo una primaria y una secundaria activas según lo elegido en la armerí
  m.changeGun(a,1);assert.equal(a.p.gun,3);
  m.changeGun(a,2);assert.equal(a.p.gun,3);
  // Cambiar a FAL-7 y P-45 en base: aplica enseguida y rechaza armas no equipadas.
- m.setKit(a,1,{primary:1,secondary:4});
+ m.setKit(a,1,{role:0,primary:1,secondary:4});
  assert.equal(a.p.gun,1);
  assert.equal(a.p.ammo,20);
  assert.equal(a.p.reserve,100);
@@ -973,7 +973,7 @@ test('Solo una primaria y una secundaria activas según lo elegido en la armerí
  a.p.ammo=13;
  // Fuera de base, cambiar en la armería no cambia las armas hasta volver o reaparecer.
  setAt(a.p,0,0);
- m.setKit(a,0,{primary:2,secondary:4});
+ m.setKit(a,0,{role:1,primary:2,secondary:4});
  assert.equal(a.p.gun,1);
  assert.equal(a.p.ammo,13);
  advance(m,11);

@@ -3,17 +3,19 @@
 import * as T from 'three';
 import { rifle } from './rifle.js';
 import { SUPP, LASER, SCOPE, fitKit } from './kit.js';
-import { WEAPONS, gunKit } from './shared.js';
+import { WEAPONS, gunKit, isShort, ROLES } from './shared.js';
 import { equip } from './variants.js';
 import { applyEnv } from './parts.js';
 
-const WEAPON_INFO = [
-  ['AR-4', 'RIFLE DE ASALTO'],
-  ['FAL-7', 'RIFLE DE ASALTO'],
-  ['C-9', 'SUBFUSIL'],
-  ['P-9', 'SUBFUSIL · 9 MM'],
-  ['P-45', 'PISTOLA .45'],
-];
+const WEAPON_INFO = {
+  0: ['AR-4', 'RIFLE DE ASALTO'],
+  1: ['FAL-7', 'RIFLE DE ASALTO'],
+  2: ['C-9', 'SUBFUSIL'],
+  3: ['P-9', 'SUBFUSIL · 9 MM'],
+  4: ['P-45', 'PISTOLA .45'],
+  7: ['AL-100', 'AMETRALLADORA LIVIANA'],
+  8: ['TP-8', 'RIFLE DE PRECISIÓN · 4×'],
+};
 const optics = [0, 4, 12, 16, 24];
 const SLOTS = [
   {
@@ -34,6 +36,14 @@ const SLOTS = [
           { id: 2, name: 'C-9', text: 'Subfusil · 32 cart.' },
           { id: 3, name: 'P-9', text: 'Subfusil 9 mm · 17 cart.' },
         ],
+      },
+      {
+        label: 'AMETRALLADORA',
+        options: [{ id: 7, name: 'AL-100', text: 'Caja de 100 · mejor apoyada' }],
+      },
+      {
+        label: 'PRECISIÓN',
+        options: [{ id: 8, name: 'TP-8', text: 'Cerrojo · 5 cart. · mira 4× fija' }],
       },
     ],
   },
@@ -132,6 +142,7 @@ export function buildArmory(panel, deps) {
       slot.groups.forEach((g) => {
         const sub = document.createElement('div');
         sub.className = 'subcat';
+        sub.dataset.ids = g.options.map((o) => o.id).join(',');
         sub.innerHTML = '<h5>' + g.label + '</h5><div class="choices"></div>';
         g.options.forEach((o) => {
           const b = document.createElement('button');
@@ -173,7 +184,7 @@ export function buildArmory(panel, deps) {
       benchSub.textContent = WEAPON_INFO[previewGun][1];
     }
     if (!gun) return;
-    gun.position.set(0, -0.1, previewGun >= 3 ? 0.05 : 0.2);
+    gun.position.set(0, -0.1, isShort(previewGun) ? 0.05 : 0.2);
     fitKit(gun, gunKit(previewGun, deps.get()));
     equip(gun, previewGun);
   }
@@ -183,7 +194,12 @@ export function buildArmory(panel, deps) {
       loadout = deps.getLoadout(),
       shownKit = gunKit(previewGun, kit),
       prevKit = prev === undefined ? shownKit : gunKit(previewGun, prev);
+    // Solo las primarias de la clase elegida.
+    const allowed = ROLES[loadout.role || 0].primaries;
+    for (const sub of slotsBox.querySelectorAll('.subcat'))
+      sub.hidden = !sub.dataset.ids.split(',').some((id) => allowed.includes(+id));
     for (const { b, slot, on, o } of buttons) {
+      if (slot.kind === 'primary') b.hidden = !allowed.includes(o.id);
       const picked =
         slot.kind === 'primary'
           ? loadout.primary === o.id
@@ -217,14 +233,14 @@ export function buildArmory(panel, deps) {
       const id = on;
       if (loadout[slot.kind] === id && previewGun === id) return;
       const next = { ...loadout, [slot.kind]: id };
-      const wasShort = previewGun >= 3;
+      const wasShort = isShort(previewGun);
       previewGun = id;
       anims = [];
-      if (wasShort !== (id >= 3)) spin = -0.55;
+      if (wasShort !== isShort(id)) spin = -0.55;
       deps.setLoadout(next);
       deps.click(true);
-      want.set(...(id >= 3 ? [0, 0.08, -0.02] : slot.focus));
-      zoomIn = id >= 3 ? 0.45 : 0;
+      want.set(...(isShort(id) ? [0, 0.08, -0.02] : slot.focus));
+      zoomIn = isShort(id) ? 0.45 : 0;
       idle = 0;
       syncGun();
       paint();
@@ -232,7 +248,7 @@ export function buildArmory(panel, deps) {
     }
     if ((slot.bit === SCOPE ? optics.indexOf(before & 28) : +!!(before & slot.bit)) === on) return;
     const kit = slot.bit === SCOPE ? (before & 3) | optics[on] : on ? before | slot.bit : before & ~slot.bit;
-    const needPrimary = slot.bit !== SUPP && previewGun >= 3;
+    const needPrimary = slot.bit !== SUPP && isShort(previewGun);
     if (needPrimary) {
       previewGun = loadout.primary;
       anims = [];
@@ -259,7 +275,7 @@ export function buildArmory(panel, deps) {
     cam = new T.PerspectiveCamera(26, 1, 0.05, 20);
     pivot = new T.Group();
     gun = rifle(true);
-    gun.position.set(0, -0.1, previewGun >= 3 ? 0.05 : 0.2);
+    gun.position.set(0, -0.1, isShort(previewGun) ? 0.05 : 0.2);
     pivot.add(gun);
     scene.add(pivot);
     syncGun();
@@ -305,7 +321,7 @@ export function buildArmory(panel, deps) {
     } else {
       // Sale primero; recién al final se saca del arma.
       pushAnim(gun.getObjectByName(name), ENTRY[name], 0, true, kit);
-      if (bit === SCOPE && previewGun < 3) {
+      if (bit === SCOPE && !isShort(previewGun)) {
         const sight = gun.getObjectByName('sight');
         if (sight) {
           sight.visible = true;
@@ -341,14 +357,15 @@ export function buildArmory(panel, deps) {
     pivot.position.y = 0.006 * Math.sin(t * 1.3);
     zoomIn = Math.max(0, zoomIn - dt * 0.45);
     const supp = !!(deps.get() & SUPP);
-    if (zoomIn <= 0) want.set(0, previewGun >= 3 ? 0.035 : 0.09, previewGun >= 3 ? (supp ? -0.11 : -0.05) : supp ? -0.25 : -0.17);
+    const sh = isShort(previewGun);
+    if (zoomIn <= 0) want.set(0, sh ? 0.035 : 0.09, sh ? (supp ? -0.11 : -0.05) : supp ? -0.25 : -0.17);
     focus.lerp(want, 1 - Math.exp(-dt * 3.5));
     const localCenter = focus.clone().add(gun.position);
     const target = localCenter.applyEuler(pivot.rotation).add(pivot.position);
-    const halfLen = previewGun >= 3 ? (supp ? 0.27 : 0.18) : supp ? 0.66 : 0.58;
+    const halfLen = sh ? (supp ? 0.27 : 0.18) : supp ? 0.66 : 0.58;
     const hHalf = Math.tan(T.MathUtils.degToRad(cam.fov * 0.5)) * Math.max(0.35, cam.aspect);
-    const baseDist = Math.max(previewGun >= 3 ? 1.05 : 2.1, halfLen / hHalf);
-    const dist = baseDist - (previewGun >= 3 ? 0.18 : 0.38) * Math.min(1, zoomIn * 1.4);
+    const baseDist = Math.max(sh ? 1.05 : 2.1, halfLen / hHalf);
+    const dist = baseDist - (sh ? 0.18 : 0.38) * Math.min(1, zoomIn * 1.4);
     cam.position.set(target.x + dist, target.y + 0.18, target.z + 0.05);
     cam.lookAt(target);
     for (let i = anims.length - 1; i >= 0; i--) {

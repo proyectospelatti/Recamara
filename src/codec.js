@@ -17,7 +17,7 @@ const PLAYER = 35,
 export function encodeState(s) {
   const grenades = s.grenades || [];
   const buf = new ArrayBuffer(
-      HEAD + s.players.length * (PLAYER+1) + s.vehicles.length * VEHICLE + s.points.length * POINT + grenades.length * GRENADE,
+      HEAD + s.players.length * (PLAYER+2) + s.vehicles.length * VEHICLE + s.points.length * POINT + grenades.length * GRENADE,
     ),
     d = new DataView(buf);
   let o = 0;
@@ -108,6 +108,8 @@ export function encodeState(s) {
     o += GRENADE;
   }
   for(const p of s.players) d.setUint8(o++,p.squad??0);
+  // Clase de cada jugador (0 asalto, 1 médico, 2 apoyo, 3 tirador).
+  for(const p of s.players) d.setUint8(o++,p.role??0);
   return buf;
 }
 
@@ -186,6 +188,7 @@ export function decodeState(buf, roster) {
   for (let i = 0, ng = d.getUint8(19); i < ng; i++, o += GRENADE)
     grenades.push({ id: d.getUint16(o), x: d.getInt16(o + 2) / POS, y: d.getInt16(o + 4) / POS, z: d.getInt16(o + 6) / POS, fuse: d.getUint8(o + 8) / 40 });
   if(d.byteLength>=o+np) for(const p of players) p.squad=d.getUint8(o++);
+  if(d.byteLength>=o+np) for(const p of players) p.role=d.getUint8(o++);
   return {
     t: 'state',
     time: d.getFloat64(1),

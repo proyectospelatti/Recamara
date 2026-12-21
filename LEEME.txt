@@ -40,6 +40,22 @@ El fusil AR-4 tiene 30 cartuchos y 120 de reserva. Recargá a cubierto y volvé 
 para recuperar reservas. La precisión mejora al apuntar y agacharse. Hay dispersión,
 caída del proyectil, daño por distancia y protección de base. Reaparecés tras 6 s.
 
+CLASES Y ESCUADRONES
+
+Al entrar y al caer aparece DESPLIEGUE: elegí clase y escuadrón (ALFA, BRAVO, CHARLIE o DELTA,
+cuatro por escuadrón). También se abre desde el menú con CLASE · ESCUADRÓN. Teclas 1 a 4 eligen
+clase y Enter despliega. El cambio de clase se aplica en la base o al reaparecer.
+
+ASALTO    AR-4 o FAL-7, P-45, lanzacohetes LC-90 y dos granadas. El único antiblindado.
+MÉDICO    C-9 o P-9, P-45 y una granada. Cura a los aliados a 6 m que no reciben fuego y
+          levanta a un compañero caído si se queda 1,5 s a su lado (vuelve con 50 de vida).
+APOYO     AL-100 (caja de 100, precisa agachado o cuerpo a tierra), P-45 y dos granadas.
+          Los aliados a 8 m y él mismo recuperan cargadores, granadas y cohetes.
+TIRADOR   TP-8 de cerrojo con mira 4× fija, P-45 y una granada. A la cabeza mata de un tiro.
+          Cada rival que impacta queda marcado 8 s en el mapa de su equipo.
+
+A la izquierda se ve el escuadrón con la clase y la vida de cada compañero.
+
 CONTROLES
 
 Android      Joystick izquierdo para moverte. Empujalo a fondo hacia adelante para correr.
