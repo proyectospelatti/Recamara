@@ -715,28 +715,37 @@ export function hud(state, p, cam, ping, ads) {
     }
     let el = labels[n++];
     el.style.color = color(p.team);
+    el.style.opacity = '';
+    el.classList.remove('named');
     txt(el, str);
     project(el, pt, cam, h);
   }
-  for (let q of state.players)
+  for (let q of state.players) {
     if (
       q.id !== p.id &&
       q.team === p.team &&
       q.hp > 0 &&
-      dist(q, p) < 100 &&
       !(p.vehicle >= 0 && q.vehicle === p.vehicle)
     ) {
-      tag(q, (squadMate(p, q) ? '★ ' : '') + glyph(q) + '  ' + q.name, q.crouch ? 1.62 : 2.14);
+      const mate = squadMate(p, q),
+        d = dist(q, p),
+        maxIcon = mate ? 80 : 55;
+      if (d >= maxIcon) continue;
+      tag(q, mate ? '★' : glyph(q), q.crouch ? 1.62 : 2.14);
       const ally = labels[n - 1];
-      if (squadMate(p, q)) ally.style.color = '#a8ee91';
-      if (!ally.hidden)
-        for (let el of tags) {
-          if (el.hidden) continue;
-          let x = Math.abs(parseFloat(ally.style.left) - parseFloat(el.style.left)),
-            y = Math.abs(parseFloat(ally.style.top) - parseFloat(el.style.top));
-          if (x < 5.6 && y < 8.5) el.hidden = true;
-        }
+      if (ally.hidden) continue;
+      if (mate) ally.style.color = '#a8ee91';
+      const off = Math.hypot(parseFloat(ally.style.left) - 50, parseFloat(ally.style.top) - 50);
+      const showName = ads < 0.4 && d < (mate ? 35 : 22) && (off < 11 || d < (mate ? 10 : 6));
+      if (showName) {
+        ally.classList.add('named');
+        txt(ally, (mate ? '★ ' : '') + glyph(q) + '  ' + q.name);
+      }
+      const distFade = Math.max(0.28, Math.min(1, 1 - (d - 12) / Math.max(1, maxIcon - 12)));
+      const adsFade = ads > 0.4 ? (mate ? 0.45 : 0.25) : 1;
+      ally.style.opacity = (distFade * adsFade).toFixed(2);
     }
+  }
   // Compañeros caídos (el médico los ve de lejos) y rivales marcados por un tirador.
   for (let q of state.players) {
     if (q.team === p.team && q.id !== p.id && q.hp <= 0 && q.respawn > 0.4 && state.phase === 'playing') {
