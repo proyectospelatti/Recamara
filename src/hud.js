@@ -251,7 +251,7 @@ export function hud(state, p, cam, ping, ads) {
   let tip = '';
   if (!touch && !document.pointerLockElement) tip = 'CLIC PARA TOMAR EL CONTROL';
   else if (armored && driver)
-    tip = touch ? 'JOYSTICK CONDUCE · DESLIZÁ PARA APUNTAR' : 'WASD CONDUCE · MOUSE APUNTA LA TORRETA · CLIC DISPARA';
+    tip = touch ? 'JOYSTICK CONDUCE · CAÑÓN Y AMETRALLADORA A LA DERECHA' : 'WASD CONDUCE · CLIC CAÑÓN · CLIC DERECHO AMETRALLADORA';
   else if (armored) tip = 'PASAJERO PROTEGIDO';
   else if (driver) tip = touch ? 'JOYSTICK PARA CONDUCIR' : 'WASD PARA CONDUCIR';
   else if (p.reload > 0) tip = 'RECARGANDO  ' + p.reload.toFixed(1) + ' s';

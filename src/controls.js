@@ -1,7 +1,7 @@
 import { settings } from './settings.js';
 export const $ = (id) => document.getElementById(id),
   touch = matchMedia('(pointer:coarse)').matches;
-export const ctl = { yaw: 0, pitch: 0, ads: false, fire: false, crouch: false, look: 0, lift: 0, beam: true, zoomSens: 1, onLaser: null };
+export const ctl = { yaw: 0, pitch: 0, ads: false, fire: false, coax: false, tank: false, crouch: false, look: 0, lift: 0, beam: true, zoomSens: 1, onLaser: null };
 let keys = {},
   stick = null,
   drag = new Map(),
@@ -13,7 +13,7 @@ let keys = {},
   dash = false;
 const allow = () => !$('game').hidden && $('dialog').hidden && $('mapPanel').hidden && $('settings').hidden;
 function look(dx, dy) {
-  let sensitivity = (touch ? 3.35 / innerWidth : 0.00235) * settings.sens * (ctl.ads ? settings.adsSens * ctl.zoomSens : 1);
+  let sensitivity = (touch ? 3.35 / innerWidth : 0.00235) * settings.sens * (ctl.ads && !ctl.tank ? settings.adsSens * ctl.zoomSens : 1);
   ctl.yaw -= dx * sensitivity;
   ctl.look -= dx * sensitivity;
   const pitch = Math.max(-1.38, Math.min(1.38, ctl.pitch - dy * sensitivity * (settings.invert ? -1 : 1)));
@@ -36,7 +36,7 @@ function action(k) {
 }
 export function rest() {
   ctl.look = ctl.lift = 0;
-  ctl.fire = ctl.ads = ctl.crouch = right = false;
+  ctl.fire = ctl.ads = ctl.coax = ctl.crouch = right = false;
   keys = {};
   tap = {};
   drag.clear();
@@ -44,7 +44,7 @@ export function rest() {
   joy = [0, 0];
   dash = false;
   $('joystick').firstElementChild.style.transform = '';
-  for (let k of ['shoot', 'ads', 'crouch']) $(k).classList.remove('active');
+  for (let k of ['shoot', 'coax', 'ads', 'crouch']) $(k).classList.remove('active');
 }
 export function controlPacket(seq) {
   if (!allow()) rest();
@@ -106,8 +106,8 @@ export function lock() {
 }
 export function bind(pause) {
   $('controls').textContent = touch
-    ? 'Mové el joystick izquierdo y deslizá a la derecha para mirar. Llevá el joystick a fondo para correr. Mantené el botón de disparo y arrastrá para corregir la mira. Tocá el mapa para ampliarlo y acercate a un 4×4 aliado para subir. Si llevás láser, el botón rojo lo prende y lo apaga.'
-    : 'WASD para moverte, Mayús para correr, C para agacharte, Espacio para saltar. Clic para capturar el mouse, izquierdo para disparar, derecho para apuntar. R recarga, G lanza una granada, L prende o apaga el láser, E sube o baja del 4×4, M amplía el mapa y Esc libera el mouse.';
+    ? 'Mové el joystick izquierdo y deslizá a la derecha para mirar. Llevá el joystick a fondo para correr. Mantené el botón de disparo y arrastrá para corregir la mira. Tocá el mapa para ampliarlo y acercate a un 4×4 aliado para subir. Si llevás láser, el botón rojo lo prende y lo apaga. En el blindado, el botón grande dispara el cañón y el de las balas en fila, la ametralladora coaxial.'
+    : 'WASD para moverte, Mayús para correr, C para agacharte, Espacio para saltar. Clic para capturar el mouse, izquierdo para disparar, derecho para apuntar. R recarga, G lanza una granada, L prende o apaga el láser, E sube o baja del 4×4, M amplía el mapa y Esc libera el mouse. En el blindado, clic izquierdo dispara el cañón y clic derecho la ametralladora coaxial.';
   $('radar').onclick = mapToggle;
   $('mapPanel').onclick = closeMap;
   window.oncontextmenu = (e) => e.preventDefault();
@@ -144,13 +144,18 @@ export function bind(pause) {
     if (button === 'joystick') {
       stick = id;
       moveJoy(e);
-    } else if (button && button !== 'shoot') {
+    } else if (button && button !== 'shoot' && button !== 'coax') {
       action(button);
     } else if (e.pointerType !== 'mouse') {
-      drag.set(id, { x: e.clientX, y: e.clientY, shoot: button === 'shoot' });
+      // Disparo y coaxial: se mantienen apretados y se arrastran para corregir la mira.
+      drag.set(id, { x: e.clientX, y: e.clientY, shoot: button === 'shoot', coax: button === 'coax' });
       if (button === 'shoot') {
         ctl.fire = tap.fire = true;
         $('shoot').classList.add('active');
+      }
+      if (button === 'coax') {
+        ctl.coax = true;
+        $('coax').classList.add('active');
       }
     } else if (!document.pointerLockElement && document.pointerLockElement !== undefined) {
       lock();
@@ -183,6 +188,10 @@ export function bind(pause) {
     if (p?.shoot) {
       ctl.fire = false;
       $('shoot').classList.remove('active');
+    }
+    if (p?.coax) {
+      ctl.coax = false;
+      $('coax').classList.remove('active');
     }
     if (e.pointerType === 'mouse') mouseButtons(e);
     drag.delete(id);

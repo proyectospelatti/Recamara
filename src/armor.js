@@ -11,30 +11,118 @@ const black = 0x1d201d,
 let treadTex = null;
 const cache = [];
 
-// Textura de eslabones de oruga: zapatas con grampas y huecos. Se desplaza al avanzar.
-function tread() {
-  if (treadTex) return treadTex;
-  const c = document.createElement('canvas');
-  c.width = 64;
-  c.height = 128;
-  const x = c.getContext('2d');
-  x.fillStyle = '#2a2b27';
-  x.fillRect(0, 0, 64, 128);
-  for (let i = 0; i < 8; i++) {
-    const y = i * 16;
-    x.fillStyle = '#4a4b44';
-    x.fillRect(2, y + 2, 60, 10);
-    x.fillStyle = '#5f6057';
-    x.fillRect(4, y + 3, 56, 3);
-    x.fillStyle = '#1a1b18';
-    x.fillRect(28, y + 4, 8, 6);
-    x.fillRect(0, y + 13, 64, 2);
+// Oruga de eslabones: el contorno pasa por la rueda motriz, las ruedas de apoyo, la tensora
+// y los rodillos de retorno. Cada eslabón es una instancia que recorre ese contorno.
+const LINK = 0.17,
+  TRACK_X = 1.28,
+  // [z, y, radio] de cada rueda, más medio espesor del eslabón
+  WHEELS = [
+    [-3.0, 0.62, 0.33],
+    ...[0, 1, 2, 3, 4, 5].map((i) => [-2.3 + i * 0.92, 0.38, 0.33]),
+    ...[-1.5, 0, 1.5].map((z) => [z, 0.86, 0.09]),
+    [3.0, 0.6, 0.28],
+  ];
+let loop = null,
+  linkParts = null;
+// Contorno cerrado en el plano (z, y), en sentido horario, con puntos cada pocos centímetros.
+function trackLoop() {
+  if (loop) return loop;
+  const pts = [];
+  for (const [z, y, r] of WHEELS)
+    for (let k = 0; k < 48; k++) {
+      const a = (k / 48) * Math.PI * 2;
+      pts.push([z + Math.cos(a) * (r + 0.03), y + Math.sin(a) * (r + 0.03)]);
+    }
+  pts.sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+  const cross = (o, p, q) => (p[0] - o[0]) * (q[1] - o[1]) - (p[1] - o[1]) * (q[0] - o[0]);
+  const lower = [],
+    upper = [];
+  for (const p of pts) {
+    while (lower.length > 1 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) lower.pop();
+    lower.push(p);
   }
-  treadTex = new T.CanvasTexture(c);
-  treadTex.colorSpace = T.SRGBColorSpace;
-  treadTex.wrapS = treadTex.wrapT = T.RepeatWrapping;
-  treadTex.anisotropy = 4;
-  return treadTex;
+  for (let i = pts.length - 1; i >= 0; i--) {
+    const p = pts[i];
+    while (upper.length > 1 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) upper.pop();
+    upper.push(p);
+  }
+  const hull = lower.slice(0, -1).concat(upper.slice(0, -1)).reverse(); // horario
+  const acc = [0];
+  for (let i = 1; i <= hull.length; i++) {
+    const a = hull[i - 1],
+      b = hull[i % hull.length];
+    acc.push(acc[i - 1] + Math.hypot(b[0] - a[0], b[1] - a[1]));
+  }
+  const length = acc[hull.length],
+    count = Math.round(length / LINK),
+    // Tabla de muestras equidistantes para ubicar cada eslabón sin buscar
+    steps = count * 8,
+    table = new Float32Array(steps * 2);
+  for (let k = 0, j = 0; k < steps; k++) {
+    const d = (k / steps) * length;
+    while (acc[j + 1] < d) j++;
+    const a = hull[j],
+      b = hull[(j + 1) % hull.length],
+      f = (d - acc[j]) / (acc[j + 1] - acc[j] || 1);
+    table[k * 2] = a[0] + (b[0] - a[0]) * f;
+    table[k * 2 + 1] = a[1] + (b[1] - a[1]) * f;
+  }
+  return (loop = { length, count, steps, table });
+}
+// Eslabón: zapata con grampa hacia afuera, guía central hacia adentro y pernos a los lados.
+function linkMesh() {
+  if (!linkParts) {
+    const { b, rod, end } = parts();
+    b(dark, [0, 0, 0], [0.54, 0.045, LINK * 0.86]);
+    b(rubber, [0, 0.032, 0], [0.5, 0.03, 0.045]);
+    b(steel, [0, -0.05, 0], [0.06, 0.07, LINK * 0.55]);
+    for (const s of [-1, 1]) rod(steel, [s * 0.27, 0, LINK * 0.43], [s * 0.3, 0, LINK * 0.43], 0.022, 0.022, 6);
+    const m = end(true);
+    m.material.metalness = 0.35;
+    m.material.roughness = 0.75;
+    linkParts = { geometry: m.geometry, material: m.material };
+  }
+  const { count } = trackLoop(),
+    belts = [];
+  for (const s of [-1, 1]) {
+    const m = new T.InstancedMesh(linkParts.geometry, linkParts.material, count);
+    m.name = s < 0 ? 'trackL' : 'trackR';
+    m.castShadow = m.receiveShadow = true;
+    m.frustumCulled = false;
+    m.userData.side = s;
+    belts.push(m);
+  }
+  return belts;
+}
+const _m = new T.Matrix4(),
+  _q = new T.Quaternion(),
+  _p = new T.Vector3(),
+  _e = new T.Euler(),
+  _one = new T.Vector3(1, 1, 1);
+// Ubica los eslabones de un lado según cuánto avanzó la oruga (metros).
+function placeLinks(mesh, travel) {
+  const { length, count, steps, table } = trackLoop(),
+    pitch = length / count;
+  for (let i = 0; i < count; i++) {
+    let d = (i * pitch - travel) % length;
+    if (d < 0) d += length;
+    const f = (d / length) * steps,
+      k = Math.floor(f) % steps,
+      n = (k + 1) % steps,
+      t = f - Math.floor(f),
+      z = table[k * 2] + (table[n * 2] - table[k * 2]) * t,
+      y = table[k * 2 + 1] + (table[n * 2 + 1] - table[k * 2 + 1]) * t,
+      // Dirección del tramo: un poco más allá en el contorno
+      ahead = ((k + 4) % steps) * 2,
+      back = ((k - 4 + steps) % steps) * 2,
+      tz = table[ahead] - table[back],
+      ty = table[ahead + 1] - table[back + 1];
+    _e.set(Math.atan2(-ty, tz), 0, 0);
+    _q.setFromEuler(_e);
+    _p.set(mesh.userData.side * TRACK_X, y, z);
+    mesh.setMatrixAt(i, _m.compose(_p, _q, _one));
+  }
+  mesh.instanceMatrix.needsUpdate = true;
 }
 
 function build(team) {
@@ -98,6 +186,7 @@ function build(team) {
       const w = done(true);
       w.position.set(s * 1.28, 0.38, -2.3 + i * 0.92);
       w.name = 'wheel';
+      w.userData.r = 0.33;
       v.add(w);
       wheels.push(w);
     }
@@ -108,6 +197,7 @@ function build(team) {
       const w = done(true);
       w.position.set(s * 1.28, 0.86, z);
       w.name = 'wheel';
+      w.userData.r = 0.09;
       v.add(w);
     }
     // Rueda motriz dentada adelante
@@ -121,6 +211,7 @@ function build(team) {
       const w = done(true);
       w.position.set(s * 1.28, 0.62, -3.0);
       w.name = 'wheel';
+      w.userData.r = 0.33;
       v.add(w);
     }
     for (const [z, y, r] of [[3.0, 0.6, 0.28]]) {
@@ -130,34 +221,10 @@ function build(team) {
       const w = done(true);
       w.position.set(s * 1.28, y, z);
       w.name = 'wheel';
+      w.userData.r = r;
       v.add(w);
     }
   }
-  // Orugas: cinta superior e inferior y tramos inclinados, con la textura de eslabones
-  const mat = new T.MeshStandardMaterial({ map: tread(), roughness: 0.9, metalness: 0.25, color: 0xbab6a6 });
-  const belts = [];
-  for (const s of [-1, 1]) {
-    const belt = new T.Group();
-    belt.name = 'track';
-    const seg = (len, y, z, rx) => {
-      const m = new T.Mesh(new T.BoxGeometry(0.52, 0.06, len), mat);
-      m.position.set(s * 1.28, y, z);
-      m.rotation.x = rx;
-      m.castShadow = m.receiveShadow = true;
-      // Repetición de la textura según el largo del tramo
-      const uv = m.geometry.attributes.uv;
-      for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * len * 1.4);
-      belt.add(m);
-    };
-    seg(5.7, 0.04, 0, 0);
-    seg(5.8, 0.92, 0, 0);
-    seg(0.95, 0.5, -3.08, 1.05);
-    seg(0.95, 0.48, 3.08, -1.05);
-    v.add(belt);
-    belts.push(belt);
-  }
-  v.userData.treadMat = mat;
-
   // Torreta: gira sobre el centro del casco
   const turret = group();
   turret.name = 'turret';
@@ -229,14 +296,13 @@ function build(team) {
 export function armor(team) {
   const src = (cache[team] ??= build(team));
   const v = src.clone();
-  // Cada blindado necesita su propia textura de oruga para que se desplace por separado.
-  const mat = src.userData.treadMat.clone();
-  mat.map = src.userData.treadMat.map.clone();
-  mat.map.needsUpdate = true;
-  v.traverse((o) => {
-    if (o.isMesh && o.material === src.userData.treadMat) o.material = mat;
-  });
-  v.userData = { treadMat: mat, recoil: 0 };
+  // Cada blindado lleva sus propias orugas: cada lado avanza por separado.
+  const belts = linkMesh();
+  for (const b of belts) {
+    placeLinks(b, 0);
+    v.add(b);
+  }
+  v.userData = { recoil: 0, belts, left: 0, right: 0 };
   return v;
 }
 
@@ -268,12 +334,20 @@ export function updateArmor(obj, v, dt) {
   u.recoil = Math.max(0, (u.recoil || 0) - dt * 1.6);
   tube.position.z = 0.42 * Math.pow(u.recoil, 2.2);
   // Orugas y ruedas: avanzan con la velocidad; al girar quieto, cada lado va al revés.
-  const spin = (v.steer || 0) * 1.6;
-  u.track += speed * dt;
-  u.left = (u.left || 0) + (speed + spin) * dt;
-  u.right = (u.right || 0) + (speed - spin) * dt;
-  u.treadMat.map.offset.y = (u.left + u.right) * 0.5 * 1.4;
-  for (const m of obj.children) if (m.name === 'wheel') m.rotation.x -= ((m.position.x < 0 ? speed + spin : speed - spin) * dt) / 0.33;
+  // Destruido, todo queda quieto.
+  const spin = v.hp > 0 ? (v.steer || 0) * 1.6 * (speed < -0.2 ? -1 : 1) : 0,
+    go = v.hp > 0 ? speed : 0,
+    left = (go + spin) * dt,
+    right = (go - spin) * dt;
+  u.track += go * dt;
+  u.left = (u.left || 0) + left;
+  u.right = (u.right || 0) + right;
+  // Los eslabones se recolocan solo si se movieron y el blindado está a la vista.
+  if ((left || right || !u.placed) && obj.visible) {
+    for (const b of u.belts) placeLinks(b, b.userData.side < 0 ? u.left : u.right);
+    u.placed = true;
+  }
+  for (const m of obj.children) if (m.name === 'wheel') m.rotation.x -= ((m.position.x < 0 ? left : right) / (m.userData.r || 0.33));
 }
 // Disparo del cañón: retroceso del tubo y sacudida del casco.
 export function fireArmor(obj) {

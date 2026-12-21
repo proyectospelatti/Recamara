@@ -1366,3 +1366,29 @@ article p {
   border-color: #fff9;
   box-shadow: none;
 }
+
+/* Ametralladora coaxial: solo para el comandante del blindado, junto al botón del cañón */
+#touch #coax {
+  display: none;
+  width: 5.4rem;
+  height: 5.4rem;
+  right: calc(var(--pad) + 10.6rem);
+  bottom: 11.2rem;
+  border-color: #efb85ccc;
+  color: var(--gold);
+}
+#touch.driving.armor #coax {
+  display: grid;
+  animation: coaxIn 0.35s cubic-bezier(0.2, 1.4, 0.4, 1) both;
+}
+#touch #coax.active {
+  background: #efb85c55;
+  transform: scale(0.94);
+  box-shadow: 0 0 1.2rem #efb85c88;
+}
+@keyframes coaxIn {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}

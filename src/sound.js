@@ -732,19 +732,21 @@ export function cannon(pos, own) {
   voice({ at: rnd(0.5, 0.8), dur: 1.4, freq: 420, filter: 'lowpass', vol: 0.3, pan: rnd(-0.8, 0.8), wet: 0.9 });
   voice({ at: rnd(1.3, 1.8), dur: 1.6, freq: 300, filter: 'lowpass', vol: 0.16, pan: rnd(-0.9, 0.9), wet: 1 });
   // Quien va en el tanque oye al cargador avisar que el cañón está listo.
-  if (own) sample(loadedVoice, null, rnd(0.55, 0.62), 1, 1, { at: 1.55, wet: 0.02 });
-  // Recarga: la grabación arranca tras el tiro y el cierre de la recámara cae cuando el
-  // cañón vuelve a estar listo (1,5 s). Los demás la oyen solo de cerca.
+  const ready = CANNON.reload,
+    late = ready - 1.5;
+  if (own) sample(loadedVoice, null, rnd(0.55, 0.62), 1, 1, { at: ready + 0.05, wet: 0.02 });
+  // Recarga: la grabación termina con el cierre de la recámara justo cuando el cañón
+  // vuelve a estar listo (CANNON.reload). Los demás la oyen solo de cerca.
   if (own || far(p) < 80) {
-    const r = sample(tankReload, p, own ? 0.7 : 0.8, rnd(0.98, 1.02), 5, { at: 0.1, wet: 0.04 });
+    const r = sample(tankReload, p, own ? 0.7 : 0.8, rnd(0.98, 1.02), 5, { at: 0.1 + late, wet: 0.04 });
     if (r !== null) return;
   }
   if (own) {
     // Recámara sintetizada mientras carga la grabación: vaina que cae y cierre del mecanismo
     voice({ at: 0.85, dur: 0.06, freq: 900, filter: 'lowpass', vol: 0.5, wet: 0.05 });
     voice({ at: 0.9, tone: true, type: 'triangle', dur: 0.25, freq: 820, to: 700, vol: 0.12, wet: 0.05 });
-    voice({ at: 1.3, dur: 0.05, freq: 2400, q: 2, vol: 0.4, wet: 0.05 });
-    voice({ at: 1.36, dur: 0.08, freq: 600, filter: 'lowpass', vol: 0.45, wet: 0.05 });
+    voice({ at: 1.3 + late, dur: 0.05, freq: 2400, q: 2, vol: 0.4, wet: 0.05 });
+    voice({ at: 1.36 + late, dur: 0.08, freq: 600, filter: 'lowpass', vol: 0.45, wet: 0.05 });
   }
 }
 function synthCannon(p, v) {
@@ -994,9 +996,11 @@ export function ricochet() {}
 // sintetizado mientras se decodifican.
 import quietMp3 from './sonidos/disparo-silenciado.mp3';
 import laserMp3 from './sonidos/laser-encender.mp3';
+import coaxMp3 from './sonidos/disparo-coaxial.mp3';
+import { CANNON } from './shared.js';
 const kitClips = {};
 function loadKitSamples() {
-  for (const [k, bytes] of [['quiet', quietMp3], ['laser', laserMp3]]) {
+  for (const [k, bytes] of [['quiet', quietMp3], ['laser', laserMp3], ['coax', coaxMp3]]) {
     try {
       const p = a.decodeAudioData(
         bytes.slice().buffer,
@@ -1075,4 +1079,21 @@ export function attach(on = true) {
   voice({ tone: true, type: 'triangle', dur: 0.06, freq: on ? 1900 : 1500, to: on ? 1300 : 900, vol: 0.12, wet: 0.05, bus: 'ui' });
   voice({ at: 0.035, dur: 0.03, freq: on ? 5200 : 4200, q: 5, vol: 0.3, wet: 0.03, bus: 'ui' });
   voice({ at: 0.04, dur: 0.12, freq: 700, filter: 'lowpass', vol: 0.18, wet: 0.08, bus: 'ui' });
+}
+
+// ---------- Ametralladora coaxial del blindado ----------
+// Grabación de una 7,62 montada en la torreta: más grave y seca que el fusil. En ráfaga la
+// cola del tiro anterior se ahoga para que no se amontonen. Propia (pos nula) o en 3D.
+let lastCoax = null;
+export function coax(pos = null) {
+  const own = !pos;
+  lastCombat = a ? a.currentTime : 0;
+  const played = sample(kitClips.coax, pos, (own ? 0.62 : 0.95) * rnd(0.9, 1.05), rnd(0.95, 1.05), 16, { wet: own ? 0.08 : 0.14 });
+  if (!played) return;
+  if (own) {
+    if (lastCoax && played.t - lastCoax.t < 0.5) lastCoax.choke.gain.setTargetAtTime(0.25, played.t, 0.03);
+    lastCoax = played;
+  }
+  // Eco del valle, más corto que el del fusil porque la ráfaga lo tapa.
+  if (random() < 0.35) voice({ at: rnd(0.4, 0.7), dur: 0.4, freq: 620, filter: 'lowpass', vol: own ? 0.06 : 0.05, pan: rnd(-0.8, 0.8), wet: 0.5, pos: null });
 }

@@ -781,3 +781,43 @@ test('Disparar corriendo: el tiro espera a que el arma salga del pique y sale ad
   m.tick();
   assert.equal(a.p.ammo, before - 1);
 });
+
+test('Blindado: la coaxial dispara al soldado que apunta la torreta y el cañón tarda 4 s en recargar', () => {
+  const [m, a, b] = setup();
+  advance(m, 2);
+  const apc = m.vehicles.find((v) => v.kind === 1 && v.team === a.p.team);
+  setAt(a.p, apc.x, apc.z + 3.2);
+  controls(m, a, { use: true });
+  m.tick();
+  assert.equal(a.p.vehicle, apc.id);
+  // Un rival a pie, a 30 m al frente, en campo abierto
+  setAt(b.p, apc.x, apc.z - 30);
+  Object.assign(b.p, { y: apc.y, protect: 0, hp: 100 });
+  const want = Math.atan2(-(b.p.x - apc.x), -(b.p.z - apc.z));
+  const pitch = Math.atan2(b.p.y + 1 - (apc.y + 2.06), 30);
+  for (let i = 0; i < 150; i++) {
+    controls(m, a, { yaw: want, pitch });
+    m.tick();
+    setAt(b.p, apc.x, apc.z - 30);
+    b.p.y = apc.y;
+  }
+  a.ws.events.length = 0;
+  for (let i = 0; i < 30 && b.p.hp > 0; i++) {
+    controls(m, a, { yaw: want, pitch, coax: true });
+    m.tick();
+    setAt(b.p, apc.x, apc.z - 30);
+    b.p.y = apc.y;
+  }
+  const shots = a.ws.events.filter((e) => e.kind === 'shot');
+  assert.ok(shots.length >= 2 && shots.every((e) => e.weapon === 1), 'ráfagas de la coaxial: ' + shots.length);
+  assert.ok(shots.length <= 12, 'cadencia limitada');
+  assert.ok(b.p.hp <= 0 || b.p.respawn > 0, 'la coaxial abate al soldado');
+  // El cañón sigue disponible y su recarga viaja entera en el estado
+  const before = a.ws.events.length;
+  controls(m, a, { yaw: want, pitch, fire: true });
+  m.tick();
+  assert.ok(apc.cool > 3.9, 'recarga del cañón de 4 s');
+  const enc = decodeState(encodeState(m.state()), new Map());
+  assert.ok(Math.abs(enc.vehicles[apc.id].cool - apc.cool) < 0.03, 'la recarga viaja completa al cliente');
+  assert.ok(a.ws.events.length > before);
+});

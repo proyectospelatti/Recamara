@@ -24,6 +24,7 @@ import {
   stepGrenade,
   kindOf,
   CANNON,
+  COAX,
   aimTurret,
   KIT,
   cleanKit,
@@ -351,6 +352,7 @@ export class Match {
       reload: m.reload === true,
       use: m.use === true,
       fire: m.fire === true,
+      coax: m.coax === true,
       toss: m.toss === true,
       // Momento del servidor que el jugador veía en pantalla (para rebobinar al disparar).
       vt: Number.isFinite(m.vt) ? m.vt : null,
@@ -688,6 +690,82 @@ export class Match {
     kills += r.kills;
     if (hits) say(c.ws, { t: 'event', kind: 'hit', id: p.id, target: -1, damage: 0, head: false, kill: kills > 0 });
   }
+  // Ametralladora coaxial: la dispara el comandante y sale paralela al cañón, desde la boca
+  // montada a la derecha del mantelete. Balas comunes, sin munición limitada.
+  coax(c) {
+    const p = c.p,
+      v = this.vehicles[p.vehicle];
+    if (v?.kind !== 1 || p.seat !== 0 || v.hp <= 0 || this.time < (v.mgAt || 0)) return;
+    v.mgAt = this.time + 60 / COAX.rpm - 1e-6;
+    p.protect = 0;
+    c.lastFire = this.time;
+    const angle = Math.random() * 2 * Math.PI,
+      radius = Math.sqrt(Math.random()) * COAX.spread;
+    const yaw = v.yaw + (v.ty || 0) + cos(angle) * radius,
+      pitch = (v.tp || 0) + sin(angle) * radius;
+    const dx = -sin(yaw) * cos(pitch),
+      dy = sin(pitch),
+      dz = -cos(yaw) * cos(pitch),
+      rx = cos(yaw),
+      rz = -sin(yaw);
+    const x = v.x + rx * COAX.x + dx * COAX.z,
+      y = v.y + CANNON.pivot + COAX.y + dy * COAX.z,
+      z = v.z + rz * COAX.x + dz * COAX.z;
+    let range = obstacleDistance(x, y, z, dx, dy, dz, 520, DROP),
+      target = null,
+      car = null,
+      head = false;
+    const then = this.past(c.input.vt);
+    for (const now of this.vehicles) {
+      if (now.id === v.id) continue;
+      const w = then ? { ...now, ...then.vehicles[now.id] } : now,
+        k = kindOf(w),
+        a = cos(w.yaw),
+        b = sin(w.yaw);
+      const t = rayBox((x - w.x) * a - (z - w.z) * b, y - w.y, (x - w.x) * b + (z - w.z) * a, dx * a - dz * b, dy, dx * b + dz * a, k.w, k.h, k.d, DROP);
+      if (t < range) (range = t), (car = now);
+    }
+    for (const other of this.clients.values()) {
+      const q = then?.players.has(other.p.id) ? { ...other.p, ...then.players.get(other.p.id) } : other.p;
+      if (q.hp <= 0 || other.p === p || q.vehicle === v.id) continue;
+      if (this.vehicles[q.vehicle]?.kind === 1) continue; // dentro del blindado
+      const hx = x - q.x,
+        hz = z - q.z,
+        hy = y - q.y - eyeHeight(q);
+      const hyAtTarget = hy - DROP * (hx * dx + hy * dy + hz * dz) ** 2;
+      const proj = -(hx * dx + hyAtTarget * dy + hz * dz);
+      const r2 = 0.205 ** 2 - (hx * hx + hyAtTarget * hyAtTarget + hz * hz - proj * proj);
+      const face = proj > 0 && r2 >= 0 ? max(0, proj - Math.sqrt(r2)) : Infinity;
+      const body = q.vehicle >= 0 ? Infinity : rayBox(hx, y - q.y, hz, dx, dy, dz, 0.305, eyeHeight(q) - 0.14, 0.305, DROP);
+      if (min(body, face) < range) {
+        range = min(body, face);
+        target = other;
+        car = null;
+        head = face <= body;
+      }
+    }
+    const shot = encodeShot({ id: p.id, x, y, z, tx: x + dx * range, ty: y + dy * range - DROP * range * range, tz: z + dz * range, coax: true });
+    for (const { ws } of this.clients.values()) if (ws.readyState === 1 && ws.bufferedAmount < 256 * 1024) ws.send(shot);
+    if (this.phase !== 'playing') return;
+    let damage = 0,
+      kill = false;
+    if (target && target.p.team !== p.team && target.p.protect <= 0) {
+      const q = target.p;
+      damage = min(q.hp, Math.round(COAX.damage * (1 - 0.3 * clamp((range - 80) / 150, 0, 1)) * (head ? 1.85 : 1)));
+      q.hp -= damage;
+      target.rest = 0;
+      say(target.ws, { t: 'event', kind: 'hurt', id: p.id, damage, x: v.x, z: v.z });
+      if (q.hp <= 0) {
+        kill = true;
+        this.kill(target, p, 3);
+      }
+    } else if (car && car.hp > 0 && car.team !== p.team && !inBase(car, car.team)) {
+      damage = this.hurtVehicle(car, kindOf(car).bullet * COAX.car, p);
+      kill = damage < 0;
+      damage = abs(damage);
+    }
+    if (damage) say(c.ws, { t: 'event', kind: 'hit', id: p.id, target: target?.p.id ?? -1, damage, head, kill });
+  }
   // Explosión: daño que cae con la distancia; las paredes cubren casi todo.
   blast(g) {
     this.event('blast', { id: g.owner, x: g.x, y: g.y, z: g.z });
@@ -856,6 +934,7 @@ export class Match {
       input.jump = input.use = input.reload = input.toss = false;
     }
     for (const c of this.clients.values()) if (c.p.hp > 0 && (c.input.fire || c.pending)) this.fire(c);
+    for (const c of this.clients.values()) if (c.p.hp > 0 && c.input.coax) this.coax(c);
     for (const g of this.grenades) {
       stepGrenade(g, DT);
       g.fuse = countdown(g.fuse);

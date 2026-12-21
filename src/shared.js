@@ -21,7 +21,11 @@ export const KINDS = [
   { name: 'apc', w: 1.55, d: 3.35, h: 2.05, hp: 1800, use: 5.8, bullet: 3 },
 ];
 export const kindOf = (v) => KINDS[v?.kind || 0];
-export const CANNON = { reload: 1.5, speed: 400, radius: 6, damage: 115, direct: 380, jeep: 520, pivot: 2.12, barrel: 3.5 };
+// Ametralladora coaxial del blindado (7,62): cadencia, daño por bala y dispersión.
+// x, y, z: boca respecto del pivote del cañón (derecha, arriba, adelante). car multiplica el
+// daño que una bala de fusil le hace a cada vehículo.
+export const COAX = { rpm: 650, damage: 30, spread: 0.006, car: 1.3, x: 0.28, y: -0.06, z: 1.5 };
+export const CANNON = { reload: 4, speed: 400, radius: 6, damage: 115, direct: 380, jeep: 520, pivot: 2.12, barrel: 3.5 };
 const RADIUS = 0.38,
   STEP = 0.33;
 const { min, max, abs, cos, sin, hypot } = Math;

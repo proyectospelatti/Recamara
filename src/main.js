@@ -2,7 +2,7 @@ import * as T from 'three';
 import { makeSoldier } from './soldier.js';
 import { makeWorld } from './world.js';
 import { height, bases, vehicles as garages, roadDistance } from './map.js';
-import { stepVehicle, stepPlayer, eyeHeight, DT, WEAPONS, aimTurret, CANNON } from './shared.js';
+import { stepVehicle, stepPlayer, eyeHeight, DT, WEAPONS, aimTurret, CANNON, COAX } from './shared.js';
 import { V, shadow } from './parts.js';
 import { rifle, firstPerson } from './rifle.js';
 import { jeep, drivingHands, hideHands, updateJeep, deformJeep } from './jeep.js';
@@ -386,6 +386,33 @@ $('join').onsubmit = (e) => {
   };
   ws.onclose = () => leave(error || 'Terminó la conexión al servidor.');
 };
+// Ráfaga de la coaxial: fogonazo en la boca real del modelo, trazadora y sonido propio.
+function coaxShot(m) {
+  const own = m.id === id,
+    v = state?.vehicles.find((w) => w.kind === 1 && w.seats[0] === m.id),
+    gun = v && vehicles[v.id]?.getObjectByName('gun');
+  let muzzle = V(m.x, m.y, m.z);
+  if (gun) {
+    gun.updateWorldMatrix(true, false);
+    muzzle = gun.localToWorld(V(COAX.x, COAX.y, -0.62));
+  }
+  audio.coax(own ? null : { x: m.x, y: m.y, z: m.z });
+  if (!own && me && me.hp > 0) {
+    // ¿La bala pasó cerca de mi cabeza? Chasquido y silbido.
+    const a = V(m.x, m.y, m.z),
+      ray = V(m.tx, m.ty, m.tz).sub(a),
+      len = ray.length();
+    ray.divideScalar(len || 1);
+    const s = cam.position.clone().sub(a).dot(ray);
+    if (s > 3 && s < len + 3) {
+      const near = a.addScaledVector(ray, s),
+        gap = near.distanceTo(cam.position);
+      if (gap < 5) audio.flyby(near, s / 850, 1 - gap / 5);
+    }
+  }
+  const seen = state ? state.vehicles.map((w) => (carState[w.id] ? { ...w, ...carState[w.id], hp: w.hp } : w)) : [];
+  fx.shot(m, true, muzzle, cam, state ? state.players.filter((p) => p.id !== id) : [], seen, null);
+}
 function onEvent(m) {
   // Los disparos ajenos y las explosiones se muestran al ritmo en que se dibuja a los demás.
   if (((m.kind === 'shot' && m.id !== id) || m.kind === 'blast' || (m.kind === 'cannon' && m.id !== id)) && !m.late) {
@@ -393,7 +420,8 @@ function onEvent(m) {
     return;
   }
   events(m, state, id);
-  if (m.kind === 'shot') {
+  if (m.kind === 'shot' && m.weapon === 1) coaxShot(m);
+  else if (m.kind === 'shot') {
     if (m.id === id) {
       flash = 1;
       raise = min(raise + 0.016, 0.055);
@@ -583,6 +611,10 @@ function tick() {
   if (!ws || !me || ws.readyState !== 1 || ws.bufferedAmount > 60000) return;
   let m = controlPacket(++seq);
   m.vt = Math.round(renderTime() * 1000) / 1000;
+  // Comandante del blindado: clic izquierdo (o el botón de disparo) es el cañón y clic
+  // derecho (o el botón de la ametralladora) la coaxial.
+  ctl.tank = car?.kind === 1 && me.seat === 0;
+  if (ctl.tank) m.coax = !!(ctl.ads || ctl.coax);
   if (me.seat === 0 || car?.kind === 1) {
     // En el blindado solo dispara el comandante, y con el cañón.
     m.fire = car?.kind === 1 && me.seat === 0 ? m.fire : false;

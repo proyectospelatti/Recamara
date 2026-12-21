@@ -89,7 +89,7 @@ export function encodeState(s) {
     d.setUint8(o + 20, v.kind || 0);
     d.setUint16(o + 21, angle(v.ty || 0));
     d.setInt16(o + 23, q16(v.tp || 0, 10000));
-    d.setUint8(o + 25, u8(v.cool || 0, 100));
+    d.setUint8(o + 25, u8(v.cool || 0, 50)); // hasta 5,1 s de recarga
     for (let k = 0; k < 4; k++) d.setUint8(o + 26 + k, u8(v.dents?.[k] || 0, 255));
     o += VEHICLE;
   }
@@ -175,7 +175,7 @@ export function decodeState(buf, roster) {
       kind: d.getUint8(o + 20),
       ty: Math.atan2(Math.sin((d.getUint16(o + 21) * TAU) / 65535), Math.cos((d.getUint16(o + 21) * TAU) / 65535)),
       tp: d.getInt16(o + 23) / 10000,
-      cool: d.getUint8(o + 25) / 100,
+      cool: d.getUint8(o + 25) / 50,
       dents: [0, 1, 2, 3].map((k) => d.getUint8(o + 26 + k) / 255),
     });
   }
@@ -205,14 +205,15 @@ export function encodeShot(m) {
   d.setUint8(0, SHOT);
   d.setUint16(1, m.id);
   [m.x, m.y, m.z, m.tx, m.ty, m.tz].forEach((v, i) => d.setInt16(3 + i * 2, q16(v, i < 3 ? POS : 25)));
-  d.setUint8(15, m.quiet ? 1 : 0);
+  d.setUint8(15, (m.quiet ? 1 : 0) | (m.coax ? 2 : 0)); // bit 2: ametralladora coaxial del blindado
   return buf;
 }
 export function decodeShot(buf) {
   const d = new DataView(buf instanceof ArrayBuffer ? buf : buf.buffer, buf.byteOffset || 0, buf.byteLength);
   const v = (i) => d.getInt16(3 + i * 2) / (i < 3 ? POS : 25);
-  const quiet = d.byteLength > 15 && !!(d.getUint8(15) & 1);
-  return { t: 'event', kind: 'shot', weapon: 0, id: d.getUint16(1), x: v(0), y: v(1), z: v(2), tx: v(3), ty: v(4), tz: v(5), quiet };
+  const flags = d.byteLength > 15 ? d.getUint8(15) : 0,
+    quiet = !!(flags & 1);
+  return { t: 'event', kind: 'shot', weapon: flags & 2 ? 1 : 0, id: d.getUint16(1), x: v(0), y: v(1), z: v(2), tx: v(3), ty: v(4), tz: v(5), quiet };
 }
 
 // Lee cualquier mensaje del servidor (texto o binario). roster se actualiza solo.
