@@ -71,7 +71,9 @@ test('Lanzacohetes: de costado perfora el tanque y con cuatro cohetes lo destruy
     place(foe, 0, -120, Math.PI / 2);
   }
   assert.ok(results.every((r) => r === 2), 'de costado perfora siempre');
-  assert.ok(shots >= 2 && shots <= 4, 'cohetes para destruir el tanque de costado: ' + shots);
+  // Sin detonar la munición hacen falta 4 (o 3 con suerte); detonarla lo termina antes.
+  const detonated = a.ws.events.some((e) => e.kind === 'plate' && e.ammo);
+  assert.ok(shots <= 4 && (shots >= 3 || detonated), 'cohetes para destruir el tanque de costado: ' + shots);
   // De frente, al glacis: nunca perfora.
   for (let i = 0; i < 12; i++) {
     place(foe, 0, -120, Math.PI);

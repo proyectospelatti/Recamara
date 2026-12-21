@@ -23,6 +23,7 @@ function look(dx, dy) {
 function action(k) {
   if(k==='viewTank'){ctl.gunner=!ctl.gunner;return}
   if(k==='cycleGun'){ctl.changeGun?.();return}
+  if(k==='launcher'){ctl.toggleLauncher?.();return}
   if(k==='prone'||k==='crouch'){
     const other=k==='prone'?'crouch':'prone';
     ctl[other]=false; $(other).classList.remove('active');
@@ -128,7 +129,7 @@ export function bind(pause) {
     if (!allow()) return;
     keys[e.code] = true;
     if (!e.repeat) {
-      if(/^Digit[1-3]$/.test(e.code))ctl.changeGun?.(+e.code.slice(-1)-1);
+      if(/^Digit[1-4]$/.test(e.code))ctl.changeGun?.(+e.code.slice(-1)-1);
       let k = { KeyZ:'prone',KeyV:'viewTank',KeyC: 'crouch', Space: 'jump', KeyR: 'reload', KeyE: 'use', KeyG: 'toss', KeyL: 'laser' }[e.code];
       if (k) action(k);
     }

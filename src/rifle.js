@@ -229,6 +229,12 @@ export function firstPerson() {
       recoil.vz += 0.75;
       recoil.vp += 1.4 + Math.random() * 0.5;
       recoil.vy += (Math.random() - 0.5) * 1.1;
+      // El lanzacohetes casi no patea (sin retroceso), pero el chorro sacude todo el tubo.
+      if (gun.userData.slot === 6) {
+        recoil.vz += 0.9;
+        recoil.vp += 1.6;
+        recoil.vy += (Math.random() - 0.5) * 1.6;
+      }
     }
     last = fire;
     kick *= 0.8;
@@ -298,9 +304,18 @@ export function firstPerson() {
     rig.rotation.x += lagP - 0.05 * settle;
     rig.rotation.y += lagY;
     const pistol=gun.userData.slot===3 || gun.userData.slot===4;
+    const tube=gun.userData.slot===6;
     if(pistol)rig.position.y+=.074*ads;
+    else if(tube){
+      // Lanzacohetes: siempre al hombro; desde la cadera queda más arriba y a la derecha.
+      rig.position.y+=.035*s;rig.position.x+=.03*s;
+    }
     else if(!lens&&!holo)rig.position.y+=.020*ads;
-    lh.visible=gun.userData.slot<3 || pistol;
+    lh.visible=gun.userData.slot<3 || pistol || tube;
+    if(tube){
+      const w=(gun.userData.warhead??=gun.getObjectByName('warhead'));
+      if(w)w.visible=gun.userData.loaded!==false;
+    }
     if(gun.userData.slot===5){
       const u=(performance.now()-(gun.userData.slash||-1000))/400;
       const slash=u<1?Math.sin(Math.PI*u):0;
@@ -345,7 +360,7 @@ export function firstPerson() {
     }
     // Mantener el centro óptico sobre la línea de visión al apoyar la culata.
     if(ads>.4 && !toss && !reload && swap>=.85){
-      const eye=lens?lens.position:V(0,pistol?.12:holo?.194:.174,holo?.039:.026);
+      const eye=tube?V(-.068,.19,-.04):lens?lens.position:V(0,pistol?.12:holo?.194:.174,holo?.039:.026);
       const projected=eye.clone().applyQuaternion(rig.quaternion).add(rig.position);
       const weight=T.MathUtils.smoothstep(ads,.4,.98);
       rig.position.x-=projected.x*weight;

@@ -455,6 +455,9 @@ footer {
 #game.gunner::after{content:'';position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:36vmin;height:24vmin;pointer-events:none;background:linear-gradient(#111c,#111c) center/100% 1px no-repeat,linear-gradient(#111c,#111c) center/1px 100% no-repeat,repeating-linear-gradient(90deg,#111c 0 1px,transparent 1px 2vmin) center/100% 1vmin no-repeat;mask:radial-gradient(circle,transparent 1.4vmin,black 1.5vmin)}
 #prone {right:calc(var(--pad) + 13rem);bottom:.65rem}
 #cycleGun,#viewTank {left:var(--pad); bottom:17rem;font-size:1.2rem}
+/* Lanzacohetes: arriba de ARMA; dorado mientras está en las manos */
+#launcher {left:var(--pad); bottom:22.4rem; transition:box-shadow .2s,color .2s}
+#launcher.on {color:var(--gold);box-shadow:0 0 0 2px var(--gold) inset}
 #crouch {
   right: calc(var(--pad) + 6.6rem);
   bottom: 2rem;

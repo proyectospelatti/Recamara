@@ -18,6 +18,7 @@ import * as audio from './sound.js';
 import { makeFx } from './fx.js';
 import { armorEffects } from './armorfx.js';
 import { makeWrecks } from './wreck.js';
+import { makeRockets } from './rocket.js';
 import { settings, onChange, buildPanel } from './settings.js';
 import { readMessage } from './codec.js';
 import { SUPP, LASER, SCOPE, fitKit, laserOn, makeLasers, loadKit, saveKit, loadLoadout, saveLoadout, scopeFov } from './kit.js';
@@ -102,6 +103,7 @@ applyEnv(scene, renderer, false);
 const fx = makeFx(scene);
 const onPlate = armorEffects(fx, () => ({ id, car }));
 const wrecks = makeWrecks(scene, fx);
+const rockets = makeRockets(scene, fx);
 const lasers = makeLasers(scene);
 // Granada de mano: cuerpo verde oliva con bandas, espoleta y palanca.
 const grenadeModel = (() => {
@@ -302,6 +304,7 @@ function leave(msg = '') {
   for (let m of vehicles) m.visible = false;
   fx.clear();
   wrecks.clear();
+  rockets.clear();
   lasers.clear();
   worn = -1;
   shownGun = swapTo = -1;
@@ -489,7 +492,8 @@ function connect(solo){
   ws.onclose = () => leave(error || 'Terminó la conexión al servidor.');
 };
 // Ráfaga de la coaxial: fogonazo en la boca real del modelo, trazadora y sonido propio.
-let coaxHeat = { heat: 0, hot: false, at: 0 };
+let coaxHeat = { heat: 0, hot: false, at: 0 },
+  launcherTip = false;
 function coaxShot(m) {
   const own = m.id === id,
     v = state?.vehicles.find((w) => w.kind === 1 && w.seats[0] === m.id),
@@ -516,6 +520,11 @@ function coaxShot(m) {
   const seen = state ? state.vehicles.map((w) => (carState[w.id] ? { ...w, ...carState[w.id], hp: w.hp } : w)) : [];
   fx.shot(m, true, muzzle, cam, state ? state.players.filter((p) => p.id !== id) : [], seen, null);
 }
+// Lanzacohetes: lo saca o vuelve al arma principal (botón del celu).
+ctl.toggleLauncher = () => {
+  if (!me) return;
+  ctl.changeGun(me.gun === 6 ? 0 : 3);
+};
 ctl.changeGun = (index) => {
   if (!me || ws?.readyState !== 1) return;
   const order = loadoutOf(mounted.primary, mounted.secondary);
@@ -525,7 +534,7 @@ ctl.changeGun = (index) => {
 function onEvent(m) {
   if(m.kind==='shot')m.speed=m.weapon===1?850:velocity(m.gun,m.quiet);
   // Los disparos ajenos y las explosiones se muestran al ritmo en que se dibuja a los demás.
-  if (((m.kind === 'shot' && m.id !== id) || m.kind === 'blast' || (m.kind === 'cannon' && m.id !== id)) && !m.late) {
+  if (((m.kind === 'shot' && m.id !== id) || m.kind === 'blast' || ((m.kind === 'cannon' || m.kind === 'rocket') && m.id !== id)) && !m.late) {
     setTimeout(() => ws && onEvent({ ...m, late: true }), INTERP * 1000);
     return;
   }
@@ -533,6 +542,24 @@ function onEvent(m) {
   if(m.kind==='drop')return audio.grenadeDrop(m);
   // Impacto del cañón contra un blindado: rebote, sin perforar o perforación, con su sonido y aviso.
   if(m.kind==='plate')return onPlate(m);
+  // Cohete del lanzacohetes: sale de la boca del tubo (la de la pantalla si es mío).
+  if (m.kind === 'rocket') {
+    const own = m.id === id;
+    let start;
+    if (own) {
+      start = fpToWorld(drawGun.muzzle);
+      flash = 1;
+      shake = max(shake, 0.85);
+    } else {
+      const o = others.get(m.id);
+      if (o) (o.fire = 1), (o.shotAt = performance.now() * 0.001);
+      const dir = V(m.tx - m.x, m.ty - m.y, m.tz - m.z).normalize(),
+        right = V(-dir.z, 0, dir.x).normalize();
+      start = V(m.x, m.y - 0.08, m.z).addScaledVector(dir, 0.75).addScaledVector(right, 0.16);
+    }
+    rockets.launch(m, start, own, cam);
+    return;
+  }
   // Calor de la coaxial (lo manda el servidor al tirador del blindado).
   if (m.kind === 'coaxHeat') {
     if (m.hot && !coaxHeat.hot) note('AMETRALLADORA RECALENTADA  ·  SOLTÁ EL GATILLO');
@@ -740,7 +767,7 @@ function sync(s) {
     history = [];
     rest();
   }
-  if (p.reload > 0 && !old?.reload) audio.reload(null,p.gun);
+  if (p.reload > 0 && !old?.reload) p.gun === 6 ? rockets.reload(null) : audio.reload(null,p.gun);
   history = history.filter((m) => m.seq > p.seq).slice(-15);
   for (const m of history) predict(m);
   for (let [k, other] of others) {
@@ -890,7 +917,7 @@ function animatePlayers(t, dt) {
       audio.door({ x: ip.x, y: ip.y + 1, z: ip.z }, w?.kind === 1);
     }
     o.vehicle = p.vehicle;
-    if (p.reload > 0 && !o.reloading && near < 40) audio.reload({ x: p.x, y: p.y + 1.2, z: p.z },p.gun);
+    if (p.reload > 0 && !o.reloading && near < 40) p.gun === 6 ? rockets.reload({ x: p.x, y: p.y + 1.2, z: p.z }) : audio.reload({ x: p.x, y: p.y + 1.2, z: p.z },p.gun);
     o.reloading = p.reload > 0;
     // Arma baja salvo al apuntar, disparar hace poco o ir en el 4×4.
     const aiming = p.ads || t - o.shotAt < 1.8 || !!v;
@@ -940,6 +967,10 @@ function animatePlayers(t, dt) {
     const gun = root.userData.gun;
     if (gun) {
       fitKit(gun, p.kit);equip(gun,p.gun);
+      if (p.gun === 6) {
+        const w = gun.getObjectByName('warhead');
+        if (w) w.visible = p.ammo > 0 || (p.reload > 0 && p.reload < 1.5);
+      }
       const beam = !!(p.kit & LASER) && p.beam && !o.dead && !(v && p.seat === 0) && near < 300;
       if (beam !== o.beam) {
         if (o.beam !== undefined && near < 16) audio.laserToggle({ x: ip.x, y: ip.y + 1.3, z: ip.z });
@@ -1025,6 +1056,11 @@ function match(t, dt) {
     swapT = min(1, swapT + dt / 0.36);
     if (swapT >= 0.5 && shownGun !== swapTo) {
       shownGun = swapTo;
+      // La primera vez con el lanzacohetes, cómo se usa.
+      if (shownGun === 6 && !launcherTip) {
+        launcherTip = true;
+        note('LC-90  ·  APUNTÁ Y DISPARÁ  ·  AL COSTADO O ATRÁS DEL BLINDADO');
+      }
       worn = me.kit;
       drawGun.kit(worn);
       equip(drawGun.gun, shownGun);
@@ -1051,6 +1087,8 @@ function match(t, dt) {
   vt.hidden = !car || (armored && me.seat !== 0);
   vt.textContent = armored ? 'VISOR' : (jeepThird ? '1ª P' : '3ª P');
   $('cycleGun').hidden=!!car;
+  $('launcher').hidden = !!car;
+  $('launcher').classList.toggle('on', me.gun === 6);
   ctl.zoomSens = optic ? .32 : scoped ? ((me.kit & 8) ? .29 : .55) : 1;
   // Sonido del arma que sube a la cara al empezar a apuntar.
   if (ctl.ads && shoot && !me.reload && !aimWas) audio.aim();
@@ -1226,6 +1264,7 @@ function match(t, dt) {
   lasers.sweep();
   fx.update(dt, cam);
   wrecks.update(dt);
+  rockets.update(dt, cam);
   renderer.clear();
   renderer.render(scene, cam);
   // Mira 2×: una segunda cámara con el doble de aumento que el punto rojo se dibuja en una
@@ -1248,6 +1287,8 @@ function match(t, dt) {
     renderer.shadowMap.autoUpdate = shadows;
     drawGun.scope.map = scopeTarget.texture;
   }
+  // Lanzacohetes: la punta del cohete asoma en la boca solo si está cargado.
+  drawGun.gun.userData.loaded = me.ammo > 0 || (me.reload > 0 && me.reload < 1.5);
   if (shoot)
     drawGun(
       renderer,

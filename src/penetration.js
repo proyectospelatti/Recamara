@@ -104,7 +104,7 @@ export function armorHit(v, hit, dir, range, rand = Math.random, lightGun = fals
   const [a, b] = shell.ricochet,
     chance = min(1, max(0, (angle - a) / (b - a)));
   let result = rand() < chance ? RICOCHET : eff <= pen ? PIERCED : BLOCKED;
-  const ammo = result === PIERCED && rand() < p.ammo;
+  const ammo = result === PIERCED && rand() < p.ammo * (shell.ammo ?? 1);
   const out = { plate, angle: Math.round(angle), eff: min(eff, 999), pen, result, ammo };
   if (result === RICOCHET) {
     // Rebote: refleja la dirección sobre la placa, pierde algo de rumbo y sale un poco hacia arriba.

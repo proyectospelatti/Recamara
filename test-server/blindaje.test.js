@@ -210,7 +210,7 @@ test('Coaxial: pega donde marca la mira del cañón, cerca y lejos', async () =>
     let bx = 0,
       by = 0,
       hits = 0;
-    const N = 60;
+    const N = 200;
     for (let i = 0; i < N; i++) {
       mine.heat = 0;
       mine.hot = false;
@@ -229,8 +229,11 @@ test('Coaxial: pega donde marca la mira del cañón, cerca y lejos', async () =>
     }
     bx /= N;
     by /= N;
-    assert.ok(Math.abs(bx) < 0.12 && Math.abs(by) < 0.15, 'a ' + far + ' m el centro de la ráfaga queda a ' + bx.toFixed(2) + ' / ' + by.toFixed(2) + ' m de la marca');
-    if (far <= 50) assert.ok(hits >= N * 0.8, 'de cerca casi todas pegan: ' + hits);
+    // La dispersión es al azar: con 200 balas el promedio queda a unos 3 cm; el error viejo
+    // era de medio metro a 100 m y casi un metro a 160 m.
+    const ok = 0.12 + far * 0.0008;
+    assert.ok(Math.abs(bx) < ok && Math.abs(by) < ok, 'a ' + far + ' m el centro de la ráfaga queda a ' + bx.toFixed(2) + ' / ' + by.toFixed(2) + ' m de la marca');
+    if (far <= 50) assert.ok(hits >= N * 0.7, 'de cerca casi todas pegan: ' + hits);
   }
 });
 

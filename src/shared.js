@@ -32,6 +32,9 @@ export const ROCKET = {
   speed: 115, gravity: 4, pen: 165, ricochet: [72, 85], direct: 520, soft: 520, blocked: 0.1,
   arm: 12, range: 320, radius: 4, damage: 95, carRadius: 3, carDamage: 120,
   spread: 0.026, adsSpread: 0.0035, dud: 45,
+  // La mitad de chance que el cañón de detonar la munición: un soldado con suerte no debería
+  // volar un tanque entero de un solo cohete muy seguido.
+  ammo: 0.5,
 };
 export const cleanPrimary = (g) => (PRIMARIES.includes(g) ? g : 0);
 export const cleanSecondary = (g) => (SECONDARIES.includes(g) ? g : 4);

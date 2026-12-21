@@ -68,6 +68,69 @@ function model(slot) {
     return out;
   }
 
+  if (slot === 6) {
+    // LC-90: lanzacohetes antitanque de un tubo de fibra verde oliva. Tubo con anillos de refuerzo,
+    // paragolpes de goma adelante, tobera trasera abocinada para el chorro, empuñadura con
+    // gatillo y seguro, empuñadura delantera, apoyo de hombro y mira plegable a la izquierda
+    // con anillo y retícula. La punta del cohete se ve en la boca mientras está cargado.
+    const fiber = 0x4c5338,
+      fiberDark = 0x3a402b,
+      band = 0xc9a33a,
+      Y = 0.12,
+      R = 0.045;
+    // Tubo principal en tres tramos (el del medio, un poco más claro y gastado).
+    poly.rod(fiber, [0, Y, 0.42], [0, Y, 0.12], R, R, 24);
+    poly.rod(0x535b3e, [0, Y, 0.12], [0, Y, -0.3], R, R, 24);
+    poly.rod(fiber, [0, Y, -0.3], [0, Y, -0.56], R, R, 24);
+    // Anillos de refuerzo y franja amarilla de carga explosiva.
+    for (const z of [0.36, 0.12, -0.3]) metal.rod(fiberDark, [0, Y, z + 0.012], [0, Y, z - 0.012], R + 0.004, R + 0.004, 24);
+    poly.rod(band, [0, Y, -0.47], [0, Y, -0.49], R + 0.0012, R + 0.0012, 24);
+    // Paragolpes de goma adelante y boca oscura.
+    rub.rod(0x1b1d1a, [0, Y, -0.552], [0, Y, -0.61], R + 0.009, R + 0.007, 24);
+    out.add(bore(-0.612, R - 0.004));
+    out.children[out.children.length - 1].position.y = Y;
+    // Tobera trasera abocinada, con su interior quemado.
+    metal.rod(0x2b2e28, [0, Y, 0.42], [0, Y, 0.505], R + 0.002, R + 0.016, 24);
+    const back = new T.Mesh(new T.CircleGeometry(R + 0.012, 20), new T.MeshBasicMaterial({ color: 0x0a0a09 }));
+    back.position.set(0, Y, 0.5);
+    out.add(back);
+    // Correa: dos argollas y la cinta por debajo.
+    for (const z of [0.3, -0.42]) metal.ring(0x2a2d27, [0, Y - R - 0.006, z], 0.012, 0.003, [0, Math.PI / 2, 0], 12);
+    rub.b(0x262a20, [0.0, Y - R - 0.03, -0.06], [0.03, 0.004, 0.66], [0.04, 0, 0]);
+    // Apoyo de hombro acolchado bajo el tubo, detrás de la empuñadura.
+    rub.b(0x23261f, [0, Y - R - 0.012, 0.19], [0.05, 0.026, 0.16], null, 0.006);
+    // Caja del disparador con seguro, empuñadura con gatillo (en el mismo lugar que la del fusil).
+    poly.b(od, [0, Y - R - 0.016, 0.0], [0.04, 0.034, 0.12], null, 0.005);
+    poly.b(blk, [0, 0.006, 0.012], [0.039, 0.105, 0.047], [-0.29, 0, 0], 0.005);
+    for (let i = 0; i < 5; i++) rub.b(0x191c1a, [0, 0.036 - i * 0.015, 0.018 + i * 0.004], [0.041, 0.005, 0.044], [-0.29, 0, 0]);
+    poly.b(blk, [0, 0.03, -0.05], [0.014, 0.007, 0.06]);
+    steel.b(0x888c88, [0, 0.042, -0.022], [0.008, 0.022, 0.006], [0.22, 0, 0]);
+    metal.b(0xb23a26, [0.022, 0.058, -0.01], [0.006, 0.012, 0.016], null, 0.002); // seguro rojo
+    // Empuñadura delantera vertical bajo el tubo.
+    poly.b(od, [0, Y - R - 0.012, -0.3], [0.036, 0.024, 0.06], null, 0.004);
+    poly.b(blk, [0, 0.03, -0.3], [0.032, 0.08, 0.036], [0.12, 0, 0], 0.006);
+    // Mira plegable a la izquierda: soporte, marco, anillo con retícula y alza trasera.
+    metal.b(0x20221e, [-R - 0.006, Y + 0.012, -0.02], [0.014, 0.03, 0.06], null, 0.003);
+    metal.b(0x20221e, [-0.068, 0.178, -0.04], [0.006, 0.07, 0.008], null, 0.001);
+    metal.ring(0x161816, [-0.068, 0.19, -0.04], 0.017, 0.0024, [0, 0, 0], 20);
+    steel.b(0x9adf72, [-0.068, 0.19, -0.04], [0.0012, 0.026, 0.0008]);
+    steel.b(0x9adf72, [-0.068, 0.19, -0.04], [0.026, 0.0012, 0.0008]);
+    for (let i = 0; i < 3; i++) steel.b(0x9adf72, [-0.068, 0.181 - i * 0.006, -0.04], [0.008 - i * 0.002, 0.0008, 0.0008]);
+    metal.b(0x20221e, [-0.068, 0.17, 0.1], [0.006, 0.05, 0.006], null, 0.001);
+    metal.ring(0x161816, [-0.068, 0.19, 0.1], 0.004, 0.0016, [0, 0, 0], 12);
+    out.add(metal.end('metal'), steel.end('steel'), poly.end('polymer'), rub.end('rubber'));
+    // Punta del cohete asomando en la boca: se ve solo con el tubo cargado.
+    const warhead = group();
+    warhead.name = 'warhead';
+    const nose = new T.Mesh(new T.ConeGeometry(R - 0.008, 0.07, 20).rotateX(-Math.PI / 2), new T.MeshStandardMaterial({ color: 0x55594f, metalness: 0.55, roughness: 0.45 }));
+    nose.position.set(0, Y, -0.585);
+    const tip = new T.Mesh(new T.SphereGeometry(0.008, 10, 8), new T.MeshStandardMaterial({ color: 0xa08a52, metalness: 0.8, roughness: 0.3 }));
+    tip.position.set(0, Y, -0.62);
+    warhead.add(nose, tip);
+    out.add(warhead);
+    return out;
+  }
+
   if (slot === 1) {
     // FAL-7: fusil de batalla clásico con madera de nogal, acero fosfatado y riel Picatinny continuo.
     // Cajón de mecanismos superior e inferior con biseles, ventana de expulsión y palanca de montar.
@@ -232,7 +295,12 @@ export function equip(gun, slot = 0) {
   for (const obj of gun.children) {
     if (obj.name.startsWith('kit-')) {
       obj.position.z = slot >= 3 ? (obj.name === 'kit-supp' ? 0.414 : obj.name === 'kit-laser' ? 0.22 : 0) : 0;
-    } else if (obj.name === 'flash') obj.position.z = (gun.userData.kit & 1 ? -0.797 : -0.624) + (slot >= 3 ? 0.414 : 0);
+      if (slot === 6) obj.visible = false;
+    } else if (obj.name === 'flash') {
+      // El lanzacohetes tira desde la boca del tubo, más alta que el cañón del fusil.
+      obj.position.z = slot === 6 ? -0.62 : (gun.userData.kit & 1 ? -0.797 : -0.624) + (slot >= 3 ? 0.414 : 0);
+      obj.position.y = slot === 6 ? 0.12 : 0.09;
+    }
     else if (obj.name === 'sight') obj.visible = slot < 3 && !(gun.userData.kit & 28);
     else if (obj.name === 'mag') obj.visible = slot < 3;
     else obj.visible = slot === 0 && !obj.name.startsWith('variant');
