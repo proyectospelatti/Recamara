@@ -210,14 +210,22 @@ export function toggle() {
 // ---------- Oyente ----------
 export function listen(cam) {
   if (!a) return;
-  L.x = cam.position.x;
-  L.y = cam.position.y;
-  L.z = cam.position.z;
+  const px = cam.position.x,
+    py = cam.position.y,
+    pz = cam.position.z;
   const e = cam.matrixWorld.elements,
     l = a.listener,
     t = a.currentTime;
   const f = [-e[8], -e[9], -e[10]],
     u = [e[4], e[5], e[6]];
+  if (
+    !Number.isFinite(px) || !Number.isFinite(py) || !Number.isFinite(pz) ||
+    !Number.isFinite(f[0]) || !Number.isFinite(f[1]) || !Number.isFinite(f[2]) ||
+    !Number.isFinite(u[0]) || !Number.isFinite(u[1]) || !Number.isFinite(u[2])
+  ) return;
+  L.x = px;
+  L.y = py;
+  L.z = pz;
   if (l.positionX) {
     l.positionX.setTargetAtTime(L.x, t, 0.01);
     l.positionY.setTargetAtTime(L.y, t, 0.01);
@@ -303,14 +311,20 @@ function voice(o) {
   }
   voices++;
   let ended = false;
-  src.onended = () => {
+  const dec = () => {
     if (!ended) {
       ended = true;
       voices = max(0, voices - 1);
     }
   };
-  src.start(t, o.tone ? 0 : random() * 1.6);
-  src.stop(t + dur + 0.02);
+  src.onended = dec;
+  setTimeout(dec, max(120, (dur + (o.at || 0) + 0.6) * 1000));
+  try {
+    src.start(t, o.tone ? 0 : random() * 1.6);
+    src.stop(t + max(0.01, dur) + 0.02);
+  } catch {
+    dec();
+  }
 }
 
 // ---------- Grabaciones ----------
@@ -446,13 +460,20 @@ function sample(s, pos, vol, rate, ref, o = {}) {
   node.connect(send).connect(bus.combat.wet);
   voices++;
   let ended = false;
-  src.onended = () => {
+  const dec = () => {
     if (!ended) {
       ended = true;
       voices = max(0, voices - 1);
     }
   };
-  src.start(t, s.start + skip, len * rate);
+  src.onended = dec;
+  setTimeout(dec, max(120, (len + (o.at || 0) + 0.6) * 1000));
+  try {
+    src.start(t, max(0, s.start + skip), max(0.01, len * rate));
+  } catch {
+    dec();
+    return false;
+  }
   return { choke, src, t };
 }
 // En automático, apaga suave y detiene el tiro anterior para que no se acumulen colas ni se
@@ -947,9 +968,14 @@ export function silence() {
 }
 
 // ---------- Ambiente: ráfagas de viento y pájaros cuando hay calma ----------
+let nextResume = 0;
 export function update() {
   if (!a || !wind) return;
-  if (active && a.state !== 'running' && a.state !== 'closed') a.resume().catch(() => {});
+  const nowMs = performance.now();
+  if (active && a.state !== 'running' && a.state !== 'closed' && nowMs >= nextResume) {
+    nextResume = nowMs + 500;
+    a.resume().catch(() => {});
+  }
   const t = a.currentTime;
   sweepGear(t);
   sweepVehicles();
@@ -1077,13 +1103,20 @@ function clip(s, pos, vol, rate, ref, range, wet = 0.12, o = {}) {
   node.connect(send).connect(bus.combat.wet);
   voices++;
   let ended = false;
-  src.onended = () => {
+  const dec = () => {
     if (!ended) {
       ended = true;
       voices = max(0, voices - 1);
     }
   };
-  src.start(t, s.start, len * rate);
+  src.onended = dec;
+  setTimeout(dec, max(120, (len + 0.6) * 1000));
+  try {
+    src.start(t, max(0, s.start), max(0.01, len * rate));
+  } catch {
+    dec();
+    return false;
+  }
   return choke ? { choke, src, t } : true;
 }
 // Disparo con silenciador: usa la misma grabación en ráfaga para mantener ritmo parejo.

@@ -270,10 +270,11 @@ class Voice {
     this.mix = a.createGain();
     this.out = a.createGain();
     this.out.gain.value = 0;
+    const nyq = min(18000, a.sampleRate * 0.45);
     this.air = a.createBiquadFilter();
     this.air.type = 'lowpass';
     this.air.Q.value = 0.5;
-    this.air.frequency.value = 18000;
+    this.air.frequency.value = nyq;
     this.p3d = panner(cfg.distanciaReferencia || 6);
     this.toPan = a.createGain();
     this.toDirect = a.createGain();
@@ -291,7 +292,7 @@ class Voice {
         const f = a.createBiquadFilter();
         f.type = 'lowpass';
         f.Q.value = 0.6;
-        f.frequency.value = 20000;
+        f.frequency.value = nyq;
         this.g[k].connect(f).connect(this.mix);
         this.g[k + 'Lp'] = f;
       } else this.g[k].connect(this.mix);
