@@ -50,8 +50,8 @@ ASALTO    AR-4 o FAL-7, P-45 y dos granadas. Primera línea de infantería.
 MÉDICO    C-9 o P-9, P-45 y una granada. Cura a los aliados a 6 m que no reciben fuego y
           levanta a un compañero caído si se queda 1,5 s a su lado (vuelve con 50 de vida).
 APOYO     AL-100 (caja de 100, precisa agachado o cuerpo a tierra), P-45, lanzacohetes LC-90
-          y dos granadas. El único antiblindado. Los aliados a 8 m y él mismo recuperan
-          cargadores, granadas y cohetes.
+          (2 cohetes por vida) y dos granadas. El único antiblindado. Los aliados a 8 m y él
+          mismo recuperan cargadores y granadas.
 TIRADOR   TP-8 de cerrojo con mira 4× fija, P-45 y una granada. A la cabeza mata de un tiro.
           Cada rival que impacta queda marcado 8 s en el mapa de su equipo.
 

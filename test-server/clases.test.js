@@ -119,13 +119,17 @@ test('Médico: cura a los aliados cerca y reanima a los caídos', () => {
   assert.ok(Math.hypot(ally.p.x - 70, ally.p.z + 60) > 20);
 });
 
-test('Apoyo: reparte munición y granadas a los aliados cerca', () => {
+test('Apoyo: reparte munición y granadas a los aliados cerca, pero no cohetes', () => {
   const m = new Match();
   const sup = m.join(mock(), 'Apoyo', 0, { role: 2 }),
     foe = m.join(mock(), 'Rival'),
     ally = m.join(mock(), 'Aliado');
   run(m, 2);
   put(sup, 10, -60);
+  sup.switchAt = 0;
+  m.changeGun(sup, LAUNCHER);
+  sup.p.ammo = 0;
+  sup.p.reserve = 0;
   put(ally, 14, -60, { reserve: 0, grenades: 0 });
   put(foe, 120, 60);
   run(m, 30 * 12);
@@ -133,6 +137,11 @@ test('Apoyo: reparte munición y granadas a los aliados cerca', () => {
   assert.ok(ally.p.grenades >= 1);
   assert.ok(kinds(ally, 'aid').some((e) => e.type === 'ammo'));
   assert.ok(ally.p.reserve <= WEAPONS[ally.p.gun].reserve);
+  assert.equal(sup.p.ammo + sup.p.reserve, 0, 'el apoyo no se recarga cohetes solo en el campo');
+  sup.switchAt = 0;
+  m.changeGun(sup, LMG);
+  run(m, 30 * 12);
+  assert.equal(sup.inventory[LAUNCHER].ammo + sup.inventory[LAUNCHER].reserve, 0, 'tampoco con el LC-90 guardado');
 });
 
 test('Tirador: el rival que recibe un tiro queda marcado para su equipo', () => {

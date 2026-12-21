@@ -1089,15 +1089,10 @@ export class Match {
           gave = true;
         }
       };
-      if (p.gun !== 5) fill(p.gun, p);
+      if (p.gun !== 5 && p.gun !== LAUNCHER) fill(p.gun, p);
       // Lo guardado también: el fusil mientras usa la pistola y al revés.
       for (const gun of [c.primary, c.secondary]) if (gun !== p.gun && c.inventory?.[gun]) fill(gun, c.inventory[gun]);
       if (c.boxes % SUPPORT.grenadeEvery === 0 && p.grenades < ROLES[c.role].grenades) (p.grenades++, (gave = true));
-      const tube = c.inventory?.[LAUNCHER];
-      if (c.boxes % SUPPORT.rocketEvery === 0 && tube && p.gun !== LAUNCHER) {
-        if (!tube.ammo) (tube.ammo = 1), (gave = true);
-        else if (tube.reserve < WEAPONS[LAUNCHER].reserve) (tube.reserve++, (gave = true));
-      }
       if (gave) {
         say(c.ws, { t: 'event', kind: 'aid', type: 'ammo', id: box.p.id, to: p.id });
         if (box !== c) say(box.ws, { t: 'event', kind: 'aid', type: 'ammo', id: box.p.id, to: p.id });

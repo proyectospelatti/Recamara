@@ -28,7 +28,7 @@ const INFO = [
     tag: 'FUEGO DE COBERTURA',
     text: 'Clava al rival en su lugar, reparte munición y es el único que frena a los blindados.',
     gear: [['LC-90', 'Lanzacohetes · 2 cohetes'], ['CAJA DE MUNICIÓN', 'A 8 m · Granadas × 2']],
-    skill: ['ANTIBLINDADO Y MUNICIÓN', 'Tecla 4 o el botón del cohete: al costado o atrás del blindado perfora. Los aliados a 8 m y vos recuperan cargadores, granadas y cohetes.'],
+    skill: ['ANTIBLINDADO Y MUNICIÓN', 'Tecla 4 o el botón del cohete: al costado o atrás del blindado perfora (2 cohetes por vida). Los aliados a 8 m y vos recuperan cargadores y granadas.'],
     stats: [8, 6, 4, 8],
   },
   {
