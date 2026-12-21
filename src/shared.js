@@ -112,6 +112,37 @@ export function stepPlayer(p, input, dt, vehicles = []) {
     const v = vehicles.find((v) => v.id === p.vehicle);
     return v ? seatPlayer(p, v) : p;
   }
+  if (p.ragdoll > 0) {
+    p.ragdoll = max(0, p.ragdoll - dt);
+    p.prone = p.crouch = true;
+    p.ads = p.sprint = p.moving = false;
+    const damp = Math.exp(-dt * (p.ground ? 3.8 : 0.4));
+    p.vx = (p.vx || 0) * damp;
+    p.vz = (p.vz || 0) * damp;
+    const rdx = p.vx,
+      rdz = p.vz;
+    const n = max(1, Math.ceil(dt / DT - 1e-7)),
+      amount = dt / n;
+    for (let i = 0; i < n; ++i) {
+      p.x += rdx * amount;
+      p.z += rdz * amount;
+      p.x = clamp(p.x, -bounds.x + RADIUS, bounds.x - RADIUS);
+      p.z = clamp(p.z, -bounds.z + RADIUS, bounds.z - RADIUS);
+      for (const b of nearby(p.x, p.z)) {
+        if (b.fallen) continue;
+        if (b.y + b.h > p.y + 0.05 && b.y < p.y + 0.54) pushOut(p, b.x, b.z, b.w / 2, b.d / 2);
+      }
+      p.vy = (p.vy || 0) - 11.5 * amount;
+      p.y += p.vy * amount;
+      const fl = height(p.x, p.z);
+      if (p.y <= fl) {
+        p.y = fl;
+        p.vy = 0;
+        p.ground = true;
+      } else p.ground = false;
+    }
+    return p;
+  }
   const wasProne=p.prone; p.prone = !!input.prone;
   if(!p.prone && wasProne) for(const b of nearby(p.x,p.z))
     if(b.y>=p.y+0.54 && b.y<p.y+1.26 && overlaps(p.x-b.x,p.z-b.z,b.w/2,b.d/2))p.prone=true;
@@ -304,11 +335,13 @@ export function clearVehicle(v, x, z, yaw, vehicles = []) {
   return true;
 }
 // Tumba árboles que toca un vehículo pesado en movimiento; devuelve los recién caídos.
-export function knockTrees(v) {
+// Aplica resistencia real según el grosor del tronco y el peso del vehículo.
+export function knockTrees(v, applyResistance = false) {
   if (v.kind !== 1 || (abs(v.speed || 0) < 0.5 && abs(v.steer || 0) < 0.05)) return [];
   const c = cos(v.yaw),
     s = sin(v.yaw),
     k = kindOf(v),
+    light = lightArmor(v),
     out = [];
   for (const b of nearby(v.x, v.z)) {
     if (b.kind !== 'tree' || b.fallen) continue;
@@ -316,6 +349,14 @@ export function knockTrees(v) {
       b.fallen = true;
       b.fallYaw = Math.atan2(b.x - v.x, b.z - v.z);
       out.push(b);
+      if (applyResistance) {
+        const thick = clamp(((b.w + b.d) * 0.5) / 0.8, 0.7, 1.6);
+        const keep = light ? clamp(0.64 - 0.1 * (thick - 1), 0.5, 0.72) : clamp(0.76 - 0.08 * (thick - 1), 0.62, 0.8);
+        const cut = (light ? 0.85 : 0.55) * thick;
+        const spd = abs(v.speed || 0);
+        if (spd > 0.05) v.speed = Math.sign(v.speed) * max(0, spd * keep - cut);
+        v.treeDrag = max(v.treeDrag || 0, 0.28 + 0.12 * thick);
+      }
     }
   }
   return out;
@@ -482,6 +523,11 @@ function stepArmor(v, input, dt, vehicles) {
     else if (f > 0) v.speed = min(lightArmor(v)?18:13, v.speed + f * slice * ((lightArmor(v)?5.4:3.8) - 0.2 * s));
     else if (f < 0) v.speed = max(-5, v.speed + f * slice * 2.6);
     else v.speed = Math.sign(v.speed) * max(0, s - slice * (2.4 + 0.12 * s));
+    if (v.treeDrag > 0) {
+      v.treeDrag = max(0, v.treeDrag - slice);
+      const sd = abs(v.speed);
+      if (sd > 0.05) v.speed = Math.sign(v.speed) * max(0, sd - slice * (3.2 + 0.35 * sd));
+    }
     if (abs(v.speed) < 0.001) v.speed = 0;
     // Las orugas giran el casco aun quieto; en marcha atrás el giro se invierte.
     const turn = v.steer * slice * (0.82 - 0.03 * abs(v.speed)) * (v.speed < -0.2 ? -1 : 1);
@@ -496,7 +542,7 @@ function stepArmor(v, input, dt, vehicles) {
     v.x = x;
     v.z = z;
     v.y = height(x, z);
-    knockTrees(v);
+    knockTrees(v, true);
   }
   return v;
 }

@@ -611,6 +611,20 @@ function onEvent(m) {
   if (m.kind === 'hit') audio.hitMarker(m.head, m.kill);
   if (m.kind === 'capture' || m.kind === 'start') audio.beep();
   if (m.kind === 'hurt') audio.hurt();
+  if (m.kind === 'ragdoll') {
+    if (m.id === id && me) {
+      me.ragdoll = m.dur;
+      me.ragdollMax = m.dur;
+      ctl.ads = ctl.fire = false;
+      audio.land();
+    } else {
+      const o = others.get(m.id);
+      if (o) {
+        o.ragdoll = m.dur;
+        o.ragdollMax = m.dur;
+      }
+    }
+  }
   if (m.kind === 'reset' || (m.kind === 'team' && m.id === id)) expected = -1;
 }
 // Punto del arma en primera persona (otra cámara y otro campo visual) llevado al mundo.
@@ -849,6 +863,12 @@ function animatePlayers(t, dt) {
     // Arma baja salvo al apuntar, disparar hace poco o ir en el 4×4.
     const aiming = p.ads || t - o.shotAt < 1.8 || !!v;
     o.low = mix(o.low, aiming ? 0 : 1, 1 - Math.exp(-dt * (aiming ? 12 : 3)));
+    let tumble = 0;
+    if (o.ragdoll > 0) {
+      o.ragdoll = max(0, o.ragdoll - dt);
+      const frac = o.ragdoll / max(0.01, o.ragdollMax || 1);
+      tumble = Math.min(1, frac * 2.4);
+    }
     root.animate({
       t,
       dt,
@@ -862,6 +882,7 @@ function animatePlayers(t, dt) {
       reload: progress('r' + p.id, WEAPONS[p.gun].reload, serverNow()),
       fire: o.fire,
       dead: o.dead,
+      tumble,
       strafe,
       seated: !!v,
       driver: p.seat === 0,
@@ -951,7 +972,7 @@ function match(t, dt) {
   const moving = me.moving && me.ground && me.hp > 0 && !car,
     run = me.sprint && moving,
     armored = car?.kind === 1,
-    shoot = me.hp > 0 && me.seat !== 0 && !armored;
+    shoot = me.hp > 0 && me.seat !== 0 && !armored && !(me.ragdoll > 0);
   // Cambio de arma con animación (guardar y desenfundar) y equipo montado al punto medio.
   if (me.gun !== shownGun) {
     if (shownGun < 0) {
@@ -1038,15 +1059,18 @@ function match(t, dt) {
       lastVAngle = seen;
     }
   } else {
+    const ragdollK = me.ragdoll > 0 ? Math.min(1, (me.ragdoll / Math.max(0.01, me.ragdollMax || 1)) * 2.2) : 0;
     actual.lerp(V(me.x, me.y + eyeHeight(me), me.z), 1 - Math.exp(-dt * 23));
     cam.position.copy(actual);
-    cam.position.y += walk - 1.25 * fall;
+    cam.position.y += walk - 1.25 * fall - 0.16 * ragdollK;
     cam.position.addScaledVector(V(cos(ctl.yaw), 0, -sin(ctl.yaw)), sway * 0.6);
   }
+  const ragdollK = me.ragdoll > 0 ? Math.min(1, (me.ragdoll / Math.max(0.01, me.ragdollMax || 1)) * 2.2) : 0;
+  const ragdollSpin = me.ragdoll > 0 ? Math.sin(me.ragdoll * 7.5) * ragdollK : 0;
   cam.rotation.set(
-    ctl.pitch + raise + (car && !armored ? vehicles[car.id].rotation.x : armored ? -0.11 : 0) - fall * 0.18,
+    ctl.pitch + raise + (car && !armored ? vehicles[car.id].rotation.x : armored ? -0.11 : 0) - fall * 0.18 - ragdollK * 0.35,
     ctl.yaw,
-    (car && !armored ? vehicles[car.id].rotation.z : armored ? 0 : sway * 0.35) + fall * 1.12,
+    (car && !armored ? vehicles[car.id].rotation.z : armored ? 0 : sway * 0.35) + fall * 1.12 + ragdollSpin * 0.65,
     'YXZ',
   );
   // Marca donde apunta de verdad el cañón (la torreta llega con retraso).
@@ -1218,8 +1242,8 @@ function match(t, dt) {
       const knocked = knockTrees({ ...d, kind: s.kind, speed: d.speed });
       for (const tr of knocked) {
         audio.treeFall({ x: tr.x, y: tr.y + 1.5, z: tr.z });
-        if (car?.id === s.id) shake = max(shake, 0.35);
       }
+      if (knocked.length && car?.id === s.id) shake = max(shake, 0.48 + 0.14 * min(3, knocked.length));
     }
     crashSpeed[s.id] = d.speed;
   }

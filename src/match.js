@@ -357,6 +357,7 @@ export class Match {
     const p = c.p,
       v = this.vehicles[p.vehicle];
     if (v) {
+      const exitSpeed = abs(v.speed || 0);
       // Preferir la puerta propia. Probar las demás salidas si hay una pared.
       const side = p.seat === 0 ? -1 : 1,
         k = kindOf(v),
@@ -383,10 +384,22 @@ export class Match {
         if (obstacleDistance(p.x, p.y + 1, p.z, dx / length, 0, dz / length, length) < length) continue;
         this.unseat(p);
         Object.assign(p, out);
+        // Al tirarse de un vehículo en movimiento: caída ragdoll con inercia (evita salir disparando al instante).
+        if (exitSpeed >= 5.5) {
+          p.ragdoll = clamp(0.9 + exitSpeed * 0.045, 1.05, 1.9);
+          p.vx = -sin(v.yaw) * v.speed * 0.65 + (lx > 0 ? 1 : -1) * cos(v.yaw) * 1.4;
+          p.vz = -cos(v.yaw) * v.speed * 0.65 - (lx > 0 ? 1 : -1) * sin(v.yaw) * 1.4;
+          p.vy = 2.3;
+          p.ground = false;
+          p.ads = p.sprint = false;
+          c.pending = false;
+          this.event('ragdoll', { id: p.id, dur: p.ragdoll, speed: exitSpeed });
+        }
         break;
       }
       return;
     }
+    if (p.ragdoll > 0) return;
     const near = this.vehicles
       .filter(
         (j) =>
@@ -412,7 +425,7 @@ export class Match {
     p.hp = 0;
     p.deaths++;
     p.respawn = 6;
-    p.reload = p.protect = p.rise = 0;
+    p.reload = p.protect = p.rise = p.ragdoll = 0;
     p.ads = p.moving = p.sprint = false;
     c.pending = false;
     attacker.kills++;
@@ -430,6 +443,10 @@ export class Match {
     const WEAPON=WEAPONS[c.p.gun], speed=velocity(c.p.gun,c.p.kit & KIT.SUPP), DROP=9.81/(2*speed**2);
     const p = c.p,
       ride = this.vehicles[p.vehicle];
+    if (p.ragdoll > 0) {
+      c.pending = false;
+      return;
+    }
     if (ride?.kind === 1) {
       if (p.seat === 0) this.cannon(c, ride);
       return;

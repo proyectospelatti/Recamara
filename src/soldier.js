@@ -1167,12 +1167,14 @@ export function makeSoldier(team, rifle) {
     seated = false,
     driver = false,
     steer = 0,
+    tumble = 0,
   } = {}) => {
     if (seated) {
       speed = 0;
       crouch = 0;
       dead = 0;
       ready = 0;
+      tumble = 0;
     }
     const slot=rifle.userData.slot||0;
     const open=slot<3&&!seated&&reload<.1;
@@ -1204,7 +1206,7 @@ export function makeSoldier(team, rifle) {
       step = cos(2 * tau * (cycle - duty / 2)) * gait;
     // Al morir primero se aflojan las rodillas y después cae el cuerpo.
     const buckle = sat(dead * 2.2) * (1 - sat((dead - 0.45) * 3)),
-      fall = sat((dead - 0.18) / 0.82) ** 2 * (3 - 2 * sat((dead - 0.18) / 0.82));
+      fall = max(sat(tumble), sat((dead - 0.18) / 0.82) ** 2 * (3 - 2 * sat((dead - 0.18) / 0.82)));
     crouch = max(crouch, buckle * 0.75);
     const bob = 0.022 + 0.034 * sprint;
     const waist = seated
