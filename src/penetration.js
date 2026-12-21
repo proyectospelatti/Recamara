@@ -90,7 +90,7 @@ export function plateAt(v, hit, dir) {
 // Impacto del cañón contra el tanque v. range: metros recorridos. rand: azar (para las pruebas).
 // Devuelve placa, ángulo contra la normal (grados), espesor efectivo y perforación (mm), el
 // resultado, si detonó la munición y, al rebotar, hacia dónde sale el proyectil.
-export function armorHit(v, hit, dir, range, rand = Math.random, lightGun = false) {
+export function armorHit(v, hit, dir, range, rand = Math.random, lightGun = false, shell = SHELL) {
   const { plate, n } = plateAt(v, hit, dir);
   const p = PLATES[plate],
     mm = p.mm * (lightArmor(v) ? LIGHT.armor : 1),
@@ -100,8 +100,8 @@ export function armorHit(v, hit, dir, range, rand = Math.random, lightGun = fals
   const c = -(d[0] * n[0] + d[1] * n[1] + d[2] * n[2]),
     angle = c <= 0.02 ? 89 : (acos(min(1, c)) * 180) / PI,
     eff = Math.round(mm / max(c, 0.05)),
-    pen = Math.round(max(40, SHELL.pen - SHELL.loss * range) * (lightGun ? LIGHT.pen : 1) * (0.93 + 0.14 * rand()));
-  const [a, b] = SHELL.ricochet,
+    pen = Math.round(max(40, shell.pen - (shell.loss || 0) * range) * (lightGun ? LIGHT.pen : 1) * (0.93 + 0.14 * rand()));
+  const [a, b] = shell.ricochet,
     chance = min(1, max(0, (angle - a) / (b - a)));
   let result = rand() < chance ? RICOCHET : eff <= pen ? PIERCED : BLOCKED;
   const ammo = result === PIERCED && rand() < p.ammo;

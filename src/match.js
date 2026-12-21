@@ -21,6 +21,8 @@ import {
   kindOf,
   CANNON,
   AUTOCANNON,
+  ROCKET,
+  LAUNCHER,
   COAX,
   aimTurret,
   KIT,
@@ -453,7 +455,7 @@ export class Match {
       if (p.seat === 0) this.cannon(c, ride);
       return;
     }
-    if (!p.ammo || p.reload > 0 || p.seat === 0) {
+    if (!p.ammo || p.reload > 0 || p.seat === 0 || (WEAPON.rocket && p.vehicle >= 0)) {
       c.pending = false;
       return;
     }
@@ -465,6 +467,7 @@ export class Match {
     if (c.shot > 0) return;
     c.pending = false;
     c.shot = 60 / WEAPON.rpm;
+    if (WEAPON.rocket) return this.rocket(c);
     if(p.gun!==5)p.ammo--;
     p.protect = 0;
     c.lastFire = this.time;
@@ -545,6 +548,110 @@ export class Match {
     }
     if (damage)
       say(c.ws, { t: 'event', kind: 'hit', id: p.id, target: target?.p.id ?? -1, damage, head, kill });
+    });
+  }
+  // Lanzacohetes: el cohete sale lento, con poca caída, y se decide al disparar adónde llega
+  // (como el cañón). Contra blindados usa el mismo blindaje por placas, con su perforación.
+  rocket(c) {
+    const p = c.p;
+    p.ammo--;
+    p.protect = 0;
+    c.lastFire = this.time;
+    const spread = (p.ads ? ROCKET.adsSpread : ROCKET.spread) * (p.moving ? 1.6 : 1) + (!p.ground ? 0.05 : 0);
+    const angle = Math.random() * 2 * Math.PI,
+      radius = Math.sqrt(Math.random()) * spread;
+    const pitch = p.pitch + sin(angle) * radius,
+      yaw = p.yaw + cos(angle) * radius;
+    const dx = -sin(yaw) * cos(pitch),
+      dy = sin(pitch),
+      dz = -cos(yaw) * cos(pitch);
+    const x = p.x,
+      y = p.y + eyeHeight(p),
+      z = p.z,
+      drop = ROCKET.gravity / (2 * ROCKET.speed ** 2);
+    let range = obstacleDistance(x, y, z, dx, dy, dz, ROCKET.range, drop),
+      car = null,
+      seen = null,
+      target = null;
+    const then = this.past(c.input.vt);
+    for (const now of this.vehicles) {
+      const w = then ? { ...now, ...then.vehicles[now.id] } : now;
+      const t = vehicleHit(w, x, y, z, dx, dy, dz, drop).t;
+      if (t < range) (range = t), (car = now), (seen = w);
+    }
+    for (const other of this.clients.values()) {
+      const q = then?.players.has(other.p.id) ? { ...other.p, ...then.players.get(other.p.id) } : other.p;
+      if (q.hp <= 0 || other.p === p || this.vehicles[q.vehicle]?.kind === 1) continue;
+      const { face, body } = soldierHit(q, x, y, z, dx, dy, dz, drop);
+      const t = min(face, body);
+      if (t < range) (range = t), (target = other), (car = seen = null);
+    }
+    const tx = x + dx * range,
+      ty = y + dy * range - drop * range * range,
+      tz = z + dz * range,
+      armed = range >= ROCKET.arm,
+      ddy = dy - 2 * drop * range;
+    let armor = null;
+    if (armed && car?.kind === 1 && car.hp > 0 && car.team !== p.team) {
+      const hit = armorHit(seen, { x: tx, y: ty, z: tz }, { x: dx, y: ddy, z: dz }, range, Math.random, false, ROCKET);
+      armor = { target: car.id, shooter: p.id, res: hit.result, plate: hit.plate, angle: hit.angle, eff: hit.eff, pen: hit.pen, ammo: hit.ammo };
+      if (hit.ricochet) Object.assign(armor, { rx: hit.ricochet.x, ry: hit.ricochet.y, rz: hit.ricochet.z });
+    }
+    // fly: segundos de vuelo; end: 0 explota, 1 se desvía en el blindaje, 2 no llegó a armarse.
+    const fly = range / ROCKET.speed,
+      end = !armed ? 2 : armor?.res === RICOCHET ? 1 : 0;
+    this.event('rocket', { id: p.id, x, y, z, tx, ty, tz, fly: Math.round(fly * 1000) / 1000, end, dx, dy: ddy, dz, ...(armor?.rx !== undefined ? { rx: armor.rx, ry: armor.ry, rz: armor.rz } : {}) });
+    if (this.phase !== 'playing') return;
+    this.flight(fly, () => {
+      let hits = 0,
+        kills = 0;
+      const enemyCar = car && car.hp > 0 && car.team !== p.team && !inBase(car, car.team);
+      if (!armed) {
+        // Muy cerca no se arma: golpea pero no explota.
+        if (enemyCar) {
+          const r = this.hurtVehicle(car, ROCKET.dud, p);
+          hits++;
+          if (r < 0) kills++;
+        } else if (target && target.p.hp > 0 && target.p.team !== p.team && target.p.protect <= 0) {
+          const q = target.p;
+          q.hp = max(0, q.hp - ROCKET.dud * 1.5);
+          say(target.ws, { t: 'event', kind: 'hurt', id: p.id, damage: ROCKET.dud * 1.5, x: p.x, z: p.z });
+          hits++;
+          if (!q.hp) (this.kill(target, p, 4), kills++);
+        }
+        if (hits) say(c.ws, { t: 'event', kind: 'hit', id: p.id, target: -1, damage: 0, head: false, kill: kills > 0 });
+        return;
+      }
+      if (enemyCar) {
+        let amount = ROCKET.soft;
+        if (armor) {
+          this.event('plate', { x: tx, y: ty, z: tz, id: p.id, zone: PLATES[armor.plate].name, angle: armor.angle, penetrated: armor.res === PIERCED, dx, dy: ddy, dz, rocket: true, ...armor });
+          amount =
+            armor.res === PIERCED
+              ? armor.ammo
+                ? car.hp
+                : ROCKET.direct * PLATES[armor.plate].dmg * (0.9 + 0.2 * Math.random())
+              : ROCKET.direct * (armor.res === RICOCHET ? 0.02 : ROCKET.blocked);
+        }
+        const r = this.hurtVehicle(car, amount, p, armor?.res === PIERCED ? armor.plate : -1, !!armor?.ammo);
+        hits++;
+        if (r < 0) kills++;
+        if (armor?.res === RICOCHET) {
+          say(c.ws, { t: 'event', kind: 'hit', id: p.id, target: -1, damage: 0, head: false, kill: kills > 0 });
+          return;
+        }
+      }
+      if (target && target.p.hp > 0 && target.p.team !== p.team && target.p.protect <= 0) {
+        target.p.hp = 0;
+        this.kill(target, p, 4);
+        hits++;
+        kills++;
+      }
+      this.event('blast', { id: p.id, x: tx, y: ty, z: tz, rocket: true });
+      const r = this.explode(tx, ty, tz, p.id, p.team, ROCKET.radius, ROCKET.damage, ROCKET.carRadius, ROCKET.carDamage, car);
+      hits += r.hits;
+      kills += r.kills;
+      if (hits) say(c.ws, { t: 'event', kind: 'hit', id: p.id, target: -1, damage: 0, head: false, kill: kills > 0 });
     });
   }
   // Lanza una granada en la dirección de la mira, con un poco de elevación.
@@ -980,6 +1087,12 @@ export class Match {
       if (!c.supply) {
         p.reserve = min(WEAPON.reserve, p.reserve + WEAPON.mag);
         p.grenades = min(GRENADE.max, p.grenades + 1);
+        // El lanzacohetes guardado también se repone en la base, de a un cohete.
+        const tube = c.inventory?.[LAUNCHER];
+        if (tube && p.gun !== LAUNCHER) {
+          if (!tube.ammo) tube.ammo = 1;
+          else tube.reserve = min(WEAPONS[LAUNCHER].reserve, tube.reserve + 1);
+        }
         c.supply = 1;
       }
       c.toss = countdown(c.toss);

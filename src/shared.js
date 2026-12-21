@@ -15,14 +15,28 @@ export const WEAPONS = [{ name: 'AR-4', mag: 30, reserve: 120, rpm: 600, reload:
  {name:'C-9',mag:32,reserve:128,rpm:780,reload:2.1,damage:26,speed:415},
  {name:'P-9',mag:17,reserve:68,rpm:375,reload:1.6,damage:29,speed:365},
  {name:'P-45',mag:10,reserve:50,rpm:305,reload:1.85,damage:41,speed:285},
- {name:'CUCHILLO',mag:1,reserve:0,rpm:88,reload:1,damage:80,speed:Infinity}];
+ {name:'CUCHILLO',mag:1,reserve:0,rpm:88,reload:1,damage:80,speed:Infinity},
+ // Lanzacohetes antitanque: un cohete en el tubo y uno de repuesto por vida.
+ {name:'LC-90',mag:1,reserve:1,rpm:20,reload:3.4,damage:0,speed:115,rocket:true}];
 export const PRIMARIES = [0, 1, 2, 3];
 export const SECONDARIES = [4];
 export const KNIFE = 5;
+export const LAUNCHER = 6;
+// Cohete del LC-90 (carga hueca). speed y gravity: vuelo lento con poca caída, hay que
+// adelantar al blanco. pen: mm que perfora a cualquier distancia (no pierde con el vuelo);
+// ricochet: ángulos contra la placa entre los que la espoleta puede no funcionar y el cohete
+// se desvía. direct: daño al perforar (por la zona de la placa); soft: contra 4×4 y
+// cuatriciclo. arm: metros que vuela antes de armarse (más cerca no explota). La explosión es
+// más chica que la del cañón: la carga hueca va hacia adelante, no para los costados.
+export const ROCKET = {
+  speed: 115, gravity: 4, pen: 165, ricochet: [72, 85], direct: 520, soft: 520, blocked: 0.1,
+  arm: 12, range: 320, radius: 4, damage: 95, carRadius: 3, carDamage: 120,
+  spread: 0.026, adsSpread: 0.0035, dud: 45,
+};
 export const cleanPrimary = (g) => (PRIMARIES.includes(g) ? g : 0);
 export const cleanSecondary = (g) => (SECONDARIES.includes(g) ? g : 4);
 export const cleanLoadout = (l) => ({ primary: cleanPrimary(l?.primary), secondary: cleanSecondary(l?.secondary) });
-export const loadoutOf = (primary = 0, secondary = 4) => [cleanPrimary(primary), cleanSecondary(secondary), KNIFE];
+export const loadoutOf = (primary = 0, secondary = 4) => [cleanPrimary(primary), cleanSecondary(secondary), KNIFE, LAUNCHER];
 export const allowedGun = (gun, primary = 0, secondary = 4) => loadoutOf(primary, secondary).includes(gun);
 export const velocity=(gun,quiet)=>WEAPONS[gun||0].speed*(quiet?.95:1);
 // Accesorios del fusil, como bits: silenciador, láser y mira 2×.
@@ -31,7 +45,7 @@ export const cleanKit = (k) => (Number.isInteger(k) ? (k & 3) | ([0,4,12,16,24].
 // El fusil conserva la configuración al pasar a pistola o cuchillo.
 export function gunKit(gun,selection){
   const k=cleanKit(selection);
-  return gun===5 ? 0 : gun===3 || gun===4 ? k & KIT.SUPP : k;
+  return gun===5 || gun===6 ? 0 : gun===3 || gun===4 ? k & KIT.SUPP : k;
 }
 export const JEEP_W = 1.01,
   JEEP_D = 2.25;
