@@ -30,6 +30,7 @@ import {
   cleanKit,
 } from './shared.js';
 import { encodeState, encodeShot } from './codec.js';
+import { Bots } from './bots.js';
 
 export const MAX_PLAYERS = 32,
   REWIND = 0.3,
@@ -51,6 +52,8 @@ const safeName = (s) =>
         .slice(0, 18)
     : '';
 export const say = (ws, msg) => {
+  // Los bots de la práctica escuchan los mensajes sin pasarlos a texto.
+  if (ws.hear) return ws.hear(msg);
   if (ws.readyState === 1 && ws.bufferedAmount < 256 * 1024) ws.send(JSON.stringify(msg));
 };
 const newVehicle = (g, id) => ({
@@ -259,18 +262,30 @@ export class Match {
     });
     say(c.ws, { t: 'loadout', role: c.role, primary: c.primary, secondary: c.secondary });
   }
+  // Bots para la práctica en solitario (aliados y rivales, con nivel de dificultad).
+  addBots(options, human) {
+    this.bots = new Bots(this, { ...options, humanTeam: human?.p.team ?? 0 });
+    return this.bots;
+  }
   // Escuadrón elegido: entra si tiene lugar (4 por escuadrón y bando).
   setSquad(c, squad) {
     const p = c.p;
     if (!Number.isInteger(squad) || squad < 0 || squad > 3 || p.squad === squad) return false;
-    let used = 0;
-    for (const { p: q } of this.clients.values()) if (q !== p && q.team === p.team && q.squad === squad) used++;
-    if (used >= 4) return false;
+    let used = 0,
+      bot = null;
+    for (const o of this.clients.values())
+      if (o.p !== p && o.p.team === p.team && o.p.squad === squad) {
+        used++;
+        if (o.bot) bot = o;
+      }
+    // En la práctica un jugador desplaza a un bot: el bot pasa a su escuadrón anterior.
+    if (used >= 4 && !(bot && !c.bot)) return false;
+    if (used >= 4) bot.p.squad = p.squad;
     p.squad = squad;
     this.roster();
     return true;
   }
-  join(ws, name, kit, loadout) {
+  join(ws, name, kit, loadout, side) {
     if (this.clients.size >= MAX_PLAYERS) {
       say(ws, { t: 'error', message: 'La partida está llena.' });
       ws.close(1008, 'Partida llena');
@@ -278,7 +293,7 @@ export class Match {
     }
     const id = this.nextId++,
       count = this.counts();
-    const team = count[0] <= count[1] ? 0 : 1;
+    const team = side === 0 || side === 1 ? side : count[0] <= count[1] ? 0 : 1;
     const p = avatar(id, safeName(name) || 'Soldado ' + id, team);
     const { role, primary, secondary } = cleanLoadout(loadout);
     const c = { p, ws, nextKit: cleanKit(kit), nextRole: role, nextPrimary: primary, nextSecondary: secondary };
@@ -1177,6 +1192,8 @@ export class Match {
       if (!this.untilReset) this.reset();
       return;
     }
+    // Bots de la práctica: deciden su entrada antes de que se aplique la de todos.
+    if (this.bots) this.bots.step();
     for (const c of this.clients.values()) {
       const p = c.p;
       if (c.queue.length) {

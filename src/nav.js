@@ -1,0 +1,271 @@
+// Navegación de los bots: grilla de 2 m del valle, caminos A* y pruebas rápidas de paso.
+// Se arma una sola vez, la primera vez que hace falta, a partir de los mismos sólidos que usa
+// la física (map.js). Los bots no atraviesan nada: además de que la física los frena, el camino
+// ya rodea paredes, casas, rocas, árboles y bolsas de arena.
+import { solids, bounds, height, bases } from './map.js';
+import { BASE_RADIUS } from './shared.js';
+
+const { abs, min, max, floor, hypot, SQRT2 } = Math;
+export const CELL = 2;
+const NX = Math.ceil((bounds.x * 2) / CELL),
+  NZ = Math.ceil((bounds.z * 2) / CELL),
+  N = NX * NZ;
+// 0 libre, 1 bajo (se salta: bolsas, muros chicos, cajas), 2 bloqueado.
+let grid = null;
+// Sólidos que estorban a un soldado a pie, en baldes de 8 m para consultas cercanas.
+const BUCKET = 8,
+  buckets = new Map();
+const PAD = 0.46; // radio del soldado (0,38) y un margen
+const STEP = 0.33,
+  HEAD = 1.85,
+  LOW = 1.25;
+const OVERHEAD = new Set(['houseroof']);
+const TALL = new Set(['tree', 'pole', 'mast', 'radio', 'silo', 'mill', 'steeple', 'tower']);
+
+const key = (i, j) => i * 4096 + j;
+function blockers() {
+  const list = [];
+  for (const b of solids) {
+    if (OVERHEAD.has(b.kind)) continue;
+    const g = height(b.x, b.z),
+      top = b.y + b.h - g,
+      bottom = b.y - g;
+    if (bottom > HEAD || top <= STEP) continue;
+    b.navLow = top <= LOW && !TALL.has(b.kind);
+    b.navTop = top;
+    list.push(b);
+  }
+  return list;
+}
+function build() {
+  grid = new Uint8Array(N);
+  const list = blockers();
+  for (const b of list) {
+    for (let i = floor((b.x - b.w / 2 - PAD) / BUCKET); i <= floor((b.x + b.w / 2 + PAD) / BUCKET); i++)
+      for (let j = floor((b.z - b.d / 2 - PAD) / BUCKET); j <= floor((b.z + b.d / 2 + PAD) / BUCKET); j++) {
+        const k = key(i, j);
+        if (!buckets.has(k)) buckets.set(k, []);
+        buckets.get(k).push(b);
+      }
+    const x0 = max(0, floor((b.x - b.w / 2 - PAD + bounds.x) / CELL)),
+      x1 = min(NX - 1, floor((b.x + b.w / 2 + PAD + bounds.x) / CELL)),
+      z0 = max(0, floor((b.z - b.d / 2 - PAD + bounds.z) / CELL)),
+      z1 = min(NZ - 1, floor((b.z + b.d / 2 + PAD + bounds.z) / CELL));
+    const mark = b.navLow ? 1 : 2;
+    for (let ix = x0; ix <= x1; ix++)
+      for (let iz = z0; iz <= z1; iz++) {
+        const cx = ix * CELL - bounds.x + CELL / 2,
+          cz = iz * CELL - bounds.z + CELL / 2;
+        // Cinco muestras por celda: el centro y cuatro puntos a medio metro.
+        let hit = false;
+        for (const [ox, oz] of [[0, 0], [-0.55, -0.55], [0.55, -0.55], [-0.55, 0.55], [0.55, 0.55]])
+          if (abs(cx + ox - b.x) < b.w / 2 + PAD && abs(cz + oz - b.z) < b.d / 2 + PAD) {
+            hit = true;
+            break;
+          }
+        if (hit && grid[iz * NX + ix] < mark) grid[iz * NX + ix] = mark;
+      }
+  }
+  // Bordes del valle.
+  for (let ix = 0; ix < NX; ix++)
+    for (let iz = 0; iz < NZ; iz++)
+      if (ix < 2 || iz < 2 || ix >= NX - 2 || iz >= NZ - 2) grid[iz * NX + ix] = 2;
+}
+export function ready() {
+  if (!grid) build();
+  return grid;
+}
+const cellOf = (x, z) => {
+  const ix = min(NX - 1, max(0, floor((x + bounds.x) / CELL))),
+    iz = min(NZ - 1, max(0, floor((z + bounds.z) / CELL)));
+  return iz * NX + ix;
+};
+const cx = (c) => (c % NX) * CELL - bounds.x + CELL / 2;
+const cz = (c) => floor(c / NX) * CELL - bounds.z + CELL / 2;
+
+// ¿Puede pararse un soldado acá? low: también cuenta lo que se salta como obstáculo.
+export function blockedAt(x, z, low = true) {
+  ready();
+  if (abs(x) > bounds.x - 1 || abs(z) > bounds.z - 1) return true;
+  const list = buckets.get(key(floor(x / BUCKET), floor(z / BUCKET)));
+  if (!list) return false;
+  for (const b of list) {
+    if (b.fallen || (!low && b.navLow)) continue;
+    if (abs(x - b.x) < b.w / 2 + PAD && abs(z - b.z) < b.d / 2 + PAD) return b;
+  }
+  return false;
+}
+// Paso recto entre dos puntos, cada medio metro. Devuelve true si está libre.
+export function lineClear(ax, az, bx, bz, low = true) {
+  const d = hypot(bx - ax, bz - az),
+    n = max(1, Math.ceil(d / 0.5));
+  for (let i = 1; i <= n; i++) if (blockedAt(ax + ((bx - ax) * i) / n, az + ((bz - az) * i) / n, low)) return false;
+  return true;
+}
+// Sólidos cercanos que sirven de cobertura (de la altura de un soldado agachado o más).
+export function coversNear(x, z, r) {
+  ready();
+  const out = [],
+    seen = new Set();
+  for (let i = floor((x - r) / BUCKET); i <= floor((x + r) / BUCKET); i++)
+    for (let j = floor((z - r) / BUCKET); j <= floor((z + r) / BUCKET); j++)
+      for (const b of buckets.get(key(i, j)) || []) {
+        // Los troncos y postes son finos: no tapan a un soldado agachado.
+        if (seen.has(b) || b.fallen || b.navTop < 0.95 || b.kind === 'tree' || b.kind === 'pole' || b.kind === 'mast' || min(b.w, b.d) < 0.6) continue;
+        seen.add(b);
+        if (abs(b.x - x) - b.w / 2 < r && abs(b.z - z) - b.d / 2 < r) out.push(b);
+      }
+  return out;
+}
+// Una celda libre cerca (por si el punto cae dentro de algo).
+export function nearestFree(x, z, reach = 6) {
+  ready();
+  const c = cellOf(x, z);
+  if (!grid[c] && !blockedAt(x, z)) return { x, z };
+  const ix = c % NX,
+    iz = floor(c / NX);
+  let best = null,
+    bd = Infinity;
+  for (let r = 1; r <= reach; r++) {
+    for (let dx = -r; dx <= r; dx++)
+      for (let dz = -r; dz <= r; dz++) {
+        if (max(abs(dx), abs(dz)) !== r) continue;
+        const jx = ix + dx,
+          jz = iz + dz;
+        if (jx < 0 || jz < 0 || jx >= NX || jz >= NZ || grid[jz * NX + jx]) continue;
+        const k = jz * NX + jx,
+          d = hypot(cx(k) - x, cz(k) - z);
+        if (d < bd) (bd = d), (best = { x: cx(k), z: cz(k) });
+      }
+    if (best) return best;
+  }
+  return null;
+}
+
+// A* sobre la grilla. Los obstáculos bajos se pueden saltar pero cuestan más. La base rival
+// (team) queda prohibida: la física empuja hacia afuera a quien entra.
+const gScore = new Float32Array(N),
+  parent = new Int32Array(N),
+  stamp = new Uint32Array(N),
+  shut = new Uint32Array(N);
+let round = 0;
+let heapNode = new Int32Array(4096),
+  heapKey = new Float32Array(4096),
+  heapSize = 0;
+function push(node, k) {
+  if (heapSize === heapNode.length) {
+    const a = new Int32Array(heapSize * 2),
+      b = new Float32Array(heapSize * 2);
+    a.set(heapNode);
+    b.set(heapKey);
+    heapNode = a;
+    heapKey = b;
+  }
+  let i = heapSize++;
+  while (i > 0) {
+    const p = (i - 1) >> 1;
+    if (heapKey[p] <= k) break;
+    heapNode[i] = heapNode[p];
+    heapKey[i] = heapKey[p];
+    i = p;
+  }
+  heapNode[i] = node;
+  heapKey[i] = k;
+}
+function pop() {
+  const top = heapNode[0],
+    lastN = heapNode[--heapSize],
+    lastK = heapKey[heapSize];
+  let i = 0;
+  for (;;) {
+    let c = 2 * i + 1;
+    if (c >= heapSize) break;
+    if (c + 1 < heapSize && heapKey[c + 1] < heapKey[c]) c++;
+    if (heapKey[c] >= lastK) break;
+    heapNode[i] = heapNode[c];
+    heapKey[i] = heapKey[c];
+    i = c;
+  }
+  heapNode[i] = lastN;
+  heapKey[i] = lastK;
+  return top;
+}
+const DIRS = [
+  [1, 0, 1],
+  [-1, 0, 1],
+  [0, 1, 1],
+  [0, -1, 1],
+  [1, 1, SQRT2],
+  [1, -1, SQRT2],
+  [-1, 1, SQRT2],
+  [-1, -1, SQRT2],
+];
+export let lastExpanded = 0;
+export function findPath(ax, az, bx, bz, team = -1, limit = 14000) {
+  ready();
+  const from = nearestFree(ax, az, 3) || { x: ax, z: az },
+    to = nearestFree(bx, bz, 6);
+  if (!to) return null;
+  const start = cellOf(from.x, from.z),
+    goal = cellOf(to.x, to.z);
+  const foe = team >= 0 ? bases[1 - team] : null,
+    foeR = (BASE_RADIUS + 2) ** 2;
+  round++;
+  heapSize = 0;
+  stamp[start] = round;
+  gScore[start] = 0;
+  parent[start] = -1;
+  const gx = goal % NX,
+    gz = floor(goal / NX);
+  const h = (c) => {
+    const dx = abs((c % NX) - gx),
+      dz = abs(floor(c / NX) - gz);
+    return (dx + dz + (SQRT2 - 2) * min(dx, dz)) * 1.02;
+  };
+  push(start, h(start));
+  let best = start,
+    bestH = h(start),
+    n = 0;
+  while (heapSize) {
+    const c = pop();
+    if (shut[c] === round) continue;
+    shut[c] = round;
+    if (c === goal) {
+      best = c;
+      break;
+    }
+    const hc = h(c);
+    if (hc < bestH) (bestH = hc), (best = c);
+    if (++n > limit) break;
+    const ix = c % NX,
+      iz = floor(c / NX);
+    for (const [dx, dz, w] of DIRS) {
+      const jx = ix + dx,
+        jz = iz + dz;
+      if (jx < 0 || jz < 0 || jx >= NX || jz >= NZ) continue;
+      const k = jz * NX + jx,
+        g = grid[k];
+      if (g === 2 || shut[k] === round) continue;
+      // En diagonal, sin cortar esquinas.
+      if (dx && dz && (grid[iz * NX + jx] === 2 || grid[jz * NX + ix] === 2)) continue;
+      if (foe) {
+        const px = cx(k) - foe.x,
+          pz = cz(k) - foe.z;
+        if (px * px + pz * pz < foeR) continue;
+      }
+      const cost = gScore[c] + w * (g === 1 ? 4 : 1);
+      if (stamp[k] === round && gScore[k] <= cost) continue;
+      stamp[k] = round;
+      gScore[k] = cost;
+      parent[k] = c;
+      push(k, cost + h(k));
+    }
+  }
+  lastExpanded = n;
+  const cells = [];
+  for (let c = best; c !== -1 && cells.length < 2000; c = parent[c]) cells.push(c);
+  cells.reverse();
+  const path = cells.map((c) => ({ x: cx(c), z: cz(c), low: grid[c] === 1 }));
+  if (best === goal) path.push({ x: to.x, z: to.z, low: false });
+  return path.length ? path : null;
+}

@@ -15,6 +15,7 @@ import { armor, updateArmor, fireArmor } from './armor.js';
 import { $, ctl, touch, bind, controlPacket, rest, lock } from './controls.js';
 import { hud, events, wipe, note, dist, spotted } from './hud.js';
 import { buildDeploy } from './deploy.js';
+import { openPracticeSetup } from './practice-setup.js';
 import { ROLES, isShort } from './shared.js';
 import * as audio from './sound.js';
 import { makeFx } from './fx.js';
@@ -475,8 +476,12 @@ function endpoint(raw) {
   return url.href;
 }
 $('join').onsubmit = (e) => {e.preventDefault(); connect(false)};
-$('practice').onclick=()=>connect(true);
-function connect(solo){
+// Práctica: primero se eligen las tropas y la dificultad de los bots.
+$('practice').onclick=()=>{
+  if (!$('name').value.trim()) { $('status').textContent = 'Escribí un indicativo.'; return; }
+  openPracticeSetup((bots)=>connect(true,bots));
+};
+function connect(solo,bots){
   if (ws) return;
   let name = $('name').value.trim(),
     addr = $('server').value.trim(),
@@ -497,7 +502,7 @@ function connect(solo){
   error = '';
   timer = setTimeout(() => leave('Sin respuesta. Revisá la dirección y la red.'), 10000);
   ws.binaryType = 'arraybuffer';
-  ws.onopen = () => ws.send(JSON.stringify({ t: 'join', name, kit, role: loadout.role, primary: loadout.primary, secondary: loadout.secondary }));
+  ws.onopen = () => ws.send(JSON.stringify({ t: 'join', name, kit, role: loadout.role, primary: loadout.primary, secondary: loadout.secondary, ...(solo && bots ? { bots } : {}) }));
   ws.onmessage = (e) => {
     let m;
     try {
