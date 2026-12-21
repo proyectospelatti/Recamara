@@ -18,7 +18,11 @@ function flag(i) {
 }
 const tags = [],
   labels = [],
-  view = new T.Vector3();
+  view = new T.Vector3(),
+  // Nombres de los aliados: solo al pasarles la mira por encima.
+  aimFwd = new T.Vector3(),
+  aimTo = new T.Vector3(),
+  aimSeen = new Map();
 for (let i = 0; i < 3; i++) {
   $('territory').insertAdjacentHTML('beforeend', flag(i));
   tags[i] = document.createElement('div');
@@ -447,6 +451,20 @@ function prop(el, k, v) {
 const cls = (el, c, on) => el.classList.contains(c) !== !!on && el.classList.toggle(c, !!on);
 const show = (el, on) => el.hidden === !!on && (el.hidden = !on);
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+// ¿La mira (centro de la pantalla) pasa por este soldado? Mide el ángulo entre hacia dónde
+// mira la cámara y el pecho del soldado, con un margen que crece de cerca y uno fijo para
+// que de lejos no haga falta puntería fina. Queda visible 0,6 s después de sacarle la mira.
+function aimedAt(q, cam, t) {
+  cam.getWorldDirection(aimFwd);
+  aimTo.set(q.x, (q.y ?? height(q.x, q.z)) + (q.prone ? 0.35 : q.crouch ? 0.85 : 1.2), q.z).sub(cam.position);
+  const d = aimTo.length();
+  if (d > 0.5 && aimTo.dot(aimFwd) > 0) {
+    const off = Math.acos(Math.min(1, aimTo.dot(aimFwd) / d));
+    if (off < Math.atan(0.75 / d) + 0.025) aimSeen.set(q.id, t);
+  }
+  const seen = aimSeen.get(q.id);
+  return seen !== undefined && t - seen < 600;
+}
 export function hud(state, p, cam, ping, ads) {
   let t = performance.now(),
     dt = Math.min(0.1, (t - (lastT || t)) / 1000),
@@ -714,6 +732,7 @@ export function hud(state, p, cam, ping, ads) {
       $('tags').append(labels[n]);
     }
     let el = labels[n++];
+    el.classList.remove('quiet');
     el.style.color = color(p.team);
     txt(el, str);
     project(el, pt, cam, h);
@@ -726,10 +745,17 @@ export function hud(state, p, cam, ping, ads) {
       dist(q, p) < 100 &&
       !(p.vehicle >= 0 && q.vehicle === p.vehicle)
     ) {
-      tag(q, (squadMate(p, q) ? '★ ' : '') + glyph(q) + '  ' + q.name, q.crouch ? 1.62 : 2.14);
+      // Nombre completo solo si la mira pasa por el soldado (y un momento después, para que
+      // no titile); si no, una marca chica del color del equipo para no confundirlo con un rival.
+      const named = aimedAt(q, cam, t);
+      tag(q, named ? (squadMate(p, q) ? '★ ' : '') + glyph(q) + '  ' + q.name : squadMate(p, q) ? '★' : '▾', q.crouch ? 1.62 : 2.14);
       const ally = labels[n - 1];
       if (squadMate(p, q)) ally.style.color = '#a8ee91';
-      if (!ally.hidden)
+      if (ally.classList.contains('quiet') === named) {
+        ally.classList.toggle('quiet', !named);
+        if (named) replay(ally, 'named');
+      }
+      if (named && !ally.hidden)
         for (let el of tags) {
           if (el.hidden) continue;
           let x = Math.abs(parseFloat(ally.style.left) - parseFloat(el.style.left)),

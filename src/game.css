@@ -2582,6 +2582,36 @@ article p {
   letter-spacing: 0.08em;
   padding: 0.05rem 0.4rem;
   background: rgba(8, 13, 12, 0.45);
+  transition: opacity 0.25s ease, background-color 0.25s ease;
+}
+/* Aliado sin la mira encima: solo una marca chica del color del equipo, sin nombre. */
+#tags > .ally.quiet {
+  font-size: 0.8rem;
+  padding: 0 0.2rem;
+  background: transparent;
+  opacity: 0.55;
+  text-shadow: 0 0 3px rgba(0, 0, 0, 0.9);
+}
+/* Al pasarle la mira: el nombre se abre desde la marca. */
+#tags > .ally.named:not(.quiet) {
+  animation: allyName 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.25);
+}
+@keyframes allyName {
+  from {
+    opacity: 0;
+    letter-spacing: -0.12em;
+    clip-path: inset(0 45% 0 45%);
+  }
+  to {
+    opacity: 1;
+    letter-spacing: 0.08em;
+    clip-path: inset(0 0 0 0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #tags > .ally.named:not(.quiet) {
+    animation: none;
+  }
 }
 /* ---------- Visor del blindado ---------- */
 #game #rangeTank {
