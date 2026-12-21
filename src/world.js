@@ -775,6 +775,183 @@ function architecture() {
   return new T.MeshLambertMaterial({ map: atlas, vertexColors: true });
 }
 
+// Texturas PBR dedicadas (512×512) para pisos interiores de casas CQB:
+// variante par -> entablonado de madera envejecida; variante impar -> baldosas terracota.
+const floorTexCache = new Map();
+function houseFloorMat(variant, fw, fd) {
+  const kind = variant % 2 === 0 ? 'wood' : 'tile';
+  if (!floorTexCache.has(kind)) {
+    const N = 512;
+    const albC = document.createElement('canvas');
+    const bmpC = document.createElement('canvas');
+    const rghC = document.createElement('canvas');
+    albC.width = bmpC.width = rghC.width = N;
+    albC.height = bmpC.height = rghC.height = N;
+    const ac = albC.getContext('2d'),
+      bc = bmpC.getContext('2d'),
+      rc = rghC.getContext('2d');
+    const rnd = seeded(kind === 'wood' ? 88411 : 44917);
+    if (kind === 'wood') {
+      const rows = 8,
+        rh = N / rows;
+      ac.fillStyle = '#3b2b1d';
+      ac.fillRect(0, 0, N, N);
+      bc.fillStyle = '#303030';
+      bc.fillRect(0, 0, N, N);
+      rc.fillStyle = '#ececec';
+      rc.fillRect(0, 0, N, N);
+      for (let r = 0; r < rows; r++) {
+        const y = r * rh;
+        const offset = Math.floor(rnd() * N);
+        const segs = 2;
+        const sw = N / segs;
+        for (let s = -1; s <= segs; s++) {
+          const x = s * sw + offset;
+          const tone = 0.8 + rnd() * 0.34;
+          const red = Math.round(138 * tone),
+            grn = Math.round(98 * tone),
+            blu = Math.round(62 * tone);
+          const g = ac.createLinearGradient(x, y, x + sw, y + rh);
+          g.addColorStop(0, `rgb(${red - 8},${grn - 6},${blu - 4})`);
+          g.addColorStop(0.5, `rgb(${red + 7},${grn + 5},${blu + 3})`);
+          g.addColorStop(1, `rgb(${red - 10},${grn - 8},${blu - 6})`);
+          ac.fillStyle = g;
+          ac.fillRect(x + 2, y + 2, sw - 4, rh - 4);
+          // Veta de madera longitudinal con curvas suaves.
+          for (let i = 0; i < 28; i++) {
+            const gy = y + 3 + rnd() * (rh - 6);
+            const alpha = 0.08 + rnd() * 0.14;
+            ac.strokeStyle = rnd() > 0.35 ? `rgba(54,32,16,${alpha})` : `rgba(186,144,96,${alpha * 0.7})`;
+            ac.lineWidth = 1 + rnd() * 1.6;
+            ac.beginPath();
+            ac.moveTo(x + 2, gy);
+            ac.bezierCurveTo(x + sw * 0.33, gy + (rnd() - 0.5) * 8, x + sw * 0.66, gy + (rnd() - 0.5) * 8, x + sw - 2, gy + (rnd() - 0.5) * 4);
+            ac.stroke();
+          }
+          // Nudo ocasional.
+          if (rnd() > 0.55) {
+            const kx = x + 28 + rnd() * (sw - 56),
+              ky = y + 14 + rnd() * (rh - 28),
+              kr = 5 + rnd() * 6;
+            ac.fillStyle = 'rgba(48,28,14,0.42)';
+            ac.beginPath();
+            ac.ellipse(kx, ky, kr * 1.8, kr, (rnd() - 0.5) * 0.3, 0, Math.PI * 2);
+            ac.fill();
+            bc.fillStyle = 'rgba(70,70,70,0.6)';
+            bc.beginPath();
+            bc.ellipse(kx, ky, kr * 1.8, kr, 0, 0, Math.PI * 2);
+            bc.fill();
+          }
+          // Relieve y rugosidad por tabla.
+          const bVal = Math.round(165 + (rnd() - 0.5) * 32);
+          bc.fillStyle = `rgb(${bVal},${bVal},${bVal})`;
+          bc.fillRect(x + 2, y + 2, sw - 4, rh - 4);
+          const rVal = Math.round(148 + (rnd() - 0.5) * 42);
+          rc.fillStyle = `rgb(${rVal},${rVal},${rVal})`;
+          rc.fillRect(x + 2, y + 2, sw - 4, rh - 4);
+          // Cabezas de clavos en los extremos de cada tabla.
+          for (const nx of [x + 9, x + sw - 9]) {
+            for (const ny of [y + rh * 0.28, y + rh * 0.72]) {
+              ac.fillStyle = 'rgba(32,26,20,0.75)';
+              ac.beginPath();
+              ac.arc(nx, ny, 2.2, 0, Math.PI * 2);
+              ac.fill();
+              bc.fillStyle = '#404040';
+              bc.beginPath();
+              bc.arc(nx, ny, 2.2, 0, Math.PI * 2);
+              bc.fill();
+            }
+          }
+        }
+      }
+      // Polvo y microdesgaste sutil.
+      for (let i = 0; i < 1600; i++) {
+        const px = rnd() * N,
+          py = rnd() * N;
+        ac.fillStyle = rnd() > 0.5 ? 'rgba(205,190,162,0.06)' : 'rgba(38,26,16,0.08)';
+        ac.fillRect(px, py, 2 + rnd() * 5, 1 + rnd() * 2);
+      }
+    } else {
+      // Baldosas terracota/cerámica con juntas de mortero y variación cálida.
+      const grid = 4,
+        ts = N / grid;
+      ac.fillStyle = '#6f6556';
+      ac.fillRect(0, 0, N, N);
+      bc.fillStyle = '#383838';
+      bc.fillRect(0, 0, N, N);
+      rc.fillStyle = '#efefef';
+      rc.fillRect(0, 0, N, N);
+      for (let r = 0; r < grid; r++) {
+        for (let c0 = 0; c0 < grid; c0++) {
+          const x = c0 * ts,
+            y = r * ts;
+          const v0 = 0.86 + rnd() * 0.24;
+          const red = Math.round(168 * v0),
+            grn = Math.round(118 * v0),
+            blu = Math.round(86 * v0);
+          const g = ac.createLinearGradient(x, y, x + ts, y + ts);
+          g.addColorStop(0, `rgb(${red + 10},${grn + 8},${blu + 6})`);
+          g.addColorStop(1, `rgb(${red - 12},${grn - 10},${blu - 8})`);
+          ac.fillStyle = g;
+          ac.beginPath();
+          ac.roundRect(x + 4, y + 4, ts - 8, ts - 8, 5);
+          ac.fill();
+          // Borde biselado claro/oscuro.
+          ac.strokeStyle = 'rgba(235,205,175,0.22)';
+          ac.lineWidth = 2;
+          ac.strokeRect(x + 5, y + 5, ts - 10, ts - 10);
+          const bv = Math.round(182 + (rnd() - 0.5) * 28);
+          bc.fillStyle = `rgb(${bv},${bv},${bv})`;
+          bc.beginPath();
+          bc.roundRect(x + 4, y + 4, ts - 8, ts - 8, 5);
+          bc.fill();
+          const rv = Math.round(138 + (rnd() - 0.5) * 44);
+          rc.fillStyle = `rgb(${rv},${rv},${rv})`;
+          rc.beginPath();
+          rc.roundRect(x + 4, y + 4, ts - 8, ts - 8, 5);
+          rc.fill();
+          // Moteado y desgaste mineral.
+          for (let i = 0; i < 90; i++) {
+            const px = x + 6 + rnd() * (ts - 12),
+              py = y + 6 + rnd() * (ts - 12);
+            ac.fillStyle = rnd() > 0.45 ? 'rgba(92,58,36,0.12)' : 'rgba(232,216,192,0.11)';
+            ac.fillRect(px, py, 2 + rnd() * 6, 2 + rnd() * 6);
+          }
+        }
+      }
+    }
+    const make = (canvas, srgb) => {
+      const t = new T.CanvasTexture(canvas);
+      t.wrapS = t.wrapT = T.RepeatWrapping;
+      t.anisotropy = 4;
+      if (srgb) t.colorSpace = T.SRGBColorSpace;
+      return t;
+    };
+    floorTexCache.set(kind, {
+      map: make(albC, true),
+      bumpMap: make(bmpC, false),
+      roughnessMap: make(rghC, false),
+    });
+  }
+  const base = floorTexCache.get(kind);
+  const rx = max(1, fw / 2.2),
+    ry = max(1, fd / 2.2);
+  const cloneTex = (t) => {
+    const c = t.clone();
+    c.repeat.set(rx, ry);
+    c.needsUpdate = true;
+    return c;
+  };
+  return new T.MeshStandardMaterial({
+    map: cloneTex(base.map),
+    bumpMap: cloneTex(base.bumpMap),
+    bumpScale: kind === 'wood' ? 0.018 : 0.022,
+    roughnessMap: cloneTex(base.roughnessMap),
+    roughness: 1,
+    metalness: 0.02,
+  });
+}
+
 // Static scenery is submitted as indexed faces, with per-face material tile
 // coordinates. No JS objects or per-building transforms remain at draw time.
 function batch(material) {
@@ -967,9 +1144,31 @@ function buildVillage(scene) {
       const wallTop = floorTop + h;
       const rise = min(2.75, d * 0.284),
         ridge = wallTop + rise;
-      // Basamento sólido y piso interior (evita pasto adentro).
+      // Basamento sólido y piso interior PBR dedicado (madera envejecida o baldosas terracota).
       box(x, baseY, z, w + 0.08, floorTop - baseY, d + 0.08, 0xb6b29f, 3);
-      box(x, floorTop - 0.06, z, w - wallT * 1.4, 0.062, d - wallT * 1.4, 0x8a755c, 10, 10);
+      {
+        const fw = w - wallT * 1.4,
+          fd = d - wallT * 1.4;
+        const floorMesh = new T.Mesh(new T.PlaneGeometry(fw, fd), houseFloorMat(v, fw, fd));
+        floorMesh.rotation.x = -PI / 2;
+        floorMesh.position.set(x, floorTop + 0.008, z);
+        floorMesh.receiveShadow = true;
+        scene.add(floorMesh);
+        // Zócalos interiores oscuros (interrumpidos en las puertas para dejar el umbral limpio).
+        const zk = 0x4b3b2c;
+        const drawSkirtZ = (sz, dx) => {
+          const x0 = x - hw + wallT,
+            x1 = x + hw - wallT,
+            d0 = dx - doorW * 0.5,
+            d1 = dx + doorW * 0.5;
+          if (d0 > x0) box((x0 + d0) * 0.5, floorTop, sz, d0 - x0, 0.13, 0.04, zk);
+          if (x1 > d1) box((d1 + x1) * 0.5, floorTop, sz, x1 - d1, 0.13, 0.04, zk);
+        };
+        drawSkirtZ(z + hd - wallT - 0.02, frontDoorX);
+        drawSkirtZ(z - hd + wallT + 0.02, backDoorX);
+        box(x - hw + wallT + 0.02, floorTop, z, 0.04, 0.13, d - wallT * 2, zk);
+        box(x + hw - wallT - 0.02, floorTop, z, 0.04, 0.13, d - wallT * 2, zk);
+      }
       // Escalones automáticos frente a cada puerta.
       if (steps) {
         for (const st of steps) box(st.x, st.y, st.z, st.w, st.h, st.d, 0xb6b29f, 3);
