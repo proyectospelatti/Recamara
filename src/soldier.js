@@ -40,8 +40,8 @@ function textile(team) {
     bytes = new Uint8Array(w * h * 4),
     swatch = new Uint8Array(grid * h);
   const palette = team
-    ? [0xb39d7e, 0xd0b996, 0x968468, 0x706753, 0x5e5042, 0xdcc49e]
-    : [0x7b8060, 0xa4a17a, 0x5b6347, 0x474935, 0x32382d, 0xb2ab86];
+    ? [0xb89e78, 0xd9c198, 0x927c5c, 0x695a45, 0x4d4133, 0xe4cca3]
+    : [0x6e7854, 0x999d73, 0x4e593d, 0x3b402c, 0x293024, 0xb0aa80];
   for (let layer = 0; layer < 3; layer++) {
     for (let q = 0; q < [89, 216, 840][layer]; q++) {
       let x = random() * grid,
@@ -87,12 +87,12 @@ function tailor(team, level) {
   const close = level === 0,
     mid = level <= 1;
   const cloth = 0xffffff,
-    web = team ? 0x987e5e : 0x596048,
-    trim = team ? 0x765f49 : 0x424733,
-    band = team ? 0xf98c38 : 0x5cc5d9,
-    leather = team ? 0x715e49 : 0x4e4839,
-    velcro = team ? 0x8b775c : 0x4b523a,
-    edge = team ? 0xbca687 : 0x858869,
+    web = team ? 0x9a7d58 : 0x535c42,
+    trim = team ? 0x705841 : 0x3b422e,
+    band = team ? 0xff842b : 0x3eb8d9,
+    leather = team ? 0x69553f : 0x484234,
+    velcro = team ? 0x8a7253 : 0x464f36,
+    edge = team ? 0xc8b18c : 0x8e926f,
     black = 0x222622,
     rubber = 0x30322e,
     steel = 0x494a43,
@@ -495,6 +495,22 @@ function tailor(team, level) {
     pad(band, 0, 0.455, 0.296, 0.067, 0.018, 0.008);
     pad(trim, 0, 0.536, 0.198, 0.129, 0.043, 0.028);
     pad(black, 0, 0.532, 0.207, 0.073, 0.029, 0.022);
+    if (close) {
+      // Torniquete táctico (TQ) en el frente del chaleco.
+      pad(black, -0.095, 0.155, -0.198, 0.036, 0.115, 0.032, 0.15);
+      pad(0xb5342a, -0.095, 0.192, -0.214, 0.032, 0.018, 0.008);
+      pad(steel, -0.095, 0.165, -0.216, 0.03, 0.01, 0.008);
+      // Granada de mano en arnés lateral izquierdo.
+      axis(-0.185, 0.245, -0.155, 0.08, 0.45);
+      blob(0x3b4832, 0, 0, 0, 0.031, 0.042, 0.031);
+      pad(steel, 0, 0.046, 0, 0.022, 0.022, 0.022, 0.2);
+      pad(0xb5342a, 0, 0.052, -0.014, 0.012, 0.018, 0.006);
+      axis();
+      // Cantimplora / bolsa lateral derecha y mosquetón metálico en la mochila.
+      pad(trim, 0.17, 0.275, 0.205, 0.068, 0.16, 0.085, 0.25);
+      pad(black, 0.17, 0.365, 0.205, 0.042, 0.024, 0.042, 0.3);
+      pad(steel, -0.125, 0.465, 0.255, 0.018, 0.042, 0.012);
+    }
   }
   // Neck and folded scarf.
   shell(
@@ -787,11 +803,51 @@ function tailor(team, level) {
     if (close) {
       pad(black, 0, -0.003, -0.025, 0.032, 0.019, 0.006);
       for (let s of [-1, 1]) pad(edge, 0.03 * s, -0.019, -0.015, 0.008, 0.009, 0.007);
+      // Visor nocturno PVS-31 abatido sobre la frente (brazo articulado + puente + dos tubos).
+      pad(steel, 0, 0.035, -0.045, 0.022, 0.062, 0.024);
+      pad(black, 0, 0.072, -0.052, 0.092, 0.026, 0.032, 0.2);
+      for (let s of [-1, 1]) {
+        pipe(
+          black,
+          [
+            [s * 0.032, 0.076, -0.078],
+            [s * 0.032, 0.092, -0.01],
+          ],
+          0.019,
+          10,
+        );
+        pipe(
+          steel,
+          [
+            [s * 0.032, 0.075, -0.082],
+            [s * 0.032, 0.077, -0.074],
+          ],
+          0.02,
+          10,
+        );
+        pad(0x28474c, s * 0.032, 0.076, -0.084, 0.024, 0.024, 0.005, 0.4);
+      }
     }
     axis();
     pad(trim, 0, 0.042, 0.142, 0.117, 0.066, 0.03);
     pad(velcro, 0, 0.038, 0.157, 0.095, 0.044, 0.009);
     pad(band, 0, 0.036, 0.162, 0.05, 0.016, 0.005);
+    if (close) {
+      // Baliza IR superior y cable del paquete de baterías trasero.
+      pad(black, 0, 0.172, 0.012, 0.042, 0.018, 0.062, 0.22);
+      pad(edge, 0, 0.181, 0.012, 0.018, 0.008, 0.028);
+      pipe(
+        black,
+        [
+          [0.038, 0.045, 0.148],
+          [0.055, 0.095, 0.12],
+          [0.028, 0.16, 0.055],
+          [0.012, 0.17, 0.032],
+        ],
+        0.0038,
+        6,
+      );
+    }
   }
   for (const s of [-1, 1]) {
     const id = s > 0 ? 1 : 0;
@@ -1081,7 +1137,7 @@ export function makeSoldier(team, rifle) {
     mat: new T.MeshStandardMaterial({
       map: textile(team),
       bumpMap: ripPBR.bumpMap,
-      bumpScale: 0.0036,
+      bumpScale: 0.0052,
       roughnessMap: ripPBR.roughnessMap,
       roughness: 1,
       metalness: 0.04,
