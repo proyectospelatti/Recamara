@@ -958,6 +958,102 @@ function buildVillage(scene) {
         box(x + w * 0.26, ridge - 0.9, z + 0.55, 0.72, 2.02, 0.69, 0xd3bca0, 3);
         box(x + w * 0.26, ridge + 1.15, z + 0.55, 0.91, 0.17, 0.82, 0x7a5848);
       }
+    } else if (kind === 'cqbhouse') {
+      const plaster = [0xf9efde, 0xffc992, 0xe1dfc9, 0xe9bb98][v];
+      const inner = 0xd8d0be;
+      const hw = w * 0.5,
+        hd = d * 0.5;
+      const { baseY, floorTop, wallT, slabT, doorW, doorH, frontDoorX, backDoorX, winW, winSill, winTop, splitX, splitDoorZ, splitDoorW, splitT, coverX, coverZ, coverW, coverD, coverH, steps } = o;
+      const wallTop = floorTop + h;
+      const rise = min(2.75, d * 0.284),
+        ridge = wallTop + rise;
+      // Basamento sólido y piso interior (evita pasto adentro).
+      box(x, baseY, z, w + 0.08, floorTop - baseY, d + 0.08, 0xb6b29f, 3);
+      box(x, floorTop - 0.06, z, w - wallT * 1.4, 0.062, d - wallT * 1.4, 0x8a755c, 10, 10);
+      // Escalones automáticos frente a cada puerta.
+      if (steps) {
+        for (const st of steps) box(st.x, st.y, st.z, st.w, st.h, st.d, 0xb6b29f, 3);
+      }
+      // Losa de cielo raso con vigas interiores.
+      box(x, wallTop - slabT, z, w, slabT, d, inner, 1);
+      for (const bx of [-0.33, 0, 0.33]) box(x + w * bx, wallTop - slabT - 0.12, z, 0.16, 0.12, d - wallT * 1.6, wood);
+
+      // Muros frontales y traseros con puertas opuestas y marcos de madera.
+      const drawDoorWall = (cz, dx, sgn) => {
+        const x0 = x - hw,
+          x1 = x + hw,
+          d0 = dx - doorW * 0.5,
+          d1 = dx + doorW * 0.5;
+        box((x0 + d0) * 0.5, floorTop, cz, d0 - x0, h, wallT, plaster, 1);
+        box((d1 + x1) * 0.5, floorTop, cz, x1 - d1, h, wallT, plaster, 1);
+        box(dx, floorTop + doorH, cz, doorW, h - doorH, wallT, plaster, 1);
+        // Marco de puerta y umbral.
+        box(d0 + 0.04, floorTop, cz, 0.09, doorH, wallT + 0.07, wood);
+        box(d1 - 0.04, floorTop, cz, 0.09, doorH, wallT + 0.07, wood);
+        box(dx, floorTop + doorH - 0.04, cz, doorW + 0.08, 0.1, wallT + 0.09, wood);
+        box(dx, floorTop - 0.02, cz + sgn * 0.06, doorW + 0.18, 0.05, wallT + 0.16, trim);
+      };
+      drawDoorWall(z + hd - wallT * 0.5, frontDoorX, 1);
+      drawDoorWall(z - hd + wallT * 0.5, backDoorX, -1);
+
+      // Muros laterales con ventanas bajas para cubrirse/asomarse.
+      const drawWinWall = (cx, sgn) => {
+        const z0 = z - hd + wallT,
+          z1 = z + hd - wallT,
+          w0 = z - winW * 0.5,
+          w1 = z + winW * 0.5;
+        box(cx, floorTop, (z0 + w0) * 0.5, wallT, h, w0 - z0, plaster, 1);
+        box(cx, floorTop, (w1 + z1) * 0.5, wallT, h, z1 - w1, plaster, 1);
+        box(cx, floorTop, z, wallT, winSill, winW, plaster, 1);
+        box(cx, floorTop + winTop, z, wallT, h - winTop, winW, plaster, 1);
+        // Alféizar y marco de ventana.
+        box(cx + sgn * 0.03, floorTop + winSill - 0.05, z, wallT + 0.14, 0.08, winW + 0.14, trim);
+        box(cx, floorTop + winTop - 0.04, z, wallT + 0.08, 0.08, winW + 0.08, wood);
+        box(cx, floorTop + winSill, w0 + 0.03, wallT + 0.07, winTop - winSill, 0.07, wood);
+        box(cx, floorTop + winSill, w1 - 0.03, wallT + 0.07, winTop - winSill, 0.07, wood);
+      };
+      drawWinWall(x - hw + wallT * 0.5, -1);
+      drawWinWall(x + hw - wallT * 0.5, 1);
+
+      // Tabique interior con puerta central.
+      {
+        const z0 = z - hd + wallT,
+          z1 = z + hd - wallT,
+          d0 = splitDoorZ - splitDoorW * 0.5,
+          d1 = splitDoorZ + splitDoorW * 0.5;
+        box(splitX, floorTop, (z0 + d0) * 0.5, splitT, h, d0 - z0, inner, 1);
+        box(splitX, floorTop, (d1 + z1) * 0.5, splitT, h, z1 - d1, inner, 1);
+        box(splitX, floorTop + doorH, splitDoorZ, splitT, h - doorH, splitDoorW, inner, 1);
+        box(splitX, floorTop, d0 + 0.03, splitT + 0.05, doorH, 0.07, wood);
+        box(splitX, floorTop, d1 - 0.03, splitT + 0.05, doorH, 0.07, wood);
+        box(splitX, floorTop + doorH - 0.04, splitDoorZ, splitT + 0.06, 0.09, splitDoorW + 0.06, wood);
+      }
+      // Cobertura interior (mesa/caja táctica).
+      box(coverX, floorTop, coverZ, coverW, coverH, coverD, white, 10, 10);
+
+      // Techo a dos aguas con aleros, tímpanos, cumbrera y chimenea (idéntico a 'house').
+      for (const s of [-1, 1]) {
+        const px = x + s * hw,
+          pz = z + s * hd;
+        face([px, wallTop, z + s * hd], [px, wallTop, z - s * hd], [px, ridge, z], null, 1, plaster);
+        face(
+          [x - s * (hw + 0.39), wallTop - 0.1, pz + 0.34 * s],
+          [x + s * (hw + 0.39), wallTop - 0.1, pz + 0.34 * s],
+          [x + s * (hw + 0.39), ridge, z],
+          [x - s * (hw + 0.39), ridge, z],
+          2,
+          v === 1 ? 0xdebda5 : 0xffffff,
+        );
+        box(x, wallTop - 0.25, pz + s * 0.315, w + 0.8, 0.16, 0.19, wood);
+        for (const q of [-1, 1])
+          beam([px + s * 0.37, wallTop - 0.13, z + q * (hd + 0.34)], [px + s * 0.37, ridge, z], 0.115, wood);
+        side(px + s * 0.05, wallTop + 0.26, z, 0.82, 0.77, 6, s);
+        box(px, wallTop - 0.3, pz, 0.135, 0.32, 0.7, wood);
+        beam([px, baseY, pz], [px, wallTop, pz], 0.082, metal, 5);
+      }
+      beam([u - 0.4, ridge, z], [a + 0.4, ridge, z], 0.12, 0x995036, 7);
+      box(x + w * 0.26, ridge - 0.9, z + 0.55, 0.72, 2.02, 0.69, 0xd3bca0, 3);
+      box(x + w * 0.26, ridge + 1.15, z + 0.55, 0.91, 0.17, 0.82, 0x7a5848);
     } else if (kind === 'wall' || kind === 'bags' || kind === 'concrete') {
       const length = max(w, d),
         vertical = d > w;

@@ -148,7 +148,7 @@ function wheelMold() {
       rod(steel, [x * 1.58, 0.055 * Math.cos(a), 0.055 * Math.sin(a)], [x * 1.66, 0.055 * Math.cos(a), 0.055 * Math.sin(a)], 0.013, 0.013, 6);
     }
   }
-  const mold = end('rubber');
+  const mold = end('tread');
   // Cubiertas con tierra seca pegada
   const c = mold.geometry.attributes.color,
     dirt = new T.Color(0x7a6a50),
@@ -202,7 +202,8 @@ export function jeep(team) {
   b(black, [0, 0.64, -2.2], [1.9, 0.2, 0.16], null, 0.02);
   for (const s of [-1, 1]) rod(steel, [s * 0.55, 0.64, -2.29], [s * 0.55, 0.64, -2.33], 0.035);
   b(olive, [0, 0.82, -2.065], [1.72, 0.2, 0.07]);
-  // Parrilla: marco negro y barras horizontales
+  // Parrilla: marco negro, radiador interior y barras horizontales
+  b(0x111312, [0, 0.98, -2.055], [0.8, 0.34, 0.04]);
   b(black, [0, 0.98, -2.075], [0.84, 0.36, 0.05]);
   for (let i = 0; i < 6; i++) b(dark, [0, 0.84 + i * 0.056, -2.105], [0.78, 0.018, 0.02]);
   for (const s of [-1, 1]) {
@@ -213,13 +214,13 @@ export function jeep(team) {
     rod(0xe8e3c6, [s * 0.675, 0.99, -2.1], [s * 0.675, 0.99, -2.108], 0.084, 0.084, 18);
     b(0xf29635, [s * 0.84, 0.86, -2.078], [0.07, 0.05, 0.025]);
     rod(0xf0ead0, [s * 0.52, 0.86, -2.072], [s * 0.52, 0.86, -2.085], 0.028, 0.028, 10);
-    // Ensanches negros de los pasaruedas, adelante y atrás
-    // Arco de 5 tramos siguiendo la rueda
+    // Ensanches negros más anchos para cubrir las ruedas y guardabarros trasero (mudflap)
     for (const z of [-1.4, 1.4])
       for (let k = 0; k < 5; k++) {
         const a = -1.2 + k * 0.6;
-        b(black, [s * 0.93, 0.43 + 0.56 * Math.cos(a), z + 0.56 * Math.sin(a)], [0.08, 0.06, 0.36], [a, 0, 0]);
+        b(black, [s * 0.955, 0.43 + 0.56 * Math.cos(a), z + 0.56 * Math.sin(a)], [0.13, 0.06, 0.37], [a, 0, 0]);
       }
+    b(black, [s * 0.93, 0.46, 1.98], [0.24, 0.34, 0.03]);
     // Laterales con puertas, bisagras, manijas y estribo
     b(olive, [s * 0.885, 0.95, 0.7], [0.07, 0.5, 2.8], null, 0.015);
     b(lit, [s * 0.89, 1.205, 0.7], [0.095, 0.035, 2.82]);
@@ -234,9 +235,10 @@ export function jeep(team) {
     b(0x8fa9b2, [s * 1.08, 1.42, -0.535], [0.04, 0.13, 0.008], [0, -s * 0.25, 0]);
     // Cajones de las ruedas traseras dentro de la caja
     b(olive, [s * 0.6, 0.95, 1.4], [0.42, 0.3, 0.98], null, 0.02);
-    // Luces traseras verticales y catadióptrico
-    b(0xa43a26, [s * 0.79, 1.0, 2.165], [0.07, 0.16, 0.03]);
-    b(0xf29635, [s * 0.79, 0.88, 2.165], [0.07, 0.07, 0.03]);
+    // Luces traseras verticales con marco negro (evita z-fighting)
+    b(black, [s * 0.79, 0.97, 2.169], [0.095, 0.27, 0.024]);
+    b(0xa43a26, [s * 0.79, 1.01, 2.18], [0.07, 0.15, 0.024]);
+    b(0xf29635, [s * 0.79, 0.89, 2.18], [0.07, 0.065, 0.024]);
     // Asientos delanteros con cabezal
     b(dark, [s * 0.46, 1.02, 0.14], [0.56, 0.13, 0.6], null, 0.05);
     b(dark, [s * 0.46, 1.34, 0.42], [0.56, 0.58, 0.13], [0.14, 0, 0], 0.06);
@@ -252,11 +254,13 @@ export function jeep(team) {
   b(olive, [0, 1.1, -1.41], [0.9, 0.16, 1.32], null, 0.04);
   b(lit, [0, 1.186, -1.41], [0.5, 0.02, 1.2], null, 0.01);
   for (const s of [-1, 1]) b(dark, [s * 0.3, 1.19, -0.79], [0.1, 0.03, 0.05]);
-  // Pala y hacha sobre el capó
+  // Pala y hacha sobre el capó con correas de sujeción
   rod(0x6b5236, [-0.32, 1.205, -1.95], [-0.32, 1.205, -1.05], 0.018);
   b(steel, [-0.32, 1.205, -2.0], [0.16, 0.012, 0.2]);
   rod(0x6b5236, [0.32, 1.205, -1.85], [0.32, 1.205, -1.15], 0.016);
   b(steel, [0.32, 1.205, -1.88], [0.12, 0.012, 0.1]);
+  for (const sx of [-0.32, 0.32])
+    for (const sz of [-1.72, -1.25]) b(black, [sx, 1.205, sz], [0.06, 0.038, 0.03]);
   // Marco del parabrisas, división central, limpiaparabrisas
   b(olive, [0, 1.2, -0.72], [1.78, 0.08, 0.1], null, 0.01);
   b(olive, [0, 1.77, -0.685], [1.76, 0.06, 0.08], null, 0.01);
@@ -272,17 +276,17 @@ export function jeep(team) {
   rod(black, [0.97, 1.0, -0.95], [0.97, 1.1, -0.8], 0.05, 0.05, 10);
   rod(black, [0.97, 1.1, -0.8], [0.95, 1.86, -0.74], 0.05, 0.05, 10);
   b(black, [0.95, 1.92, -0.76], [0.12, 0.14, 0.2], null, 0.03);
-  // Piso de la caja, compuerta trasera, travesaño y paragolpes
+  // Piso de la caja, compuerta trasera, paragolpes ancho y soporte de auxilio
   b(dark, [0, 0.82, 0.8], [1.66, 0.06, 2.6]);
   b(olive, [0, 0.95, 2.13], [1.78, 0.5, 0.07], null, 0.015);
-  b(black, [0, 0.63, 2.2], [1.72, 0.14, 0.14]);
-  for (const s of [-1, 1]) b(dark, [s * 0.86, 1.1, 2.17], [0.05, 0.1, 0.03]);
-  // Capota de lona sobre la caja trasera, con arcos y correas
-  b(canvas, [0, 1.6, 1.42], [1.74, 0.76, 1.5], null, 0.2);
-  for (const z of [0.75, 1.42, 2.09]) b(canvas, [0, 1.6, z], [1.765, 0.785, 0.05], null, 0.2);
-  b(dark, [0, 1.3, 2.17], [1.5, 0.06, 0.02]);
-  for (const s of [-1, 1]) for (const z of [1.0, 1.85]) b(black, [s * 0.885, 1.3, z], [0.02, 0.16, 0.04]);
-  // Bidones atrás
+  b(black, [0, 0.63, 2.2], [1.86, 0.16, 0.14], null, 0.02);
+  for (const s of [-1, 1]) {
+    b(dark, [s * 0.86, 1.1, 2.17], [0.05, 0.1, 0.03]);
+    rod(steel, [s * 0.6, 0.63, 2.27], [s * 0.6, 0.63, 2.32], 0.032);
+  }
+  b(black, [0, 1.06, 2.22], [0.22, 0.24, 0.18], null, 0.02);
+  // Bidones atrás con soporte metálico
+  b(black, [0.6, 1.38, 2.19], [0.38, 0.44, 0.04]);
   b(olive, [0.6, 1.42, 2.25], [0.34, 0.5, 0.16], null, 0.03);
   b(grey, [0.6, 1.7, 2.25], [0.2, 0.06, 0.06]);
   rod(black, [-0.86, 1.35, 2.0], [-0.88, 3.0, 2.05], 0.015, 0.006, 6);
@@ -310,6 +314,29 @@ export function jeep(team) {
   weather(body.geometry);
   body.name = 'body';
   v.add(body);
+  // Capota de lona en malla aparte ('canvas' mate tejida, sin remaches ni reflejos metálicos).
+  {
+    const { b: cb, rod: cr, end: ce } = parts();
+    cb(canvas, [0, 1.56, 1.42], [1.74, 0.72, 1.5], null, 0.14);
+    cb(canvas, [0, 1.94, 1.42], [1.34, 0.12, 1.46], null, 0.08);
+    for (const z of [0.76, 1.42, 2.08]) {
+      cb(canvas, [0, 1.56, z], [1.77, 0.74, 0.055], null, 0.14);
+      cb(canvas, [0, 1.95, z], [1.36, 0.13, 0.055], null, 0.08);
+    }
+    // Rollo de lona recogida atrás y correas laterales con hebilla.
+    cr(dark, [-0.74, 1.28, 2.185], [0.74, 1.28, 2.185], 0.042, 0.042, 10);
+    for (const s of [-1, 1]) {
+      for (const z of [0.98, 1.85]) {
+        cb(black, [s * 0.885, 1.29, z], [0.02, 0.18, 0.04]);
+        cb(steel, [s * 0.892, 1.24, z], [0.015, 0.035, 0.045]);
+      }
+      cb(dark, [s * 0.65, 1.52, 2.175], [0.04, 0.44, 0.02]);
+    }
+    const tarp = ce('canvas');
+    weather(tarp.geometry);
+    tarp.name = 'tarp';
+    v.add(tarp);
+  }
   // Vidrios del parabrisas: malla aparte, transparente.
   const glass = new T.Mesh(
     new T.BoxGeometry(0.82, 0.5, 0.008),

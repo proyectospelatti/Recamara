@@ -91,6 +91,146 @@ const barrier = (x, z, length, vertical = false, kind = 'wall', h = 1.25) =>
   add(kind, x, z, vertical ? 0.66 : length, vertical ? length : 0.66, h);
 const house = (x, z, w, d, floors = 1, style = 0) =>
   add('house', x, z, w, d, 3.35 + (floors - 1) * 2.88, style, 0.55);
+// Casa accesible para combate CQB: 2 entradas opuestas, ventanas bajas, tabique interior,
+// cobertura, escalones automáticos y techo a dos aguas real sobre losa de cielo raso.
+function cqbHouse(x, z, w, d, style = 0) {
+  if (!clear(x, z, w, d, 0.55)) return false;
+  const hw = w * 0.5,
+    hd = d * 0.5;
+  const samples = [
+    height(x, z),
+    height(x - hw, z - hd),
+    height(x + hw, z - hd),
+    height(x - hw, z + hd),
+    height(x + hw, z + hd),
+  ];
+  const baseY = Math.min(...samples) - 0.18;
+  const floorTop = Math.max(...samples) + 0.12;
+  const wallH = 3.18;
+  const wallT = 0.32;
+  const doorW = 1.72,
+    doorH = 2.38;
+  const winW = 1.65,
+    winSill = 1.02,
+    winTop = 2.2;
+  const slabT = 0.2;
+  const doorOffX = w * 0.24;
+  const frontDoorX = x - doorOffX;
+  const backDoorX = x + doorOffX;
+  const splitX = x;
+  const splitDoorZ = z;
+  const splitDoorW = 1.62;
+  const splitT = 0.24;
+  const coverX = x + w * 0.22;
+  const coverZ = z - d * 0.14;
+  const coverW = 1.45,
+    coverD = 0.72,
+    coverH = 0.96;
+
+  const box = (kind, bx, by, bz, bw, bh, bd) => {
+    if (bw <= 0.02 || bh <= 0.02 || bd <= 0.02) return;
+    solids.push({ x: bx, y: by, z: bz, w: bw, h: bh, d: bd, kind });
+  };
+  // Piso elevado sólido hasta el terreno para evitar pasto adentro o zócalos flotantes.
+  box('housefloor', x, baseY, z, w, floorTop - baseY, d);
+  // Losa de cielo raso con kind 'houseroof' para montar el techo a dos aguas real y chimenea.
+  box('houseroof', x, floorTop + wallH - slabT, z, w, slabT, d);
+
+  const wallWithDoor = (cz, dx) => {
+    const x0 = x - hw,
+      x1 = x + hw,
+      d0 = dx - doorW * 0.5,
+      d1 = dx + doorW * 0.5;
+    box('housewall', (x0 + d0) * 0.5, floorTop, cz, d0 - x0, wallH, wallT);
+    box('housewall', (d1 + x1) * 0.5, floorTop, cz, x1 - d1, wallH, wallT);
+    box('housewall', dx, floorTop + doorH, cz, doorW, wallH - doorH, wallT);
+  };
+  wallWithDoor(z + hd - wallT * 0.5, frontDoorX);
+  wallWithDoor(z - hd + wallT * 0.5, backDoorX);
+
+  const wallWithWindow = (cx) => {
+    const z0 = z - hd + wallT,
+      z1 = z + hd - wallT,
+      w0 = z - winW * 0.5,
+      w1 = z + winW * 0.5;
+    box('housewall', cx, floorTop, (z0 + w0) * 0.5, wallT, wallH, w0 - z0);
+    box('housewall', cx, floorTop, (w1 + z1) * 0.5, wallT, wallH, z1 - w1);
+    box('housewall', cx, floorTop, z, wallT, winSill, winW);
+    box('housewall', cx, floorTop + winTop, z, wallT, wallH - winTop, winW);
+  };
+  wallWithWindow(x - hw + wallT * 0.5);
+  wallWithWindow(x + hw - wallT * 0.5);
+
+  // Tabique interior con puerta central: separa dos cuartos y evita línea de tiro directa.
+  {
+    const z0 = z - hd + wallT,
+      z1 = z + hd - wallT,
+      d0 = splitDoorZ - splitDoorW * 0.5,
+      d1 = splitDoorZ + splitDoorW * 0.5;
+    box('housewall', splitX, floorTop, (z0 + d0) * 0.5, splitT, wallH, d0 - z0);
+    box('housewall', splitX, floorTop, (d1 + z1) * 0.5, splitT, wallH, z1 - d1);
+    box('housewall', splitX, floorTop + doorH, splitDoorZ, splitT, wallH - doorH, splitDoorW);
+  }
+  // Cobertura táctica interior (mesa/caja baja para cubrirse agachado).
+  box('housecover', coverX, floorTop, coverZ, coverW, coverH, coverD);
+
+  // Escalones automáticos frente a cada puerta (máx. 0.28 m por escalón, menor que STEP).
+  const steps = [];
+  for (const [dx, sgn] of [
+    [frontDoorX, 1],
+    [backDoorX, -1],
+  ]) {
+    const outZ = z + sgn * (hd + 0.7);
+    const groundY = height(dx, outZ);
+    const rise = floorTop - groundY;
+    if (rise > 0.26) {
+      const count = Math.ceil(rise / 0.25);
+      const stepD = 0.42;
+      for (let i = 0; i < count; i++) {
+        const top = floorTop - (rise * (i + 1)) / (count + 1);
+        const sz = z + sgn * (hd + (i + 0.5) * stepD);
+        const sw = doorW + 0.36;
+        const sh = max(0.18, top - (height(dx, sz) - 0.16));
+        const sy = top - sh;
+        box('housefloor', dx, sy, sz, sw, sh, stepD);
+        steps.push({ x: dx, y: sy, z: sz, w: sw, h: sh, d: stepD });
+      }
+    }
+  }
+  objects.push({
+    x,
+    z,
+    w,
+    d,
+    y: floorTop,
+    h: wallH,
+    baseY,
+    floorTop,
+    wallT,
+    slabT,
+    doorW,
+    doorH,
+    frontDoorX,
+    backDoorX,
+    winW,
+    winSill,
+    winTop,
+    splitX,
+    splitDoorZ,
+    splitDoorW,
+    splitT,
+    coverX,
+    coverZ,
+    coverW,
+    coverD,
+    coverH,
+    steps,
+    kind: 'cqbhouse',
+    variant: style,
+    phase: rand(),
+  });
+  return true;
+}
 
 // Opposed staging areas, both with a clear exit to the road.
 for (let sign of [-1, 1]) {
@@ -112,7 +252,7 @@ for (let sign of [-1, 1]) {
 
 // Three very different silhouettes make the objectives legible from afar.
 add('mill', -140, 29, 6, 6, 12.6);
-house(-156, 36, 11, 7, 1, 2);
+cqbHouse(-156, 36, 11, 7, 2);
 house(-120, 27, 10, 8, 2, 0);
 house(-143, 65, 14, 7, 1, 1);
 add('barn', -166, 62, 15, 10, 5.4);
@@ -150,14 +290,14 @@ add('steeple', -9, -56, 5.4, 5.4, 13.8);
 house(-19, -56, 12, 8, 2, 3);
 house(7, -52, 13, 8, 2, 2);
 house(23, -46, 9, 13, 1, 0);
-house(37, -32, 11, 8, 2, 1);
-house(-31, -33, 14, 9, 2, 0);
+cqbHouse(37, -32, 11, 8, 1);
+cqbHouse(-31, -33, 14, 9, 0);
 house(-17, -38, 10, 7, 1, 1);
 house(-20, -11, 11, 7, 2, 2);
 house(-2, -8, 14, 8, 1, 0);
-house(19, -9, 11, 7, 2, 1);
+cqbHouse(19, -9, 11, 7, 1);
 house(-42, 5, 8, 10, 1, 3);
-house(45, 8, 13, 8, 1, 2);
+cqbHouse(45, 8, 13, 8, 2);
 barrier(5, -40, 10);
 barrier(-7, -43, 5);
 barrier(12, -31, 6, true);
@@ -188,7 +328,9 @@ for (const [x, z, sign] of [
   [-199, 130, 1],
   [214, 83, -1],
 ]) {
-  house(x, z, 11, 7, 1 + Number(rand() > 0.6), Math.floor(rand() * 4));
+  const style = Math.floor(rand() * 4);
+  if (x === -163 && z === -48) cqbHouse(x, z, 11, 7, style);
+  else house(x, z, 11, 7, 1 + Number(rand() > 0.6), style);
   add('barn', x - 17, z - 6 * sign, 13, 9, 4.8);
   add('silo', x - 8.3, z - 1 * sign, 3.8, 3.8, 9.4);
   barrier(x - 5, z + 10 * sign, 13);
@@ -247,8 +389,8 @@ for (const x of [-242, -230, -221, -195, 195, 221, 230, 242]) {
 export function roofOf(b) {
   const { kind, x, y, z, w, d, h } = b,
     H = y + h;
-  if (kind === 'house' || kind === 'barn' || kind === 'hangar') {
-    const rise = min(2.75, d * (kind === 'house' ? 0.284 : kind === 'barn' ? 0.24 : 0.125));
+  if (kind === 'house' || kind === 'houseroof' || kind === 'barn' || kind === 'hangar') {
+    const rise = min(2.75, d * (kind === 'house' || kind === 'houseroof' ? 0.284 : kind === 'barn' ? 0.24 : 0.125));
     return { type: 'gable', x, z, hw: w * 0.5 + 0.39, hd: d * 0.5 + 0.34, base: H - 0.1, top: H + rise, eave: H };
   }
   if (kind === 'silo') return { type: 'cone', x, z, r: w * 0.54, rTop: 0.23, base: H, top: H + 1.35 };
@@ -274,7 +416,12 @@ export function roofTopAt(b, px, pz) {
   return rf.base + (rf.top - rf.base) * min(1, (rf.r - dist) / max(0.01, rf.r - rf.rTop));
 }
 export function chimneyOf(b) {
-  if (b.kind !== 'house') return null;
+  if (b.kind !== 'house' && b.kind !== 'houseroof') return null;
   const rf = roofOf(b);
-  return { x: b.x + b.w * 0.26, y: rf.top - 0.9, z: b.z + 0.55, w: 0.72, d: 0.69, h: 2.22, kind: 'chimney' };
+  return { x: b.x + b.w * 0.26, y: rf.top - 0.9, z: b.z + 0.55, w: 0.72, d: 0.69, h: 2.02, kind: 'chimney' };
+}
+export function chimneyCapOf(b) {
+  if (b.kind !== 'house' && b.kind !== 'houseroof') return null;
+  const rf = roofOf(b);
+  return { x: b.x + b.w * 0.26, y: rf.top + 1.15, z: b.z + 0.55, w: 0.91, d: 0.82, h: 0.17, kind: 'chimney' };
 }

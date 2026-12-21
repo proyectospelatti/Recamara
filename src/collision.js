@@ -1,4 +1,4 @@
-import {solids,height,bounds,roofOf,chimneyOf} from './map.js';
+import {solids,height,bounds,roofOf,chimneyOf,chimneyCapOf} from './map.js';
 import {stoneVertices} from './stone.js';
 const {abs,min,max,cos,sin}=Math;
 export function rayBox(x, y, z, dx, dy, dz, w, h, d, drop = 0) {
@@ -152,6 +152,8 @@ for(const b of solids){
       shapes.push({ kind: 'gable', x: rf.x, y: rf.base, z: rf.z, w: rf.hw * 2, d: rf.hd * 2, h: rf.top - rf.base });
       const ch = chimneyOf(b);
       if (ch) shapes.push(ch);
+      const cap = chimneyCapOf(b);
+      if (cap) shapes.push(cap);
     } else if (rf?.type === 'cone') {
       if (kind === 'steeple') shapes.push({ kind: 'cornice', x, y: y + h, z, w: w + 0.47, d: d + 0.47, h: 0.35 });
       shapes.push({ kind: 'cone', x: rf.x, y: rf.base, z: rf.z, w: rf.r * 2, d: rf.r * 2, h: rf.top - rf.base, rTop: rf.rTop });

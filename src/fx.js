@@ -281,6 +281,8 @@ class System {
 // Lo que no figura es concreto o piedra.
 const FLOOR = {
   case: 'wood',
+  housecover: 'wood',
+  housefloor: 'wood',
   barn: 'wood',
   tower: 'wood',
   mill: 'wood',
@@ -772,7 +774,7 @@ export function makeFx(scene) {
           dist=p.distanceTo(q);mark=q;wall=b;
           n=abs(abs(q.x-b.x)-b.w/2)<.001?V(Math.sign(q.x-b.x),0,0):abs(abs(q.z-b.z)-b.d/2)<.001?V(0,0,Math.sign(q.z-b.z)):null;
         }
-        if(n && n.dot(ray.direction)<0 && ['wall','house','concrete','barn','container','hangar','case'].includes(wall.kind)){
+        if(n && n.dot(ray.direction)<0 && ['wall','house','housewall','houseroof','housefloor','housecover','concrete','barn','container','hangar','case'].includes(wall.kind)){
           mark.y-=.065*dist*dist;
           if(mark.y>wall.y+.06 && mark.y<wall.y+wall.h-.06)holes.add(mark,n,i===0?.31:rnd(.04,.17),-1);
         }

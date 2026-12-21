@@ -42,8 +42,13 @@ function cartography() {
     ctx.stroke();
   }
   for (let b of objects) {
-    ctx.fillStyle = b.kind === 'house' ? '#b6af97' : '#18251ec9';
+    ctx.fillStyle = b.kind === 'house' ? '#b6af97' : b.kind === 'cqbhouse' ? '#e5dec6' : '#18251ec9';
     ctx.fillRect(b.x - b.w * 0.5, b.z - b.d * 0.5, b.w, b.d);
+    if (b.kind === 'cqbhouse') {
+      ctx.strokeStyle = '#5a503f';
+      ctx.lineWidth = 0.5;
+      ctx.strokeRect(b.x - b.w * 0.5, b.z - b.d * 0.5, b.w, b.d);
+    }
   }
   ctx.strokeStyle = '#f7eed135';
   ctx.lineWidth = 0.42;

@@ -189,13 +189,112 @@ function buildSet(style) {
       envMapIntensity: 0.22,
     });
   }
-  // 'paint': chapa militar pintada con desgaste sutil, uniones de panel y remaches.
+  if (style === 'canvas') {
+    // Lona militar tejida: trama cruzada, pliegues suaves y acabado mate.
+    for (let y = 0; y < n; y++)
+      for (let x = 0; x < n; x++) {
+        const u = x / n,
+          v = y / n;
+        const warp = Math.sin(u * 128 * Math.PI * 2) * 0.5 + 0.5;
+        const weft = Math.sin(v * 128 * Math.PI * 2) * 0.5 + 0.5;
+        const weave = (x + y) % 2 ? warp * 0.7 + weft * 0.3 : weft * 0.7 + warp * 0.3;
+        const crease = fbm(u, v, 4, 613, 3) - 0.5;
+        const dirt = fbm(u, v, 9, 733, 3) - 0.5;
+        const a = 212 + (weave - 0.5) * 30 + crease * 32 + dirt * 22;
+        const b = 128 + (weave - 0.5) * 58 + crease * 42;
+        const ro = 236 + dirt * 18 - weave * 10;
+        put(4 * (y * n + x), a, b, ro);
+      }
+    const map = makeTex(alb, n, true, 3),
+      bumpMap = makeTex(bump, n, false, 3),
+      roughnessMap = makeTex(rough, n, false, 3);
+    return new T.MeshStandardMaterial({
+      vertexColors: true,
+      map,
+      bumpMap,
+      bumpScale: 0.0034,
+      roughnessMap,
+      roughness: 1,
+      metalness: 0.0,
+      envMapIntensity: 0.18,
+    });
+  }
+  if (style === 'tread') {
+    // Caucho pesado con textura rugosa, polvo en grietas y desgaste en aristas.
+    for (let y = 0; y < n; y++)
+      for (let x = 0; x < n; x++) {
+        const u = x / n,
+          v = y / n;
+        const grain = (r() - 0.5) * 0.9 + (vnoise(u * 48, v * 48, 48, 823) - 0.5) * 0.7;
+        const mud = fbm(u, v, 6, 881, 4);
+        const pit = vnoise(u * 24, v * 24, 24, 919);
+        const a = 204 + grain * 24 + (mud - 0.5) * 44 - (pit > 0.8 ? 30 : 0);
+        const b = 128 + grain * 78 + (mud - 0.5) * 38 - (pit > 0.8 ? 48 : 0);
+        const ro = 224 + (mud - 0.5) * 28 - grain * 10;
+        put(4 * (y * n + x), a, b, ro);
+      }
+    const map = makeTex(alb, n, true, 2),
+      bumpMap = makeTex(bump, n, false, 2),
+      roughnessMap = makeTex(rough, n, false, 2);
+    return new T.MeshStandardMaterial({
+      vertexColors: true,
+      map,
+      bumpMap,
+      bumpScale: 0.0042,
+      roughnessMap,
+      roughness: 1,
+      metalness: 0.04,
+      envMapIntensity: 0.24,
+    });
+  }
+  if (style === 'armor') {
+    // Blindaje laminado (RHA): textura martillada/picada, cordones de soldadura, chorreaduras y polvo.
+    const streak = new Float32Array(n);
+    for (let x = 0; x < n; x++) streak[x] = (r() - 0.5) * 2;
+    for (let y = 0; y < n; y++)
+      for (let x = 0; x < n; x++) {
+        const u = x / n,
+          v = y / n;
+        const roll = fbm(u, v, 6, 401, 4) - 0.5;
+        const pit = vnoise(u * 36, v * 36, 36, 443) - 0.5;
+        const drip = streak[x] * 0.35 * (0.4 + 0.6 * fbm(u, v * 0.35, 4, 479, 2));
+        const fine = (r() - 0.5) * 0.45;
+        const weld =
+          x < 3 || x > 252 || y < 3 || y > 252 || Math.abs(x - 128) < 2 || Math.abs(y - 128) < 2
+            ? Math.sin((x + y) * 1.4) * 0.5 + 0.5
+            : 0;
+        const wear = weld > 0.2 && roll > -0.02 ? 20 : 0;
+        const scratch = vnoise(u * 96, v * 8, 96, 521) > 0.91 && pit > 0.05 ? 24 : 0;
+        const a = 216 + roll * 36 + pit * 20 - drip * 22 + fine * 14 - weld * 16 + wear + scratch;
+        const b = 128 + roll * 44 + pit * 36 + fine * 22 + weld * 58 + scratch * 0.8;
+        const ro = 148 + roll * 42 + drip * 26 - wear * 1.8 - scratch * 1.6;
+        put(4 * (y * n + x), a, b, ro);
+      }
+    const map = makeTex(alb, n, true, 2),
+      bumpMap = makeTex(bump, n, false, 2),
+      roughnessMap = makeTex(rough, n, false, 2);
+    return new T.MeshStandardMaterial({
+      vertexColors: true,
+      map,
+      bumpMap,
+      bumpScale: 0.0045,
+      roughnessMap,
+      roughness: 1,
+      metalness: 0.32,
+      envMapIntensity: 0.68,
+    });
+  }
+  // 'paint': chapa militar pintada con desgaste sutil, chorreaduras, rayones, uniones de panel y remaches.
+  const streak = new Float32Array(n);
+  for (let x = 0; x < n; x++) streak[x] = (r() - 0.5) * 2;
   for (let y = 0; y < n; y++)
     for (let x = 0; x < n; x++) {
       const u = x / n,
         v = y / n;
       const mott = fbm(u, v, 5, 509, 4) - 0.5;
+      const drip = streak[x] * 0.28 * (0.35 + 0.65 * fbm(u, v * 0.4, 4, 541, 2));
       const fine = (r() - 0.5) * 0.45;
+      const scratch = vnoise(u * 80, v * 6, 80, 587) > 0.92 && mott > 0.02 ? 22 : 0;
       const seam = x === 0 || y === 0 || x === 128 || y === 128 ? -1 : x === 1 || y === 1 || x === 129 || y === 129 ? 0.35 : 0;
       const rx = ((x + 8) % 128) - 8,
         ry = ((y + 8) % 128) - 8;
@@ -204,10 +303,10 @@ function buildSet(style) {
         (Math.abs(ry) < 3 && (x % 32 === 16 || x % 32 === 15) && Math.hypot((x % 32) - 15.5, ry - 0) < 2.2)
           ? 1
           : 0;
-      const edgeWear = (x < 3 || x > 253 || y < 3 || y > 253 || Math.abs(x - 128) < 2 || Math.abs(y - 128) < 2) && mott > 0.08 ? 18 : 0;
-      const a = 224 + mott * 34 + fine * 14 + seam * 38 + rivet * 16 + edgeWear;
-      const b = 128 + mott * 32 + fine * 20 + seam * 60 + rivet * 46;
-      const ro = 160 + mott * 36 - edgeWear * 1.4 - rivet * 18;
+      const edgeWear = (x < 3 || x > 253 || y < 3 || y > 253 || Math.abs(x - 128) < 2 || Math.abs(y - 128) < 2) && mott > 0.06 ? 22 : 0;
+      const a = 222 + mott * 34 - drip * 16 + fine * 14 + seam * 40 + rivet * 18 + edgeWear + scratch;
+      const b = 128 + mott * 32 + fine * 20 + seam * 62 + rivet * 48 + scratch * 0.6;
+      const ro = 158 + mott * 36 + drip * 18 - edgeWear * 1.5 - rivet * 18 - scratch * 1.4;
       put(4 * (y * n + x), a, b, ro);
     }
   const map = makeTex(alb, n, true, 1.5),
@@ -217,11 +316,11 @@ function buildSet(style) {
     vertexColors: true,
     map,
     bumpMap,
-    bumpScale: 0.003,
+    bumpScale: 0.0034,
     roughnessMap,
     roughness: 1,
-    metalness: 0.16,
-    envMapIntensity: 0.55,
+    metalness: 0.18,
+    envMapIntensity: 0.58,
   });
 }
 

@@ -77,7 +77,7 @@ function linkMesh() {
     b(rubber, [0, 0.032, 0], [0.5, 0.03, 0.045]);
     b(steel, [0, -0.05, 0], [0.06, 0.07, LINK * 0.55]);
     for (const s of [-1, 1]) rod(steel, [s * 0.27, 0, LINK * 0.43], [s * 0.3, 0, LINK * 0.43], 0.022, 0.022, 6);
-    const m = end('metal');
+    const m = end('tread');
     linkParts = { geometry: m.geometry, material: m.material };
   }
   const { count } = trackLoop(),
@@ -130,19 +130,27 @@ function build(team) {
     lit = team ? 0xa89068 : 0x666d51,
     flag = team ? 0xdb7d36 : 0x509cb6;
   v.add(shadow(4.2, 8.2));
-  // Casco bajo: frente largo muy inclinado con nervios rompeolas, laterales verticales,
-  // techo con escotillas de la tropa y portones traseros con depósitos.
+  // Casco bajo: frente largo muy inclinado hacia abajo (-0.36 rad) con nervios rompeolas,
+  // laterales verticales, techo con escotillas de la tropa y portones traseros con depósitos.
+  const gA = -0.36,
+    gCY = 1.19,
+    gCZ = -2.55;
+  const glacisPt = (lx, lz, lift = 0.06) => [
+    lx,
+    gCY - lz * Math.sin(gA) + lift * Math.cos(gA),
+    gCZ + lz * Math.cos(gA) + lift * Math.sin(gA),
+  ];
   b(dark, [0, 0.72, 0.1], [2.3, 0.5, 6.0]);
   b(olive, [0, 1.22, 0.55], [2.62, 0.6, 4.9], null, 0.03); // laterales y techo
-  b(olive, [0, 1.05, -2.6], [2.5, 0.12, 1.75], [0.36, 0, 0], 0.02); // glacis largo
-  b(olive, [0, 0.72, -3.28], [2.4, 0.42, 0.14], [-0.9, 0, 0], 0.02); // frente inferior
-  for (let i = 0; i < 4; i++) b(lit, [0, 1.06 - i * 0.14, -2.0 - i * 0.38], [2.3, 0.035, 0.06], [0.36, 0, 0]); // nervios
+  b(olive, [0, gCY, gCZ], [2.5, 0.12, 1.78], [gA, 0, 0], 0.02); // glacis largo
+  b(olive, [0, 0.72, -3.28], [2.4, 0.44, 0.14], [-0.9, 0, 0], 0.02); // frente inferior
+  for (let i = 0; i < 4; i++) b(lit, glacisPt(0, 0.35 - i * 0.35, 0.075), [2.3, 0.035, 0.06], [gA, 0, 0]); // nervios
   b(olive, [0, 1.53, 1.0], [2.62, 0.08, 3.9], null, 0.02); // techo
   b(olive, [0, 1.15, 3.04], [2.5, 0.78, 0.1], [-0.12, 0, 0], 0.02); // trasera inclinada
   // Escotilla y periscopios del conductor (adelante, izquierda) y rejillas del motor (derecha)
-  b(dark, [-0.62, 1.36, -1.72], [0.6, 0.06, 0.6], [0.36, 0, 0], 0.03);
-  for (let i = 0; i < 3; i++) b(0x5d8fa6, [-0.8 + i * 0.18, 1.44, -1.98], [0.12, 0.05, 0.03], [0.36, 0, 0]);
-  for (let i = 0; i < 7; i++) b(black, [0.38 + i * 0.1, 1.27, -1.95 + i * 0.0], [0.05, 0.02, 0.75], [0.36, 0, 0]);
+  b(dark, glacisPt(-0.62, 0.45, 0.08), [0.6, 0.06, 0.6], [gA, 0, 0], 0.03);
+  for (let i = 0; i < 3; i++) b(0x5d8fa6, glacisPt(-0.8 + i * 0.18, 0.18, 0.11), [0.12, 0.05, 0.03], [gA, 0, 0]);
+  for (let i = 0; i < 7; i++) b(black, glacisPt(0.38 + i * 0.1, 0.3, 0.068), [0.05, 0.02, 0.75], [gA, 0, 0]);
   // Escotillas de la tropa en el techo, detrás de la torreta
   for (const x of [-0.5, 0.5]) for (const z of [1.65, 2.4]) b(lit, [x, 1.58, z], [0.7, 0.04, 0.6], null, 0.02);
   for (const s of [-1, 1]) {
@@ -155,9 +163,10 @@ function build(team) {
       rod(dark, [s * 1.3, 1.36, z], [s * 1.33, 1.36, z], 0.07, 0.07, 10);
       rod(black, [s * 1.33, 1.36, z], [s * 1.34, 1.36, z], 0.035, 0.035, 8);
     }
-    // Faros blindados y ganchos de remolque
-    b(dark, [s * 0.95, 1.28, -2.05], [0.2, 0.14, 0.14], [0.36, 0, 0], 0.03);
-    rod(0xe8e0bf, [s * 0.95, 1.29, -2.12], [s * 0.95, 1.29, -2.14], 0.05);
+    // Faros blindados sobre el glacis y ganchos de remolque
+    const hl = glacisPt(s * 0.95, 0.35, 0.12);
+    b(dark, hl, [0.2, 0.14, 0.14], [gA, 0, 0], 0.03);
+    rod(0xe8e0bf, glacisPt(s * 0.95, 0.27, 0.12), glacisPt(s * 0.95, 0.25, 0.12), 0.05);
     b(black, [s * 0.75, 0.62, -3.38], [0.14, 0.16, 0.18]);
     // Portones traseros con depósito de combustible abultado
     b(olive, [s * 0.5, 1.12, 3.12], [0.78, 0.66, 0.16], [-0.12, 0, 0], 0.06);
@@ -170,7 +179,7 @@ function build(team) {
   // Escape y cable de remolque enrollado
   rod(black, [1.15, 1.22, -0.2], [1.25, 1.22, 0.4], 0.07);
   ring(black, [-1.35, 1.48, 0.3], 0.22, 0.035, [rad, 0, 0], 16);
-  const hull = end();
+  const hull = end('armor');
   weather(hull.geometry);
   v.add(hull);
 
@@ -181,7 +190,7 @@ function build(team) {
       const { rod: r, end: done } = parts();
       r(rubber, [-0.2, 0, 0], [0.2, 0, 0], 0.33, 0.33, 18);
       r(steel, [-0.22, 0, 0], [0.22, 0, 0], 0.16, 0.16, 12);
-      const w = done(true);
+      const w = done('tread');
       w.position.set(s * 1.28, 0.38, -2.3 + i * 0.92);
       w.name = 'wheel';
       w.userData.r = 0.33;
@@ -192,7 +201,7 @@ function build(team) {
     for (const z of [-1.5, 0, 1.5]) {
       const { rod: r3, end: done } = parts();
       r3(steel, [-0.14, 0, 0], [0.14, 0, 0], 0.09, 0.09, 10);
-      const w = done(true);
+      const w = done('steel');
       w.position.set(s * 1.28, 0.86, z);
       w.name = 'wheel';
       w.userData.r = 0.09;
@@ -206,7 +215,7 @@ function build(team) {
         const a = (k / 12) * Math.PI * 2;
         b4(dark, [0, 0.33 * Math.cos(a), 0.33 * Math.sin(a)], [0.3, 0.08, 0.06], [a, 0, 0]);
       }
-      const w = done(true);
+      const w = done('steel');
       w.position.set(s * 1.28, 0.62, -3.0);
       w.name = 'wheel';
       w.userData.r = 0.33;
@@ -216,7 +225,7 @@ function build(team) {
       const { rod: r2, ring: rg, end: done } = parts();
       r2(steel, [-0.2, 0, 0], [0.2, 0, 0], r, r, 14);
       rg(dark, [s * 0.21, 0, 0], r * 0.75, 0.04, [0, rad, 0], 12);
-      const w = done(true);
+      const w = done('steel');
       w.position.set(s * 1.28, y, z);
       w.name = 'wheel';
       w.userData.r = r;
@@ -231,7 +240,7 @@ function build(team) {
     const { b: tb, rod: tr, ring: tg, end: te } = parts();
     tb(olive, [0, 0.28, 0.15], [1.9, 0.56, 2.3], null, 0.05);
     tb(lit, [0, 0.62, 0.2], [1.7, 0.12, 1.9], null, 0.03);
-    tb(olive, [0, 0.3, -1.0], [1.6, 0.46, 0.5], [0.35, 0, 0], 0.04); // frente inclinado
+    tb(olive, [0, 0.3, -1.0], [1.6, 0.46, 0.5], [-0.35, 0, 0], 0.04); // frente inclinado hacia atrás
     tb(olive, [0, 0.36, 1.45], [1.7, 0.5, 0.7], null, 0.04); // caja trasera
     tb(dark, [0, 0.22, 1.82], [1.6, 0.05, 0.05]);
     for (const s of [-1, 1]) {
@@ -254,7 +263,7 @@ function build(team) {
     tb(dark, [-0.48, 0.45, -1.05], [0.22, 0.22, 0.14], null, 0.03);
     tr(0x8a2a2a, [-0.48, 0.45, -1.12], [-0.48, 0.45, -1.13], 0.08, 0.08, 12);
     tg(dark, [0, 0.02, 0.1], 1.0, 0.05, [rad, 0, 0], 28); // anillo
-    const shell = te();
+    const shell = te('armor');
     weather(shell.geometry, 1.62);
     turret.add(shell);
   }
@@ -266,7 +275,7 @@ function build(team) {
     const { b: gb, rod: gr, end: ge } = parts();
     gb(olive, [0, 0, -0.1], [0.62, 0.42, 0.42], null, 0.05); // mantelete
     gr(dark, [0.28, -0.06, -0.25], [0.28, -0.06, -0.6], 0.035); // coaxial
-    const mount = ge();
+    const mount = ge('armor');
     gun.add(mount);
   }
   const tube = group();
@@ -277,7 +286,7 @@ function build(team) {
     r(dark, [0, 0, -1.2], [0, 0, -1.55], 0.1, 0.1, 14); // evacuador de humos
     bb(dark, [0, 0, -2.5], [0.2, 0.16, 0.26]); // freno de boca
     for (const s of [-1, 1]) bb(black, [s * 0.1, 0, -2.5], [0.02, 0.1, 0.16]);
-    tube.add(done(true));
+    tube.add(done('steel'));
   }
   gun.add(tube);
   turret.add(gun);
@@ -320,7 +329,7 @@ export function armor(team,light=false) {
             er(boltCol, [sign * 1.69, 1.09 + dy, z + dz], [sign * 1.715, 1.09 + dy, z + dz], 0.022, 0.022, 6);
       }
     }
-    const hullEra = ee('paint');
+    const hullEra = ee('armor');
     weather(hullEra.geometry);
     v.add(hullEra);
     if (!team) {
@@ -334,7 +343,7 @@ export function armor(team,light=false) {
           tr(boltCol, [sign * 1.32, 0.3, z], [sign * 1.345, 0.3, z], 0.02, 0.02, 6);
         }
       }
-      const tEra = te('paint');
+      const tEra = te('armor');
       weather(tEra.geometry, 1.62);
       turret.add(tEra);
     } else {
