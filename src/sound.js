@@ -60,8 +60,16 @@ const { random, min, max, abs, hypot, exp, sin, cos, PI } = Math;
 const rnd = (x, y) => x + random() * (y - x);
 const sat = (x) => max(0, min(1, x));
 
+const fin = (p) => !!p && Number.isFinite(p.x) && Number.isFinite(p.z) && (p.y === undefined || Number.isFinite(p.y));
+
 let a = null,
   out,
+  guard,
+  comp,
+  limit,
+  probe,
+  probeBuf,
+  nextProbe = 0,
   dry,
   wet,
   noiseBuf,
@@ -139,6 +147,33 @@ function impulse(seconds) {
   }
   return buf;
 }
+function buildMaster() {
+  if (!a || !out) return;
+  try { out.disconnect(guard); } catch {}
+  try { guard?.disconnect(); } catch {}
+  try { comp?.disconnect(); } catch {}
+  try { limit?.disconnect(); } catch {}
+  comp = a.createDynamicsCompressor();
+  comp.threshold.value = -10;
+  comp.knee.value = 16;
+  comp.ratio.value = 3;
+  comp.attack.value = 0.004;
+  comp.release.value = 0.12;
+  // Limitador suave con recortador tanh previo: ningún pico puede ahogar todo el juego.
+  guard = a.createWaveShaper();
+  const curve = new Float32Array(257);
+  for (let i = 0; i < curve.length; i++) curve[i] = Math.tanh(((i / 128) - 1) * 1.35);
+  guard.curve = curve;
+  guard.oversample = 'none';
+  limit = a.createDynamicsCompressor();
+  limit.threshold.value = -1.5;
+  limit.knee.value = 4;
+  limit.ratio.value = 12;
+  limit.attack.value = 0.002;
+  limit.release.value = 0.06;
+  out.connect(guard).connect(comp).connect(limit).connect(a.destination);
+  if (probe) limit.connect(probe);
+}
 export function bootSound() {
   try {
     if (a) {
@@ -147,27 +182,24 @@ export function bootSound() {
     }
     a = new AudioContext();
     mobile = matchMedia('(pointer: coarse)').matches;
-    const comp = a.createDynamicsCompressor();
-    comp.threshold.value = -10;
-    comp.knee.value = 16;
-    comp.ratio.value = 3;
-    comp.attack.value = 0.004;
-    comp.release.value = 0.12;
-    // Limitador suave con recortador tanh previo: ningún pico puede ahogar todo el juego.
-    const guard = a.createWaveShaper();
-    const curve = new Float32Array(257);
-    for (let i = 0; i < curve.length; i++) curve[i] = Math.tanh(((i / 128) - 1) * 1.35);
-    guard.curve = curve;
-    guard.oversample = 'none';
-    const limit = a.createDynamicsCompressor();
-    limit.threshold.value = -1.5;
-    limit.knee.value = 4;
-    limit.ratio.value = 12;
-    limit.attack.value = 0.002;
-    limit.release.value = 0.06;
     out = a.createGain();
     out.gain.value = level();
-    out.connect(guard).connect(comp).connect(limit).connect(a.destination);
+    try {
+      probe = a.createAnalyser();
+      probe.fftSize = 256;
+      probeBuf = new Float32Array(probe.fftSize);
+    } catch {
+      probe = null;
+      probeBuf = null;
+    }
+    buildMaster();
+    const resumeNow = () => {
+      if (a && active && a.state !== 'running' && a.state !== 'closed' && !document.hidden) {
+        a.resume().catch(() => {});
+      }
+    };
+    document.addEventListener('visibilitychange', resumeNow);
+    window.addEventListener('focus', resumeNow);
     dry = a.createGain();
     dry.connect(out);
     const verb = a.createConvolver();
@@ -248,21 +280,25 @@ const far = (p) => (p ? hypot(p.x - L.x, (p.y ?? L.y) - L.y, p.z - L.z) : 0);
 // o: { at, pos, vol, wet, dur, attack, noise | tone, freq, to, q, filter, type, pan }
 function voice(o) {
   if (!a || !active || !dry) return;
+  if (o.pos && !fin(o.pos)) return;
   const d = far(o.pos);
   if (o.pos && d > (o.range ?? 600)) return;
   if (voices > (mobile ? 36 : 72) && (o.vol || 1) < 0.5) return;
-  const t = a.currentTime + (o.at || 0) + (o.pos ? d / SPEED_OF_SOUND : 0);
   const dur = o.dur;
+  if (!Number.isFinite(dur) || dur <= 0) return;
+  const t = a.currentTime + (o.at || 0) + (o.pos ? d / SPEED_OF_SOUND : 0);
+  if (!Number.isFinite(t)) return;
   let src;
   if (o.tone) {
+    if (!Number.isFinite(o.freq) || o.freq <= 0) return;
     src = a.createOscillator();
     src.type = o.type || 'sine';
     src.frequency.setValueAtTime(o.freq, t);
-    if (o.to) src.frequency.exponentialRampToValueAtTime(max(1, o.to), t + dur);
+    if (Number.isFinite(o.to) && o.to > 0) src.frequency.exponentialRampToValueAtTime(max(1, o.to), t + dur);
   } else {
     src = a.createBufferSource();
     src.buffer = noiseBuf;
-    src.playbackRate.value = o.rate || 1;
+    src.playbackRate.value = Number.isFinite(o.rate) && o.rate > 0 ? o.rate : 1;
   }
   let node = src;
   if (o.filter !== false) {
@@ -430,6 +466,8 @@ function loadSamples() {
 //      cut (segundos que dura como máximo), lowpass (tope de agudos) }
 function sample(s, pos, vol, rate, ref, o = {}) {
   if (!a || !active || !dry || !s) return null;
+  if (pos && !fin(pos)) return null;
+  if (!Number.isFinite(rate) || rate <= 0) return false;
   if (!o.priority && voices > (mobile ? 36 : 72) * 1.3) return false;
   const d = far(pos),
     t = a.currentTime + (o.at || 0) + d / SPEED_OF_SOUND,
@@ -927,6 +965,7 @@ function gearLayer(i, out) {
 }
 export function gear(id, pos, pace) {
   if (!a || !dry || !gearLoops[0] || !gearLoops[1]) return;
+  if (pos && !fin(pos)) return;
   const near = !pos || far(pos) < 40;
   let g = gears.get(id);
   if (!g) {
@@ -997,6 +1036,16 @@ export function update() {
   if (active && a.state !== 'running' && a.state !== 'closed' && nowMs >= nextResume) {
     nextResume = nowMs + 500;
     a.resume().catch(() => {});
+  }
+  if (probe && probeBuf && active && a.state === 'running' && nowMs >= nextProbe) {
+    nextProbe = nowMs + 250;
+    probe.getFloatTimeDomainData(probeBuf);
+    for (let i = 0; i < probeBuf.length; i++) {
+      if (!Number.isFinite(probeBuf[i])) {
+        buildMaster();
+        break;
+      }
+    }
   }
   const t = a.currentTime;
   sweepGear(t);
@@ -1083,6 +1132,8 @@ function loadKitSamples() {
 // Grabación propia (pos nula) o en un punto del mundo, con alcance máximo en metros.
 function clip(s, pos, vol, rate, ref, range, wet = 0.12, o = {}) {
   if (!a || !active || !dry || !s) return false;
+  if (pos && !fin(pos)) return false;
+  if (!Number.isFinite(rate) || rate <= 0) return false;
   const d = far(pos);
   if (pos && d > range) return true;
   if (!o.priority && voices > (mobile ? 36 : 72) * 1.3) return true;

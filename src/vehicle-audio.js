@@ -24,6 +24,7 @@ const sat = (x) => max(0, min(1, x));
 const rnd = (a, b) => a + random() * (b - a);
 const lerp = (a, b, t) => a + (b - a) * t;
 const C = 343; // velocidad del sonido
+const fin = (p) => !!p && Number.isFinite(p.x) && Number.isFinite(p.z) && (p.y === undefined || Number.isFinite(p.y));
 
 let core = null; // { a, bus, L, mobile, isOn }
 const clips = new Map(); // ruta -> { buf, start, dur, gain, loop }
@@ -148,10 +149,15 @@ class Loop {
       this.src.loop = true;
       this.src.loopStart = s.start;
       this.src.loopEnd = s.start + s.dur;
-      this.src.playbackRate.value = rate * this.detune;
+      this.src.playbackRate.value = Number.isFinite(rate) && rate > 0 ? max(0.25, rate * this.detune) : 1;
       this.src.connect(this.g);
       // Cada vehículo arranca en otro punto del bucle para que dos iguales no suenen igual.
-      this.src.start(t, s.start + random() * s.dur);
+      try {
+        this.src.start(t, max(0, s.start + random() * s.dur));
+      } catch {
+        this.src = null;
+        return;
+      }
       this.k = {};
     }
     if (!this.src) return;
@@ -203,7 +209,12 @@ function shot(list, dest, vol, rate, at = 0) {
   g.gain.setValueAtTime(peak, t + max(0.004, len - fadeOut));
   g.gain.linearRampToValueAtTime(0.0001, t + len);
   src.connect(g).connect(dest);
-  src.start(t, s.start, s.dur);
+  try {
+    src.start(t, max(0, s.start), max(0.01, s.dur));
+  } catch {
+    try { g.disconnect(); } catch {}
+    return;
+  }
   src.onended = () => {
     try {
       g.disconnect();
@@ -582,7 +593,7 @@ const typeOf = (kind) => CONFIG.tipos[CONFIG.porNumero[kind || 0]] ? CONFIG.porN
 
 // Llamar en cada cuadro por cada vehículo.
 export function vehicle(id, s) {
-  if (!core?.a || !core.isOn()) return;
+  if (!core?.a || !core.isOn() || !fin(s)) return;
   const a = core.a,
     t = a.currentTime,
     type = typeOf(s.kind),
@@ -671,6 +682,7 @@ export function doorSound(pos, heavy) {
 function oneShot(list, pos, vol, rate, ref, range) {
   const s = pick(list);
   if (!s || !Number.isFinite(rate) || rate <= 0) return;
+  if (pos && !fin(pos)) return;
   const a = core.a,
     L = core.L,
     len = s.dur / rate;
@@ -703,7 +715,15 @@ function oneShot(list, pos, vol, rate, ref, range) {
   const send = a.createGain();
   send.gain.value = own ? 0.04 : 0.1 + 0.4 * sat(d / 260);
   node.connect(send).connect(core.bus.combat.wet);
-  src.start(t, s.start, s.dur);
+  try {
+    src.start(t, max(0, s.start), max(0.01, s.dur));
+  } catch {
+    try {
+      node.disconnect();
+      send.disconnect();
+    } catch {}
+    return;
+  }
   src.onended = () => {
     try {
       node.disconnect();
