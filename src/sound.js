@@ -690,7 +690,11 @@ export function shot(pos = null, o = {}) {
     { vol: 1.38, wet: 0.12, sub: 175, to: 48, subDur: 0.09, subVol: 0.45, crack: 3300, crackVol: 0.46, bolt: 4700, echo: 0.12 }, // C-9
     { vol: 1.35, wet: 0.13, sub: 195, to: 58, subDur: 0.08, subVol: 0.42, crack: 3600, crackVol: 0.5, bolt: 5000, echo: 0.12 },  // P-9
     { vol: 1.52, wet: 0.15, sub: 158, to: 42, subDur: 0.11, subVol: 0.58, crack: 2700, crackVol: 0.54, bolt: 4100, echo: 0.15 }, // P-45
-  ][gun] || { vol: 1.55, wet: 0.16, sub: 145, to: 36, subDur: 0.13, subVol: 0.62, crack: 2900, crackVol: 0.55, bolt: 4200, echo: 0.18 };
+  ][gun] || {
+    // 7: AL-100 (ametralladora) y 8: TP-8 (rifle de cerrojo, el golpe más grande y con eco largo).
+    7: { vol: 1.62, wet: 0.18, sub: 132, to: 32, subDur: 0.15, subVol: 0.7, crack: 2600, crackVol: 0.58, bolt: 3800, echo: 0.2 },
+    8: { vol: 2.0, wet: 0.3, sub: 98, to: 24, subDur: 0.26, subVol: 1.0, crack: 2000, crackVol: 0.75, bolt: 2600, echo: 0.38 },
+  }[gun] || { vol: 1.55, wet: 0.16, sub: 145, to: 36, subDur: 0.13, subVol: 0.62, crack: 2900, crackVol: 0.55, bolt: 4200, echo: 0.18 };
   const s = {
     vol: own ? prof.vol : prof.vol * 1.18,
     lowpass: 20000,
@@ -702,8 +706,10 @@ export function shot(pos = null, o = {}) {
   };
   // La C-9, la P-9 y la P-45 usan la grabación del fusil afinada (pitchBase): las tomas
   // propias que tenían eran casi silencio.
-  const gunClip = (gun > 0 && kitClips['gun' + gun]) || rifleShot;
-  const pitchBase = gun > 0 && kitClips['gun' + gun] ? 1 : [1, 0.88, 1.14, 1.24, 1.06][gun] || 1;
+  // El TP-8 usa la toma del FAL-7 más grave; la AL-100, la del fusil un poco más baja.
+  const big = gun === 8 && kitClips.gun1;
+  const gunClip = big || (gun > 0 && kitClips['gun' + gun]) || rifleShot;
+  const pitchBase = big ? 0.8 : gun > 0 && kitClips['gun' + gun] ? 1 : [1, 0.88, 1.14, 1.24, 1.06, 1, 1, 0.95, 0.82][gun] || 1;
   const k = rnd(0.95, 1.05);
   const played = sample(gunClip, pos, s.vol * rnd(0.94, 1.06), k * pitchBase, 20, s);
   if (played === null) return synthShot(pos, false);
@@ -726,7 +732,7 @@ export function shot(pos = null, o = {}) {
     voice({ pos, dur: 0.026 + rnd(0, 0.012), freq: prof.crack * k, filter: 'highpass', q: 0.6, vol: prof.crackVol * punchScale, wet: own ? 0.08 : 0.18, ref: 18 });
   }
   if (own) {
-    voice({ at: gun >= 3 ? 0.018 : 0.015, dur: 0.028, freq: prof.bolt * k, q: 2.6, vol: 0.34, wet: 0.03 });
+    voice({ at: gun === 3 || gun === 4 ? 0.018 : 0.015, dur: 0.028, freq: prof.bolt * k, q: 2.6, vol: 0.34, wet: 0.03 });
   }
   // Lejos solo llega el "pop" grave.
   if (!own && d > 120) voice({ pos, dur: 0.36, freq: 520 * k, filter: 'lowpass', vol: 1.05, wet: 0.55, ref: 28 });
@@ -852,8 +858,8 @@ export function tink(pos = null) {
 }
 // Recarga por etapas, al ritmo de los 2.4 s del AR-4.
 export function reload(pos = null, gun=0) {
-  const s=gun>=3 ? kitClips.pistol : kitClips.reload;
-  if(s && clip(s,pos,0.72,s.dur/[2.4,2.7,2.1,1.6,1.85][gun],3,40))return;
+  const s=gun===3||gun===4 ? kitClips.pistol : kitClips.reload;
+  if(s && clip(s,pos,0.72,s.dur/([2.4,2.7,2.1,1.6,1.85,1,3.4,5.2,3.6][gun]||2.4),3,40))return;
   const o = { pos, ref: 3, wet: 0.04 };
   voice({ ...o, at: 0.3, dur: 0.03, freq: 3200, q: 2, vol: 0.4 }); // botón del cargador
   voice({ ...o, at: 0.36, dur: 0.14, freq: 1500, q: 1.2, vol: 0.22, sweep: 900 }); // sale el cargador

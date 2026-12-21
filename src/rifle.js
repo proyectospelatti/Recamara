@@ -230,6 +230,11 @@ export function firstPerson() {
       recoil.vp += 1.4 + Math.random() * 0.5;
       recoil.vy += (Math.random() - 0.5) * 1.1;
       // El lanzacohetes casi no patea (sin retroceso), pero el chorro sacude todo el tubo.
+      // Rifle de cerrojo: un culatazo largo que levanta el arma; la ametralladora, más asentada.
+      if (gun.userData.slot === 8) {
+        recoil.vz += 1.3;
+        recoil.vp += 2.6;
+      } else if (gun.userData.slot === 7) recoil.vp -= 0.5;
       if (gun.userData.slot === 6) {
         recoil.vz += 0.9;
         recoil.vp += 1.6;
@@ -311,7 +316,7 @@ export function firstPerson() {
       rig.position.y+=.035*s;rig.position.x+=.03*s;
     }
     else if(!lens&&!holo)rig.position.y+=.020*ads;
-    lh.visible=gun.userData.slot<3 || pistol || tube;
+    lh.visible=gun.userData.slot!==5;
     if(tube){
       const w=(gun.userData.warhead??=gun.getObjectByName('warhead'));
       if(w)w.visible=gun.userData.loaded!==false;

@@ -21,6 +21,12 @@
  <symbol id="grenadeIcon" viewBox="0 0 24 24"><ellipse cx="11" cy="14.5" rx="5.6" ry="6.5"/><path d="M8.5 8.4V6h5v2.4M13.5 6.6l4.2-1.8 1.4 3.4M17.6 4.4a2 2 0 1 1 2.6 2.4M6 13h10M6.5 17h9"/></symbol>
  <symbol id="rifleIcon" viewBox="0 0 32 24"><path d="M2 9h5l2-2h11l1-2h3v2h6v3h-6l-1 2h-5l-1 6h-3l-1-6H9l-3 3H3z"/><path d="M13 7V5h5v2"/></symbol>
  <symbol id="laserIcon" viewBox="0 0 24 24"><path d="M3 9h8v6H3zM11 11h2M15 12h7" /><circle cx="15" cy="12" r="1.2"/></symbol>
+ <symbol id="medIcon" viewBox="0 0 24 24"><path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6z"/></symbol>
+ <symbol id="shellIcon" viewBox="0 0 24 24"><path d="M2 12h3M7 9.5h9.5L21 12l-4.5 2.5H7zM10 9.5v5M5 10v4"/></symbol>
+ <symbol id="boomIcon" viewBox="0 0 24 24"><path d="M12 2l2 5 5-3-2 5 5 1-4 3 3 5-5-1-1 5-3-4-3 4-1-5-5 1 3-5-4-3 5-1-2-5 5 3z"/></symbol>
+ <symbol id="crashIcon" viewBox="0 0 24 24"><path d="M3 15l2-5h9l3 3h3v4H3zM6.5 18.5a1.5 1.5 0 1 0 .1 0M16.5 18.5a1.5 1.5 0 1 0 .1 0M18 4l-2 4M22 7l-4 2M14 3l.5 4"/></symbol>
+ <symbol id="knifeIcon" viewBox="0 0 24 24"><path d="M3 20l5-5M8 15l2 2 11-13-4 1z"/></symbol>
+ <symbol id="pistolIcon" viewBox="0 0 24 24"><path d="M3 7h17v4H11l-1 2H8l-1 6H3l1-8H3z"/></symbol>
  <symbol id="pin" viewBox="0 0 24 24"><path d="M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16m6-14v16"/></symbol>
 </svg>
 <canvas id="scene"></canvas>
@@ -45,16 +51,21 @@
  <div id="version">PRUEBA DE CAMPO &nbsp; / &nbsp; 0.1</div>
 </section>
 <section id="game" hidden>
- <div id="damage"></div>
+ <div id="damage"></div><div id="lowhp"></div>
+ <div id="dirs"></div>
  <div id="tags"></div>
- <div id="scores"><b id="blue">0</b><div id="territory"></div><b id="red">0</b></div>
+ <div id="scores">
+  <div class="side" id="sideBlue"><span>AZUL</span><b id="blue">0</b><i><u></u></i></div>
+  <div id="territory"></div>
+  <div class="side" id="sideRed"><span>ÁMBAR</span><b id="red">0</b><i><u></u></i></div>
+ </div>
  <div id="notice"></div><div id="log"></div>
- <div id="capture" hidden><span></span><div><b></b></div></div>
- <div id="aim"><u></u></div><div id="hit" hidden></div>
- <span id="rangeTank" style="position:absolute;top:64%;left:50%;transform:translateX(-50%);color:#d6f19f;background:#101808bb;padding:.3em .7em;font:600 1.5rem monospace;pointer-events:none" hidden></span><div id="barrel" hidden><i></i></div><div id="coaxHeat" hidden><b></b></div>
- <div id="squad"></div><div id="net"></div>
+ <div id="capture" hidden><div class="flag"><span></span></div><div class="cinfo"><b></b><em></em><div class="cbar"><i></i></div></div></div>
+ <div id="aim"><i></i><i></i><i></i><i></i><u></u></div><div id="hit" hidden></div><div id="confirm"></div>
+ <span id="rangeTank" hidden></span><div id="barrel" hidden><i></i></div><div id="coaxHeat" hidden><b></b></div>
+ <div id="net"></div>
  <button id="pause" class="hudbutton" aria-label="Menú"><svg><use href="#pauseIcon"/></svg></button>
- <button id="radar" aria-label="Mapa"><canvas width="264" height="264" id="mini"></canvas><span>M</span></button>
+ <button id="radar" aria-label="Mapa"><canvas width="264" height="264" id="mini"></canvas><span>M</span></button><div id="heading"></div>
  <div id="touch">
   <div id="joystick"><div></div></div>
   <button id="ads" aria-label="Apuntar"><svg><use href="#target"/></svg></button>
@@ -69,10 +80,17 @@
   <button id="toss" aria-label="Granada"><svg><use href="#grenadeIcon"/></svg><b id="tossCount"></b></button>
  </div>
  <button id="use" hidden>SUBIR AL 4×4</button>
- <div id="vitals"><div id="health"></div><div id="ammo"></div></div>
+ <div id="vitals">
+  <div id="squad"></div>
+  <div id="health"><svg><use href="#medIcon"/></svg><b id="hpNum">100</b><div class="hpcol"><small id="hpTag">AZUL</small><div class="seg" id="hpBar"><s></s><i></i></div></div></div>
+  <div id="ammo">
+   <div id="gunBox"><div class="gcol"><small id="gunName">AR-4</small><span id="nades"><svg><use href="#grenadeIcon"/></svg><b>2</b></span></div><b id="mag">30</b><span id="res">/ 120</span><div id="pips"><i></i></div><div id="reloadBar"><i></i><span>RECARGANDO</span></div></div>
+   <div id="carBox" hidden><div id="gauge"><b id="kmh">0</b><small>KM/H</small></div><div class="ccol"><small id="carName">4×4</small><div class="seg" id="hullBar"><s></s><i></i></div><span id="cannon"></span></div></div>
+  </div>
+ </div>
  <div id="tip"></div>
  <div id="mapPanel" hidden><div id="board"><div><canvas width="1200" height="840" id="map"></canvas><div class="mapfooter">VALLE NORTE &nbsp; / &nbsp; 600 × 420 m &nbsp; · &nbsp; TOCÁ PARA CERRAR</div></div><div id="list"></div></div></div>
- <div id="death" hidden><h2></h2><span></span></div>
+ <div id="death" hidden><h2></h2><p></p><div class="count"><b></b><small></small></div></div>
 </section>
 <section id="dialog" hidden>
  <article>
@@ -80,7 +98,7 @@
   <h2>CONTROL DEL VALLE</h2>
   <p>Ocupá A, B y C. Cada zona suma un punto por segundo y cada baja suma dos. Gana el primer equipo en llegar a 300.</p>
   <div id="lobbyInfo"><h3>CONEXIÓN</h3><p>En la PC iniciá el servidor incluido. En el celular, conectado a la misma red, ingresá la dirección que aparece en la consola. Para jugar por Internet, usá la dirección de tu servidor WSS.</p></div>
-  <div class="row"><button id="back" class="cta">VOLVER</button><button id="openControls">CONTROLES</button><button id="openSettings">AJUSTES</button><button id="openArmory">ARMERÍA</button><button id="disconnect" hidden>SALIR</button></div>
+  <div class="row"><button id="back" class="cta">VOLVER</button><button id="openControls">CONTROLES</button><button id="openSettings">AJUSTES</button><button id="openDeploy">CLASE · ESCUADRÓN</button><button id="openArmory">ARMERÍA</button><button id="disconnect" hidden>SALIR</button></div>
  </article>
 </section>
 <section id="controlsModal" hidden>

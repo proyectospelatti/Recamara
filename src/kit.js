@@ -26,7 +26,7 @@ export function loadLoadout() {
   try {
     return cleanLoadout(JSON.parse(localStorage.getItem('c17.loadout') || 'null'));
   } catch {
-    return { primary: 0, secondary: 4 };
+    return { role: 0, primary: 0, secondary: 4 };
   }
 }
 export function saveLoadout(l) {

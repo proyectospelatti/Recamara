@@ -7,6 +7,7 @@ import {
   USE_RADIUS,
   CAPTURE_RADIUS,
   gunKit, lightArmor, velocity, WEAPONS, SECONDARIES, allowedGun, cleanPrimary, cleanSecondary, cleanLoadout,
+  ROLES, cleanRole, MEDIC, SUPPORT, SPOT,
   JEEP_W,
   JEEP_D,
   JEEP_HP,
@@ -182,7 +183,7 @@ export class Match {
   }
   changeGun(c,gun){
     const p=c.p;
-    if(!Number.isInteger(gun)||!WEAPONS[gun]||!allowedGun(gun,c.primary,c.secondary)||p.gun===gun||p.hp<=0||p.vehicle>=0||p.throwing||c.switchAt>this.time)return;
+    if(!Number.isInteger(gun)||!WEAPONS[gun]||!allowedGun(gun,c.primary,c.secondary,c.role)||p.gun===gun||p.hp<=0||p.vehicle>=0||p.throwing||c.switchAt>this.time)return;
     c.inventory[p.gun]={ammo:p.ammo,reserve:p.reserve};
     const w=WEAPONS[gun];
     Object.assign(p,{gun,reload:0},c.inventory[gun]||{ammo:w.mag,reserve:w.reserve});
@@ -192,8 +193,10 @@ export class Match {
   }
   spawn(c) {
     c.inventory=[];c.switchAt=0;c.mounted=c.nextKit||0;
-    c.primary=cleanPrimary(c.nextPrimary);
+    c.role=cleanRole(c.nextRole);
+    c.primary=cleanPrimary(c.nextPrimary,c.role);
     c.secondary=cleanSecondary(c.nextSecondary);
+    c.p.role=c.role;c.reviving=0;
     const { p } = c,
       gun = c.primary,
       w = WEAPONS[gun],
@@ -225,7 +228,7 @@ export class Match {
       beam: false,
       ammo: w.mag,
       reserve: w.reserve,
-      grenades: GRENADE.max,
+      grenades: ROLES[c.role].grenades,
       throwing: 0,
       reload: 0,
       respawn: 0,
@@ -249,10 +252,23 @@ export class Match {
       toss: 0,
       rest: 0,
       supply: 1,
+      box: SUPPORT.every,
+      boxes: 0,
       lastFire: -Infinity,
       serial: p.seq,
     });
-    say(c.ws, { t: 'loadout', primary: c.primary, secondary: c.secondary });
+    say(c.ws, { t: 'loadout', role: c.role, primary: c.primary, secondary: c.secondary });
+  }
+  // Escuadrón elegido: entra si tiene lugar (4 por escuadrón y bando).
+  setSquad(c, squad) {
+    const p = c.p;
+    if (!Number.isInteger(squad) || squad < 0 || squad > 3 || p.squad === squad) return false;
+    let used = 0;
+    for (const { p: q } of this.clients.values()) if (q !== p && q.team === p.team && q.squad === squad) used++;
+    if (used >= 4) return false;
+    p.squad = squad;
+    this.roster();
+    return true;
   }
   join(ws, name, kit, loadout) {
     if (this.clients.size >= MAX_PLAYERS) {
@@ -264,9 +280,10 @@ export class Match {
       count = this.counts();
     const team = count[0] <= count[1] ? 0 : 1;
     const p = avatar(id, safeName(name) || 'Soldado ' + id, team);
-    const { primary, secondary } = cleanLoadout(loadout);
-    const c = { p, ws, nextKit: cleanKit(kit), nextPrimary: primary, nextSecondary: secondary };
+    const { role, primary, secondary } = cleanLoadout(loadout);
+    const c = { p, ws, nextKit: cleanKit(kit), nextRole: role, nextPrimary: primary, nextSecondary: secondary };
     this.clients.set(id, c);
+    if (Number.isInteger(loadout?.squad)) this.setSquad(c, loadout.squad);
     this.spawn(c);
     say(ws, { t: 'welcome', id, team });
     this.checkPhase();
@@ -280,21 +297,28 @@ export class Match {
     const p = c.p;
     c.nextKit = cleanKit(kit);
     if (loadout && typeof loadout === 'object') {
-      if (loadout.primary !== undefined) c.nextPrimary = cleanPrimary(loadout.primary);
+      if (loadout.role !== undefined) c.nextRole = cleanRole(loadout.role);
+      if (loadout.primary !== undefined || loadout.role !== undefined)
+        c.nextPrimary = cleanPrimary(loadout.primary ?? c.nextPrimary, c.nextRole);
       if (loadout.secondary !== undefined) c.nextSecondary = cleanSecondary(loadout.secondary);
     }
     if (p.hp <= 0 || this.phase !== 'playing' || inBase(p, p.team)) this.mount(c);
   }
   mount(c) {
     const p = c.p;
-    const oldPrimary = c.primary, oldSecondary = c.secondary;
-    c.primary = cleanPrimary(c.nextPrimary);
+    const oldPrimary = c.primary, oldSecondary = c.secondary, oldRole = c.role;
+    c.role = cleanRole(c.nextRole);
+    p.role = c.role;
+    c.primary = cleanPrimary(c.nextPrimary, c.role);
     c.secondary = cleanSecondary(c.nextSecondary);
     if (c.inventory) {
       if (oldPrimary !== c.primary) delete c.inventory[oldPrimary];
       if (oldSecondary !== c.secondary) delete c.inventory[oldSecondary];
+      if (!ROLES[c.role].launcher) delete c.inventory[LAUNCHER];
     }
-    if (!allowedGun(p.gun, c.primary, c.secondary)) {
+    // Clase nueva: llega con las granadas de su dotación.
+    if (oldRole !== c.role) p.grenades = ROLES[c.role].grenades;
+    if (!allowedGun(p.gun, c.primary, c.secondary, c.role)) {
       const nextGun = SECONDARIES.includes(p.gun) ? c.secondary : c.primary;
       const w = WEAPONS[nextGun];
       Object.assign(p, { gun: nextGun, reload: 0, ammo: w.mag, reserve: w.reserve });
@@ -303,8 +327,8 @@ export class Match {
     c.mounted = c.nextKit;
     p.kit = gunKit(p.gun, c.nextKit);
     if (!(p.kit & KIT.LASER)) p.beam = false;
-    if (oldPrimary !== c.primary || oldSecondary !== c.secondary) {
-      say(c.ws, { t: 'loadout', primary: c.primary, secondary: c.secondary });
+    if (oldPrimary !== c.primary || oldSecondary !== c.secondary || oldRole !== c.role) {
+      say(c.ws, { t: 'loadout', role: c.role, primary: c.primary, secondary: c.secondary });
     }
   }
   leave(c) {
@@ -436,6 +460,7 @@ export class Match {
     p.hp = 0;
     p.deaths++;
     p.respawn = 6;
+    c.reviving = 0;
     p.reload = p.protect = p.rise = p.ragdoll = 0;
     p.ads = p.moving = p.sprint = false;
     c.pending = false;
@@ -480,7 +505,9 @@ export class Match {
     c.lastFire = this.time;
     // El láser encendido cierra la dispersión sin apuntar.
     const spread =
-      (p.ads ? 0.0012 : 0.0105 * (p.beam ? 0.65 : 1)) * (p.crouch ? 0.62 : 1) * (p.moving ? 2 : 1) +
+      (p.ads ? 0.0012 * (WEAPON.ads ?? 1) : 0.0105 * (WEAPON.hip ?? 1) * (p.beam ? 0.65 : 1)) *
+        (p.crouch ? 0.62 : 1) * (p.moving ? 2 * (WEAPON.move ?? 1) : 1) *
+        (WEAPON.brace && (p.crouch || p.prone) ? WEAPON.brace : 1) +
       (!p.ground ? 0.035 : 0);
     const angle = Math.random() * 2 * Math.PI,
       radius = Math.sqrt(Math.random()) * spread;
@@ -538,12 +565,16 @@ export class Match {
     if (target && target.p.hp>0 && target.p.team !== p.team && target.p.protect <= 0) {
       const q = target.p;
       // El silenciador baja un poco la velocidad de la bala: pierde daño antes.
-      const scale = suppressed ? 1 - 0.38 * clamp((range - 45) / 125, 0, 1) : 1 - 0.32 * clamp((range - 65) / 135, 0, 1);
+      const scale = suppressed
+        ? 1 - (WEAPON.falloff ? WEAPON.falloff + 0.06 : 0.38) * clamp((range - 45) / 125, 0, 1)
+        : 1 - (WEAPON.falloff ?? 0.32) * clamp((range - 65) / 135, 0, 1);
       damage = min(q.hp, Math.round(WEAPON.damage * scale * (head ? 1.85 : 1)));
       q.hp -= damage;
       this.event('blood',{x:x+dx*range,y:y+dy*range-DROP*range*range,z:z+dz*range,dx,dy:dy-2*DROP*range,dz,head});
       target.rest = 0;
       say(target.ws, { t: 'event', kind: 'hurt', id: p.id, damage, x: p.x, z: p.z });
+      // Tirador: el rival queda marcado para todo su equipo.
+      if (c.role === 3 && q.hp > 0) this.spot(p, q);
       if (q.hp <= 0) {
         kill = true;
         this.kill(target, p, 0);
@@ -979,6 +1010,91 @@ export class Match {
     }
     return { hits, kills };
   }
+  // Marca de tirador: el equipo del tirador ve al rival en el mapa unos segundos.
+  spot(by, q) {
+    if (q.spotted > this.time + SPOT - 1) return;
+    q.spotted = this.time + SPOT;
+    for (const { p, ws } of this.clients.values())
+      if (p.team === by.team) say(ws, { t: 'event', kind: 'spot', id: q.id, by: by.id, dur: SPOT });
+  }
+  // Lo que hacen las clases cada paso: el médico cura y reanima, el apoyo reparte munición.
+  roles() {
+    if (this.phase !== 'playing') {
+      for (const c of this.clients.values()) c.reviving = 0;
+      return;
+    }
+    const all = [...this.clients.values()],
+      foot = all.filter(({ p }) => p.hp > 0 && p.vehicle < 0 && !(p.ragdoll > 0)),
+      medics = foot.filter((c) => c.role === 1),
+      supports = foot.filter((c) => c.role === 2);
+    for (const c of all) {
+      const p = c.p;
+      if (p.hp <= 0) {
+        // Caído: un médico de su equipo al lado lo levanta.
+        const medic = medics.find((m) => m.p.team === p.team && dist(m.p, p) <= MEDIC.reach && abs(m.p.y - p.y) < 2);
+        if (!medic || p.respawn <= 0) {
+          c.reviving = 0;
+          continue;
+        }
+        if (!c.reviving) {
+          say(c.ws, { t: 'event', kind: 'reviving', id: medic.p.id });
+          say(medic.ws, { t: 'event', kind: 'reviving', id: medic.p.id, to: p.id });
+        }
+        c.reviving += DT;
+        if (c.reviving >= MEDIC.revive) this.revive(c, medic);
+        continue;
+      }
+      if (p.vehicle >= 0) continue;
+      if (p.hp < 100 && c.rest >= MEDIC.calm) {
+        const medic = medics.find((m) => m !== c && m.p.team === p.team && dist(m.p, p) <= MEDIC.radius);
+        if (medic) {
+          const before = p.hp;
+          p.hp = min(100, p.hp + MEDIC.heal * DT);
+          c.healed = (c.healed || 0) + p.hp - before;
+          if (c.healed >= 10 || p.hp >= 100) {
+            say(c.ws, { t: 'event', kind: 'aid', type: 'heal', id: medic.p.id, to: p.id, amount: Math.round(c.healed) });
+            say(medic.ws, { t: 'event', kind: 'aid', type: 'heal', id: medic.p.id, to: p.id, amount: Math.round(c.healed) });
+            c.healed = 0;
+          }
+        }
+      }
+      const box = supports.find((s) => s.p.team === p.team && dist(s.p, p) <= SUPPORT.radius);
+      if (!box) continue;
+      c.box = countdown(c.box ?? SUPPORT.every);
+      if (c.box) continue;
+      c.box = SUPPORT.every;
+      c.boxes = (c.boxes || 0) + 1;
+      let gave = false;
+      const fill = (gun, slot) => {
+        const W = WEAPONS[gun];
+        if (slot.reserve < W.reserve) {
+          slot.reserve = min(W.reserve, slot.reserve + Math.ceil(W.mag * (gun === LAUNCHER ? 1 : 0.5)));
+          gave = true;
+        }
+      };
+      if (p.gun !== 5) fill(p.gun, p);
+      // Lo guardado también: el fusil mientras usa la pistola y al revés.
+      for (const gun of [c.primary, c.secondary]) if (gun !== p.gun && c.inventory?.[gun]) fill(gun, c.inventory[gun]);
+      if (c.boxes % SUPPORT.grenadeEvery === 0 && p.grenades < ROLES[c.role].grenades) (p.grenades++, (gave = true));
+      const tube = c.inventory?.[LAUNCHER];
+      if (c.boxes % SUPPORT.rocketEvery === 0 && tube && p.gun !== LAUNCHER) {
+        if (!tube.ammo) (tube.ammo = 1), (gave = true);
+        else if (tube.reserve < WEAPONS[LAUNCHER].reserve) (tube.reserve++, (gave = true));
+      }
+      if (gave) {
+        say(c.ws, { t: 'event', kind: 'aid', type: 'ammo', id: box.p.id, to: p.id });
+        if (box !== c) say(box.ws, { t: 'event', kind: 'aid', type: 'ammo', id: box.p.id, to: p.id });
+      }
+    }
+  }
+  revive(c, medic) {
+    const p = c.p;
+    c.reviving = 0;
+    Object.assign(p, { hp: MEDIC.reviveHp, respawn: 0, protect: 1.2, ragdoll: 0, vy: 0, y: height(p.x, p.z), vehicle: -1, seat: -1, reload: 0, rise: 0, throwing: 0 });
+    Object.assign(c, { queue: [], rest: 0, pending: false, shot: 0, input: idle(p) });
+    this.scores[p.team] += 1;
+    this.event('revive', { id: medic.p.id, to: p.id });
+  }
   capture() {
     this.scoreTimer = countdown(this.scoreTimer);
     for (const [i, pt] of this.points.entries()) {
@@ -1068,7 +1184,8 @@ export class Match {
         p.seq = c.input.seq;
       } else if (this.time - c.lastInput > 0.3) c.input = idle(p);
       if (p.hp <= 0) {
-        p.respawn = countdown(p.respawn);
+        // Mientras un médico lo reanima, la cuenta para reaparecer espera.
+        if (!(c.reviving > 0 && p.respawn <= DT * 2)) p.respawn = countdown(p.respawn);
         if (!p.respawn) this.spawn(c);
         continue;
       }
@@ -1085,15 +1202,15 @@ export class Match {
       const WEAPON=WEAPONS[p.gun]; const home = inBase(p, p.team);
       if (home && this.time - c.lastFire > 6) p.protect = max(p.protect, 0.1);
       c.rest += DT;
-      if (p.hp < 100 && c.rest >= (home ? 2 : 8)) {
+      if (p.hp < 100 && c.rest >= (home ? 2 : c.role === 1 ? MEDIC.selfRest : 8)) {
         p.hp = min(100, p.hp + 1);
         c.rest -= home ? 0.04 : 0.1;
       }
-      if (home && ((c.nextKit !== undefined && c.mounted !== c.nextKit) || c.primary !== cleanPrimary(c.nextPrimary) || c.secondary !== cleanSecondary(c.nextSecondary))) this.mount(c);
+      if (home && ((c.nextKit !== undefined && c.mounted !== c.nextKit) || c.role !== cleanRole(c.nextRole) || c.primary !== cleanPrimary(c.nextPrimary, c.nextRole) || c.secondary !== cleanSecondary(c.nextSecondary))) this.mount(c);
       c.supply = home ? countdown(c.supply) : 1;
       if (!c.supply) {
         p.reserve = min(WEAPON.reserve, p.reserve + WEAPON.mag);
-        p.grenades = min(GRENADE.max, p.grenades + 1);
+        p.grenades = min(ROLES[c.role].grenades, p.grenades + 1);
         // El lanzacohetes guardado también se repone en la base, de a un cohete.
         const tube = c.inventory?.[LAUNCHER];
         if (tube && p.gun !== LAUNCHER) {
@@ -1117,6 +1234,7 @@ export class Match {
       }
       input.jump = input.use = input.reload = input.toss = false;
     }
+    this.roles();
     for (const c of this.clients.values()) if (c.p.hp > 0 && (c.input.fire || c.pending)) this.fire(c);
     for (const c of this.clients.values()) if (c.p.hp > 0 && c.input.coax) this.coax(c);
     for (const g of this.grenades) {

@@ -90,14 +90,17 @@ export function createGameServer({ticket='',servePage=true}={}) {
       if (m.t === 'ping' && Number.isFinite(m.n)) say(ws, { t: 'pong', n: m.n });
       else if (m.t === 'join' && !client) {
         clearTimeout(deadline);
-        client = match.join(ws, m.name, m.kit, { primary: m.primary, secondary: m.secondary });
+        client = match.join(ws, m.name, m.kit, { role: m.role, primary: m.primary, secondary: m.secondary, squad: m.squad });
       } else if (m.t === 'input' && client) match.input(client, m);
       else if(m.t==='weapon' && client) match.changeGun(client,m.gun);
+      else if (m.t === 'squad' && client) match.setSquad(client, m.squad);
       else if (m.t === 'kit' && client)
         match.setKit(
           client,
           m.kit,
-          m.primary !== undefined || m.secondary !== undefined ? { primary: m.primary, secondary: m.secondary } : undefined,
+          m.primary !== undefined || m.secondary !== undefined || m.role !== undefined
+            ? { role: m.role, primary: m.primary, secondary: m.secondary }
+            : undefined,
         );
     });
   });
