@@ -1130,7 +1130,6 @@ import pistolMp3 from './sonidos/pistol-el.mp3';
 import bounceMp3 from './sonidos/bounce-el.mp3';
 import woodMp3 from './sonidos/wood-el.mp3';
 import sfxMp3 from './sonidos/sfx-el.mp3';
-import quietMp3 from './sonidos/disparo-silenciado.mp3';
 import laserMp3 from './sonidos/laser-encender.mp3';
 import coaxMp3 from './sonidos/disparo-coaxial.mp3';
 import swapMp3 from './sonidos/cambio-arma.mp3';
@@ -1141,26 +1140,41 @@ import woodStepMp3 from './sonidos/pisada-madera.mp3';
 import landMp3 from './sonidos/aterrizar.mp3';
 import hitConfirmMp3 from './sonidos/impacto-confirm.mp3';
 import fal7Mp3 from './sonidos/disparo-fal7.mp3';
-import fal7SilMp3 from './sonidos/disparo-fal7-sil.mp3';
 import c9Mp3 from './sonidos/disparo-c9.mp3';
-import c9SilMp3 from './sonidos/disparo-c9-sil.mp3';
 import p9Mp3 from './sonidos/disparo-p9.mp3';
-import p9SilMp3 from './sonidos/disparo-p9-sil.mp3';
 import p45Mp3 from './sonidos/disparo-p45.mp3';
-import p45SilMp3 from './sonidos/disparo-p45-sil.mp3';
+import sil0v1Mp3 from './sonidos/silenciador/ar4-sil-1.mp3';
+import sil0v2Mp3 from './sonidos/silenciador/ar4-sil-2.mp3';
+import sil0v3Mp3 from './sonidos/silenciador/ar4-sil-3.mp3';
+import sil1v1Mp3 from './sonidos/silenciador/fal7-sil-1.mp3';
+import sil1v2Mp3 from './sonidos/silenciador/fal7-sil-2.mp3';
+import sil1v3Mp3 from './sonidos/silenciador/fal7-sil-3.mp3';
+import sil2v1Mp3 from './sonidos/silenciador/c9-sil-1.mp3';
+import sil2v2Mp3 from './sonidos/silenciador/c9-sil-2.mp3';
+import sil2v3Mp3 from './sonidos/silenciador/c9-sil-3.mp3';
+import sil3v1Mp3 from './sonidos/silenciador/p9-sil-1.mp3';
+import sil3v2Mp3 from './sonidos/silenciador/p9-sil-2.mp3';
+import sil3v3Mp3 from './sonidos/silenciador/p9-sil-3.mp3';
+import sil4v1Mp3 from './sonidos/silenciador/p45-sil-1.mp3';
+import sil4v2Mp3 from './sonidos/silenciador/p45-sil-2.mp3';
+import sil4v3Mp3 from './sonidos/silenciador/p45-sil-3.mp3';
+// Silenciador: tres tomas por arma [AR-4, FAL-7, C-9, P-9, P-45].
+const SIL_MP3 = [[sil0v1Mp3, sil0v2Mp3, sil0v3Mp3], [sil1v1Mp3, sil1v2Mp3, sil1v3Mp3], [sil2v1Mp3, sil2v2Mp3, sil2v3Mp3], [sil3v1Mp3, sil3v2Mp3, sil3v3Mp3], [sil4v1Mp3, sil4v2Mp3, sil4v3Mp3]];
 import { CANNON } from './shared.js';
 const kitClips = {};
+const silClips = [];
+const lastSil = [];
 function loadKitSamples() {
   for (const [k, bytes] of [
     ['reload', reloadMp3], ['drop', dropMp3], ['fly', flyMp3], ['pistol', pistolMp3],
-    ['bounce', bounceMp3], ['wood', woodMp3], ['sfx', sfxMp3], ['quiet', quietMp3],
+    ['bounce', bounceMp3], ['wood', woodMp3], ['sfx', sfxMp3],
     ['laser', laserMp3], ['coax', coaxMp3], ['swap', swapMp3], ['treeFall', treeFallMp3],
     ['uiClick', uiClickMp3], ['uiOpen', uiOpenMp3], ['woodStep', woodStepMp3],
     ['land', landMp3], ['hitConfirm', hitConfirmMp3],
-    ['gun1', fal7Mp3], ['gun1Sil', fal7SilMp3],
-    ['gun2', c9Mp3], ['gun2Sil', c9SilMp3],
-    ['gun3', p9Mp3], ['gun3Sil', p9SilMp3],
-    ['gun4', p45Mp3], ['gun4Sil', p45SilMp3],
+    ['gun1', fal7Mp3],
+    ['gun2', c9Mp3],
+    ['gun3', p9Mp3],
+    ['gun4', p45Mp3],
   ]) {
     try {
       const p = a.decodeAudioData(
@@ -1174,6 +1188,21 @@ function loadKitSamples() {
       p?.catch?.(() => {});
     } catch {}
   }
+  SIL_MP3.forEach((takes, gun) =>
+    takes.forEach((bytes, i) => {
+      try {
+        const p = a.decodeAudioData(
+          bytes.slice().buffer,
+          (buf) => {
+            const s = trim(buf);
+            if (s) (silClips[gun] ||= [])[i] = s;
+          },
+          () => {},
+        );
+        p?.catch?.(() => {});
+      } catch {}
+    }),
+  );
 }
 // Grabación propia (pos nula) o en un punto del mundo, con alcance máximo en metros.
 function clip(s, pos, vol, rate, ref, range, wet = 0.12, o = {}) {
@@ -1239,30 +1268,51 @@ function clip(s, pos, vol, rate, ref, range, wet = 0.12, o = {}) {
   }
   return choke ? { choke, src, t } : true;
 }
-// Disparo con silenciador: usa la misma grabación en ráfaga para mantener ritmo parejo.
+// Disparo con silenciador. Un supresor no hace "pew": baja el estampido y deja un golpe
+// seco, y lo que más se oye es el metal del cerrojo o la corredera. Cada arma tiene tres
+// tomas propias (nunca la misma dos veces seguidas) y su alcance: los fusiles siguen
+// sonando fuerte porque la bala rompe la barrera del sonido; la C-9 y las pistolas, no.
+// Perfil por arma [0:AR-4, 1:FAL-7, 2:C-9, 3:P-9, 4:P-45]:
+// own/other = volumen propio y ajeno, range = metros hasta donde se oye, sub = golpe grave.
+const SIL = [
+  { own: 1.18, other: 1.4, range: 105, sub: 130 },
+  { own: 1.3, other: 1.55, range: 120, sub: 108 },
+  { own: 1.0, other: 1.2, range: 70, sub: 155 },
+  { own: 0.92, other: 1.12, range: 60, sub: 170 },
+  { own: 1.0, other: 1.2, range: 65, sub: 140 },
+];
+function silTake(gun) {
+  const takes = (silClips[gun] || []).map((s, i) => (s ? i : -1)).filter((i) => i >= 0);
+  if (!takes.length) return null;
+  const pick = takes.length > 1 ? takes.filter((i) => i !== lastSil[gun]) : takes;
+  const i = pick[Math.floor(random() * pick.length)];
+  lastSil[gun] = i;
+  return silClips[gun][i];
+}
 export function shotQuiet(pos = null, gun = 0) {
   const own = !pos;
   lastCombat = a ? a.currentTime : 0;
-  const k = rnd(0.95, 1.05);
-  const subFreq = [130, 108, 155, 170, 140][gun] || 130;
-  const quietClip = (gun > 0 && kitClips['gun' + gun + 'Sil']) || kitClips.quiet || kitClips.sfx;
-  const played = clip(quietClip, pos, own ? 1.28 : 1.45, k, 5, 85, 0.06, { priority: own, choke: own });
+  const p = SIL[gun] || SIL[0];
+  const k = rnd(0.97, 1.03);
+  const take = silTake(gun) || silTake(0) || kitClips.sfx;
+  // Los ajenos cuentan como importantes: en un tiroteo no se pierden por el límite de voces.
+  const played = clip(take, pos, (own ? p.own : p.other) * rnd(0.94, 1.04), k, 5, p.range, own ? 0.05 : 0.08, { priority: own, important: !own, choke: own });
   if (played) {
     if (own && played !== true) {
       chokeOwn(lastOwn, played.t);
       lastOwn = played;
     }
-    // Golpe seco del silenciador + ruido de gas y ciclo metálico del cerrojo/corredera.
-    if (own || far(pos) < 50) {
-      voice({ pos, tone: true, dur: 0.085, freq: subFreq * k, to: 42, vol: own ? 0.42 : 0.34, wet: 0.04, ref: 4, range: 60 });
-      voice({ pos, dur: 0.055, freq: 1100 * k, filter: 'lowpass', vol: own ? 0.34 : 0.28, wet: 0.04, ref: 4, range: 50 });
-      if (own) voice({ at: 0.012, dur: 0.026, freq: 4400 * k, q: 2.8, vol: 0.36, wet: 0.02 });
+    // Cuerpo grave del golpe y el gas que escapa, solo cerca: le da peso sin volverlo estruendo.
+    if (own || far(pos) < 40) {
+      voice({ pos, tone: true, dur: 0.07, freq: p.sub * k, to: 45, vol: own ? 0.3 : 0.24, wet: 0.03, ref: 4, range: 45 });
+      voice({ pos, dur: 0.045, freq: 1000 * k, filter: 'lowpass', vol: own ? 0.22 : 0.18, wet: 0.03, ref: 4, range: 40 });
     }
     return;
   }
-  if (pos && far(pos) > 85) return;
-  voice({ pos, tone: true, dur: 0.095, freq: subFreq * k, to: 45, vol: own ? 0.78 : 0.9, wet: 0.05, ref: 4, range: 85 });
-  voice({ pos, dur: 0.11, freq: 950 * k, filter: 'lowpass', vol: own ? 0.56 : 0.65, wet: 0.05, ref: 4, range: 85 });
+  // Respaldo sintetizado mientras se decodifican las grabaciones.
+  if (pos && far(pos) > p.range) return;
+  voice({ pos, tone: true, dur: 0.095, freq: p.sub * k, to: 45, vol: own ? 0.78 : 0.9, wet: 0.05, ref: 4, range: p.range });
+  voice({ pos, dur: 0.11, freq: 950 * k, filter: 'lowpass', vol: own ? 0.56 : 0.65, wet: 0.05, ref: 4, range: p.range });
   voice({ pos, at: 0.01, dur: 0.03, freq: 4300 * k, q: 3, vol: own ? 0.4 : 0.28, wet: 0.02, ref: 3, range: 45 });
 }
 // Encender o apagar el láser.
