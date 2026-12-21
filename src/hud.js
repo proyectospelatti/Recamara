@@ -67,9 +67,10 @@ cartography();
 function drawMap(state, p, big) {
   let c = big ? $('map') : $('mini'),
     x = c.getContext('2d'),
-    k = big ? 2 : 1.13;
+    k = big ? 2 : 1.13,
+    now = performance.now();
   x.setTransform(1, 0, 0, 1, 0, 0);
-  x.fillStyle = '#161f1e';
+  x.fillStyle = '#121a18';
   x.fillRect(0, 0, c.width, c.height);
   x.translate(c.width / 2, c.height / 2);
   x.scale(k, k);
@@ -89,21 +90,52 @@ function drawMap(state, p, big) {
     x.translate(pt.x, pt.z);
     if (!big) x.rotate(-p.yaw);
     x.textAlign = 'center';
-    x.font = 'bold ' + size + 'px Narrow';
+    x.font = '800 ' + size + 'px Narrow';
     x.fillStyle = color;
     x.fillText(s, 0, dy);
     x.restore();
   }
+  // Zonas: rombo con el color del dueño y un anillo con el avance de la captura.
   points.forEach((pt, i) => {
-    let col = color(state.points[i].owner);
-    dot(pt, 16, col + '44');
-    dot(pt, 10, col);
-    text(pt, 'ABC'[i], 15, '#18201f', 5);
-    if (big) text(pt, pt.name.toUpperCase(), 9, white, 24);
+    const a = state.points[i],
+      col = color(a.owner),
+      pulse = a.contested ? 0.5 + 0.5 * Math.sin(now / 120) : 0;
+    x.save();
+    x.translate(pt.x, pt.z);
+    if (!big) x.rotate(-p.yaw);
+    x.fillStyle = col + '30';
+    x.beginPath();
+    x.arc(0, 0, CAPTURE_RADIUS, 0, 6.2832);
+    x.fill();
+    x.lineWidth = 2;
+    x.strokeStyle = a.contested ? 'rgba(255,90,60,' + (0.4 + 0.6 * pulse) + ')' : col + '99';
+    x.stroke();
+    if (Math.abs(a.progress) > 0.01 && Math.abs(a.progress) < 1) {
+      x.strokeStyle = tint[a.progress > 0 ? 1 : 0];
+      x.lineWidth = 3;
+      x.beginPath();
+      x.arc(0, 0, CAPTURE_RADIUS, -1.5708, -1.5708 + Math.abs(a.progress) * 6.2832);
+      x.stroke();
+    }
+    x.rotate(0.7854);
+    x.fillStyle = '#10171a';
+    x.fillRect(-8.5, -8.5, 17, 17);
+    x.fillStyle = col;
+    x.fillRect(-7, -7, 14, 14);
+    x.restore();
+    text(pt, 'ABC'[i], 13, '#10171a', 4.5);
+    if (big) text(pt, pt.name.toUpperCase(), 9, white, 28);
   });
   bases.forEach((b, i) => {
-    dot(b, 20, color(i) + '44');
-    text(b, 'BASE', 10, color(i), 3);
+    x.save();
+    x.setLineDash([3, 3]);
+    x.strokeStyle = color(i) + 'aa';
+    x.lineWidth = 1.2;
+    x.beginPath();
+    x.arc(b.x, b.z, 20, 0, 6.2832);
+    x.stroke();
+    x.restore();
+    text(b, 'BASE', 9, color(i), 3);
   });
   for (let v of state.vehicles)
     if (v.hp > 0 && v.team === p.team) {
@@ -113,20 +145,66 @@ function drawMap(state, p, big) {
       x.fillStyle = tint[v.team];
       x.fillRect(v.x - 4 * big, v.z - 3 * big, 8 * big, 6 * big);
     }
+  // Compañeros: flecha con su rumbo; los de la escuadra en verde y un poco más grandes.
   for (let other of state.players)
-    if (other.team === p.team && other.id !== p.id && other.hp > 0) dot(other, squadMate(p,other)?4:3, squadMate(p,other)?'#a8ee91':tint[p.team]);
+    if (other.team === p.team && other.id !== p.id && other.hp > 0) {
+      const mate = squadMate(p, other),
+        r = mate ? 4.6 : 3.4;
+      x.save();
+      x.translate(other.x, other.z);
+      x.rotate(-(other.yaw || 0));
+      x.beginPath();
+      x.moveTo(0, -r * 1.5);
+      x.lineTo(r, r);
+      x.lineTo(-r, r);
+      x.closePath();
+      x.fillStyle = mate ? '#a8ee91' : tint[p.team];
+      x.strokeStyle = '#0d1412';
+      x.lineWidth = 1;
+      x.fill();
+      x.stroke();
+      x.restore();
+    }
+  for (const m of threats)
+    if (now - m.t < 2600) {
+      const a = 1 - (now - m.t) / 2600;
+      x.save();
+      x.translate(m.x, m.z);
+      if (!big) x.rotate(-p.yaw);
+      x.strokeStyle = 'rgba(255,80,60,' + a + ')';
+      x.lineWidth = 2;
+      x.beginPath();
+      x.moveTo(-4, -4);
+      x.lineTo(4, 4);
+      x.moveTo(4, -4);
+      x.lineTo(-4, 4);
+      x.stroke();
+      x.restore();
+    }
   x.translate(p.x, p.z);
   x.rotate(-p.yaw);
+  if (!big) {
+    // Cono de visión propio.
+    const g = x.createRadialGradient(0, 0, 0, 0, 0, 60);
+    g.addColorStop(0, 'rgba(244,242,232,.28)');
+    g.addColorStop(1, 'rgba(244,242,232,0)');
+    x.fillStyle = g;
+    x.beginPath();
+    x.moveTo(0, 0);
+    x.arc(0, 0, 60, -1.5708 - 0.55, -1.5708 + 0.55);
+    x.closePath();
+    x.fill();
+  }
   x.beginPath();
   x.moveTo(0, -10);
   x.lineTo(6, 6);
   x.lineTo(0, 3);
   x.lineTo(-6, 6);
   x.closePath();
-  x.fillStyle = '#fff';
+  x.fillStyle = '#efb85c';
   x.fill();
   x.strokeStyle = '#19221f';
-  x.lineWidth = 1;
+  x.lineWidth = 1.3;
   x.stroke();
 }
 function project(el, target, cam, h) {
@@ -162,32 +240,150 @@ function scoreboard(state, me) {
     }
   }
 }
+// ---------------------------------------------------------------------------------------------
+// Estado de los avisos. Todo lo que anima se dispara con clases (CSS hace el trabajo) y solo
+// se escribe en el DOM cuando el valor cambia.
 let message = '',
+  shown = '',
+  tone = '',
   expires = 0,
   lastMap = 0,
   hitTime = -1,
+  hitKind = '',
+  headAt = -1,
   damage = -1,
-  logs = [];
-export function note(text) {
+  threats = [],
+  dirs = [],
+  spread = 0,
+  last = null,
+  lastT = 0,
+  ghost = 100,
+  ghostHold = 0,
+  hpWas = 100,
+  scoreWas = [-1, -1],
+  flagFlash = [0, 0, 0],
+  streak = 0,
+  streakT = 0,
+  fallen = null,
+  respawnMax = 1;
+const placeName = { Molino: 'EL MOLINO', Aldea: 'LA ALDEA', Antena: 'LA ANTENA' },
+  place = (i) => placeName[points[i].name] || points[i].name.toUpperCase(),
+  roles = ['ASALTO', 'MÉDICO', 'APOYO', 'TIRADOR'],
+  cardinal = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'],
+  streakName = ['', 'BAJA', 'DOBLE BAJA', 'TRIPLE BAJA'];
+export function note(text, t = '') {
   message = text;
+  tone = t;
   expires = performance.now() + 3300;
+}
+// Arma de una baja: ícono y nombre corto para la lista de bajas y la pantalla de caída.
+function weaponOf(m, state) {
+  if (m.weapon === 1) return ['grenadeIcon', 'GRANADA'];
+  if (m.weapon === 2) return ['shellIcon', 'CAÑÓN'];
+  if (m.weapon === 3) return ['coaxIcon', 'COAXIAL'];
+  if (m.weapon === 4) return ['rocketIcon', 'LC-90'];
+  if (m.weapon === -1) return ['boomIcon', 'VEHÍCULO'];
+  if (m.weapon === -2) return ['crashIcon', 'CHOQUE'];
+  const g = state?.players.find((q) => q.id === m.killer)?.gun ?? 0;
+  return [g === 5 ? 'knifeIcon' : g === 4 ? 'pistolIcon' : 'rifleIcon', WEAPONS[g]?.name || ''];
+}
+function icon(id) {
+  const ns = 'http://www.w3.org/2000/svg',
+    svg = document.createElementNS(ns, 'svg'),
+    use = document.createElementNS(ns, 'use');
+  use.setAttribute('href', '#' + id);
+  svg.append(use);
+  return svg;
+}
+function feed(m, state, myId) {
+  const who = (id) => state?.players.find((q) => q.id === id),
+    k = who(m.killer),
+    v = who(m.victim),
+    [ic, name] = weaponOf(m, state),
+    row = document.createElement('div'),
+    part = (q, fallback) => {
+      const b = document.createElement('b');
+      b.textContent = q?.name || fallback;
+      b.style.color = q ? (q.id === myId ? 'var(--gold)' : color(q.team)) : white;
+      return b;
+    };
+  row.className = 'k';
+  row.dataset.t = performance.now();
+  if (m.killer === myId || m.victim === myId) row.classList.add('mine');
+  const self = m.killer === m.victim || m.weapon === -2;
+  if (!self) row.append(part(k, 'Soldado'));
+  const w = document.createElement('span');
+  w.append(icon(ic));
+  if (name) {
+    const small = document.createElement('small');
+    small.textContent = name;
+    w.append(small);
+  }
+  row.append(w, part(v, 'Soldado'));
+  const log = $('log');
+  log.prepend(row);
+  while (log.children.length > 4) log.lastElementChild.remove();
+}
+function replay(el, c) {
+  el.classList.remove(c);
+  void el.offsetWidth;
+  el.classList.add(c);
 }
 export function events(m, state, myId) {
   let t = performance.now(),
-    nick = (id) => state?.players.find((q) => q.id === id)?.name || 'Soldado';
-  if (m.kind === 'start') note('CONQUISTA  /  PRIMERO EN SUMAR ' + GOAL);
-  if (m.kind === 'capture') note(team[m.team] + ' CONTROLA ' + points[m.point].name.toUpperCase());
-  if (m.kind === 'hit') hitTime = t;
-  if (m.kind === 'hurt') damage = t;
-  if (m.kind === 'kill') logs.push([t, nick(m.killer) + '   ›   ' + nick(m.victim)]);
-  if (m.kind === 'team' && m.id === myId) note('NUEVO EQUIPO  /  ' + team[m.team]);
+    nick = (id) => state?.players.find((q) => q.id === id)?.name || 'Soldado',
+    me = state?.players.find((q) => q.id === myId);
+  if (m.kind === 'start') note('CONQUISTA  ·  PRIMERO A ' + GOAL);
+  if (m.kind === 'capture') {
+    const ours = me && me.team === m.team;
+    note((ours ? 'TOMAMOS ' : team[m.team] + ' TOMÓ ') + place(m.point), m.team ? 'ambar' : 'azul');
+    flagFlash[m.point] = t;
+  }
+  if (m.kind === 'shot' && m.id === myId) spread = Math.min(1, spread + (m.weapon === 1 ? 0.08 : 0.2));
+  if (m.kind === 'hit') {
+    hitTime = t;
+    hitKind = m.kill ? 'kill' : m.head ? 'head' : '';
+    if (m.head) headAt = t;
+    replay($('hit'), 'on');
+  }
+  if (m.kind === 'hurt') {
+    damage = t;
+    if (m.id !== myId && Number.isFinite(m.x)) {
+      dirs.push({ x: m.x, z: m.z, t, el: null, k: Math.min(1, 0.45 + (m.damage || 20) / 60) });
+      threats.push({ x: m.x, z: m.z, t });
+      if (threats.length > 6) threats.shift();
+    }
+  }
+  if (m.kind === 'kill') {
+    feed(m, state, myId);
+    if (m.killer === myId && m.victim !== myId) {
+      streak = t - streakT < 5000 ? streak + 1 : 1;
+      streakT = t;
+      const el = $('confirm'),
+        head = t - headAt < 400;
+      el.innerHTML =
+        '<b>' + (streak < 4 ? streakName[streak] : 'RACHA ×' + streak) + '</b><small>' + (head ? 'A LA CABEZA  ·  ' : '') + '+2</small>';
+      el.classList.toggle('head', head);
+      replay(el, 'on');
+    }
+    if (m.victim === myId) {
+      const [ic, name] = weaponOf(m, state);
+      fallen = { name: m.killer === myId || m.weapon === -2 ? '' : nick(m.killer), weapon: name, ic };
+    }
+  }
+  if (m.kind === 'team' && m.id === myId) note('NUEVO EQUIPO  ·  ' + team[m.team], m.team ? 'ambar' : 'azul');
 }
 export function wipe() {
-  logs = [];
-  message = '';
+  message = shown = '';
   expires = 0;
-  hitTime = -1;
-  damage = -1;
+  hitTime = damage = -1;
+  threats = [];
+  for (const d of dirs) d.el?.remove();
+  dirs = [];
+  fallen = null;
+  streak = 0;
+  last = null;
+  $('log').replaceChildren();
 }
 function txt(el, val) {
   val = String(val);
@@ -200,115 +396,284 @@ function html(id, val) {
     el.dataset.html = val;
   }
 }
+const props = new WeakMap();
+function prop(el, k, v) {
+  let m = props.get(el);
+  if (!m) props.set(el, (m = {}));
+  if (m[k] !== v) {
+    m[k] = v;
+    el.style.setProperty(k, v);
+  }
+}
+const cls = (el, c, on) => el.classList.contains(c) !== !!on && el.classList.toggle(c, !!on);
+const show = (el, on) => el.hidden === !!on && (el.hidden = !on);
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 export function hud(state, p, cam, ping, ads) {
   let t = performance.now(),
+    dt = Math.min(0.1, (t - (lastT || t)) / 1000),
     live = p.hp > 0,
     driver = p.seat === 0,
     vehicle = state.vehicles.find((v) => v.id === p.vehicle);
-  txt($('squad'),p.squad==null?'':namesSQ[p.squad]+' · '+state.players.filter(q=>squadMate(p,q)).length+'/4');
-  txt($('blue'), state.scores[0]);
-  txt($('red'), state.scores[1]);
-  txt($('net'), state.practice?'LOCAL':state.players.length + '/32   ·   ' + ping + ' ms');
-  txt(
-    $('notice'),
-    state.phase === 'waiting' ? 'ESPERANDO RIVALES  ·  PUNTUACIÓN EN PAUSA' : t < expires ? message : state.practice?'PRÁCTICA EN SOLITARIO':'',
-  );
-  logs = logs.filter((it) => it[0] > t - 3600).slice(-3);
-  txt($('log'), logs.map((e) => e[1]).join('\n'));
-  $('log').style.whiteSpace = 'pre';
-  $('hit').hidden = hitTime <= 0 || t - hitTime > 175;
-  $('damage').style.opacity = damage > 0 ? Math.max(0, 1 - (t - damage) / 650) : 0;
-  const armored = vehicle?.kind === 1;
-  $('aim').hidden = driver || armored || !live || ads > 0.48 || p.reload > 0 || p.sprint;
-  $('death').hidden = live && state.phase !== 'ended';
-  if (!$('death').hidden) {
-    let end = state.phase === 'ended';
-    txt(
-      $('death').firstElementChild,
-      end ? (p.team === state.winner ? 'VICTORIA' : 'DERROTA') : 'FUERA DE COMBATE',
-    );
-    txt(
-      $('death').lastElementChild,
-      (end ? 'NUEVA RONDA EN ' : 'REAPARICIÓN EN ') + Math.ceil(end ? state.reset : p.respawn) + ' s',
-    );
-  }
-  html('health', '<small style="color:' + tint[p.team] + '">' + team[p.team] + '</small> ' + Math.ceil(p.hp));
-  const quadV = isQuad(vehicle);
+  lastT = t;
+  const game = $('game'),
+    yaw = cam?.rotation?.y ?? p.yaw ?? 0;
+  prop(game, '--team', tint[p.team] || white);
+  // Placa de identidad: equipo, escuadra y clase (si el juego ya la manda).
+  const mates = p.squad == null ? 0 : state.players.filter((q) => squadMate(p, q)).length;
   html(
-    'ammo',
-    driver || armored
-      ? Math.round(Math.abs(vehicle?.speed || 0) * 3.6) +
-          ' <small>KM/H · ' +
-          (armored ? 'BLINDAJE ' : quadV ? 'ATV ' : '4×4 ') +
-          Math.ceil(((vehicle?.hp || 0) / kindOf(vehicle).hp) * 100) +
-          '%' +
-          (armored && driver ? ' · ' + (vehicle.cool > 0.05 ? 'CARGANDO' : 'CAÑÓN LISTO') : '') +
-          '</small>'
-      : p.gun===5?'CUCHILLO': '<small>'+WEAPONS[p.gun||0].name+'</small> ' + p.ammo + ' <small>/ ' + p.reserve + '</small><small class="grenades">◆ ' + (p.grenades ?? 0) + '</small>',
+    'squad',
+    (p.squad == null && p.role == null ? '' : '<i></i><span>' + team[p.team] + '</span>') +
+      (p.squad == null ? '' : '<b>' + namesSQ[p.squad].toUpperCase() + '</b><em>' + mates + '/4</em>') +
+      (p.role == null || !roles[p.role] ? '' : '<u>' + roles[p.role] + '</u>'),
   );
+  // Rumbo debajo del radar; el bisel gira para que la N marque el norte.
+  const deg = (((-yaw * 180) / Math.PI) % 360 + 360) % 360;
+  txt($('heading'), String(Math.round(deg) % 360).padStart(3, '0') + '°  ' + cardinal[Math.round(deg / 45) % 8]);
+  prop($('radar'), '--yaw', (-deg).toFixed(1) + 'deg');
+  // Marcador: barras hacia 300, rombos con el avance de cada zona.
+  for (let i = 0; i < 2; i++) {
+    const side = $(i ? 'sideRed' : 'sideBlue'),
+      sc = state.scores[i];
+    txt($(i ? 'red' : 'blue'), sc);
+    prop(side, '--fill', clamp(sc / GOAL).toFixed(3));
+    cls(side, 'mine', p.team === i);
+    cls(side, 'lead', sc > state.scores[1 - i]);
+    if (scoreWas[i] >= 0 && sc > scoreWas[i] && sc - scoreWas[i] >= 2) replay(side, 'bump');
+    scoreWas[i] = sc;
+  }
+  const net = $('net');
+  html(
+    'net',
+    state.practice
+      ? '<b>LOCAL</b>'
+      : '<i class="sig s' + (ping < 60 ? 4 : ping < 120 ? 3 : ping < 220 ? 2 : 1) + '"><u></u><u></u><u></u><u></u></i><b>' +
+          state.players.length +
+          '/32</b><small>' +
+          ping +
+          ' ms</small>',
+  );
+  // Aviso central tipo sello: se vuelve a estampar cada vez que cambia.
+  const want = state.phase === 'waiting' ? 'ESPERANDO RIVALES  ·  PUNTUACIÓN EN PAUSA' : t < expires ? message : state.practice ? 'PRÁCTICA EN SOLITARIO' : '',
+    noticeEl = $('notice');
+  if (want !== shown) {
+    shown = want;
+    txt(noticeEl, want);
+    noticeEl.className = t < expires && want === message ? tone : 'calm';
+    if (want) replay(noticeEl, 'stamp');
+  }
+  // Lista de bajas: cada fila se va sola.
+  for (const row of [...$('log').children]) {
+    const age = t - row.dataset.t;
+    if (age > 5200) row.remove();
+    else if (age > 4600) cls(row, 'out', true);
+  }
+  // Marca de impacto y de baja.
+  const hitEl = $('hit');
+  show(hitEl, hitTime > 0 && t - hitTime < (hitKind === 'kill' ? 420 : 220));
+  cls(hitEl, 'kill', hitKind === 'kill');
+  cls(hitEl, 'head', hitKind === 'head');
+  // Daño: viñeta, flechas hacia el atacante y borde rojo con poca vida.
+  $('damage').style.opacity = damage > 0 ? Math.max(0, 1 - (t - damage) / 650).toFixed(3) : 0;
+  const ring = $('dirs');
+  dirs = dirs.filter((d) => {
+    const age = (t - d.t) / 1700;
+    if (age >= 1 || !live) {
+      d.el?.remove();
+      return false;
+    }
+    if (!d.el) {
+      d.el = document.createElement('i');
+      ring.append(d.el);
+    }
+    const dx = d.x - p.x,
+      dz = d.z - p.z,
+      fwd = -dx * Math.sin(yaw) - dz * Math.cos(yaw),
+      right = dx * Math.cos(yaw) - dz * Math.sin(yaw);
+    d.el.style.transform = 'rotate(' + Math.atan2(right, fwd).toFixed(3) + 'rad)';
+    d.el.style.opacity = ((1 - age * age) * d.k).toFixed(3);
+    return true;
+  });
+  const hpFrac = clamp(p.hp / 100);
+  cls(game, 'wounded', live && p.hp < 35);
+  // Mira: se abre al moverse y al disparar, se cierra agachado o cuerpo a tierra.
+  const armored = vehicle?.kind === 1;
+  if (last) {
+    const speed = Math.hypot(p.x - last.x, p.z - last.z) / Math.max(dt, 0.001);
+    const base = clamp(speed / 7) * (p.crouch ? 0.45 : p.prone ? 0.2 : 0.75);
+    spread += (base - spread) * (1 - Math.exp(-dt * (base > spread ? 14 : 7)));
+  }
+  last = { x: p.x, z: p.z };
+  prop($('aim'), '--spread', spread.toFixed(3));
+  show($('aim'), !(driver || armored || !live || ads > 0.48 || p.reload > 0 || p.sprint));
+  // Caída, victoria o derrota.
+  const deathEl = $('death'),
+    end = state.phase === 'ended';
+  show(deathEl, !live || end);
+  if (!deathEl.hidden) {
+    const left = end ? state.reset : p.respawn;
+    respawnMax = Math.max(respawnMax, left || 0);
+    const won = end && p.team === state.winner;
+    deathEl.className = end ? (won ? 'won' : 'lost') : 'down';
+    txt(deathEl.firstElementChild, end ? (won ? 'VICTORIA' : 'DERROTA') : 'FUERA DE COMBATE');
+    txt(
+      deathEl.children[1],
+      end
+        ? won
+          ? 'EL VALLE ES NUESTRO'
+          : 'EL VALLE CAYÓ  ·  SE REAGRUPA'
+        : fallen
+          ? fallen.name
+            ? 'TE BAJÓ  ' + fallen.name.toUpperCase() + '  ·  ' + fallen.weapon
+            : fallen.weapon === 'CHOQUE'
+              ? 'CHOCASTE A TODA VELOCIDAD'
+              : fallen.weapon === 'VEHÍCULO'
+                ? 'TU VEHÍCULO VOLÓ'
+                : 'TE ALCANZÓ TU PROPIA EXPLOSIÓN'
+          : 'ESPERÁ AL PRÓXIMO DESPLIEGUE',
+    );
+    const count = deathEl.lastElementChild;
+    txt(count.firstElementChild, Math.max(0, Math.ceil(left || 0)));
+    txt(count.lastElementChild, end ? 'NUEVA RONDA' : 'REAPARICIÓN');
+    prop(count, '--left', clamp((left || 0) / (respawnMax || 1)).toFixed(3));
+  } else {
+    respawnMax = 1;
+    if (live) fallen = null;
+  }
+  // Vida: número, barra segmentada y un rastro que baja con retraso (cuánto te sacaron).
+  txt($('hpNum'), Math.ceil(Math.max(0, p.hp)));
+  if (p.hp < hpWas) ghostHold = t + 450;
+  if (p.hp > ghost || t > ghostHold) ghost += (p.hp - ghost) * (1 - Math.exp(-dt * 6));
+  if (p.hp > hpWas + 1) replay($('health'), 'heal');
+  hpWas = p.hp;
+  prop($('hpBar'), '--hp', hpFrac.toFixed(3));
+  prop($('hpBar'), '--ghost', clamp(ghost / 100).toFixed(3));
+  txt($('hpTag'), p.hp < 35 && live ? 'CRÍTICO' : team[p.team]);
+  cls($('health'), 'low', live && p.hp < 35);
+  // Munición o tablero del vehículo.
+  const inCar = driver || armored,
+    quadV = isQuad(vehicle);
+  show($('gunBox'), !inCar);
+  show($('carBox'), inCar);
+  if (inCar) {
+    const kmh = Math.round(Math.abs(vehicle?.speed || 0) * 3.6),
+      top = armored ? 65 : quadV ? 95 : 110,
+      hull = clamp((vehicle?.hp || 0) / kindOf(vehicle).hp);
+    txt($('kmh'), kmh);
+    prop($('gauge'), '--spd', clamp(kmh / top).toFixed(3));
+    txt(
+      $('carName'),
+      armored ? (vehicle.id >= 6 ? (vehicle.team ? 'B-2  ·  IFV' : 'M-2  ·  IFV') : 'BLINDADO') + (driver ? '' : '  ·  PASAJERO') : quadV ? 'CUATRICICLO' : '4×4',
+    );
+    prop($('hullBar'), '--hp', hull.toFixed(3));
+    prop($('hullBar'), '--ghost', hull.toFixed(3));
+    cls($('carBox'), 'low', hull < 0.3);
+    const ready = !(vehicle?.cool > 0.05),
+      cannon = $('cannon');
+    show(cannon, armored && driver);
+    txt(cannon, ready ? 'CAÑÓN LISTO' : 'CARGANDO');
+    cls(cannon, 'ready', ready);
+  } else {
+    const w = WEAPONS[p.gun || 0],
+      knife = p.gun === 5;
+    txt($('gunName'), w.name);
+    txt($('mag'), knife ? '—' : p.ammo);
+    txt($('res'), knife ? '' : '/ ' + p.reserve);
+    const box = $('gunBox');
+    cls(box, 'knife', knife);
+    cls(box, 'empty', !knife && !p.ammo);
+    cls(box, 'lowammo', !knife && p.ammo > 0 && p.ammo <= Math.max(1, Math.floor(w.mag * 0.25)));
+    prop($('pips'), '--n', Math.min(w.mag, 40));
+    prop($('pips'), '--fill', knife ? '0' : clamp(p.ammo / w.mag).toFixed(3));
+    const nades = $('nades');
+    txt(nades.lastElementChild, p.grenades ?? 0);
+    cls(nades, 'none', !p.grenades);
+    cls(box, 'reloading', p.reload > 0);
+    if (p.reload > 0) prop($('reloadBar'), '--r', clamp(1 - p.reload / w.reload).toFixed(3));
+  }
   let near = state.vehicles.find(
     (v) => v.team === p.team && v.hp > 0 && v.seats.includes(null) && dist(v, p) < kindOf(v).use,
   );
-  $('use').hidden = !live || (!vehicle && !near);
+  show($('use'), live && (vehicle || near));
   txt(
     $('use'),
-    (touch ? '' : '[E]  ') +
+    (touch ? '' : 'E  ·  ') +
       (vehicle ? 'BAJAR' : near?.seats[0] ? 'SUBIR · PASAJERO' : near?.kind === 1 ? 'TOMAR EL BLINDADO' : isQuad(near) ? 'SUBIR AL CUATRICICLO' : 'CONDUCIR 4×4'),
   );
-  $('touch').classList.toggle('driving', driver);
-  $('touch').classList.toggle('armor', armored && driver);
-  $('game').classList.toggle('driver', driver);
+  cls($('touch'), 'driving', driver);
+  cls($('touch'), 'armor', armored && driver);
+  cls(game, 'driver', driver);
+  cls(game, 'mounted', !!inCar);
   let tip = '';
   if (!touch && !document.pointerLockElement) tip = 'CLIC PARA TOMAR EL CONTROL';
   else if (armored && driver)
-    tip = touch ? 'JOYSTICK CONDUCE · CAÑÓN Y AMETRALLADORA A LA DERECHA' : 'V VISOR · CLIC CAÑÓN · DERECHO COAXIAL';
+    tip = touch ? 'JOYSTICK CONDUCE  ·  CAÑÓN Y AMETRALLADORA A LA DERECHA' : 'V VISOR  ·  CLIC CAÑÓN  ·  DERECHO COAXIAL';
   else if (armored) tip = 'PASAJERO PROTEGIDO';
-  else if (driver) tip = touch ? 'JOYSTICK PARA CONDUCIR · CÁMARA' : 'WASD PARA CONDUCIR · V CÁMARA';
-  else if (p.reload > 0) tip = 'RECARGANDO  ' + p.reload.toFixed(1) + ' s';
-  else if (!p.ammo) tip = p.reserve ? 'RECARGÁ EL ARMA' : 'VOLVÉ A TU BASE PARA REABASTECERTE';
+  else if (driver) tip = touch ? 'JOYSTICK PARA CONDUCIR' : 'WASD PARA CONDUCIR  ·  V CÁMARA';
+  else if (p.reload > 0) tip = '';
+  else if (!p.ammo && p.gun !== 5) tip = p.reserve ? 'SIN BALAS  ·  RECARGÁ' : 'SIN MUNICIÓN  ·  VOLVÉ A TU BASE';
   else if (p.protect > 0) tip = 'PROTECCIÓN DE BASE';
-  txt($('tip'), tip);
+  txt($('tip'), live ? tip : '');
+  cls($('tip'), 'warn', !p.ammo && p.gun !== 5 && !inCar);
+  // Zonas: rombo en el mundo, rombo en el marcador y cartel de captura.
   let inZone = -1;
   points.forEach((pt, i) => {
     const a = state.points[i],
       d = dist(pt, p),
       c = color(a.owner),
-      el = tags[i];
+      el = tags[i],
+      flagEl = $('territory').children[i],
+      prog = Math.abs(a.progress);
     if (d <= CAPTURE_RADIUS) inZone = i;
-    $('territory').children[i].style.setProperty('--c', c);
-    el.firstElementChild.style.setProperty('--c', c);
+    for (const f of [flagEl, el.firstElementChild]) {
+      prop(f, '--c', c);
+      prop(f, '--p', (prog < 1 ? prog : 0).toFixed(3));
+      prop(f, '--pc', tint[a.progress > 0 ? 1 : 0]);
+      cls(f, 'contested', !!a.contested);
+    }
+    if (t - flagFlash[i] < 50) {
+      replay(flagEl, 'took');
+      replay(el.firstElementChild, 'took');
+      flagFlash[i] = 0;
+    }
     txt(el.lastElementChild, Math.round(d) + ' m');
     project(el, pt, cam, 8.4);
     if (d < 13) el.hidden = true;
-    el.style.opacity = ads > 0.4 ? 0 : 0.92;
+    el.style.opacity = ads > 0.4 ? 0 : 0.95;
     if (Math.abs(view.x) < 0.078 && Math.abs(view.y) < 0.14) el.hidden = true;
   });
-  $('capture').hidden = inZone < 0 || !live;
+  const cap = $('capture');
+  show(cap, inZone >= 0 && live);
   if (inZone >= 0) {
     let a = state.points[inZone],
       frac = Math.round(Math.abs(a.progress) * 100);
-    let tag =
+    let state2 =
       state.phase === 'waiting'
-        ? 'EN ESPERA'
+        ? 'wait'
         : a.contested
-          ? 'EN DISPUTA'
+          ? 'fight'
           : a.owner === p.team && frac === 100
-            ? 'BAJO CONTROL'
+            ? 'held'
             : a.progress * (p.team ? 1 : -1) < 0
-              ? 'NEUTRALIZANDO'
-              : 'CAPTURANDO';
-    txt(
-      $('capture').firstElementChild,
-      points[inZone].name.toUpperCase() + '  ·  ' + tag + '  ' + frac + '%',
-    );
-    let bar = $('capture').lastElementChild.firstElementChild;
-    bar.style.width = frac + '%';
-    bar.style.background = tint[a.progress > 0 ? 1 : 0];
+              ? 'lose'
+              : 'take';
+    const label = { wait: 'EN ESPERA', fight: 'EN DISPUTA', held: 'BAJO CONTROL', lose: 'NEUTRALIZANDO', take: 'CAPTURANDO' }[state2];
+    cap.className = state2;
+    const f = cap.firstElementChild;
+    txt(f.firstElementChild, 'ABC'[inZone]);
+    prop(f, '--c', color(a.owner));
+    prop(f, '--p', (frac / 100).toFixed(3));
+    prop(f, '--pc', tint[a.progress > 0 ? 1 : 0]);
+    const info = cap.lastElementChild;
+    txt(info.children[0], points[inZone].name.toUpperCase());
+    txt(info.children[1], label + '  ' + frac + '%');
+    prop(info.children[2], '--w', (frac / 100).toFixed(3));
+    prop(info.children[2], '--bc', tint[a.progress > 0 ? 1 : 0]);
   }
   let n = 0;
   function tag(pt, str, h) {
     if (!labels[n]) {
       labels[n] = document.createElement('div');
+      labels[n].className = 'ally';
       $('tags').append(labels[n]);
     }
     let el = labels[n++];
@@ -324,8 +689,9 @@ export function hud(state, p, cam, ping, ads) {
       dist(q, p) < 100 &&
       !(p.vehicle >= 0 && q.vehicle === p.vehicle)
     ) {
-      tag(q, (squadMate(p,q)?'★  ':'◆  ') + q.name, q.crouch ? 1.62 : 2.14);
-      const ally = labels[n - 1]; if(squadMate(p,q)) ally.style.color='#a8ee91';
+      tag(q, (squadMate(p, q) ? '★ ' : '') + q.name, q.crouch ? 1.62 : 2.14);
+      const ally = labels[n - 1];
+      if (squadMate(p, q)) ally.style.color = '#a8ee91';
       if (!ally.hidden)
         for (let el of tags) {
           if (el.hidden) continue;
@@ -334,10 +700,14 @@ export function hud(state, p, cam, ping, ads) {
           if (x < 5.6 && y < 8.5) el.hidden = true;
         }
     }
-  if (!vehicle && ads<.4)
+  if (!vehicle && ads < 0.4)
     for (let v of state.vehicles)
       if (v.team === p.team && v.hp > 0 && dist(v, p) < 32 && !v.seats[0])
-        tag(v, (v.kind === 1 ? (v.id>=6?(v.team?'B-2':'M-2'):'BLINDADO') : isQuad(v) ? 'CUATRICICLO' : '4×4') + '  ·  ' + Math.round(dist(v, p)) + ' m', v.kind === 1 ? 3.4 : isQuad(v) ? 1.85 : 2.48);
+        tag(
+          v,
+          (v.kind === 1 ? (v.id >= 6 ? (v.team ? 'B-2' : 'M-2') : 'BLINDADO') : isQuad(v) ? 'CUATRICICLO' : '4×4') + '  ·  ' + Math.round(dist(v, p)) + ' m',
+          v.kind === 1 ? 3.4 : isQuad(v) ? 1.85 : 2.48,
+        );
   for (let i = n; i < labels.length; i++) labels[i].hidden = true;
   if (t - lastMap > 90) {
     drawMap(state, p, false);
