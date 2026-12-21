@@ -586,7 +586,7 @@ function onEvent(m) {
         other.fire = 1;
         other.shotAt = performance.now() * 0.001;
       }
-      audio.shot({ x: m.x, y: m.y, z: m.z }, { suppressed: m.quiet, gun:m.gun });
+      audio.shot({ x: m.x, y: m.y, z: m.z }, { suppressed: m.quiet, gun:m.gun, who: m.id });
       // ¿La bala pasó cerca de mi cabeza? Chasquido y silbido antes de oír el disparo.
       if (me && me.hp > 0) {
         const a = V(m.x, m.y, m.z),

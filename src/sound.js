@@ -64,9 +64,13 @@ const fin = (p) => !!p && Number.isFinite(p.x) && Number.isFinite(p.z) && (p.y =
 
 let a = null,
   out,
+  head,
   guard,
   comp,
   limit,
+  makeup,
+  verb,
+  verbBuf,
   probe,
   probeBuf,
   nextProbe = 0,
@@ -170,32 +174,69 @@ function impulse(seconds) {
   }
   return buf;
 }
+// Bus maestro: margen -> compresor -> limitador -> recorte suave solo como red final.
+// Antes el recorte (tanh) iba PRIMERO y con tope duro en ±1: en un tiroteo la suma de
+// disparos pasa de 1 a menudo (con 32 jugadores, todo el tiempo), así que se aplanaba la
+// onda (saturación) y después el compresor hundía todo (corte). Ahora el compresor y el
+// limitador manejan los picos y la curva final es lineal hasta 0,82 y no tiene tope duro
+// hasta ±2: solo redondea lo poco que se escape del limitador.
+const SOFT_K = 0.82,
+  SOFT_TOP = 0.985;
+function softCurve() {
+  const n = 1025,
+    c = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const x = (i / (n - 1)) * 4 - 2,
+      ax = abs(x);
+    c[i] = Math.sign(x) * (ax <= SOFT_K ? ax : SOFT_K + (SOFT_TOP - SOFT_K) * Math.tanh((ax - SOFT_K) / (SOFT_TOP - SOFT_K)));
+  }
+  return c;
+}
 function buildMaster() {
   if (!a || !out) return;
-  try { out.disconnect(guard); } catch {}
-  try { guard?.disconnect(); } catch {}
-  try { comp?.disconnect(); } catch {}
-  try { limit?.disconnect(); } catch {}
+  for (const n of [head, comp, limit, makeup, guard])
+    try {
+      n?.disconnect();
+    } catch {}
+  try {
+    out.disconnect();
+  } catch {}
+  head = a.createGain();
+  head.gain.value = 0.9;
   comp = a.createDynamicsCompressor();
-  comp.threshold.value = -10;
-  comp.knee.value = 16;
-  comp.ratio.value = 3;
-  comp.attack.value = 0.004;
-  comp.release.value = 0.12;
-  // Limitador suave con recortador tanh previo: ningún pico puede ahogar todo el juego.
-  guard = a.createWaveShaper();
-  const curve = new Float32Array(257);
-  for (let i = 0; i < curve.length; i++) curve[i] = Math.tanh(((i / 128) - 1) * 1.35);
-  guard.curve = curve;
-  guard.oversample = 'none';
+  comp.threshold.value = -14;
+  comp.knee.value = 10;
+  comp.ratio.value = 2.5;
+  comp.attack.value = 0.006;
+  comp.release.value = 0.25;
   limit = a.createDynamicsCompressor();
-  limit.threshold.value = -1.5;
-  limit.knee.value = 4;
-  limit.ratio.value = 12;
-  limit.attack.value = 0.002;
-  limit.release.value = 0.06;
-  out.connect(guard).connect(comp).connect(limit).connect(a.destination);
-  if (probe) limit.connect(probe);
+  limit.threshold.value = -4;
+  limit.knee.value = 1;
+  limit.ratio.value = 20;
+  limit.attack.value = 0.001;
+  limit.release.value = 0.12;
+  // La curva cubre ±2: se entra a la mitad (makeup) y la curva devuelve el doble.
+  makeup = a.createGain();
+  makeup.gain.value = 1.2 * 0.5;
+  guard = a.createWaveShaper();
+  guard.curve = softCurve();
+  guard.oversample = 'none';
+  out.connect(head).connect(comp).connect(limit).connect(makeup).connect(guard).connect(a.destination);
+  if (probe) guard.connect(probe);
+}
+// Eco del valle. Si un valor inválido (NaN) entra en la reverberación, queda dando vueltas
+// en su cola y vuelve a ensuciar el bus maestro recién armado: se rearma también.
+function buildVerb() {
+  if (!a || !wet || !out) return;
+  try {
+    wet.disconnect();
+  } catch {}
+  try {
+    verb?.disconnect();
+  } catch {}
+  verb = a.createConvolver();
+  verb.buffer = verbBuf;
+  wet.connect(verb).connect(out);
 }
 export function bootSound() {
   try {
@@ -225,11 +266,10 @@ export function bootSound() {
     window.addEventListener('focus', resumeNow);
     dry = a.createGain();
     dry.connect(out);
-    const verb = a.createConvolver();
-    verb.buffer = impulse(mobile ? 1.6 : 2.6);
+    verbBuf = impulse(mobile ? 1.6 : 2.6);
     wet = a.createGain();
     wet.gain.value = 0.55;
-    wet.connect(verb).connect(out);
+    buildVerb();
     for (const k of ['combat', 'ambient', 'ui']) {
       bus[k] = { dry: a.createGain(), wet: a.createGain() };
       bus[k].dry.gain.value = bus[k].wet.gain.value = vol[k];
@@ -551,12 +591,13 @@ function sample(s, pos, vol, rate, ref, o = {}) {
 }
 // En automático, apaga suave y detiene el tiro anterior para que no se acumulen colas ni se
 // sature el límite de voces o el compresor.
-function chokeOwn(prev, t) {
+const lastBy = new Map();
+function chokeOwn(prev, t, tail = 0.022) {
   if (!prev || t - prev.t > 2.2) return;
   try {
     prev.choke.gain.cancelScheduledValues(t);
-    prev.choke.gain.setTargetAtTime(0.0001, t, 0.022);
-    prev.src.stop(t + 0.12);
+    prev.choke.gain.setTargetAtTime(0.0001, t, tail);
+    prev.src.stop(t + tail * 5.5);
   } catch {}
 }
 // Grabaciones de otros módulos (blindaje, restos): se decodifican con el mismo contexto y
@@ -670,6 +711,13 @@ export function shot(pos = null, o = {}) {
   if (own) {
     chokeOwn(lastOwn, played.t);
     lastOwn = played;
+  } else if (o.who != null) {
+    // Cada tirador ajeno corta la cola de su tiro anterior, como el propio: con 32 jugadores
+    // las colas encimadas llenaban el límite de voces (se perdían sonidos) y sumadas
+    // saturaban el bus maestro.
+    chokeOwn(lastBy.get(o.who), played.t, 0.045);
+    lastBy.set(o.who, played);
+    if (lastBy.size > 64) lastBy.delete(lastBy.keys().next().value);
   }
   // Capas balísticas reales: golpe en el pecho (sub-grave), chasquido supersónico y cerrojo/corredera.
   const punchScale = own ? 1 : 0.85;
@@ -1088,11 +1136,14 @@ export function update() {
   if (probe && probeBuf && active && a.state === 'running' && nowMs >= nextProbe) {
     nextProbe = nowMs + 250;
     probe.getFloatTimeDomainData(probeBuf);
-    for (let i = 0; i < probeBuf.length; i++) {
-      if (!Number.isFinite(probeBuf[i])) {
-        buildMaster();
-        break;
-      }
+    // Un NaN deja al compresor mudo para siempre: se rearma el bus y también el eco, que
+    // si no lo vuelve a contagiar con su cola.
+    const nan = (n) => typeof n?.reduction === 'number' && !Number.isFinite(n.reduction);
+    let bad = nan(comp) || nan(limit);
+    for (let i = 0; i < probeBuf.length && !bad; i++) bad = !Number.isFinite(probeBuf[i]);
+    if (bad) {
+      buildVerb();
+      buildMaster();
     }
   }
   const t = a.currentTime;
