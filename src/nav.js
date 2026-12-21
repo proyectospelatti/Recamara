@@ -75,6 +75,39 @@ export function ready() {
   if (!grid) build();
   return grid;
 }
+// Grillas para vehículos: más anchas que un soldado y sin lo que se salta a pie (un muro bajo
+// frena a un 4×4). El blindado pasa por encima de los árboles. mode 1: 4×4 y cuatriciclo;
+// mode 2: blindados.
+const carGrids = [null, null, null];
+function carGrid(mode) {
+  if (carGrids[mode]) return carGrids[mode];
+  ready();
+  const g = new Uint8Array(N),
+    r = mode === 2 ? 2.1 : 1.55;
+  for (const b of solids) {
+    if (OVERHEAD.has(b.kind) || (mode === 2 && b.kind === 'tree')) continue;
+    const ground = height(b.x, b.z);
+    if (b.y - ground > 2.6 || b.y + b.h - ground <= 0.25) continue;
+    const x0 = max(0, floor((b.x - b.w / 2 - r + bounds.x) / CELL)),
+      x1 = min(NX - 1, floor((b.x + b.w / 2 + r + bounds.x) / CELL)),
+      z0 = max(0, floor((b.z - b.d / 2 - r + bounds.z) / CELL)),
+      z1 = min(NZ - 1, floor((b.z + b.d / 2 + r + bounds.z) / CELL));
+    for (let ix = x0; ix <= x1; ix++)
+      for (let iz = z0; iz <= z1; iz++) {
+        const x = ix * CELL - bounds.x + CELL / 2,
+          z = iz * CELL - bounds.z + CELL / 2;
+        if (abs(x - b.x) < b.w / 2 + r && abs(z - b.z) < b.d / 2 + r) g[iz * NX + ix] = 2;
+      }
+  }
+  for (let ix = 0; ix < NX; ix++)
+    for (let iz = 0; iz < NZ; iz++) if (ix < 4 || iz < 4 || ix >= NX - 4 || iz >= NZ - 4) g[iz * NX + ix] = 2;
+  return (carGrids[mode] = g);
+}
+// ¿Pasa un vehículo por este punto? (para elegir dónde parar)
+export function carFree(x, z, mode = 1) {
+  const g = carGrid(mode);
+  return !g[cellOf(x, z)];
+}
 const cellOf = (x, z) => {
   const ix = min(NX - 1, max(0, floor((x + bounds.x) / CELL))),
     iz = min(NZ - 1, max(0, floor((z + bounds.z) / CELL)));
@@ -118,10 +151,11 @@ export function coversNear(x, z, r) {
   return out;
 }
 // Una celda libre cerca (por si el punto cae dentro de algo).
-export function nearestFree(x, z, reach = 6) {
+export function nearestFree(x, z, reach = 6, mode = 0) {
   ready();
+  const grid = mode ? carGrid(mode) : ready();
   const c = cellOf(x, z);
-  if (!grid[c] && !blockedAt(x, z)) return { x, z };
+  if (!grid[c] && (mode || !blockedAt(x, z))) return { x, z };
   const ix = c % NX,
     iz = floor(c / NX);
   let best = null,
@@ -201,15 +235,15 @@ const DIRS = [
   [-1, -1, SQRT2],
 ];
 export let lastExpanded = 0;
-export function findPath(ax, az, bx, bz, team = -1, limit = 14000) {
-  ready();
-  const from = nearestFree(ax, az, 3) || { x: ax, z: az },
-    to = nearestFree(bx, bz, 6);
+export function findPath(ax, az, bx, bz, team = -1, limit = 14000, mode = 0) {
+  const grid = mode ? carGrid(mode) : ready();
+  const from = nearestFree(ax, az, 3, mode) || { x: ax, z: az },
+    to = nearestFree(bx, bz, 6, mode);
   if (!to) return null;
   const start = cellOf(from.x, from.z),
     goal = cellOf(to.x, to.z);
   const foe = team >= 0 ? bases[1 - team] : null,
-    foeR = (BASE_RADIUS + 2) ** 2;
+    foeR = (BASE_RADIUS + (mode ? 6 : 2)) ** 2;
   round++;
   heapSize = 0;
   stamp[start] = round;
