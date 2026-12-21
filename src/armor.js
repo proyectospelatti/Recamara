@@ -367,6 +367,7 @@ export function armor(team,light=false) {
 }
 
 export function updateArmor(obj, v, dt) {
+  if (!obj || !v) return;
   obj.visible = true;
   char(obj, v.hp <= 0);
   const u = obj.userData;
@@ -388,11 +389,11 @@ export function updateArmor(obj, v, dt) {
   const turret = obj.getObjectByName('turret'),
     gun = obj.getObjectByName('gun'),
     tube = obj.getObjectByName('tube');
-  turret.rotation.y = v.ty || 0;
-  gun.rotation.x = v.tp || 0;
+  if (turret) turret.rotation.y = v.ty || 0;
+  if (gun) gun.rotation.x = v.tp || 0;
   // Retroceso del tubo: golpe atrás y vuelta lenta.
   u.recoil = Math.max(0, (u.recoil || 0) - dt * 1.6);
-  tube.position.z = 0.42 * Math.pow(u.recoil, 2.2);
+  if (tube) tube.position.z = 0.42 * Math.pow(u.recoil, 2.2);
   // Orugas y ruedas: avanzan con la velocidad; al girar quieto, cada lado va al revés.
   // Destruido, todo queda quieto.
   const spin = v.hp > 0 ? (v.steer || 0) * 1.6 * (speed < -0.2 ? -1 : 1) : 0,

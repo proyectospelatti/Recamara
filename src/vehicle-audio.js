@@ -623,8 +623,12 @@ export function vehicle(id, s) {
     // Se arma aunque esté apagado: así, cuando alguien sube, suena el arranque. Apagado y
     // quieto no gasta nada (los bucles se crean recién cuando tienen volumen).
     if (!audible || !s.alive) return;
-    v = new Voice(id, type, cfg, s);
-    voices.set(id, v);
+    try {
+      v = new Voice(id, type, cfg, s);
+      voices.set(id, v);
+    } catch {
+      return;
+    }
   }
   if (!audible || (!s.alive && v.level < 0.02)) {
     v.kill(t);
@@ -634,7 +638,12 @@ export function vehicle(id, s) {
   const dt = min(0.1, max(0.001, t - (v.last ?? t - 1 / 60)));
   v.last = t;
   v.dist = inside ? 0 : d;
-  v.update({ ...s, on: s.on && s.alive }, t, dt);
+  try {
+    v.update({ ...s, on: s.on && s.alive }, t, dt);
+  } catch {
+    try { v.kill(t, true); } catch {}
+    voices.delete(id);
+  }
 }
 // Una vez por cuadro: mueve al oyente para el Doppler, apaga los que ya no están y, si
 // hay demasiados sonando, deja solo los más cercanos.

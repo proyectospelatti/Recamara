@@ -58,6 +58,7 @@ function upperArm() {
   return end('polymer');
 }
 export function drivingHands(helm) {
+  if (!helm?.parent) return;
   if (!driverRig) {
     driverRig = group();
     const grip = gloves();
@@ -87,6 +88,7 @@ const wrist = new T.Vector3(),
 // Todo en el sistema de la carrocería. El hombro queda un poco detrás y debajo del ojo del
 // conductor (la cámara va en -0.46, 1.63, 0.1).
 function poseHands(helm) {
+  if (!helm || !driverRig) return;
   const grip = driverRig.children[0];
   grip.position.copy(helm.position);
   grip.rotation.set(helm.rotation.x, 0, T.MathUtils.clamp(helm.rotation.z, -GRIP, GRIP));
@@ -407,11 +409,12 @@ export function updateJeep(obj, v, dt, steer = 0) {
 const scratch = new T.Color(0x2e2c27),
   bare = new T.Color(0x8d8c84);
 export function deformJeep(obj, dents) {
+  if (!obj || !dents) return;
   const key = dents.map((d) => Math.round(d * 24)).join(',');
   if (obj.userData.dentKey === key) return;
   obj.userData.dentKey = key;
   const body = obj.getObjectByName('body');
-  if (!body) return;
+  if (!body?.geometry?.attributes?.position || !body?.geometry?.attributes?.color) return;
   if (!obj.userData.base) {
     // Cada 4×4 necesita su propia copia para deformarse por separado.
     body.geometry = body.geometry.clone();

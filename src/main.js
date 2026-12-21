@@ -827,7 +827,10 @@ function sync(s) {
     }
     hideHands();
     if (!snap && old.vehicle !== p.vehicle) audio.door(null, state.vehicles[p.vehicle >= 0 ? p.vehicle : old.vehicle]?.kind === 1);
-    if (car && me.seat === 0 && car.kind !== 1 && !isQuad(car)) drivingHands(vehicles[car.id].getObjectByName('helm'));
+    if (car && me.seat === 0 && car.kind !== 1 && !isQuad(car)) {
+      const helm = vehicles[car.id]?.getObjectByName('helm');
+      if (helm) drivingHands(helm);
+    }
     if (car) {
       lastVAngle = carState[car.id]?.yaw ?? car.yaw;
       if (car.kind === 1) {
@@ -933,16 +936,18 @@ function animatePlayers(t, dt) {
       d.cool = s.cool;
       d.hp = s.hp;
     }
-    const qd = isQuad(s);
-    if (s.kind === 1) updateArmor(vehicles[s.id], d, dt);
-    else if (qd) updateQuad(vehicles[s.id], d, dt, d.steer || 0);
+    const qd = isQuad(s),
+      vObj = vehicles[s.id];
+    if (!vObj) continue;
+    if (s.kind === 1) updateArmor(vObj, d, dt);
+    else if (qd) updateQuad(vObj, d, dt, d.steer || 0);
     else {
-      updateJeep(vehicles[s.id], d, dt, d.steer || 0);
+      updateJeep(vObj, d, dt, d.steer || 0);
       // Los restos quedan bien abollados; al reaparecer el 4×4 vuelve sano.
-      if (s.dents) deformJeep(vehicles[s.id], s.hp > 0 ? s.dents : s.dents.map((x, k) => Math.max(x, [0.45, 0.3, 0.35, 0.4][k])));
+      if (s.dents) deformJeep(vObj, s.hp > 0 ? s.dents : s.dents.map((x, k) => Math.max(x, [0.45, 0.3, 0.35, 0.4][k])));
     }
     // Restos: piezas sueltas, torreta despedida y munición que se cocina.
-    wrecks.vehicle(s, vehicles[s.id], dt);
+    wrecks.vehicle(s, vObj, dt);
     // Motor dañado: humo y, al final, fuego.
     const life = s.hp / kindOf(s).hp;
     if (life < 0.4 && dist(d, me) < 260) {
@@ -1217,20 +1222,19 @@ function match(t, dt) {
   dash = mix(dash, +run, 1 - Math.exp(-dt * 9));
   const walk = (Math.abs(sin(PI * stride)) - 0.5) * amp * 2 * bob,
     sway = sin(PI * stride) * amp * bob;
-  if (armored) {
+  const carObj = car ? vehicles[car.id] : null;
+  if (armored && carObj) {
     // Cámara detrás de la torreta: el mouse apunta y la torreta lo sigue a su ritmo.
-    const obj = vehicles[car.id],
-      pivot = V(0, 2.35, 0).applyQuaternion(obj.quaternion).add(obj.position),
+    const pivot = V(0, 2.35, 0).applyQuaternion(carObj.quaternion).add(carObj.position),
       back = V(-sin(ctl.yaw) * cos(ctl.pitch), sin(ctl.pitch), -cos(ctl.yaw) * cos(ctl.pitch));
     const want = pivot.clone().addScaledVector(back, -8.2).add(V(0, 1.7, 0));
     want.y = max(want.y, height(want.x, want.z) + 0.8);
     actual.lerp(want, 1 - Math.exp(-dt * 14));
     cam.position.copy(actual);
-  } else if (car) {
-    let obj = vehicles[car.id];
+  } else if (car && carObj) {
     const qd = isQuad(car);
     if (jeepThird) {
-      const pivot = V(0, qd ? 1.2 : 1.55, 0).applyQuaternion(obj.quaternion).add(obj.position),
+      const pivot = V(0, qd ? 1.2 : 1.55, 0).applyQuaternion(carObj.quaternion).add(carObj.position),
         back = V(-sin(ctl.yaw) * cos(ctl.pitch), sin(ctl.pitch), -cos(ctl.yaw) * cos(ctl.pitch));
       const want = pivot.clone().addScaledVector(back, qd ? -4.6 : -6.4).add(V(0, qd ? 0.9 : 1.15, 0));
       want.y = max(want.y, height(want.x, want.z) + 0.8);
@@ -1239,13 +1243,13 @@ function match(t, dt) {
     } else if (qd) {
       cam.position
         .set(0, 1.32, me.seat ? 0.45 : 0.14)
-        .applyQuaternion(obj.quaternion)
-        .add(obj.position);
+        .applyQuaternion(carObj.quaternion)
+        .add(carObj.position);
     } else {
       cam.position
         .set(me.seat ? 0.46 : -0.46, 1.63, 0.1)
-        .applyQuaternion(obj.quaternion)
-        .add(obj.position);
+        .applyQuaternion(carObj.quaternion)
+        .add(carObj.position);
     }
     if (me.seat === 0) {
       // La mirada acompaña el giro que se ve en pantalla, no el paso de simulación.
@@ -1263,9 +1267,9 @@ function match(t, dt) {
   const ragdollK = me.ragdoll > 0 ? Math.min(1, (me.ragdoll / Math.max(0.01, me.ragdollMax || 1)) * 2.2) : 0;
   const ragdollSpin = me.ragdoll > 0 ? Math.sin(me.ragdoll * 7.5) * ragdollK : 0;
   cam.rotation.set(
-    ctl.pitch + raise + (car && !armored && !jeepThird ? vehicles[car.id].rotation.x : armored || jeepThird ? -0.11 : 0) - fall * 0.18 - ragdollK * 0.35,
+    ctl.pitch + raise + (carObj && !armored && !jeepThird ? carObj.rotation.x : armored || jeepThird ? -0.11 : 0) - fall * 0.18 - ragdollK * 0.35,
     ctl.yaw,
-    (car && !armored && !jeepThird ? vehicles[car.id].rotation.z : armored || jeepThird ? 0 : sway * 0.35) + fall * 1.12 + ragdollSpin * 0.65,
+    (carObj && !armored && !jeepThird ? carObj.rotation.z : armored || jeepThird ? 0 : sway * 0.35) + fall * 1.12 + ragdollSpin * 0.65,
     'YXZ',
   );
   // Marca donde apunta de verdad el cañón (la torreta llega con retraso).

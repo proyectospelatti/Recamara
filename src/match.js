@@ -432,7 +432,7 @@ export class Match {
         const dx = x - p.x,
           dz = z - p.z,
           length = hypot(dx, dz);
-        if (obstacleDistance(p.x, p.y + 1, p.z, dx / length, 0, dz / length, length) < length) continue;
+        if (length > 1e-4 && obstacleDistance(p.x, p.y + 1, p.z, dx / length, 0, dz / length, length) < length) continue;
         this.unseat(p);
         Object.assign(p, out);
         // Al tirarse de un vehículo en movimiento: caída ragdoll con inercia (evita salir disparando al instante).
