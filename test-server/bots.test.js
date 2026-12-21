@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Match } from '../src/match.js';
 import { findPath, blockedAt, ready } from '../src/nav.js';
-import { bases, points, solids } from '../src/map.js';
+import { bases, points, solids, height } from '../src/map.js';
 import { rockTop } from '../src/collision.js';
 
 // Azar con semilla: las partidas de prueba salen siempre iguales.
@@ -111,4 +111,71 @@ test('Bots: la práctica sin bots sigue igual', () => {
   assert.equal(m.clients.size, 1);
   assert.equal(m.phase, 'playing');
   assert.equal(me.p.team, 0);
+});
+
+test('Bots: sacan los vehículos, manejan y pelean desde el blindado', () => {
+  const restore = seed(4242);
+  try {
+    const { m, me } = practice(8, 1);
+    const start = m.vehicles.map((v) => ({ x: v.x, z: v.z }));
+    let seq = 0,
+      crewed = 0;
+    for (let i = 0; i < 30 * 90; i++) {
+      m.input(me, { seq: ++seq, f: 0, s: 0, yaw: 0, pitch: 0 });
+      m.tick();
+      if (i % 30 === 0) crewed = Math.max(crewed, [...m.clients.values()].filter((c) => c.bot && c.p.vehicle >= 0 && c.p.seat === 0).length);
+    }
+    assert.ok(crewed >= 3, 'choferes y comandantes (' + crewed + ')');
+    const moved = m.vehicles.filter((v, i) => Math.hypot(v.x - start[i].x, v.z - start[i].z) > 60).length;
+    assert.ok(moved >= 2, 'los vehículos salen de la base (' + moved + ')');
+  } finally {
+    restore();
+  }
+});
+
+test('Bots: con el jugador en un vehículo rival no se cae la práctica', () => {
+  const restore = seed(99);
+  try {
+    const { m, me } = practice(4, 1);
+    const v = m.vehicles.find((w) => w.team === 0 && w.kind === 1);
+    Object.assign(v, { x: 20, z: -20, y: height(20, -20) });
+    me.p.vehicle = v.id;
+    me.p.seat = 0;
+    v.seats[0] = me.p.id;
+    let seq = 0;
+    assert.doesNotThrow(() => {
+      for (let i = 0; i < 30 * 40; i++) {
+        m.input(me, { seq: ++seq, f: 0, s: 0, yaw: 0, pitch: 0 });
+        m.tick();
+      }
+    });
+  } finally {
+    restore();
+  }
+});
+
+test('Bots: si el jugador sube de acompañante, un bot maneja', () => {
+  const restore = seed(5);
+  try {
+    const { m, me } = practice(4, 1);
+    let seq = 0;
+    const run = (n) => {
+      for (let i = 0; i < n; i++) {
+        m.input(me, { seq: ++seq, f: 0, s: 0, yaw: 0, pitch: 0 });
+        m.tick();
+      }
+    };
+    run(30);
+    const v = m.vehicles.find((w) => w.team === 0 && w.kind === 0 && w.id < 2);
+    me.p.vehicle = v.id;
+    me.p.seat = 1;
+    v.seats[1] = me.p.id;
+    const x = v.x;
+    run(30 * 30);
+    const driver = m.clients.get(v.seats[0]);
+    assert.ok(driver?.bot, 'un bot al volante');
+    assert.ok(Math.abs(v.x - x) > 40, 'lo lleva hacia una zona');
+  } finally {
+    restore();
+  }
 });

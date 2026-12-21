@@ -64,8 +64,15 @@ igual cantidad; vos contás en el AZUL) y el nivel de los bots (RECLUTA, SOLDADO
 Los bots usan las mismas clases, armas y reglas que un jugador: van a las zonas por escuadrón,
 las capturan y las sostienen, se cubren, se asoman para tirar, flanquean, recargan a cubierto,
 tiran granadas, esquivan las ajenas, reaniman (médico), reparten munición y usan el LC-90
-contra vehículos con gente (apoyo), y vigilan de lejos (tirador). Tu escuadrón te sigue
-a la zona más cercana. En el celular rinde mejor hasta 8 VS 8.
+contra vehículos con gente (apoyo), y vigilan de lejos (tirador). Bajo fuego buscan dónde
+cubrirse y el médico va a curar a los heridos. Tu escuadrón te sigue a la zona más cercana.
+
+Con tropas suficientes los bots sacan los vehículos: en 4 VS 4 el blindado pesado; en 8 VS 8
+también el liviano y un 4×4 (chofer y tirador); desde 12 VS 12 todos, con el cuatriciclo. Los
+4×4 llevan a la gente cerca de la zona y la bajan; los blindados se paran a tiro de la zona
+y pelean con el cañón y la coaxial. Si subís de acompañante a un vehículo, un bot de tu
+escuadrón viene a manejar y te lleva a la zona; si manejás vos, uno se sube de tirador.
+En el celular rinde mejor hasta 8 VS 8.
 
 CONTROLES
 
