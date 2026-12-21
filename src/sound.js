@@ -148,21 +148,26 @@ export function bootSound() {
     a = new AudioContext();
     mobile = matchMedia('(pointer: coarse)').matches;
     const comp = a.createDynamicsCompressor();
-    comp.threshold.value = -14;
-    comp.knee.value = 12;
-    comp.ratio.value = 5;
-    comp.attack.value = 0.003;
-    comp.release.value = 0.2;
-    // Limitador final: nada pasa de 0 dB aunque se junten muchos disparos.
+    comp.threshold.value = -10;
+    comp.knee.value = 16;
+    comp.ratio.value = 3;
+    comp.attack.value = 0.004;
+    comp.release.value = 0.12;
+    // Limitador suave con recortador tanh previo: ningún pico puede ahogar todo el juego.
+    const guard = a.createWaveShaper();
+    const curve = new Float32Array(257);
+    for (let i = 0; i < curve.length; i++) curve[i] = Math.tanh(((i / 128) - 1) * 1.35);
+    guard.curve = curve;
+    guard.oversample = 'none';
     const limit = a.createDynamicsCompressor();
-    limit.threshold.value = -2;
-    limit.knee.value = 0;
-    limit.ratio.value = 20;
-    limit.attack.value = 0.001;
-    limit.release.value = 0.08;
+    limit.threshold.value = -1.5;
+    limit.knee.value = 4;
+    limit.ratio.value = 12;
+    limit.attack.value = 0.002;
+    limit.release.value = 0.06;
     out = a.createGain();
     out.gain.value = level();
-    out.connect(comp).connect(limit).connect(a.destination);
+    out.connect(guard).connect(comp).connect(limit).connect(a.destination);
     dry = a.createGain();
     dry.connect(out);
     const verb = a.createConvolver();
@@ -255,18 +260,20 @@ function voice(o) {
     const f = a.createBiquadFilter();
     f.type = o.filter || (o.tone ? 'lowpass' : 'bandpass');
     // El aire se come los agudos con la distancia.
-    const air = o.pos ? 600 + 17000 * exp(-d / 110) : 20000;
-    const fq = o.tone ? 18000 : o.freq;
-    f.frequency.setValueAtTime(min(fq, f.type === 'highpass' ? fq : air), t);
-    if (o.sweep) f.frequency.exponentialRampToValueAtTime(min(o.sweep, air), t + dur);
-    f.Q.value = o.q ?? (o.tone ? 0.5 : 0.7);
+    const nyq = min(18000, a.sampleRate * 0.45);
+    const air = o.pos ? 600 + min(17000, nyq - 600) * exp(-d / 110) : nyq;
+    const fq = max(20, min(nyq, o.tone ? 18000 : (Number.isFinite(o.freq) ? o.freq : 1000)));
+    f.frequency.setValueAtTime(max(20, min(fq, f.type === 'highpass' ? fq : air)), t);
+    if (o.sweep && Number.isFinite(o.sweep)) f.frequency.exponentialRampToValueAtTime(max(20, min(o.sweep, air)), t + max(0.005, dur));
+    f.Q.value = max(0.1, min(12, o.q ?? (o.tone ? 0.5 : 0.7)));
     node = node.connect(f);
   }
   const g = a.createGain(),
-    vol = max(0.0002, (o.vol ?? 1) * rnd(0.88, 1.08));
+    rawVol = (o.vol ?? 1) * rnd(0.88, 1.08),
+    vol = min(2.0, max(0.0002, Number.isFinite(rawVol) ? rawVol : 0.0002));
   g.gain.setValueAtTime(0.0001, t);
   g.gain.linearRampToValueAtTime(vol, t + (o.attack || 0.002));
-  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + max(0.005, dur));
   node = node.connect(g);
   if (o.pos) {
     const p = a.createPanner();
@@ -418,11 +425,13 @@ function sample(s, pos, vol, rate, ref, o = {}) {
   src.buffer = s.buf;
   src.playbackRate.value = rate;
   const f = a.createBiquadFilter();
+  const nyq = min(18000, a.sampleRate * 0.45);
   f.type = 'lowpass';
-  f.frequency.value = min(o.lowpass ?? 20000, pos ? 600 + 17000 * exp(-d / 110) : 20000);
+  f.frequency.value = max(20, min(nyq, o.lowpass ?? nyq, pos ? 600 + min(17000, nyq - 600) * exp(-d / 110) : nyq));
   f.Q.value = 0.5;
   const g = a.createGain(),
-    v = vol * s.gain,
+    rawV = vol * s.gain,
+    v = min(2.2, max(0.0001, Number.isFinite(rawV) ? rawV : 0.0001)),
     fade = o.cut ? 0.12 : 0.04;
   g.gain.setValueAtTime(v, t);
   g.gain.setValueAtTime(v, t + max(0, len - fade));
@@ -1035,14 +1044,16 @@ function clip(s, pos, vol, rate, ref, range, wet = 0.12, o = {}) {
   src.buffer = s.buf;
   src.playbackRate.value = rate;
   const f = a.createBiquadFilter();
+  const nyq = min(18000, a.sampleRate * 0.45);
   f.type = 'lowpass';
-  f.frequency.value = pos ? min(20000, 600 + 17000 * exp(-d / 60)) : 20000;
+  f.frequency.value = max(20, min(nyq, pos ? 600 + min(17000, nyq - 600) * exp(-d / 60) : nyq));
   f.Q.value = 0.5;
   const g = a.createGain(),
-    v = vol * s.gain;
+    rawV = vol * s.gain,
+    v = min(2.2, max(0.0001, Number.isFinite(rawV) ? rawV : 0.0001));
   g.gain.setValueAtTime(v, t);
   g.gain.setValueAtTime(v, t + max(0, len - 0.04));
-  g.gain.linearRampToValueAtTime(0.0001, t + len);
+  g.gain.linearRampToValueAtTime(0.0001, t + max(0.01, len));
   const choke = o.choke ? a.createGain() : null;
   let node = src.connect(f).connect(g);
   if (choke) node = node.connect(choke);
