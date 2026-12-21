@@ -417,6 +417,12 @@ function openSettings() {
   rest();
   document.exitPointerLock?.();
   $('settings').hidden = false;
+  // Qué bus de sonido quedó andando en este equipo (limitador o respaldo).
+  const mode = $('audioMode');
+  if (mode) {
+    mode.textContent = audio.audioMode();
+    setTimeout(() => (mode.textContent = audio.audioMode()), 700);
+  }
 }
 buildPanel($('settings'), touch, () => {
   audio.uiClick();

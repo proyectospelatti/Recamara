@@ -226,20 +226,44 @@ class CotaLimiter extends AudioWorkletProcessor {
 registerProcessor('cota-limitador', CotaLimiter);
 `;
 let limiterReady = false,
-  limiterAsked = false;
+  limiterAsked = false,
+  limiterFail = '';
+// Se carga primero como blob y, si falla, como data:. En el APK la página vive en
+// file:///android_asset y la WebView no deja pedir direcciones blob: (solo deja pasar
+// data:), así que el limitador nunca cargaba en el celu y quedaba la cadena de respaldo.
 function loadLimiter() {
-  if (limiterAsked || !a?.audioWorklet || typeof AudioWorkletNode === 'undefined') return;
+  if (limiterAsked) return;
+  if (!a?.audioWorklet || typeof AudioWorkletNode === 'undefined') {
+    limiterFail = 'sin AudioWorklet';
+    return;
+  }
   limiterAsked = true;
+  const urls = [];
   try {
-    const url = URL.createObjectURL(new Blob([LIMITER], { type: 'application/javascript' }));
+    urls.push(URL.createObjectURL(new Blob([LIMITER], { type: 'application/javascript' })));
+  } catch {}
+  urls.push('data:application/javascript;charset=utf-8,' + encodeURIComponent(LIMITER));
+  const next = (i) => {
+    if (i >= urls.length) {
+      limiterFail = 'no cargó';
+      return;
+    }
     a.audioWorklet
-      .addModule(url)
+      .addModule(urls[i])
       .then(() => {
         limiterReady = true;
+        limiterFail = '';
         buildMaster();
       })
-      .catch(() => {});
-  } catch {}
+      .catch(() => next(i + 1));
+  };
+  next(0);
+}
+// Qué bus maestro está sonando: se muestra en Ajustes para saber qué pasa en cada equipo.
+export function audioMode() {
+  if (!a) return 'SONIDO · SIN INICIAR';
+  if (limiterReady && guard && typeof AudioWorkletNode !== 'undefined' && guard instanceof AudioWorkletNode) return 'SONIDO · LIMITADOR';
+  return 'SONIDO · RESPALDO' + (limiterFail ? ' (' + limiterFail.toUpperCase() + ')' : limiterAsked ? ' (CARGANDO)' : '');
 }
 const SOFT_K = 0.82,
   SOFT_TOP = 0.985;
@@ -281,26 +305,17 @@ function buildMaster() {
       limiterReady = false;
     }
   }
-  head.gain.value = 0.9;
-  comp = a.createDynamicsCompressor();
-  comp.threshold.value = -14;
-  comp.knee.value = 10;
-  comp.ratio.value = 2.5;
-  comp.attack.value = 0.006;
-  comp.release.value = 0.25;
-  limit = a.createDynamicsCompressor();
-  limit.threshold.value = -4;
-  limit.knee.value = 1;
-  limit.ratio.value = 20;
-  limit.attack.value = 0.001;
-  limit.release.value = 0.12;
-  // La curva cubre ±2: se entra a la mitad (makeup) y la curva devuelve el doble.
+  // Respaldo sin AudioWorklet: sin los compresores del navegador, que con fuego continuo
+  // quedaban clavados y hundían todo hasta el silencio. Solo la curva suave: lineal hasta
+  // 0,82 y redondea (sin cortar) hasta el doble de fondo de escala, que alcanza para los
+  // picos de un tiroteo (0,9 a 1,4 en el bus).
+  head.gain.value = 1.1;
   makeup = a.createGain();
-  makeup.gain.value = 1.2 * 0.5;
+  makeup.gain.value = 0.5;
   guard = a.createWaveShaper();
   guard.curve = softCurve();
-  guard.oversample = 'none';
-  out.connect(head).connect(comp).connect(limit).connect(makeup).connect(guard).connect(a.destination);
+  guard.oversample = '2x';
+  out.connect(head).connect(makeup).connect(guard).connect(a.destination);
   if (probe) guard.connect(probe);
 }
 // Eco del valle. Si un valor inválido (NaN) entra en la reverberación, queda dando vueltas

@@ -2911,3 +2911,14 @@ article p {
   font: 800 1.3rem/1 Narrow;
   font-variant-numeric: tabular-nums;
 }
+
+/* Ajustes: qué bus de sonido está andando en este equipo. */
+#audioMode {
+  margin-left: auto;
+  align-self: center;
+  font: 700 0.72rem Narrow;
+  letter-spacing: 0.14em;
+  color: var(--ink, #c9d2c4);
+  opacity: 0.6;
+  animation: rise 0.4s ease both;
+}
