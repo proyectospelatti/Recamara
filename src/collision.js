@@ -111,92 +111,449 @@ function rayGable(u, v, w, dx, dy, dz, hw, hd, R, drop = 0) {
   }
   return lo <= hi ? lo : Infinity;
 }
+// ---------- Formas de colisión que copian lo que se dibuja en world.js ----------
+// Cada sólido del mapa se arma con cajas, techos a dos aguas, varillas (cilindros o conos
+// en cualquier dirección) y rocas de caras reales. Así una bala pega donde se ve algo y la
+// marca queda apoyada en la superficie, con su orientación.
 
-// Las caras de las rocas coinciden con la instancia que se dibuja.
-function stone(o,x,y,z,dx,dy,dz,drop,lo){
-  const yaw=o.phase*.93-.46,a=cos(yaw),b=sin(yaw);
-  const u=(a*x-b*z)/(.53*o.w),v=y/o.h-.27,w=(b*x+a*z)/(.55*o.d);
-  const du=(a*dx-b*dz)/(.53*o.w),dv=(dy-2*lo*drop)/o.h,dw=(b*dx+a*dz)/(.55*o.d);
-  let best=Infinity;
-  for(let i=0;i<stoneVertices.length;i+=9){
-    const p=stoneVertices,ex=p[i+3]-p[i],ey=p[i+4]-p[i+1],ez=p[i+5]-p[i+2],
-      fx=p[i+6]-p[i],fy=p[i+7]-p[i+1],fz=p[i+8]-p[i+2];
-    const px=dv*fz-dw*fy,py=dw*fx-du*fz,pz=du*fy-dv*fx,det=ex*px+ey*py+ez*pz;
-    if(abs(det)<1e-10)continue;
-    const sx=u-p[i],sy=v+drop*lo*lo/o.h-p[i+1],sz=w-p[i+2],r=(sx*px+sy*py+sz*pz)/det;
-    if(r<0||r>1)continue;
-    const qx=sy*ez-sz*ey,qy=sz*ex-sx*ez,qz=sx*ey-sy*ex,t=(du*qx+dv*qy+dw*qz)/det;
-    if(t<0||r+t>1)continue;
-    const dist=(fx*qx+fy*qy+fz*qz)/det;
-    if(dist>=0)best=min(best,dist);
+// Último impacto de obstacleDistance: forma tocada (null si fue el terreno), parte y punto.
+export const lastHit = { shape: null, part: 0, t: Infinity };
+let part = 0;
+
+// Rocas: los mismos triángulos que la instancia dibujada (escala, giro y altura).
+function stoneFrame(o) {
+  const yaw = o.phase * 0.93 - 0.46;
+  return { a: cos(yaw), b: sin(yaw), sx: 0.53 * o.w, sz: 0.55 * o.d };
+}
+function stone(o, x, y, z, dx, dy, dz, drop, lo) {
+  const { a, b, sx, sz } = stoneFrame(o);
+  const u = (a * x - b * z) / sx,
+    v = y / o.h - 0.27,
+    w = (b * x + a * z) / sz;
+  const du = (a * dx - b * dz) / sx,
+    dv = (dy - 2 * lo * drop) / o.h,
+    dw = (b * dx + a * dz) / sz;
+  let best = Infinity;
+  const p = stoneVertices;
+  for (let i = 0; i < p.length; i += 9) {
+    const ex = p[i + 3] - p[i],
+      ey = p[i + 4] - p[i + 1],
+      ez = p[i + 5] - p[i + 2],
+      fx = p[i + 6] - p[i],
+      fy = p[i + 7] - p[i + 1],
+      fz = p[i + 8] - p[i + 2];
+    const px = dv * fz - dw * fy,
+      py = dw * fx - du * fz,
+      pz = du * fy - dv * fx,
+      det = ex * px + ey * py + ez * pz;
+    if (abs(det) < 1e-10) continue;
+    const sx2 = u - p[i],
+      sy = v + (drop * lo * lo) / o.h - p[i + 1],
+      sz2 = w - p[i + 2],
+      r = (sx2 * px + sy * py + sz2 * pz) / det;
+    if (r < 0 || r > 1) continue;
+    const qx = sy * ez - sz2 * ey,
+      qy = sz2 * ex - sx2 * ez,
+      qz = sx2 * ey - sy * ex,
+      t = (du * qx + dv * qy + dw * qz) / det;
+    if (t < 0 || r + t > 1) continue;
+    const dist = (fx * qx + fy * qy + fz * qz) / det;
+    if (dist >= 0 && dist < best) {
+      best = dist;
+      part = i;
+    }
   }
   return best;
 }
-const shapes=[];
-for(const b of solids){
-  const {kind,w,h,d,x,y,z}=b;
-  if(kind==='tower'){
-    shapes.push({...b,y:y+h-2.27,h:1.06},{...b,y:y+h,h:.17,w:w+.92,d:d+.92},{...b,w:.29*w,d:.29*d,h:h-2.27});
-    for(const a of [-1,1])for(const c of [-1,1])shapes.push({...b,x:x+a*w*.45,z:z+c*d*.45,w:.22,d:.22});
-  }else if(['wall','concrete','bags'].includes(kind)){
-    const n=Math.ceil(max(w,d)/(kind==='bags'?3.42:4.4)),span=max(w,d)/n;
-    for(let j=0;j<n;j++){
-      const shift=span*(j+.5-n/2),X=x+(w>d?shift:0),Z=z+(d>w?shift:0);
-      shapes.push({...b,x:X,z:Z,w:w>d?span:w,d:d>w?span:d,h:h+.14*(height(X,Z)-height(x,z))});
-    }
-  }else if(kind==='tree')shapes.push({...b,src:b,y:y-.2,h:h*.59,w:w*1.14,d:d*1.14});
-  else {
-    shapes.push(b);
-    const rf = roofOf(b);
-    if (rf?.type === 'gable') {
-      shapes.push({ kind: 'gable', x: rf.x, y: rf.base, z: rf.z, w: rf.hw * 2, d: rf.hd * 2, h: rf.top - rf.base });
-      const ch = chimneyOf(b);
-      if (ch) shapes.push(ch);
-      const cap = chimneyCapOf(b);
-      if (cap) shapes.push(cap);
-    } else if (rf?.type === 'cone') {
-      if (kind === 'steeple') shapes.push({ kind: 'cornice', x, y: y + h, z, w: w + 0.47, d: d + 0.47, h: 0.35 });
-      shapes.push({ kind: 'cone', x: rf.x, y: rf.base, z: rf.z, w: rf.r * 2, d: rf.r * 2, h: rf.top - rf.base, rTop: rf.rTop });
-    }
-  }
+// Altura de la superficie de la roca en (x, z), o null si ahí no hay roca.
+export function rockTop(o, x, z) {
+  const top = o.y + o.h * 1.1 + 0.5,
+    t = stone(o, x - o.x, top - o.y, z - o.z, 0, -1, 0, 0, 0);
+  return t < Infinity ? top - t : null;
 }
-export function obstacleDistance(x,y,z,dx,dy,dz,range,drop=0){
-  for(const b of shapes){
-    if (b.fallen || b.src?.fallen) continue;
-    const u=x-b.x,v=y-b.y,w=z-b.z;
-    if(abs(u)>range+b.w || abs(w)>range+b.d)continue;
-    if (b.kind === 'gable') {
-      const t = rayGable(u, v, w, dx, dy, dz, b.w * 0.5, b.d * 0.5, b.h, drop);
-      if (t < range) range = t;
-      continue;
-    }
-    const rock=b.kind==='rock';
-    let t=rayBox(u,v,w,dx,dy,dz,b.w*(rock?.82:.5),b.h,b.d*(rock?.82:.5),drop);
-    if(t>=range)continue;
-    if(rock)t=stone(b,u,v,w,dx,dy,dz,drop,t);
-    if(['tree','pole','silo','mill','cone'].includes(b.kind)){
-      const k=b.kind==='tree'?.456:b.kind==='pole'?.39:b.kind==='mill'?.32:b.kind==='cone'?1-b.rTop/(b.w*.5):0;
-      const radius=b.w*.5*(1-k*v/b.h),dr=-b.w*.5*k*(dy-drop*t)/b.h;
-      const A=dx*dx+dz*dz-dr*dr,B=u*dx+w*dz-dr*radius,C=u*u+w*w-radius*radius;
-      if(A*t*t+2*B*t+C>0){
-        if(B*B<A*C || abs(A)<1e-9)continue;
-        t=(-B-Math.sqrt(B*B-A*C))/A;
-        if(t<0 || v+t*(dy-drop*t)<0 || v+t*(dy-drop*t)>b.h)continue;
+// Normal hacia afuera del triángulo i de la roca, en el mundo.
+function stoneNormal(o, i) {
+  const p = stoneVertices,
+    { a, b, sx, sz } = stoneFrame(o);
+  const ex = p[i + 3] - p[i],
+    ey = p[i + 4] - p[i + 1],
+    ez = p[i + 5] - p[i + 2],
+    fx = p[i + 6] - p[i],
+    fy = p[i + 7] - p[i + 1],
+    fz = p[i + 8] - p[i + 2];
+  // Normal local (en el sentido de la cara) y luego inversa transpuesta de la escala.
+  let nx = (ey * fz - ez * fy) / sx,
+    ny = (ez * fx - ex * fz) / o.h,
+    nz = (ex * fy - ey * fx) / sz;
+  // Afuera: lejos del centro de la roca.
+  const cx = p[i] + p[i + 3] + p[i + 6],
+    cy = p[i + 1] + p[i + 4] + p[i + 7],
+    cz = p[i + 2] + p[i + 5] + p[i + 8];
+  if (nx * cx * sx + ny * cy * o.h + nz * cz * sz < 0) (nx = -nx), (ny = -ny), (nz = -nz);
+  const X = a * nx + b * nz,
+    Z = -b * nx + a * nz,
+    l = Math.hypot(X, ny, Z) || 1;
+  return [X / l, ny / l, Z / l];
+}
+
+// Varilla: cilindro o cono truncado de A a B, radio r0 en A y r1 en B, con tapas.
+function rod(of, A, B, r0, r1, caps = true) {
+  const ax = B[0] - A[0],
+    ay = B[1] - A[1],
+    az = B[2] - A[2],
+    L = Math.hypot(ax, ay, az),
+    e = [ax / L, ay / L, az / L];
+  const ref = abs(e[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+  let u = [e[1] * ref[2] - e[2] * ref[1], e[2] * ref[0] - e[0] * ref[2], e[0] * ref[1] - e[1] * ref[0]];
+  const ul = Math.hypot(...u);
+  u = u.map((c) => c / ul);
+  const v = [e[1] * u[2] - e[2] * u[1], e[2] * u[0] - e[0] * u[2], e[0] * u[1] - e[1] * u[0]];
+  const R = max(r0, r1);
+  return {
+    kind: 'rod',
+    of,
+    A,
+    e,
+    u,
+    v,
+    L,
+    r0,
+    k: (r1 - r0) / L,
+    caps,
+    // Caja de descarte.
+    x: (A[0] + B[0]) / 2,
+    z: (A[2] + B[2]) / 2,
+    y: min(A[1], B[1]) - R,
+    w: abs(ax) + 2 * R,
+    d: abs(az) + 2 * R,
+    h: abs(ay) + 2 * R,
+  };
+}
+const dot3 = (a, b, c, e) => a * e[0] + b * e[1] + c * e[2];
+// Rayo recto (o, d sin normalizar) contra la varilla; devuelve el parámetro t.
+function rayRod(r, ox, oy, oz, dx, dy, dz) {
+  const px = ox - r.A[0],
+    py = oy - r.A[1],
+    pz = oz - r.A[2];
+  const s0 = dot3(px, py, pz, r.e),
+    ds = dot3(dx, dy, dz, r.e),
+    p1 = dot3(px, py, pz, r.u),
+    q1 = dot3(dx, dy, dz, r.u),
+    p2 = dot3(px, py, pz, r.v),
+    q2 = dot3(dx, dy, dz, r.v);
+  const R0 = r.r0 + r.k * s0,
+    kd = r.k * ds;
+  let best = Infinity,
+    which = 0;
+  const A = q1 * q1 + q2 * q2 - kd * kd,
+    B = p1 * q1 + p2 * q2 - kd * R0,
+    C = p1 * p1 + p2 * p2 - R0 * R0;
+  if (s0 >= 0 && s0 <= r.L && C <= 0 && R0 >= 0) return (part = 0), 0;
+  if (abs(A) > 1e-12) {
+    const disc = B * B - A * C;
+    if (disc >= 0) {
+      const sq = Math.sqrt(disc);
+      for (const t of [(-B - sq) / A, (-B + sq) / A]) {
+        if (t < 0 || t >= best) continue;
+        const s = s0 + ds * t;
+        if (s < 0 || s > r.L || R0 + kd * t < 0) continue;
+        best = t;
+        which = 0;
       }
     }
-    range=min(t,range);
   }
-  let prev=0;
-  for(let t=.1;t<=range;t+=.5){
-    if(abs(x+dx*t)>bounds.x+1||abs(z+dz*t)>bounds.z+1)return t;
-    if(height(x+dx*t,z+dz*t)>=y+t*(dy-drop*t)){
-      for(let j=0;j<10;j++){
-        const mid=(t+prev)*.5;
-        if(height(x+dx*mid,z+dz*mid)>=y+mid*(dy-drop*mid))t=mid;else prev=mid;
+  if (r.caps && abs(ds) > 1e-12) {
+    for (const [s, end] of [
+      [0, 1],
+      [r.L, 2],
+    ]) {
+      const t = (s - s0) / ds;
+      if (t < 0 || t >= best) continue;
+      const a = p1 + q1 * t,
+        b = p2 + q2 * t,
+        rad = r.r0 + r.k * s;
+      if (a * a + b * b <= rad * rad) {
+        best = t;
+        which = end;
       }
-      return t;
     }
-    prev=t;
+  }
+  if (best < Infinity) part = which;
+  return best;
+}
+function rodNormal(r, x, y, z, which) {
+  if (which === 1) return r.e.map((c) => -c);
+  if (which === 2) return r.e.slice();
+  const px = x - r.A[0],
+    py = y - r.A[1],
+    pz = z - r.A[2],
+    s = dot3(px, py, pz, r.e);
+  let nx = px - r.e[0] * s,
+    ny = py - r.e[1] * s,
+    nz = pz - r.e[2] * s;
+  const l = Math.hypot(nx, ny, nz) || 1;
+  nx = nx / l - r.k * r.e[0];
+  ny = ny / l - r.k * r.e[1];
+  nz = nz / l - r.k * r.e[2];
+  const m = Math.hypot(nx, ny, nz) || 1;
+  return [nx / m, ny / m, nz / m];
+}
+const vertical = (of, x, y, z, h, r0, r1, caps = true) => rod(of, [x, y, z], [x, y + h, z], r0, r1, caps);
+const box = (of, x, y, z, w, h, d) => ({ kind: 'box', of, x, y, z, w, h, d });
+
+// Antena de radio de Antena (C): base maciza, celosía de caños, mástil central y platos.
+function radioShapes(b) {
+  const { x, y, z, w, d, h } = b,
+    H = y + h,
+    list = [box(b, x, y, z, w, 3.7, d)];
+  for (let j = 0; j < 8; j++) {
+    const p = y + (j * h) / 8,
+      q = p + h / 8,
+      f = (s, r) => [x + s * (1.94 - j * 0.187), p, z + r * (1.94 - j * 0.187)],
+      g = (s, r) => [x + s * (1.94 - (j + 1) * 0.187), q, z + r * (1.94 - (j + 1) * 0.187)];
+    for (const s of [-1, 1])
+      for (const r of [-1, 1]) {
+        list.push(rod(b, f(s, r), g(s, r), 0.104, 0.104, false));
+        list.push(rod(b, f(s, r), g(s, -r), 0.058, 0.058, false), rod(b, f(s, r), g(-s, r), 0.058, 0.058, false));
+        if (s === 1) list.push(rod(b, g(s, r), g(-s, r), 0.089, 0.089, false));
+        if (r === 1) list.push(rod(b, g(s, r), g(s, -r), 0.089, 0.089, false));
+      }
+  }
+  for (const s of [-1, 1]) {
+    const Y = H - 9 + s * 3;
+    list.push(rod(b, [x, Y, z], [x + 2.3 * s, Y + 0.48, z], 0.23, 1.28));
+    list.push(rod(b, [x, Y, z], [x + 3.1 * s, Y + 0.73, z], 0.11, 0.11, false));
+  }
+  list.push(vertical(b, x, y, z, h + 2.5, 0.127, 0.127), box(b, x, H + 2.32, z, 0.41, 0.53, 0.41));
+  return list;
+}
+
+const shapes = [];
+export const shapesOf = new Map();
+for (const b of solids) {
+  const { kind, w, h, d, x, y, z } = b,
+    H = y + h,
+    list = [];
+  if (kind === 'tower') {
+    list.push(
+      { ...b, of: b, kind: 'box', y: H - 2.27, h: 1.06 },
+      { ...b, of: b, kind: 'box', y: H, h: 0.17, w: w + 0.92, d: d + 0.92 },
+      { ...b, of: b, kind: 'box', w: 0.29 * w, d: 0.29 * d, h: h - 2.27 },
+    );
+    for (const a of [-1, 1]) for (const c of [-1, 1]) list.push(box(b, x + a * w * 0.45, y, z + c * d * 0.45, 0.22, h, 0.22));
+  } else if (['wall', 'concrete', 'bags'].includes(kind)) {
+    const n = Math.ceil(max(w, d) / (kind === 'bags' ? 3.42 : 4.4)),
+      span = max(w, d) / n;
+    for (let j = 0; j < n; j++) {
+      const shift = span * (j + 0.5 - n / 2),
+        X = x + (w > d ? shift : 0),
+        Z = z + (d > w ? shift : 0);
+      list.push(box(b, X, y, Z, w > d ? span : w, h + 0.14 * (height(X, Z) - height(x, z)), d > w ? span : d));
+      // Zócalo ancho de los bloques de hormigón.
+      if (kind === 'concrete') list.push(box(b, X, y, Z, w > d ? span : w + 0.24, 0.37, d > w ? span : d + 0.24));
+    }
+  } else if (kind === 'tree') {
+    // Solo el tronco frena: la copa son hojas y las balas pasan entre ellas.
+    list.push(vertical(b, x, y - 0.2, z, h * 0.59, 0.57 * w, 0.31 * w, false));
+  } else if (kind === 'rock') {
+    list.push({ kind: 'rock', of: b, x, y, z, w: w * 1.64, h, d: d * 1.64 });
+  } else if (kind === 'radio') {
+    list.push(...radioShapes(b));
+  } else if (kind === 'mast') {
+    list.push(
+      vertical(b, x, y, z, h + 2.5, 0.127, 0.127),
+      box(b, x, H + 2.32, z, 0.41, 0.53, 0.41),
+      box(b, x, H - 1.13, z, 0.37, 1.26, 0.37),
+    );
+  } else if (kind === 'pole') {
+    list.push(vertical(b, x, y, z, h, 0.19, 0.115), box(b, x, H - 0.54, z, 0.16, 0.18, 2.08));
+    for (const s of [-1, 1]) list.push(box(b, x, H - 0.37, z + s * 0.83, 0.19, 0.34, 0.18));
+  } else if (kind === 'hay') {
+    // Fardo redondo acostado: cilindro a lo largo de x.
+    list.push(rod(b, [x - w / 2, H - w / 2, z], [x + w / 2, H - w / 2, z], w / 2, w / 2));
+  } else if (kind === 'silo') {
+    list.push(vertical(b, x, y, z, h, w / 2, w / 2));
+  } else if (kind === 'mill') {
+    list.push(vertical(b, x, y, z, h, 3.19, 2.16), vertical(b, x, H - 0.82, z, 0.39, 2.39, 2.39));
+  } else list.push({ ...b, of: b, kind: 'box' });
+  // Techos, chimeneas y cornisas.
+  const rf = roofOf(b);
+  if (rf?.type === 'gable') {
+    list.push({ kind: 'gable', of: b, x: rf.x, y: rf.base, z: rf.z, w: rf.hw * 2, d: rf.hd * 2, h: rf.top - rf.base });
+    const ch = chimneyOf(b);
+    if (ch) list.push(box(b, ch.x, ch.y, ch.z, ch.w, ch.h, ch.d));
+    const cap = chimneyCapOf(b);
+    if (cap) list.push(box(b, cap.x, cap.y, cap.z, cap.w, cap.h, cap.d));
+  } else if (rf?.type === 'cone') {
+    if (kind === 'steeple') list.push(box(b, x, H, z, w + 0.47, 0.35, d + 0.47), box(b, x, H - 4.2, z, w + 0.27, 0.36, d + 0.27));
+    list.push(vertical(b, rf.x, rf.base, rf.z, rf.top - rf.base, rf.r, rf.rTop));
+  }
+  shapesOf.set(b, list);
+  // Las piezas sueltas (antena) se agrupan detrás de una caja que las contiene.
+  if (list.length > 12) {
+    let x0 = Infinity,
+      x1 = -Infinity,
+      y0 = Infinity,
+      y1 = -Infinity,
+      z0 = Infinity,
+      z1 = -Infinity;
+    for (const s of list) {
+      x0 = min(x0, s.x - s.w / 2);
+      x1 = max(x1, s.x + s.w / 2);
+      y0 = min(y0, s.y);
+      y1 = max(y1, s.y + s.h);
+      z0 = min(z0, s.z - s.d / 2);
+      z1 = max(z1, s.z + s.d / 2);
+    }
+    shapes.push({ kind: 'group', of: b, list, x: (x0 + x1) / 2, z: (z0 + z1) / 2, y: y0, h: y1 - y0, w: x1 - x0, d: z1 - z0 });
+  } else shapes.push(...list);
+}
+
+// Distancia del rayo a una forma (Infinity si no la toca). Deja la parte tocada en `part`.
+function castShape(b, x, y, z, dx, dy, dz, range, drop) {
+  const u = x - b.x,
+    v = y - b.y,
+    w = z - b.z;
+  if (abs(u) > range + b.w || abs(w) > range + b.d) return Infinity;
+  if (b.kind === 'gable') return rayGable(u, v, w, dx, dy, dz, b.w * 0.5, b.d * 0.5, b.h, drop);
+  // Descarte rápido con la caja que envuelve la forma.
+  const t = rayBox(u, v, w, dx, dy, dz, b.w * 0.5, b.h, b.d * 0.5, drop);
+  if (t >= range) return Infinity;
+  if (b.kind === 'box') return t;
+  if (b.kind === 'rock') return stone(b.of, x - b.of.x, y - b.of.y, z - b.of.z, dx, dy, dz, drop, t);
+  if (b.kind === 'rod') {
+    // La caída de la bala se aproxima con la tangente de la trayectoria cerca de la varilla.
+    const t0 = drop ? max(0, (b.x - x) * dx + (b.y + b.h / 2 - y) * dy + (b.z - z) * dz) : 0;
+    return rayRod(b, x, y + drop * t0 * t0, z, dx, dy - 2 * drop * t0, dz);
+  }
+  if (b.kind === 'group') {
+    let best = Infinity,
+      bestPart = 0,
+      hit = null;
+    for (const s of b.list) {
+      const t = castShape(s, x, y, z, dx, dy, dz, min(range, best), drop);
+      if (t < best) (best = t), (bestPart = part), (hit = s);
+    }
+    part = bestPart;
+    b.hit = hit;
+    return best;
+  }
+  return t;
+}
+
+export function obstacleDistance(x, y, z, dx, dy, dz, range, drop = 0) {
+  lastHit.shape = null;
+  for (const b of shapes) {
+    if (b.of?.fallen) continue;
+    const t = castShape(b, x, y, z, dx, dy, dz, range, drop);
+    if (t < range) {
+      range = t;
+      lastHit.shape = b.kind === 'group' ? b.hit : b;
+      lastHit.part = part;
+    }
+  }
+  lastHit.t = range;
+  let prev = 0;
+  for (let t = 0.1; t <= range; t += 0.5) {
+    if (abs(x + dx * t) > bounds.x + 1 || abs(z + dz * t) > bounds.z + 1) {
+      lastHit.shape = null;
+      return (lastHit.t = t);
+    }
+    if (height(x + dx * t, z + dz * t) >= y + t * (dy - drop * t)) {
+      for (let j = 0; j < 10; j++) {
+        const mid = (t + prev) * 0.5;
+        if (height(x + dx * mid, z + dz * mid) >= y + mid * (dy - drop * mid)) t = mid;
+        else prev = mid;
+      }
+      lastHit.shape = null;
+      return (lastHit.t = t);
+    }
+    prev = t;
   }
   return range;
+}
+
+// Normal hacia afuera de una forma en el punto (x, y, z) que tocó un rayo de dirección d.
+export function shapeNormal(s, p, x, y, z, dx, dy, dz) {
+  let n;
+  if (s.kind === 'rock') n = stoneNormal(s.of, p);
+  else if (s.kind === 'rod') n = rodNormal(s, x, y, z, p);
+  else if (s.kind === 'gable') {
+    const u = x - s.x,
+      v = y - s.y,
+      w = z - s.z,
+      hw = s.w / 2,
+      hd = s.d / 2,
+      slope = s.h / hd,
+      k = Math.hypot(1, slope);
+    const roof = (s.h - v - slope * abs(w)) / k;
+    const faces = [
+      [v, [0, -1, 0]],
+      [hw - abs(u), [Math.sign(u) || 1, 0, 0]],
+      [roof, [0, 1 / k, ((Math.sign(w) || 1) * slope) / k]],
+    ].sort((a, b) => abs(a[0]) - abs(b[0]));
+    n = faces[0][1];
+  } else {
+    const u = x - s.x,
+      w = z - s.z;
+    const faces = [
+      [s.w / 2 - abs(u), [Math.sign(u) || 1, 0, 0]],
+      [s.d / 2 - abs(w), [0, 0, Math.sign(w) || 1]],
+      [s.y + s.h - y, [0, 1, 0]],
+      [y - s.y, [0, -1, 0]],
+    ].sort((a, b) => abs(a[0]) - abs(b[0]));
+    n = faces[0][1];
+  }
+  // Siempre de cara al disparo.
+  if (n[0] * dx + n[1] * dy + n[2] * dz > 0) n = n.map((c) => -c);
+  return n;
+}
+
+// Qué pegó una bala que termina en (px, py, pz) viniendo en la dirección d: vuelve a tirar un
+// tramo corto contra las formas para tener el punto exacto sobre la superficie y su normal.
+export function surfaceAt(px, py, pz, dx, dy, dz) {
+  const back = 0.6,
+    ox = px - dx * back,
+    oy = py - dy * back,
+    oz = pz - dz * back;
+  // Solo vale una cara pegada al final del tiro: más allá ya sería algo tapado por el suelo.
+  let best = back + 0.15,
+    hit = null,
+    which = 0;
+  for (const b of shapes) {
+    if (b.of?.fallen) continue;
+    if (abs(px - b.x) > b.w / 2 + 1.5 || abs(pz - b.z) > b.d / 2 + 1.5) continue;
+    const t = castShape(b, ox, oy, oz, dx, dy, dz, best, 0);
+    if (t < best) {
+      best = t;
+      hit = b.kind === 'group' ? b.hit : b;
+      which = part;
+    }
+  }
+  if (!hit) return null;
+  const x = ox + dx * best,
+    y = oy + dy * best,
+    z = oz + dz * best;
+  return { x, y, z, n: shapeNormal(hit, which, x, y, z, dx, dy, dz), of: hit.of, shape: hit.kind };
+}
+
+// Primer choque de un tramo (de o a p) contra las formas de un sólido: punto, fracción y normal.
+export function segmentHit(b, ox, oy, oz, x, y, z) {
+  const dx = x - ox,
+    dy = y - oy,
+    dz = z - oz,
+    L = Math.hypot(dx, dy, dz);
+  if (L < 1e-9) return null;
+  let best = L,
+    hit = null,
+    which = 0;
+  for (const s of shapesOf.get(b) || []) {
+    const t = castShape(s, ox, oy, oz, dx / L, dy / L, dz / L, best, 0);
+    if (t < best) (best = t), (hit = s), (which = part);
+  }
+  if (!hit) return null;
+  const px = ox + (dx / L) * best,
+    py = oy + (dy / L) * best,
+    pz = oz + (dz / L) * best;
+  return { f: best / L, x: px, y: py, z: pz, n: shapeNormal(hit, which, px, py, pz, dx, dy, dz) };
 }

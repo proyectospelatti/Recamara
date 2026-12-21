@@ -1007,6 +1007,7 @@ test('Solo una primaria y una secundaria activas según lo elegido en la armerí
 
 import {roofOf,roofTopAt} from '../src/map.js';
 import {stepGrenade} from '../src/shared.js';
+import {rockTop,surfaceAt} from '../src/collision.js';
 test('Los techos de todas las casas frenan balas, jugadores y granadas',()=>{
  const houses=solids.filter(b=>b.kind==='house');
  assert.ok(houses.length>10);
@@ -1038,4 +1039,53 @@ test('Los techos de todas las casas frenan balas, jugadores y granadas',()=>{
   const dist=obstacleDistance(b.x,y,b.z-(r.hd??r.r)-4,0,0,1,(r.hd??r.r)*2+8);
   assert.ok(dist<(r.hd??r.r)+4,'bala traspasó el techo de '+k);
  }
+});
+test('Las colisiones coinciden con lo que se ve: rocas, troncos, antena, fardos y postes',()=>{
+ const pick=(k)=>solids.filter(b=>b.kind===k);
+ // Rocas: la esquina de la caja es aire y la bala sigue; al medio pega en la cara real.
+ const rocks=pick('rock').sort((a,b)=>b.w*b.d-a.w*a.d).slice(0,12);
+ for(const r of rocks){
+  // Rayo diagonal que solo roza la esquina superior de la caja vieja.
+  const cx=r.x+r.w*0.46, cz=r.z+r.d*0.46;
+  assert.equal(rockTop(r,cx,cz),null,'la esquina de la caja no tiene roca');
+  const back=obstacleDistance(r.x,r.y+r.h+3,r.z,0,-1,0,r.h+4);
+  const top=rockTop(r,r.x,r.z);
+  assert.ok(Math.abs((r.y+r.h+3-back)-top)<0.02,'la bala vertical pega en la cara de arriba');
+  const s=surfaceAt(r.x,top,r.z,0,-1,0);
+  assert.ok(s && s.n[1]>0.5,'la marca se apoya mirando hacia arriba');
+ }
+ // Árbol: la copa no frena, el tronco sí y la marca queda en la corteza.
+ const t=pick('tree')[0];
+ assert.equal(obstacleDistance(t.x,t.y+t.h*0.85,t.z-6,0,0,1,12),12);
+ const d=obstacleDistance(t.x,t.y+1,t.z-6,0,0,1,12);
+ assert.ok(d>5 && d<6-0.3*t.w,'el tronco frena al ancho de la corteza');
+ const bark=surfaceAt(t.x,t.y+1,t.z-6+d,0,0,1);
+ assert.ok(bark.n[2]<-0.9 && bark.of===t);
+ // Antena: la celosía deja huecos; arriba de la base no es un bloque macizo.
+ const radio=pick('radio')[0];
+ let through=0;
+ for(let i=0;i<20;i++){
+  const y=radio.y+6+i*1.2;
+  if(obstacleDistance(radio.x+0.3,y,radio.z-8,0,0,1,16)>=16)through++;
+ }
+ assert.ok(through>5,'las balas pasan entre los caños de la antena');
+ assert.ok(obstacleDistance(radio.x,radio.y+1.5,radio.z-8,0,0,1,16)<8,'la base de la antena es maciza');
+ // Fardo redondo: la esquina de arriba es aire, el centro frena.
+ const hay=pick('hay')[0], H=hay.y+hay.h;
+ assert.ok(obstacleDistance(hay.x,H+2,hay.z+0.86,0,-1,0,4)>2.8,'la esquina del fardo es aire');
+ assert.ok(obstacleDistance(hay.x,H-hay.w/2,hay.z-4,0,0,1,8)<4);
+ // Jugador que camina contra una roca grande queda pegado a su cara, no a la caja.
+ const big=rocks[0];
+ const p={x:big.x-big.w*0.5-1.6,y:0,z:big.z,vy:0,team:0,hp:100,vehicle:-1,seat:-1,ground:true,yaw:-Math.PI/2};
+ p.y=height(p.x,p.z);
+ for(let i=0;i<120;i++)stepPlayer(p,{yaw:-Math.PI/2,f:1},DT,[]);
+ const face=rockTop(big,p.x+0.37,p.z);
+ assert.ok(face===null || face<=p.y+0.34,'el jugador no se mete en la roca');
+ const ahead=rockTop(big,p.x+0.55,p.z);
+ assert.ok(ahead!==null && ahead>p.y+0.34,'el jugador queda pegado a la piedra, sin hueco');
+ // Granada contra un poste rebota en el poste.
+ const pole=pick('pole')[0];
+ const g={x:pole.x-0.6,y:pole.y+3,z:pole.z,vx:12,vy:0,vz:0};
+ for(let i=0;i<3;i++)stepGrenade(g,DT);
+ assert.ok(g.vx<0 && g.x<pole.x,'la granada rebota en el poste');
 });

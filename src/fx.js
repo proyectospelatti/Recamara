@@ -3,6 +3,7 @@
 import * as T from 'three';
 import { height, solids, roadDistance, roofOf, roofTopAt, chimneyOf } from './map.js';
 import { kindOf } from './shared.js';
+import { surfaceAt, rockTop } from './collision.js';
 import { touch } from './controls.js';
 import * as audio from './sound.js';
 
@@ -349,9 +350,11 @@ class Shells {
         // material dice cómo suena.
         if (c.floor === undefined)
           for (const b of solids) {
-            const top = b.y + b.h;
-            if (before < top || c.p.y >= top) continue;
-            if (abs(c.p.x - b.x) > b.w / 2 || abs(c.p.z - b.z) > b.d / 2) continue;
+            if (b.fallen || b.kind === 'tree') continue;
+            if (abs(c.p.x - b.x) > b.w / 2 || abs(c.p.z - b.z) > b.d / 2 || c.p.y >= b.y + b.h + 0.5) continue;
+            // Sobre una roca cae en su superficie real, no en la tapa de la caja.
+            const top = b.kind === 'rock' ? rockTop(b, c.p.x, c.p.z) : b.y + b.h;
+            if (top === null || before < top || c.p.y >= top) continue;
             c.floor = top + 0.005;
             c.on = FLOOR[b.kind] || 'concrete';
             break;
@@ -542,38 +545,14 @@ export function makeFx(scene) {
       const k = kindOf(v);
       if (abs(x) < k.w + 0.25 && abs(z) < k.d + 0.25 && p.y > v.y - 0.1 && p.y < v.y + k.h + 0.9) return { kind: 'metal', n: dir.clone().negate() };
     }
-    for (const b of solids) {
-      const ch = chimneyOf(b);
-      if (ch && abs(p.x - ch.x) <= ch.w / 2 + 0.12 && abs(p.z - ch.z) <= ch.d / 2 + 0.12 && p.y >= ch.y - 0.12 && p.y <= ch.y + ch.h + 0.12)
-        return { kind: 'stone', y: p.y, n: dir.clone().negate() };
-      const top = roofTopAt(b, p.x, p.z);
-      if (top !== null) {
-        const rf = roofOf(b);
-        if (p.y >= rf.base - 0.15 && p.y <= top + 0.2) {
-          let n = V(0, 1, 0);
-          if (rf.type === 'gable') {
-            const slope = (rf.top - rf.base) / rf.hd;
-            n = V(0, 1, (p.z >= rf.z ? 1 : -1) * slope).normalize();
-          } else if (rf.type === 'cone') {
-            const dx = p.x - rf.x, dz = p.z - rf.z, dl = hypot(dx, dz) || 1;
-            const slope = (rf.top - rf.base) / max(0.01, rf.r - rf.rTop);
-            n = V((dx / dl) * slope, 1, (dz / dl) * slope).normalize();
-          }
-          const mat = b.kind === 'hangar' || b.kind === 'silo' || b.kind === 'barn' || b.kind === 'tower' ? 'metal' : 'stone';
-          return { kind: mat, y: p.y, n };
-        }
-      }
-      const x = p.x - b.x,
-        z = p.z - b.z,
-        e = 0.12;
-      if (abs(x) > b.w / 2 + e || abs(z) > b.d / 2 + e || p.y < b.y - e || p.y > b.y + b.h + e) continue;
-      const faces = [
-        [b.w / 2 - abs(x), V(Math.sign(x) || 1, 0, 0)],
-        [b.d / 2 - abs(z), V(0, 0, Math.sign(z) || 1)],
-        [b.y + b.h - p.y, V(0, 1, 0)],
-        [p.y - b.y, V(0, -1, 0)],
-      ].sort((u, w) => abs(u[0]) - abs(w[0]));
-      return { kind: b.kind==='tree'?'wood':FLOOR[b.kind]==='soft'?'dirt':(['metal','wood'].includes(FLOOR[b.kind])?FLOOR[b.kind]:'stone'), y:p.y,n: faces[0][1] };
+    // Construcciones, rocas, troncos y postes: el punto exacto de la superficie y su normal.
+    const s = surfaceAt(p.x, p.y, p.z, dir.x, dir.y, dir.z);
+    if (s) {
+      p.set(s.x, s.y, s.z);
+      const k = s.of.kind,
+        roof = s.shape === 'gable' && (k === 'house' || k === 'houseroof');
+      const kind = k === 'tree' ? 'wood' : roof ? 'stone' : FLOOR[k] === 'soft' ? 'dirt' : ['metal', 'wood'].includes(FLOOR[k]) ? FLOOR[k] : 'stone';
+      return { kind, y: p.y, n: V(...s.n) };
     }
     const h = height(p.x, p.z);
     if (abs(p.y - h) < 0.45) {

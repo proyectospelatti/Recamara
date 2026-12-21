@@ -1,5 +1,6 @@
 // La cámara y la simulación emplean coordenadas de Three.js, en metros y segundos.
 import { height, bounds, bases, solids, roofOf, roofTopAt, chimneyOf, chimneyCapOf } from './map.js';
+import { rockTop, segmentHit } from './collision.js';
 
 export const DT = 1 / 30;
 // Lo que tarda el fusil en salir de la posición de pique y quedar listo para disparar.
@@ -86,6 +87,49 @@ function pushOut(p, cx, cz, w, d, c = 1, s = 0) {
   p.z += dz * c - dx * s;
 }
 
+// Roca: la forma real. Empuja al jugador por la línea al centro hasta donde la roca queda
+// a la altura de un escalón; lo que es más bajo se puede pisar.
+function rockPush(p, b, ledge) {
+  let ox = p.x - b.x,
+    oz = p.z - b.z,
+    dist = hypot(ox, oz);
+  const reach = max(b.w, b.d) * 0.6;
+  if (dist > reach + RADIUS) return;
+  if (dist < 1e-4) (ox = 1), (oz = 0), (dist = 1e-4);
+  const ux = ox / dist,
+    uz = oz / dist;
+  const tall = (r) => {
+    const t = rockTop(b, b.x + ux * r, b.z + uz * r);
+    return t !== null && t > ledge;
+  };
+  let lo = max(0, dist - RADIUS),
+    hi = reach;
+  if (!tall(lo) || tall(hi)) return;
+  for (let i = 0; i < 9; i++) {
+    const m = (lo + hi) / 2;
+    if (tall(m)) lo = m;
+    else hi = m;
+  }
+  p.x = b.x + ux * (hi + RADIUS);
+  p.z = b.z + uz * (hi + RADIUS);
+}
+// Tronco: círculo del ancho real del tronco al pie.
+function trunkPush(p, b) {
+  const r = 0.565 * b.w + RADIUS,
+    ox = p.x - b.x,
+    oz = p.z - b.z,
+    dist = hypot(ox, oz);
+  if (dist >= r) return;
+  if (dist < 1e-5) return void (p.x = b.x + r);
+  p.x = b.x + (ox / dist) * r;
+  p.z = b.z + (oz / dist) * r;
+}
+function solidPush(p, b, ledge) {
+  if (b.kind === 'rock') rockPush(p, b, ledge);
+  else if (b.kind === 'tree') trunkPush(p, b);
+  else pushOut(p, b.x, b.z, b.w / 2, b.d / 2);
+}
+
 export function inBase(p, team, radius = BASE_RADIUS) {
   const b = bases[team];
   return !!b && (p.x - b.x) ** 2 + (p.z - b.z) ** 2 < radius * radius;
@@ -132,7 +176,7 @@ export function stepPlayer(p, input, dt, vehicles = []) {
       p.z = clamp(p.z, -bounds.z + RADIUS, bounds.z - RADIUS);
       for (const b of nearby(p.x, p.z)) {
         if (b.fallen) continue;
-        if (b.y + b.h > p.y + 0.05 && b.y < p.y + 0.54) pushOut(p, b.x, b.z, b.w / 2, b.d / 2);
+        if (b.y + b.h > p.y + 0.05 && b.y < p.y + 0.54) solidPush(p, b, p.y + 0.05);
       }
       for (const v of vehicles) {
         const k = kindOf(v);
@@ -187,8 +231,9 @@ export function stepPlayer(p, input, dt, vehicles = []) {
     let top=0;
     const ax=p.x+dx*0.22, az=p.z+dz*0.22;
     if(f>0.15) for(const b of nearby(ax,az)){
-      const h=b.y+b.h-p.y;
-      if(h>STEP && h<=1.32 && overlaps(ax-b.x,az-b.z,b.w/2,b.d/2))top=max(top,h);
+      if(b.fallen || !overlaps(ax-b.x,az-b.z,b.w/2,b.d/2))continue;
+      const h=(b.kind==='rock'?rockTop(b,ax,az)??-1e9:b.y+b.h)-p.y;
+      if(h>STEP && h<=1.32)top=max(top,h);
     }
     p.vy = top ? Math.sqrt(23*(top+0.13)) : 3.65;
     p.ground = false;
@@ -213,7 +258,7 @@ export function stepPlayer(p, input, dt, vehicles = []) {
       }
       for (const b of nearby(p.x, p.z)) {
         if (b.fallen) continue;
-        if (b.y + b.h > ledge && b.y < p.y + size) pushOut(p, b.x, b.z, b.w / 2, b.d / 2);
+        if (b.y + b.h > ledge && b.y < p.y + size) solidPush(p, b, ledge);
         const ch = chimneyOf(b);
         if (ch && ch.y + ch.h > ledge && ch.y < p.y + size) pushOut(p, ch.x, ch.z, ch.w / 2, ch.d / 2);
         const cap = chimneyCapOf(b);
@@ -267,7 +312,11 @@ export function stepPlayer(p, input, dt, vehicles = []) {
       ceiling = Infinity;
     for (const b of nearby(p.x, p.z)) {
       if (b.fallen) continue;
-      if (overlaps(p.x - b.x, p.z - b.z, b.w / 2, b.d / 2)) {
+      if (b.kind === 'rock') {
+        // Sobre una roca se pisa su superficie, no la tapa de la caja.
+        const top = overlaps(p.x - b.x, p.z - b.z, b.w / 2, b.d / 2) ? rockTop(b, p.x, p.z) : null;
+        if (top !== null && top <= ledge) floor = max(floor, top);
+      } else if (overlaps(p.x - b.x, p.z - b.z, b.w / 2, b.d / 2)) {
         if (b.y + b.h <= ledge) floor = max(floor, b.y + b.h);
         if (b.y >= p.y + size) ceiling = min(ceiling, b.y - size);
       }
@@ -317,6 +366,25 @@ function boxOverlap(x, z, c, s, w, d, bc = 1, bs = 0, W = JEEP_W, D = JEEP_D) {
     abs(x * bs + z * bc) < d + W * cross + D * parallel
   );
 }
+// ¿La roca, con su forma real, queda dentro de la huella del vehículo más alta que el paragolpes?
+function rockBlocks(b, x, z, c, s, k, y) {
+  const lim = y + 0.38;
+  for (let i = -2; i <= 2; i++)
+    for (let j = -1; j <= 1; j++) {
+      const lx = j * k.w,
+        lz = i * k.d * 0.5;
+      const t = rockTop(b, x + lx * c + lz * s, z - lx * s + lz * c);
+      if (t !== null && t > lim) return true;
+    }
+  // El centro de una roca chica puede quedar entre los puntos de muestra.
+  const rx = (b.x - x) * c - (b.z - z) * s,
+    rz = (b.x - x) * s + (b.z - z) * c;
+  if (abs(rx) < k.w && abs(rz) < k.d) {
+    const t = rockTop(b, b.x, b.z);
+    if (t !== null && t > lim) return true;
+  }
+  return false;
+}
 export function clearVehicle(v, x, z, yaw, vehicles = []) {
   const c = cos(yaw),
     s = sin(yaw),
@@ -332,7 +400,7 @@ export function clearVehicle(v, x, z, yaw, vehicles = []) {
     if (b.fallen) continue;
     if (v.kind === 1 && b.kind === 'tree') continue;
     if (b.y + b.h > y + 0.21 && b.y < y + k.h + 0.67 && boxOverlap(x - b.x, z - b.z, c, s, b.w / 2, b.d / 2, 1, 0, k.w, k.d))
-      return false;
+      if (b.kind !== 'rock' || rockBlocks(b, x, z, c, s, k, y)) return false;
   }
   for (const b of vehicles) {
     if (b.id === v.id || abs(x - b.x) > 9 || abs(z - b.z) > 9) continue;
@@ -409,6 +477,25 @@ export function stepVehicle(v, input, dt, vehicles = []) {
 }
 
 // ---------- Granadas ----------
+const EXACT = new Set(['rock', 'tree', 'radio', 'mast', 'pole', 'hay', 'silo', 'mill']);
+function bounceAt(g, hit, R) {
+  const [nx, ny, nz] = hit.n;
+  g.bounced = (g.bounced || 0) + 1;
+  g.x = hit.x + nx * (R + 1e-3);
+  g.y = hit.y + ny * (R + 1e-3);
+  g.z = hit.z + nz * (R + 1e-3);
+  const dot = g.vx * nx + g.vy * ny + g.vz * nz;
+  if (dot < 0) {
+    const floor = ny > 0.6,
+      rest = floor ? 0.3 : 0.35;
+    g.vx -= (1 + rest) * dot * nx;
+    g.vy -= (1 + rest) * dot * ny;
+    g.vz -= (1 + rest) * dot * nz;
+    g.vx *= floor ? 0.68 : 0.8;
+    g.vz *= floor ? 0.68 : 0.8;
+    if (floor && abs(g.vy) < 0.5) g.vy = 0;
+  }
+}
 export const GRENADE = { fuse: 3, radius: 8.5, damage: 125, carVsRadius: 6, carDamage: 230, max: 2, speed: 15.5 };
 // Rebote exacto contra una caja alineada (entrada continua por losas; si ya estaba dentro, sale por la cara más cercana).
 function bounceBox(g, ox, oy, oz, b, R) {
@@ -515,6 +602,12 @@ export function stepGrenade(g, dt, vehicles = []) {
     g.z += g.vz * h;
     for (const b of nearby(g.x, g.z)) {
       if (b.fallen) continue;
+      // Formas curvas o caladas: rebote contra lo que se ve, no contra la caja.
+      if (EXACT.has(b.kind)) {
+        const hit = segmentHit(b, ox, oy, oz, g.x, g.y, g.z);
+        if (hit) bounceAt(g, hit, R);
+        continue;
+      }
       const ch = chimneyOf(b);
       if (ch && bounceBox(g, ox, oy, oz, ch, R)) continue;
       const cap = chimneyCapOf(b);
