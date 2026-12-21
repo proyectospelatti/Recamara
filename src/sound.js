@@ -936,8 +936,121 @@ export function tink(pos = null) {
   voice({ pos, tone: true, type: 'triangle', dur: 0.05, freq: f, to: f * 0.92, vol: 0.06, ref: 2, wet: 0.02, range: 25 });
   voice({ pos, tone: true, type: 'triangle', at: rnd(0.07, 0.12), dur: 0.04, freq: f * 1.08, to: f, vol: 0.03, ref: 2, wet: 0.02, range: 25 });
 }
+// ---------- Ruidos y gritos de combate ----------
+// Esfuerzos, jadeos, quejidos y chasquidos de radio sintetizados por formantes (y con soporte
+// automático si más adelante se suman grabaciones reales en kitClips['shout_' + kind]).
+const shoutAt = {};
+const SHOUT_GAP = { reload: 2.2, kill: 1.4, hurt: 0.45, down: 0.65, grenade: 1.2, revive: 1.5 };
+function formantGrunt(pos, f0, f1, dur, F1, F2, vol, busName = 'combat', at = 0) {
+  if (!a || !active || !dry) return;
+  if (pos && !fin(pos)) return;
+  const d = far(pos);
+  if (pos && d > 48) return;
+  if (voices > (mobile ? 36 : 72)) return;
+  const t = a.currentTime + at + (pos ? d / SPEED_OF_SOUND : 0);
+  if (!Number.isFinite(t) || !Number.isFinite(dur) || dur <= 0.02) return;
+  const nyq = min(18000, (a.sampleRate || 48000) * 0.45);
+  const src = a.createOscillator();
+  src.type = 'sawtooth';
+  src.frequency.setValueAtTime(max(45, f0), t);
+  src.frequency.exponentialRampToValueAtTime(max(45, f1), t + dur);
+  const b1 = a.createBiquadFilter(),
+    b2 = a.createBiquadFilter(),
+    g1 = a.createGain(),
+    g2 = a.createGain(),
+    outG = a.createGain();
+  b1.type = 'bandpass';
+  b1.frequency.setValueAtTime(min(nyq, F1), t);
+  b1.Q.value = 5.5;
+  b2.type = 'bandpass';
+  b2.frequency.setValueAtTime(min(nyq, F2), t);
+  b2.Q.value = 7;
+  g1.gain.value = 0.72;
+  g2.gain.value = 0.45;
+  const v = min(0.55, max(0.01, vol));
+  outG.gain.setValueAtTime(0.0001, t);
+  outG.gain.linearRampToValueAtTime(v, t + min(0.03, dur * 0.25));
+  outG.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  src.connect(b1).connect(g1).connect(outG);
+  src.connect(b2).connect(g2).connect(outG);
+  let node = outG;
+  if (pos) node = node.connect(panner3d(pos, 6));
+  const targetBus = bus[busName] || bus.combat;
+  node.connect(targetBus.dry);
+  if (pos) {
+    const send = a.createGain();
+    send.gain.value = 0.14 + 0.35 * sat(d / 120);
+    node.connect(send).connect(targetBus.wet);
+  }
+  voices++;
+  let ended = false;
+  const dec = () => {
+    if (!ended) {
+      ended = true;
+      voices = max(0, voices - 1);
+    }
+  };
+  src.onended = dec;
+  setTimeout(dec, max(150, (dur + at + 0.6) * 1000));
+  try {
+    src.start(t);
+    src.stop(t + dur + 0.03);
+  } catch {
+    dec();
+  }
+}
+export function combatShout(kind, pos = null) {
+  if (!a || !active || !dry) return;
+  if (pos && !fin(pos)) return;
+  const t = a.currentTime,
+    key = kind + (pos ? ':3d' : ':me');
+  if (t - (shoutAt[key] ?? -99) < (SHOUT_GAP[kind] ?? 1)) return;
+  shoutAt[key] = t;
+  const own = !pos,
+    real = kitClips['shout_' + kind];
+  if (real) {
+    clip(real, pos, own ? 0.68 : 0.78, rnd(0.93, 1.07), 6, 48, own ? 0.05 : 0.18, { priority: own });
+    return;
+  }
+  const pitch = rnd(0.9, 1.12);
+  if (kind === 'reload') {
+    // Chasquido corto de radio + exhalación/gruñido de esfuerzo al cambiar cargador.
+    if (own) {
+      voice({ dur: 0.035, freq: 2400, q: 1.8, vol: 0.14, wet: 0.02, bus: 'ui' });
+      voice({ tone: true, at: 0.015, dur: 0.035, freq: 1180, to: 980, vol: 0.05, wet: 0, bus: 'ui' });
+    }
+    formantGrunt(pos, 128 * pitch, 96 * pitch, rnd(0.14, 0.2), 520, 1180, own ? 0.19 : 0.24, own ? 'ui' : 'combat', 0.04);
+    voice({ pos, at: 0.05, dur: rnd(0.16, 0.24), freq: 980, sweep: 540, filter: 'bandpass', q: 1.2, vol: own ? 0.14 : 0.16, ref: 6, range: 35, wet: own ? 0.02 : 0.14 });
+  } else if (kind === 'kill') {
+    // Confirmación táctica corta: doble tono de radio + exhalación firme de alivio.
+    voice({ dur: 0.028, freq: 2700, q: 2, vol: 0.12, wet: 0.02, bus: 'ui', at: 0.04 });
+    voice({ tone: true, type: 'triangle', at: 0.06, dur: 0.05, freq: 980, to: 1320, vol: 0.07, wet: 0.03, bus: 'ui' });
+    formantGrunt(null, 152 * pitch, 118 * pitch, 0.16, 610, 1450, 0.15, 'ui', 0.08);
+    voice({ at: 0.09, dur: 0.18, freq: 1200, sweep: 620, filter: 'bandpass', q: 1.1, vol: 0.11, wet: 0.03, bus: 'ui' });
+  } else if (kind === 'hurt') {
+    // Quejido seco / jadeo al recibir un impacto.
+    const d = rnd(0.14, 0.24);
+    formantGrunt(null, 175 * pitch, 82 * pitch, d, 680, 1260, 0.34, 'ui', 0);
+    voice({ at: 0.02, dur: d + 0.08, freq: 1400, sweep: 520, filter: 'bandpass', q: 1.0, vol: 0.22, wet: 0.02, bus: 'ui' });
+  } else if (kind === 'down') {
+    // Quejido final en 3D cuando cae un soldado cerca.
+    const d = rnd(0.28, 0.45);
+    formantGrunt(pos, 158 * pitch, 68 * pitch, d, 560, 1080, 0.36, 'combat', 0.02);
+    voice({ pos, at: 0.04, dur: d, freq: 860, sweep: 340, filter: 'bandpass', q: 1.1, vol: 0.2, ref: 6, range: 42, wet: 0.2 });
+  } else if (kind === 'grenade') {
+    // Gruñido corto de impulso al lanzar la granada.
+    formantGrunt(pos, 145 * pitch, 185 * pitch, 0.13, 620, 1340, own ? 0.2 : 0.22, own ? 'ui' : 'combat', 0.08);
+    voice({ pos, at: 0.08, dur: 0.18, freq: 1050, sweep: 680, filter: 'bandpass', q: 1.2, vol: own ? 0.14 : 0.15, ref: 6, range: 30, wet: 0.08 });
+  } else if (kind === 'revive') {
+    // Suspiro de alivio y chasquido de radio al reanimar o ser reanimado.
+    voice({ dur: 0.03, freq: 2200, q: 2, vol: 0.1, wet: 0.02, bus: 'ui' });
+    voice({ at: 0.04, dur: 0.34, freq: 720, sweep: 1180, filter: 'bandpass', q: 1.3, vol: 0.16, wet: 0.03, bus: 'ui' });
+    formantGrunt(null, 118 * pitch, 102 * pitch, 0.2, 480, 1120, 0.12, 'ui', 0.12);
+  }
+}
 // Recarga por etapas, al ritmo de los 2.4 s del AR-4.
 export function reload(pos = null, gun=0) {
+  if (!pos ? random() < 0.78 : random() < 0.32) combatShout('reload', pos);
   const s=gun===3||gun===4 ? kitClips.pistol : kitClips.reload;
   if(s && clip(s,pos,0.72,s.dur/([2.4,2.7,2.1,1.6,1.85,1,3.4,5.2,3.6][gun]||2.4),3,40))return;
   const o = { pos, ref: 3, wet: 0.04 };
@@ -1011,12 +1124,15 @@ export function hitMarker(head, kill) {
   if (kill) {
     voice({ tone: true, type: 'sine', at: 0.07, dur: 0.11, freq: 780, vol: 0.12, wet: 0.05, bus: 'ui', attack: 0.004 });
     voice({ tone: true, type: 'sine', at: 0.15, dur: 0.16, freq: 1170, vol: 0.1, wet: 0.07, bus: 'ui', attack: 0.004 });
+    combatShout('kill', null);
   }
 }
 export function hurt() {
   voice({ tone: true, dur: 0.16, freq: 120, to: 55, vol: 0.7, wet: 0, bus: 'ui' });
   voice({ dur: 0.1, freq: 420, filter: 'lowpass', vol: 0.5, wet: 0, bus: 'ui' });
+  combatShout('hurt', null);
 }
+let heartBreath = 0;
 export function heart(hp) {
   if (!a || hp <= 0 || hp >= 35) return;
   const t = a.currentTime;
@@ -1025,6 +1141,9 @@ export function heart(hp) {
   const v = 0.25 + 0.4 * (1 - hp / 35);
   voice({ tone: true, dur: 0.1, freq: 58, to: 40, vol: v, wet: 0, bus: 'ui' });
   voice({ tone: true, at: 0.17, dur: 0.09, freq: 52, to: 38, vol: v * 0.7, wet: 0, bus: 'ui' });
+  if (++heartBreath % 2 === 0) {
+    voice({ at: 0.08, dur: 0.34, freq: 880, sweep: 520, filter: 'bandpass', q: 1.4, vol: 0.06 + 0.08 * (1 - hp / 35), wet: 0, bus: 'ui' });
+  }
 }
 export function beep(up = true) {
   if (up && kitClips.uiOpen) {
@@ -1111,6 +1230,7 @@ function synthCannon(p, v) {
 // junto con el chasquido metálico del pasador, y medio segundo después la palanca que salta
 // cuando la granada sale de la mano.
 export function pin() {
+  combatShout('grenade', null);
   const played = sample(pinSound, null, rnd(0.55, 0.62), rnd(0.97, 1.03), 1, { wet: 0.03 });
   sample(pinSound2, null, rnd(0.4, 0.46), rnd(0.97, 1.03), 1, { wet: 0.03 });
   if (played !== null) return;

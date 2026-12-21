@@ -593,8 +593,8 @@ function aid(m) {
     return;
   }
   if (m.kind === 'revive') {
-    if (m.to === id) (note('TE REANIMÓ ' + nick(m.id).toUpperCase()), audio.beep());
-    else if (m.id === id) (deploy.toast('✚  REANIMASTE A ' + nick(m.to) + '  +1', 'rev'), audio.beep());
+    if (m.to === id) (note('TE REANIMÓ ' + nick(m.id).toUpperCase()), audio.beep(), audio.combatShout('revive', null));
+    else if (m.id === id) (deploy.toast('✚  REANIMASTE A ' + nick(m.to) + '  +1', 'rev'), audio.beep(), audio.combatShout('revive', null));
     return;
   }
   const mine = m.to === id,
@@ -1004,6 +1004,8 @@ function animatePlayers(t, dt) {
     o.vehicle = p.vehicle;
     if (p.reload > 0 && !o.reloading && near < 40) p.gun === 6 ? rockets.reload({ x: p.x, y: p.y + 1.2, z: p.z }) : audio.reload({ x: p.x, y: p.y + 1.2, z: p.z },p.gun);
     o.reloading = p.reload > 0;
+    if (p.hp <= 0 && !o.wasDead && near < 42) audio.combatShout('down', { x: p.x, y: p.y + 1.3, z: p.z });
+    o.wasDead = p.hp <= 0;
     // Arma baja salvo al apuntar, disparar hace poco o ir en el 4×4.
     const aiming = p.ads || t - o.shotAt < 1.8 || !!v;
     o.low = mix(o.low, aiming ? 0 : 1, 1 - Math.exp(-dt * (aiming ? 12 : 3)));
