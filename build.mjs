@@ -1,5 +1,29 @@
 import { build } from 'esbuild';
-import { readFileSync as read, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync as read, writeFileSync, mkdirSync, readdirSync } from 'node:fs';
+import { join, relative, resolve } from 'node:path';
+// Todo el audio de src/sonidos/vehiculos (OGG, WAV o MP3, en subcarpetas) entra al juego
+// como un mapa ruta -> bytes; vehiculos.json elige qué archivo usa cada sonido.
+const AUDIO = /\.(ogg|wav|mp3)$/i;
+const carpetaVehiculos = resolve('src/sonidos/vehiculos');
+const listar = (dir) =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? listar(join(dir, e.name)) : AUDIO.test(e.name) ? [join(dir, e.name)] : []));
+const sonidosVehiculos = {
+  name: 'sonidos-vehiculos',
+  setup(b) {
+    b.onResolve({ filter: /^sonidos-vehiculos$/ }, () => ({ path: 'sonidos-vehiculos', namespace: 'sonidos-vehiculos' }));
+    b.onLoad({ filter: /.*/, namespace: 'sonidos-vehiculos' }, () => {
+      const files = listar(carpetaVehiculos).sort();
+      const nombres = files.map((f) => relative(carpetaVehiculos, f).split('\\').join('/'));
+      return {
+        contents:
+          files.map((f, i) => 'import f' + i + ' from ' + JSON.stringify('./' + nombres[i]) + ';').join('\n') +
+          '\nexport default {' + nombres.map((n, i) => JSON.stringify(n) + ': f' + i).join(', ') + '};',
+        resolveDir: carpetaVehiculos,
+        watchFiles: files,
+      };
+    });
+  },
+};
 const result = await build({
   entryPoints: ['src/main.js'],
   bundle: true,
@@ -8,7 +32,8 @@ const result = await build({
   minify: true,
   target: ['chrome95', 'safari15'],
   legalComments: 'inline',
-  loader: { '.mp3': 'binary' },
+  loader: { '.mp3': 'binary', '.ogg': 'binary', '.wav': 'binary' },
+  plugins: [sonidosVehiculos],
 });
 const font = (f, n, w) =>
   '@font-face{font-family:' +

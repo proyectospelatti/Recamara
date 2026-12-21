@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { makeSoldier } from './soldier.js';
-import { makeWorld } from './world.js';
+import { makeWorld, vehicleSurface } from './world.js';
 import { height, bases, vehicles as garages, roadDistance } from './map.js';
 import { stepVehicle, stepPlayer, eyeHeight, DT, WEAPONS, aimTurret, CANNON, COAX } from './shared.js';
 import { V, shadow } from './parts.js';
@@ -1024,11 +1024,24 @@ function match(t, dt) {
     if (!d) continue;
     const mine = car?.id === s.id && me.seat === 0,
       occupied = s.seats.some((x) => x !== null);
-    const throttle = mine ? Math.abs(history.at(-1)?.f || 0) : occupied && Math.abs(d.speed) > 0.5 ? 0.55 : 0.15;
-    // El motor suena desde su lugar: adelante en el 4×4, atrás en el blindado.
-    const bay = s.kind === 1 ? 2.2 : -1.7,
-      where = { x: d.x + sin(d.yaw) * -bay, y: d.y + 0.2, z: d.z + cos(d.yaw) * -bay };
-    audio.engine(s.id, where, d.speed, s.hp > 0 && (occupied || Math.abs(d.speed) > 0.3), throttle, s.kind, d.ty);
+    // El motor suena desde su lugar: adelante en el 4×4, atrás en el blindado. El acelerador
+    // es el del jugador si maneja; para los demás el audio lo deduce de la velocidad.
+    const bay = s.kind === 1 ? 2.2 : -1.7;
+    audio.vehicle(s.id, {
+      kind: s.kind,
+      x: d.x + sin(d.yaw) * -bay,
+      y: d.y + 0.2,
+      z: d.z + cos(d.yaw) * -bay,
+      yaw: d.yaw,
+      speed: d.speed,
+      steer: d.steer,
+      ty: d.ty,
+      on: s.hp > 0 && (occupied || Math.abs(d.speed) > 0.3),
+      alive: s.hp > 0,
+      throttle: mine ? history.at(-1)?.f || 0 : null,
+      seat: car?.id === s.id ? me.seat : -1,
+      surface: vehicleSurface(d.x, d.y, d.z),
+    });
     // Choque: la velocidad cae de golpe.
     const prev = crashSpeed[s.id] ?? d.speed,
       jumped = crashPos[s.id] && Math.hypot(crashPos[s.id].x - d.x, crashPos[s.id].z - d.z) > 6;

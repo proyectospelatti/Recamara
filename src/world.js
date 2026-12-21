@@ -417,6 +417,24 @@ function flags(scene) {
   };
 }
 
+// Suelo bajo un vehículo, para el sonido de la rodadura: el camino principal es de ripio
+// (piedra), las huellas de los costados y los patios de tierra, las hondonadas verdes y
+// húmedas de barro, encima de una construcción asfalto (cemento) y el resto césped. Usa las
+// mismas cuentas que la textura del suelo (landTexture).
+export function vehicleSurface(x, y, z) {
+  if (y > height(x, z) + 0.25) return 'asfalto';
+  const s = abs(z - road(x)),
+    t = min(abs(z - flank(x, -1)), abs(z - flank(x, 1)));
+  if (s < 2.9) return 'piedra';
+  if (t < 1.9) return 'tierra';
+  for (const p of bases.concat(points, vehicles)) if (Math.hypot(x - p.x, z - p.z) < 10) return 'tierra';
+  const A = noise(x * 0.019, z * 0.019),
+    B = noise(x * 0.062, z * 0.062),
+    C = noise(x * 0.29, z * 0.29);
+  const straw = smooth((A * 0.77 + B * 0.36 + C * 0.22 - 0.44) * 2.44);
+  const lush = smooth((noise(x * 0.011 + 31, z * 0.011 - 7) * 0.8 + B * 0.3 - 0.6) * 3.2) * (1 - straw * 0.7);
+  return lush > 0.72 ? 'barro' : 'cesped';
+}
 export function makeWorld(scene, renderer) {
   scene.background = new T.Color(skyFog);
   scene.fog = new T.FogExp2(0xc5c8be, 0.00216);

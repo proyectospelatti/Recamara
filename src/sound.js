@@ -1,7 +1,9 @@
 // Sonido casi todo sintetizado. Las excepciones son el disparo del fusil, el cañón del
 // tanque con su recarga, el equipo que golpetea al trotar y al correr, el arma al llevarla
 // a la cara para apuntar, el soldado al agacharse, el gatillo
-// sin balas, el proyectil de tanque que pasa cerca, el seguro y la explosión de la granada y las balas que pegan en la tierra o en un vehículo, que usan grabaciones reales (src/sonidos). Todo pasa por un bus seco y un bus de eco
+// sin balas, el proyectil de tanque que pasa cerca, el seguro y la explosión de la granada y las balas que pegan en la tierra o en un vehículo, que usan grabaciones reales (src/sonidos).
+// Los vehículos (motor, ruedas, orugas, torreta, choques y puertas) también son grabaciones:
+// ver vehicle-audio.js y src/sonidos/vehiculos/vehiculos.json. Todo pasa por un bus seco y un bus de eco
 // (reverberación del valle) y termina en un compresor. Los sonidos del mundo son 3D,
 // llegan con el retraso de la velocidad del sonido y se apagan con la distancia.
 import metal1 from './sonidos/impacto-metal-1.mp3';
@@ -48,6 +50,7 @@ import vozCargado from './sonidos/voz-cargado.mp3';
 import pararse from './sonidos/pararse.mp3';
 import equipoTrotar from './sonidos/equipo-trotar.mp3';
 import equipoCorrer from './sonidos/equipo-correr.mp3';
+import { initVehicles, vehicle as vehicleVoice, sweepVehicles, silenceVehicles, crashSound, doorSound } from './vehicle-audio.js';
 const SPEED_OF_SOUND = 343;
 const { random, min, max, abs, hypot, exp, sin, cos, PI } = Math;
 const rnd = (x, y) => x + random() * (y - x);
@@ -106,8 +109,7 @@ export function volumes(s) {
   }
 }
 const L = { x: 0, y: 0, z: 0 };
-const engines = new Map(),
-  gears = new Map();
+const gears = new Map();
 
 // ---------- Arranque ----------
 function impulse(seconds) {
@@ -172,6 +174,7 @@ export function bootSound() {
     for (let i = 0; i < data.length; i++) data[i] = random() * 2 - 1;
     loadSamples();
     loadKitSamples();
+    initVehicles({ a, bus, L, mobile, isOn: () => active });
     // Viento con ráfagas
     const src = a.createBufferSource();
     src.buffer = noiseBuf;
@@ -627,25 +630,13 @@ export function footstep(pos, surface, kind) {
   }
   voice({ ...o, tone: true, dur: 0.07, freq: 110, to: 55, vol: 0.25 * v });
 }
-// Subir o bajar: puerta del 4×4 o escotilla del blindado.
+// Subir o bajar: puerta del 4×4 o escotilla del blindado (grabaciones, ver vehicle-audio.js).
 export function door(pos, heavy) {
-  const o = { pos, ref: 4, wet: 0.06, range: 60 };
-  if (heavy) {
-    voice({ ...o, dur: 0.12, freq: 380, filter: 'lowpass', vol: 0.8 });
-    voice({ ...o, tone: true, type: 'triangle', dur: 0.35, freq: 520, to: 430, vol: 0.12 });
-    voice({ ...o, at: 0.02, dur: 0.04, freq: 2600, q: 2, vol: 0.3 });
-  } else {
-    voice({ ...o, dur: 0.05, freq: 2900, q: 2, vol: 0.35 });
-    voice({ ...o, at: 0.05, dur: 0.09, freq: 520, filter: 'lowpass', vol: 0.55 });
-  }
+  doorSound(pos, heavy);
 }
-// Choque del vehículo contra algo: golpe grave, chapa y vidrio o eslabones.
+// Choque del vehículo contra algo: grabación fuerte o leve según el golpe.
 export function crash(pos, power, heavy) {
-  const v = sat(power);
-  voice({ pos, tone: true, dur: 0.3, freq: heavy ? 60 : 85, to: 30, vol: 0.9 * v, ref: 8 });
-  voice({ pos, dur: 0.25, freq: heavy ? 500 : 900, filter: 'lowpass', vol: 0.8 * v, ref: 8, wet: 0.2 });
-  voice({ pos, dur: 0.18, freq: heavy ? 1600 : 2600, q: 1.2, vol: 0.35 * v, ref: 8 });
-  for (let i = 0; i < 3; i++) voice({ pos, at: rnd(0.04, 0.2), dur: 0.04, freq: rnd(3000, 6000), q: 3, vol: 0.12 * v, ref: 6 });
+  crashSound(pos, power, heavy);
 }
 export function land() {
   voice({ dur: 0.12, freq: 600, filter: 'lowpass', vol: 0.5, wet: 0.03 });
@@ -841,125 +832,16 @@ function sweepGear(t) {
   }
 }
 
-// ---------- Motores ----------
-const GEARS = [0, 6, 12, 18.5, 25.01],
-  ARMOR_GEARS = [0, 4, 8.5, 13.01];
-function engineVoice(kind) {
-  const o1 = a.createOscillator(),
-    o2 = a.createOscillator(),
-    rumble = a.createBufferSource(),
-    tires = a.createBufferSource();
-  o1.type = 'sawtooth';
-  o2.type = 'square';
-  rumble.buffer = tires.buffer = noiseBuf;
-  rumble.loop = tires.loop = true;
-  const mixer = a.createGain(),
-    sub = a.createGain(),
-    grit = a.createGain(),
-    lp = a.createBiquadFilter(),
-    shaper = a.createWaveShaper(),
-    body = a.createGain(),
-    road = a.createBiquadFilter(),
-    roadGain = a.createGain(),
-    panner = a.createPanner();
-  sub.gain.value = 0.5;
-  grit.gain.value = 0.35;
-  const curve = new Float32Array(256);
-  for (let i = 0; i < 256; i++) {
-    const x = i / 128 - 1;
-    curve[i] = Math.tanh(x * 2.2);
-  }
-  shaper.curve = curve;
-  lp.type = 'lowpass';
-  lp.Q.value = 2.2;
-  rumble.playbackRate.value = 0.25;
-  const rumbleLp = a.createBiquadFilter();
-  rumbleLp.frequency.value = 160;
-  road.type = 'bandpass';
-  road.frequency.value = 500;
-  road.Q.value = 0.5;
-  body.gain.value = 0;
-  roadGain.gain.value = 0;
-  o1.connect(mixer);
-  o2.connect(sub).connect(mixer);
-  rumble.connect(rumbleLp).connect(grit).connect(mixer);
-  mixer.connect(shaper).connect(lp).connect(body);
-  tires.connect(road).connect(roadGain);
-  panner.panningModel = mobile ? 'equalpower' : 'HRTF';
-  panner.distanceModel = 'inverse';
-  panner.refDistance = 6;
-  panner.rolloffFactor = 1;
-  body.connect(panner);
-  roadGain.connect(panner);
-  panner.connect(bus.combat.dry);
-  const send = a.createGain();
-  send.gain.value = 0.12;
-  panner.connect(send).connect(bus.combat.wet);
-  // Blindado: orugas que traquetean y servo de la torreta.
-  let servo = null;
-  if (kind === 1) {
-    road.frequency.value = 850;
-    road.Q.value = 2.4;
-    sub.gain.value = 0.9;
-    const so = a.createOscillator(),
-      sf = a.createBiquadFilter(),
-      sg = a.createGain();
-    so.type = 'sawtooth';
-    so.frequency.value = 95;
-    sf.type = 'bandpass';
-    sf.frequency.value = 1100;
-    sf.Q.value = 3;
-    sg.gain.value = 0;
-    so.connect(sf).connect(sg).connect(panner);
-    so.start();
-    servo = { so, sg };
-  }
-  for (const s of [o1, o2, rumble, tires]) s.start();
-  return { o1, o2, lp, body, roadGain, panner, last: 0, load: 0, kind, servo, ty: null };
-}
-// Llamar en cada cuadro por cada 4×4. on: tiene a alguien a bordo o se mueve.
-export function engine(id, pos, speed, on, throttle, kind = 0, ty = 0) {
-  if (!a || !dry) return;
-  let e = engines.get(id);
-  if (!e) {
-    if (!on || far(pos) > 300) return;
-    engines.set(id, (e = engineVoice(kind)));
-  }
-  const t = a.currentTime,
-    s = abs(speed || 0),
-    heavy = e.kind === 1,
-    gears = heavy ? ARMOR_GEARS : GEARS;
-  let g = 0;
-  while (g < gears.length - 2 && s >= gears[g + 1]) g++;
-  const frac = sat((s - gears[g]) / (gears[g + 1] - gears[g]));
-  const rpm = s < 0.3 ? 0 : 0.18 + 0.82 * frac; // 0 = ralentí
-  e.load += ((throttle ?? 0) - e.load) * 0.15;
-  const f = heavy ? 17 + 36 * rpm : 26 + 58 * rpm;
-  e.o1.frequency.setTargetAtTime(f, t, heavy ? 0.12 : 0.06);
-  e.o2.frequency.setTargetAtTime(f * 0.5, t, heavy ? 0.12 : 0.06);
-  e.lp.frequency.setTargetAtTime((heavy ? 170 : 260) + (heavy ? 650 : 900) * e.load + 600 * rpm, t, 0.08);
-  e.body.gain.setTargetAtTime(on ? (heavy ? 0.085 : 0.05) + 0.045 * e.load + 0.02 * rpm : 0, t, on ? 0.08 : 0.5);
-  e.roadGain.gain.setTargetAtTime(sat(s / (heavy ? 7 : 20)) * (heavy ? 0.32 : 0.18), t, 0.1);
-  if (e.servo) {
-    const turn = e.ty === null ? 0 : abs(Math.atan2(sin(ty - e.ty), cos(ty - e.ty))) * 60;
-    e.ty = ty;
-    e.servo.sg.gain.setTargetAtTime(on ? sat(turn / 1.2) * 0.05 : 0, t, 0.05);
-    e.servo.so.frequency.setTargetAtTime(85 + turn * 25, t, 0.05);
-  }
-  const p = e.panner;
-  if (p.positionX) {
-    p.positionX.setTargetAtTime(pos.x, t, 0.03);
-    p.positionY.setTargetAtTime(pos.y + 0.8, t, 0.03);
-    p.positionZ.setTargetAtTime(pos.z, t, 0.03);
-  } else p.setPosition(pos.x, pos.y + 0.8, pos.z);
+// ---------- Vehículos ----------
+// Motor, rodadura, orugas, torreta, etc.: todo en vehicle-audio.js, con grabaciones y la
+// configuración de src/sonidos/vehiculos/vehiculos.json. Llamar en cada cuadro por cada vehículo.
+export function vehicle(id, s) {
+  vehicleVoice(id, s);
 }
 export function silence() {
   if (!a) return;
   for (const g of gears.values()) for (const l of g.layers) l.gain.gain.setTargetAtTime(0, a.currentTime, 0.05);
-  for (const e of engines.values()) {
-    e.body.gain.setTargetAtTime(0, a.currentTime, 0.05);
-    e.roadGain.gain.setTargetAtTime(0, a.currentTime, 0.05);
-  }
+  silenceVehicles();
 }
 
 // ---------- Ambiente: ráfagas de viento y pájaros cuando hay calma ----------
@@ -967,6 +849,7 @@ export function update() {
   if (!a || !wind) return;
   const t = a.currentTime;
   sweepGear(t);
+  sweepVehicles();
   if (t > nextGust) {
     nextGust = t + rnd(2, 6);
     wind.gain.setTargetAtTime(rnd(0.025, 0.085), t, rnd(0.8, 2));

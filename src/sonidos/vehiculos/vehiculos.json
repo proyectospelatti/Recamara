@@ -1,0 +1,114 @@
+{
+  "_leeme": "Audio de los vehículos. Cada tipo usa archivos de esta carpeta (OGG, WAV o MP3). Para cambiar un sonido, poné el archivo nuevo en la carpeta y escribí su ruta acá; todo lo que está en src/sonidos/vehiculos entra solo al compilar. Volúmenes de 0 a 1 (pueden pasar de 1 un poco). Las rpm son del motor simulado: no cambian la física.",
+  "superficies": {
+    "asfalto": { "archivo": "comun/neumaticos-asfalto.ogg", "volumen": 0.55, "aspereza": 0.25 },
+    "tierra": { "archivo": "comun/neumaticos-tierra.ogg", "volumen": 0.7, "aspereza": 0.6 },
+    "barro": { "archivo": "comun/neumaticos-barro.ogg", "volumen": 0.7, "aspereza": 0.45 },
+    "piedra": { "archivo": "comun/neumaticos-piedra.ogg", "volumen": 0.8, "aspereza": 0.9 },
+    "cesped": { "archivo": "comun/neumaticos-cesped.ogg", "volumen": 0.6, "aspereza": 0.5 }
+  },
+  "tipos": {
+    "jeep": {
+      "volumen": 1,
+      "alcance": 230,
+      "distanciaReferencia": 6,
+      "doppler": 1,
+      "motor": {
+        "ralenti": 800,
+        "maximo": 4600,
+        "tono": [0.9, 1.85],
+        "marchas": [7.5, 13, 19, 26.5],
+        "reversa": 8.5,
+        "subirMarcha": 0.86,
+        "bajarMarcha": 0.4,
+        "embrague": 1400,
+        "subidaRpm": 6500,
+        "bajadaRpm": 4200,
+        "cambioSegundos": 0.22,
+        "capas": [
+          { "archivo": "jeep/motor-ralenti.ogg", "afinacion": 1.0, "rango": [0, 0, 1050, 1550], "volumen": 0.5 },
+          { "archivo": "jeep/motor-rpm-bajas.ogg", "afinacion": 1.0, "rango": [1050, 1550, 2100, 2700], "volumen": 0.6 },
+          { "archivo": "jeep/motor-rpm-medias.ogg", "afinacion": 1.12, "rango": [2100, 2700, 3200, 3800], "volumen": 0.72 },
+          { "archivo": "jeep/motor-rpm-altas.ogg", "afinacion": 1.03, "rango": [3200, 3800, 99999, 99999], "volumen": 0.85 }
+        ],
+        "desaceleracion": { "archivo": "jeep/desaceleracion.ogg", "afinacion": 1.1, "volumen": 0.5 },
+        "brillo": [1400, 9000]
+      },
+      "arranque": { "archivos": ["jeep/arranque.ogg"], "volumen": 0.75, "demora": 1.3 },
+      "apagado": { "archivos": ["jeep/apagado.ogg"], "volumen": 0.7 },
+      "aceleracion": { "archivos": ["jeep/aceleracion.ogg"], "volumen": 0.45 },
+      "cambioMarcha": { "archivos": ["jeep/cambio-marcha-1.ogg", "jeep/cambio-marcha-2.ogg"], "volumen": 0.42 },
+      "escape": { "archivos": ["jeep/escape-petardeo.ogg"], "volumen": 0.5, "probabilidad": 0.45 },
+      "transmision": { "archivo": "jeep/transmision.ogg", "volumen": 0.22, "tono": [0.75, 1.45] },
+      "vibracion": { "archivo": "jeep/vibracion-chasis.ogg", "volumen": 0.35 },
+      "rodadura": { "tipo": "ruedas", "volumen": 0.75, "tono": [0.8, 1.3] },
+      "derrape": { "archivo": "comun/derrape.ogg", "volumen": 0.65, "umbral": 5, "rango": 7 },
+      "freno": { "archivos": ["comun/freno.ogg"], "volumen": 0.45, "desaceleracion": 8 },
+      "suspension": { "archivos": ["jeep/suspension-1.ogg", "jeep/suspension-2.ogg", "jeep/suspension-3.ogg"], "volumen": 0.55, "umbral": 9 },
+      "choque": { "fuerte": ["jeep/choque-1.ogg"], "leve": ["jeep/choque-2.ogg"], "volumen": 0.95 },
+      "puerta": { "archivos": ["jeep/puerta.ogg"], "volumen": 0.6 },
+      "perfiles": {
+        "exterior": { "motor": 1, "transmision": 0.7, "rodadura": 1, "chasis": 0.6, "torreta": 1, "pasoBajo": 20000 },
+        "conductor": { "motor": 0.8, "transmision": 1, "rodadura": 0.75, "chasis": 1, "torreta": 1, "pasoBajo": 2600 },
+        "interior": { "motor": 0.7, "transmision": 0.9, "rodadura": 0.7, "chasis": 1, "torreta": 1, "pasoBajo": 1900 }
+      }
+    },
+    "blindado": {
+      "volumen": 1.1,
+      "alcance": 320,
+      "distanciaReferencia": 9,
+      "doppler": 1,
+      "motor": {
+        "ralenti": 650,
+        "maximo": 2600,
+        "tono": [0.85, 1.5],
+        "marchas": [4.8, 9.2, 13.6],
+        "reversa": 5.4,
+        "subirMarcha": 0.88,
+        "bajarMarcha": 0.45,
+        "embrague": 700,
+        "subidaRpm": 2400,
+        "bajadaRpm": 1700,
+        "cambioSegundos": 0.35,
+        "capas": [
+          { "archivo": "blindado/motor-ralenti.ogg", "afinacion": 1.0, "rango": [0, 0, 850, 1150], "volumen": 0.6 },
+          { "archivo": "blindado/motor-rpm-bajas.ogg", "afinacion": 0.93, "rango": [850, 1150, 1400, 1750], "volumen": 0.68 },
+          { "archivo": "blindado/motor-rpm-medias.ogg", "afinacion": 0.94, "rango": [1400, 1750, 1950, 2250], "volumen": 0.78 },
+          { "archivo": "blindado/motor-rpm-altas.ogg", "afinacion": 1.1, "rango": [1950, 2250, 99999, 99999], "volumen": 0.88 }
+        ],
+        "desaceleracion": { "archivo": "blindado/desaceleracion.ogg", "afinacion": 1.06, "volumen": 0.5 },
+        "brillo": [900, 7000]
+      },
+      "arranque": { "archivos": ["blindado/arranque.ogg"], "volumen": 0.85, "demora": 2.2 },
+      "apagado": { "archivos": ["blindado/apagado.ogg"], "volumen": 0.8 },
+      "aceleracion": { "archivos": ["blindado/aceleracion.ogg"], "volumen": 0.45 },
+      "cambioMarcha": { "archivos": ["blindado/cambio-marcha.ogg"], "volumen": 0.5 },
+      "escape": null,
+      "transmision": { "archivo": "blindado/transmision.ogg", "volumen": 0.28, "tono": [0.75, 1.35] },
+      "vibracion": { "archivo": "blindado/vibracion-chasis.ogg", "volumen": 0.4, "enRalenti": 0.2 },
+      "rodadura": {
+        "tipo": "orugas",
+        "lento": "blindado/orugas-lento.ogg",
+        "rapido": "blindado/orugas-rapido.ogg",
+        "cambio": [3, 8],
+        "volumen": 0.85,
+        "tono": [0.75, 1.25],
+        "superficie": 0.4
+      },
+      "chirrido": { "archivo": "blindado/orugas-chirrido.ogg", "volumen": 0.35 },
+      "torreta": { "archivo": "blindado/torreta.ogg", "volumen": 0.4, "tono": [0.85, 1.2] },
+      "derrape": null,
+      "freno": null,
+      "suspension": { "archivos": ["blindado/suspension-1.ogg", "blindado/suspension-2.ogg"], "volumen": 0.65, "umbral": 7 },
+      "choque": { "fuerte": ["blindado/choque-1.ogg"], "leve": ["blindado/choque-2.ogg"], "volumen": 1 },
+      "puerta": { "archivos": ["blindado/escotilla.ogg"], "volumen": 0.65 },
+      "perfiles": {
+        "exterior": { "motor": 1, "transmision": 0.7, "rodadura": 1, "chasis": 0.5, "torreta": 0.6, "pasoBajo": 20000 },
+        "conductor": { "motor": 0.75, "transmision": 1, "rodadura": 0.8, "chasis": 1, "torreta": 1, "pasoBajo": 1500 },
+        "interior": { "motor": 0.7, "transmision": 1, "rodadura": 0.75, "chasis": 1, "torreta": 0.9, "pasoBajo": 1100 }
+      }
+    }
+  },
+  "porNumero": ["jeep", "blindado"],
+  "optimizacion": { "vehiculosPC": 6, "vehiculosMovil": 4, "ocultacionCadaSegundos": 0.15, "bucleApagadoTras": 1.5 }
+}
