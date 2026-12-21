@@ -531,6 +531,7 @@ export function equip(gun, slot = 0) {
     }
     else if (obj.name === 'sight') obj.visible = (slot < 3 || slot === 7) && !(gun.userData.kit & 28);
     else if (obj.name === 'mag') obj.visible = slot < 3;
+    else if (obj.name === 'reloadRocket') obj.visible = false;
     else obj.visible = slot === 0 && !obj.name.startsWith('variant');
   }
   if (slot) {

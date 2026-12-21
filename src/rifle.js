@@ -355,6 +355,8 @@ export function firstPerson() {
         rr.visible=false;
         if(w)w.visible=gun.userData.loaded!==false;
       }
+    }else if(gun.userData.reloadRocket){
+      gun.userData.reloadRocket.visible=false;
     }
     if(gun.userData.slot===5){
       const u=(performance.now()-(gun.userData.slash||-1000))/400;
