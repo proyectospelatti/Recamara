@@ -1,6 +1,6 @@
 import {stoneVertices} from './stone.js';
 import * as T from 'three';
-import { height, objects, points, bases, vehicles, road, flank, roadDistance, seeded } from './map.js';
+import { height, objects, solids, points, bases, vehicles, road, flank, roadDistance, seeded } from './map.js';
 
 // Valle Norte. All surfaces, foliage and sky are synthesized locally.
 const { abs, sin, cos, floor, min, max, sqrt, PI } = Math;
