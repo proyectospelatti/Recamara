@@ -145,6 +145,8 @@ p {
   line-height: 1.32;
   color: #edece5;
 }
+#practice{grid-column:1/-1;border:1px solid #d2c49a80;background:#141c18bd;color:#e6ddc6;min-height:3rem;letter-spacing:.12em;font-size:1rem}
+#practice:hover{background:#34463a}
 #join {
   display: grid;
   grid-template-columns: 10.1rem 15.9rem;

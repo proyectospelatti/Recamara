@@ -1,0 +1,36 @@
+import {Match} from './match.js';
+
+// La misma simulación que en red, un paso por entrada del cliente a 30 Hz.
+// La práctica no abre puertos ni publica la sesión.
+export function practice(){
+  const match=new Match();
+  match.practice=true;
+  let player;
+  const peer={readyState:1,bufferedAmount:0,send(data){
+    queueMicrotask(()=>{if(socket.readyState===1)socket.onmessage?.({data})});
+  }};
+  const socket={
+    readyState:0,bufferedAmount:0,practice:true,
+    send(text){
+      if(this.readyState!==1)return;
+      const m=JSON.parse(text);
+      if(m.t==='join'&&!player)player=match.join(peer,m.name,m.kit);
+      else if(m.t==='ping')peer.send(JSON.stringify({t:'pong',n:m.n}));
+      else if(player){
+        if(m.t==='input'){
+          match.input(player,m);
+          match.tick();
+          match.publish();
+        }else if(m.t==='kit')match.setKit(player,m.kit);
+        else if(m.t==='weapon')match.changeGun(player,m.gun);
+      }
+    },
+    close(){
+      this.readyState=peer.readyState=3;
+      if(player)match.leave(player);
+      player=null;
+    }
+  };
+  queueMicrotask(()=>{if(!socket.readyState){socket.readyState=1;socket.onopen?.()}});
+  return socket;
+}

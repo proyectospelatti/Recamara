@@ -48,7 +48,7 @@ export function equip(gun,slot=0){
     if(obj.name.startsWith('kit-')){
       obj.position.z=slot>=3?(obj.name==='kit-supp'?.414:obj.name==='kit-laser'?.22:0):0;
     }else if(obj.name==='flash')obj.position.z=(gun.userData.kit&1?-.797:-.624)+(slot>=3?.414:0);
-    else if(obj.name==='sight')obj.visible=slot<3 && !(gun.userData.kit&4);
+    else if(obj.name==='sight')obj.visible=slot<3 && !(gun.userData.kit&28);
     else if(obj.name==='mag')obj.visible=slot<3;
     else obj.visible=slot===0 && !obj.name.startsWith('variant');
   }

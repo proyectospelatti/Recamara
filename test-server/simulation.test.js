@@ -907,3 +907,34 @@ test('El blindaje frontal del pesado rechaza al ligero y la trasera recibe daño
  assert.ok(heavy.hp<hp);
  assert.ok(a.ws.events.some(e=>e.kind==='plate' && e.penetrated && e.zone==='TRASERA'));
 });
+
+import {practice} from '../src/practice.js';
+test('Práctica local sin servidor, disparo y cierre sin más frames',async()=>{
+ const socket=practice(), events=[], roster=new Map();
+ socket.onmessage=({data})=>events.push(readMessage(data,roster));
+ await Promise.resolve();
+ const send=m=>socket.send(JSON.stringify(m));
+ send({t:'join',name:'Local',kit:24});
+ send({t:'input',seq:1,yaw:0,pitch:0,fire:true});
+ await Promise.resolve();
+ const state=events.findLast(m=>m.t==='state');
+ assert.equal(state.phase,'playing');
+ assert.equal(state.players.length,1);
+ assert.equal(state.players[0].kit,24);
+ assert.equal(state.players[0].ammo,29);
+ const n=events.length;
+ socket.close();send({t:'input',seq:2,yaw:0,pitch:0});await Promise.resolve();
+ assert.equal(events.length,n);
+});
+test('Ópticas, sin pérdida de los bits de postura y accesorios',()=>{
+ const [m,c]=setup();
+ for(const optic of [0,4,12,16,24]){
+  m.setKit(c,optic|3);
+  c.p.prone=true;
+  const q=decodeState(encodeState(m.state())).players[0];
+  assert.equal(q.kit,optic|3);
+  assert.equal(q.prone,true);
+ }
+ m.changeGun(c,4);
+ assert.equal(c.p.kit,1);
+});

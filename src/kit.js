@@ -8,7 +8,7 @@ import { height, bounds, solids } from './map.js';
 import { KIT, cleanKit } from './shared.js';
 export { cleanKit };
 export const { SUPP, LASER, SCOPE } = KIT;
-// Campo visual con la mira 2×: el doble de aumento que el punto rojo.
+// Campo visual de la cámara que dibuja el interior del ocular.
 export const scopeFov = (adsFov, power=2) => (Math.atan(Math.tan((adsFov * Math.PI) / 360) / power) * 360) / Math.PI;
 export function loadKit() {
   try {
@@ -163,6 +163,7 @@ function scope(detail) {
     n = detail ? 32 : 10,
     r = detail ? 0.007 : 0;
   // Base al riel, cuerpo prismático, campana del objetivo y ocular
+  b(g,[0,.145,-.02],[.049,.035,.079],null,r);
   b(k, [0, 0.168, -0.02], [0.036, 0.014, 0.074], null, r ? 0.003 : 0);
   b(d, [0, 0.194, -0.02], [0.046, 0.046, 0.086], null, r);
   rod(d, [0, 0.194, -0.058], [0, 0.194, -0.118], 0.0235, 0.0305, n);
@@ -206,7 +207,69 @@ function scope(detail) {
   }
   return root;
 }
-const builders = { 'kit-supp': suppressor, 'kit-laser': laser, 'kit-scope': scope };
+function longScope(detail){
+  const root=group(),{b,rod,ring,end}=parts(),n=detail?48:14;
+  const tube=(color,z0,z1,a,b=a)=>rod(color,[0,.194,z0],[0,.194,z1],a,b,n);
+  tube(d,.083,-.194,.017);
+  tube(k,.084,.023,.031,.029);
+  tube(g,.023,-.006,.029,.017);
+  tube(g,-.128,-.184,.017,.034);
+  tube(k,-.184,-.222,.034);
+  for(const z of [.083,.076,.045,.038,-.188,-.216])ring(d,[0,.194,z],z>0?.031:.034,.002,undefined,n);
+  b(k,[0,.137,-.055],[.042,.02,.143],null,.003);
+  for(const z of [-.016,-.115]){
+    b(d,[0,.161,z],[.032,.036,.023]);
+    tube(k,z-.013,z+.013,.021);
+    for(const s of [-1,1])b(g,[s*.021,.194,z],[.009,.01,.026],null,.002);
+  }
+  tube(d,-.047,-.089,.022);
+  rod(k,[0,.21,-.068],[0,.239,-.068],.016,.016,n);
+  rod(g,[-.04,.194,-.068],[.04,.194,-.068],.014,.014,n);
+  if(detail)for(let i=0;i<40;i++){
+    const a=i*Math.PI/20;
+    b(g,[.031*Math.sin(a),.194+.031*Math.cos(a),.061],[.002,.002,.022],[0,0,-a]);
+    b(i%5?g:l,[.016*Math.sin(a),.232,-.068+.016*Math.cos(a)],[.001,i%5?.006:.011,.001]);
+  }
+  b(0xcda760,[0,.226,.061],[.003,.001,.013]);
+  root.add(end(true),lens(.032,-.2225,-1));
+  const ocular=lens(.028,.0845,1,.92);ocular.name='scopeLens';root.add(ocular);
+  if(detail){
+    const txt=label('4 × 40','#e5dfc6','bold 50px monospace');
+    txt.rotation.y=-Math.PI/2;txt.position.set(-.0341,.194,-.201);txt.scale.set(.038,.009,1);root.add(txt);
+  }
+  return root;
+}
+function holographic(detail,tan){
+  const root=group(),{b,rod,end}=parts(),metal=tan?fde:d;
+  b(k,[0,.145,-.012],[.061,.033,.095],null,.005);
+  b(metal,[0,.156,-.007],[.078,.018,.075],null,.004);
+  for(const s of [-1,1]){
+    b(metal,[s*.035,.187,.009],[.008,.061,.046],null,.003);
+    b(metal,[s*.03,.217,.009],[.008,.02,.046],[0,0,s*.76],.002);
+    b(k,[s*.03,.19,.012],[.004,.052,.042]);
+    rod(g,[s*.035,.164,.014],[s*.042,.164,.014],.005);
+  }
+  b(metal,[0,.223,.009],[.052,.007,.046],null,.003);
+  b(k,[0,.217,.012],[.056,.005,.042]);
+  if(tan)b(metal,[0,.151,-.083],[.058,.037,.079],null,.006);
+  else rod(d,[-.035,.148,-.061],[.035,.148,-.061],.017);
+  for(const x of [-.014,0,.014])b(x?g:0x232624,[x,.15,.037],[.011,.012,.005],null,.002);
+  root.add(end(true));
+  const glassPanel=new T.Mesh(new T.PlaneGeometry(.057,.05),new T.MeshBasicMaterial({color:0x66bdba,opacity:.105,transparent:true,depthWrite:false,side:T.DoubleSide}));
+  glassPanel.position.set(0,.19,.019);root.add(glassPanel);
+  if(detail){
+    const dot=group(),light=glow(tan?0x69ff76:0xff3214,1);
+    dot.name='holoDot';dot.position.set(0,.194,.039);
+    dot.add(new T.Mesh(new T.RingGeometry(.008,.00865,64),light),new T.Mesh(new T.CircleGeometry(.0008,16),light));
+    for(let j=0;j<4;j++){
+      const a=j*Math.PI/2,m=new T.Mesh(new T.PlaneGeometry(.003,.0006),light);
+      m.rotation.z=a;m.position.set(.009*Math.cos(a),.009*Math.sin(a),0);dot.add(m);
+    }
+    root.add(dot);
+  }
+  return root;
+}
+const builders = { 'kit-supp': suppressor, 'kit-laser': laser };
 const templates = {};
 function piece(name, detail) {
   const key = name + (detail ? 1 : 0);
@@ -223,7 +286,7 @@ export function fitKit(gun, kit) {
   for (const [bit, name] of [
     [SUPP, 'kit-supp'],
     [LASER, 'kit-laser'],
-    [SCOPE, 'kit-scope'],
+
   ]) {
     let node = gun.children.find((c) => c.name === name);
     if (!(kit & bit)) {
@@ -237,8 +300,19 @@ export function fitKit(gun, kit) {
     }
     node.visible = true;
   }
+  const optics=kit&28;
+  let current=gun.children.find(c=>c.name==='kit-scope');
+  if(current && current.userData.power!==optics){
+    gun.remove(current);
+    current=null;
+  }
+  if(optics && !current){
+    const key='optic'+optics+'-'+detail;
+    const model=templates[key]??=(optics===4?scope(detail):optics===12?longScope(detail):holographic(detail,optics===24));
+    current=model.clone();current.userData.power=optics;current.name='kit-scope';gun.add(current);
+  }
   const sight = gun.getObjectByName('sight');
-  if (sight) sight.visible = !(kit & SCOPE);
+  if (sight) sight.visible = !optics;
   const flash = gun.getObjectByName('flash');
   if (flash) {
     flash.userData.z ??= flash.position.z;
@@ -402,7 +476,7 @@ export function makeLasers(scene) {
 // viñeta en el borde y el vidrio oscuro cuando el ojo no está en el ocular.
 export function scopeLensMaterial() {
   return new T.ShaderMaterial({
-    uniforms: { map: { value: null }, uOn: { value: 0 } },
+    uniforms: { map: { value: null }, uOn: { value: 0 },uFour:{value:0} },
     vertexShader: `
 varying vec2 vUv;
 void main() {
@@ -411,7 +485,7 @@ void main() {
 }`,
     fragmentShader: `
 uniform sampler2D map;
-uniform float uOn;
+uniform float uOn;uniform float uFour;
 varying vec2 vUv;
 float seg(vec2 p, vec2 a, vec2 b) {
   vec2 pa = p - a, ba = b - a;
@@ -425,6 +499,17 @@ void main() {
   c *= smoothstep(1.0, 0.68, r);
   c += vec3(0.16, 0.06, 0.22) * smoothstep(0.82, 0.97, r) * smoothstep(1.0, 0.95, r) * 0.6;
   // Retículo: postes gruesos afuera, hilos finos adentro y marcas de distancia abajo
+  if(uFour>.5){
+    vec2 q=abs(p);
+    float ink=1.0-smoothstep(.001,.003,min(q.x,q.y));
+    for(int j=1;j<8;j++){
+      float v=.048*float(j),w=mod(float(j),2.)<.5?.023:.012;
+      ink=max(ink,(1.-smoothstep(.001,.003,abs(q.x-v)))*step(q.y,w));
+      ink=max(ink,(1.-smoothstep(.001,.003,abs(q.y-v)))*step(q.x,w));
+    }
+    c=mix(c,vec3(.008),ink);
+    c=mix(c,vec3(1.,.095,.012),1.-smoothstep(.004,.008,length(p)));
+  }else{
   float ink = 0.0;
   ink = max(ink, step(abs(p.y), 0.0028) * step(0.055, abs(p.x)));
   ink = max(ink, step(abs(p.y), 0.011) * step(0.3, abs(p.x)));
@@ -441,6 +526,7 @@ void main() {
   vec3 red = vec3(1.0, 0.22, 0.07);
   c = mix(c, red * 1.25, smoothstep(0.0075, 0.0035, d) * uOn);
   c += red * exp(-d * 90.0) * 0.35 * uOn;
+  }
   // Sin el ojo en el ocular: vidrio oscuro con un reflejo
   vec3 glass = vec3(0.02, 0.025, 0.04) + vec3(0.55, 0.5, 0.45) * smoothstep(0.08, 0.0, abs(length(p - vec2(-0.08, 0.1)) - 0.24)) * step(p.x, -0.05) * 0.18;
   gl_FragColor = vec4(mix(glass, c, uOn), 1.0);

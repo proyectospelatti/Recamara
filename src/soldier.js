@@ -1,3 +1,4 @@
+import {glove} from './gloves.js';
 import * as T from 'three';
 
 // Infantry. Everything, including the fabric swatches, is authored here in metres.
@@ -992,7 +993,8 @@ function tailor(team, level) {
       if (close) pad(0x748678, -0.063, -0.28, 0.006, 0.007, 0.03, 0.031);
     }
 
-    // Palms and curled, independently shaped finger guards.
+    // En primer plano usamos guantes articulados sobre los huesos de las manos.
+    if(close)continue;
     joint(Lhand + id);
     if (s === 1) {
       blob(black, 0.033, -0.007, 0.012, 0.037, 0.072, 0.05, 12);
@@ -1055,6 +1057,11 @@ export function makeSoldier(team, rifle) {
     lod.addLevel(mesh, [0, 9, 27][k], 0.12);
   });
   root.add(lod);
+  const hands=['rail','support','trigger','knife'].map((name,i)=>{
+    const mesh=glove(name);
+    bones[i<2?Lhand:Rhand].add(mesh);
+    return mesh;
+  });
   rifle = rifle || new T.Group();
   root.add(rifle);
   const hip = bones[pelvis],
@@ -1122,6 +1129,12 @@ export function makeSoldier(team, rifle) {
       dead = 0;
       ready = 0;
     }
+    const slot=rifle.userData.slot||0;
+    const open=slot<3&&!seated&&reload<.1;
+    hands[0].visible=lod.levels[0].object.visible && open;
+    hands[1].visible=lod.levels[0].object.visible && !open;
+    hands[2].visible=lod.levels[0].object.visible && slot!==5;
+    hands[3].visible=lod.levels[0].object.visible && slot===5;
     dead = sat(dead);
     prone=seated?0:prone*(1-sat(dead)); crouch = sat(crouch)*(1-prone);
     pitch = max(-1.12, min(1.12, pitch));

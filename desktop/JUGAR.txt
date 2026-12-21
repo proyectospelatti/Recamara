@@ -1,6 +1,10 @@
 RECÁMARA 0.2  |  VALLE NORTE
 Extraé todo el ZIP y abrí Recamara.exe en Windows x64.
 
+PRÁCTICA EN SOLITARIO
+Elegí esta opción para probar armas y vehículos sin Internet ni otros jugadores.
+La mira de hierro viene de serie. En la armería podés elegir HOLO C roja, HOLO L verde, 2× o 4×.
+
 PARTIDA ONLINE
 En una PC elegí CREAR POR INTERNET. La invitación temporal se copia al portapapeles.
 Compartila solo con los jugadores de la sala. Es privada por enlace y pasa por Cloudflare.

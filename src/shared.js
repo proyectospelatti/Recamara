@@ -18,7 +18,7 @@ export const WEAPONS = [{ name: 'AR-4', mag: 30, reserve: 120, rpm: 600, reload:
 export const velocity=(gun,quiet)=>WEAPONS[gun||0].speed*(quiet?.95:1);
 // Accesorios del fusil, como bits: silenciador, láser y mira 2×.
 export const KIT = { SUPP: 1, LASER: 2, SCOPE: 4 };
-export const cleanKit = (k) => (Number.isInteger(k) ? (k & 7) | ((k & 4) && k<=15 ? k & 8 : 0) : 0);
+export const cleanKit = (k) => (Number.isInteger(k) ? (k & 3) | ([0,4,12,16,24].includes(k & 28) ? k & 28 : k & 4) : 0);
 // El fusil conserva la configuración al pasar a pistola o cuchillo.
 export function gunKit(gun,selection){
   const k=cleanKit(selection);

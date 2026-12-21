@@ -1,0 +1,132 @@
+import * as T from 'three';
+
+const cache = new Map(), V = (...a) => new T.Vector3(...a);
+const fabric=0x6b634c, suede=0x514937, rubber=0x292921, seam=0xa69871, grip=0x393931;
+let material;
+function textile(){
+  if(material)return material;
+  const data=new Uint8Array(128*128*4);
+  let seed=853;
+  for(let y=0;y<128;y++)for(let x=0;x<128;x++){
+    seed=(seed*16807)%2147483647;
+    const h=177+Math.floor(43*seed/2147483647)+(((x+y*2)%5)<2?33:0);
+    data.set([h,h,h,255],(y*128+x)*4);
+  }
+  const map=new T.DataTexture(data,128,128);
+  map.wrapS=map.wrapT=T.RepeatWrapping;
+  map.magFilter=T.LinearFilter;map.minFilter=T.LinearMipmapLinearFilter;
+  map.generateMipmaps=map.needsUpdate=true;
+  return material=new T.MeshStandardMaterial({map,bumpMap:map,bumpScale:.00028,vertexColors:true,roughness:.87});
+}
+
+// Secciones elípticas en milímetros. Un único búfer por mano, compartido entre soldados.
+function build(pose,detail){
+  const pos=[],col=[],uv=[],idx=[];
+  function tube(color,rows,axis=[0,1,0],sides=detail?14:8){
+    const points=rows.map(r=>V(...r)), curve=new T.CatmullRomCurve3(points);
+    const n=(rows.length-1)*(detail?3:1),base=pos.length/3;
+    let across=V(...axis),length=0,prev;
+    for(let j=0;j<=n;j++){
+      const f=j/n,t=f*(rows.length-1),i=Math.min(rows.length-2,Math.floor(t));
+      const p=curve.getPoint(f),dir=curve.getTangent(f);
+      if(prev)length+=p.distanceTo(prev);
+      prev=p;
+      const up=dir.clone().cross(across).normalize();
+      across=up.clone().cross(dir).normalize();
+      const radius=(k)=>T.MathUtils.lerp(rows[i][k]??rows[i][3],rows[i+1][k]??rows[i+1][3],t-i);
+      const a=radius(3),b=radius(4),c=new T.Color(color);
+      for(let k=0;k<sides;k++){
+        const angle=k*2*Math.PI/sides;
+        const sleeve=color===0x676947;
+        const fold=sleeve?1+.048*Math.sin(length*.127+Math.cos(angle*3)*1.9)+.023*Math.sin(angle*7+f*12):1;
+        const q=p.clone().addScaledVector(across,fold*a*Math.cos(angle)).addScaledVector(up,fold*b*Math.sin(angle));
+        const shade=(.86+.14*Math.cos(angle))*(j===0||j===n?.65:1);
+        pos.push(q.x*.001,q.y*.001,q.z*.001);
+        let dye=c;
+        if(sleeve){
+          const u=q.x*.084+q.z*.03,v=q.y*.085-q.z*.068;
+          const patch=Math.sin(u+Math.sin(3*v))+.65*Math.cos(v*2+u)+.6*Math.cos(u*2.9-v*1.6)+.32*Math.sin(u*5+v*4);
+          dye=new T.Color(patch>1.1?0x94866a:patch<-.92?0x393b28:patch<-.15?0x535c3f:0x737352);
+        }
+        col.push(dye.r*shade,dye.g*shade,dye.b*shade);
+        uv.push(k/sides*Math.ceil(Math.PI*(a+b)/72),length/72);
+        const u=base+j*sides+k,v=base+j*sides+(k+1)%sides;
+        if(j)idx.push(u-sides,v-sides,u,u,v-sides,v);
+        if(k>0 && k<sides-1){
+          if(!j)idx.push(base,v,u);
+          if(j===n)idx.push(base+j*sides,u,v);
+        }
+      }
+    }
+  }
+  const pad=(c,x,y,z,w,h,d)=>tube(c,[-1,-.72,0,.72,1].map((t,i)=>{
+    const r=[.15,.77,1,.77,.15][i];return [x,y,z+t*d,h*r,w*r];
+  }));
+  const support=pose==='rail',right=pose==='trigger'||pose==='knife',s=right?1:-1;
+  const wrist=support?[-58,-22,57]:[s*34,-21,61];
+  if(detail){
+    const start=V(...wrist),end=support?V(-496,-138,338):V(s*220,-204,356);
+    const section=(t,r)=>[...start.clone().lerp(end,t).toArray(),r,r*.91];
+    tube(0x676947,Array.from({length:58},(_,i)=>section(.12+i*.015,49+i*.69+Math.sin(i*.9)*2)),[0,1,0],32);
+    for(const [a,b,r,c] of [[0,.155,44,rubber],[.02,.13,46,suede],[.039,.109,48,grip],[.052,.093,48.6,0x514f40]]){
+      tube(c,[section(a,r-2),section(a+.006,r),section(b-.006,r+1),section(b,r-1)],[0,1,0],22);
+    }
+  }
+  if(detail){
+    const x=wrist[0],z=wrist[2];
+    // Refuerzo cosido del puño y trabilla de cierre.
+    for(const step of [0,1]){
+      const off=step*14;
+      tube(step?rubber:suede,[[x+s*(20+off),12,z+18,6],[x+s*(27+off),19,z+27,6],[x+s*(35+off),15,z+35,5]],[0,0,1],8);
+    }
+  }
+  if(support){
+    // Muñeca en pronación, palma bajo el guardamanos, pulgar paralelo al cañón.
+    tube(suede,[[-59,-21,66,31,34],[-42,-20,40,32,43],[-21,-21,18,24,49],[5,-20,2,18,48],[23,-17,-3,14,42]]);
+    tube(fabric,[[-57,-18,53,21],[-50,-1,30,20],[-46,20,12,17],[-44,39,-12,14],[-40,49,-41,12],[-39,49,-52,9],[-38,48,-56,3]],[1,0,0]);
+    tube(grip,[[-57,9,22,7],[-56,28,4,6],[-53,46,-23,5],[-49,51,-44,3]],[1,0,0]);
+    for(let k=0;k<4;k++){
+      const z=-35+k*22,top=[34,42,37,24][k];
+      tube(k%2?suede:fabric,[[0,-22,z,12],[24,-15,z,11],[40,-3,z,10.5],[44,top*.55,z,10],[38,top,z,9],[33,top+4,z,4]],[0,0,1]);
+      pad(grip,45,top*.46,z,4,9,8);
+    }
+    pad(fabric,-49,-13,10,16,24,41);
+    if(detail){
+      for(let j=0;j<4;j++){
+        pad(grip,-51,30+j*4,-4-j*7,5,5,4);
+        pad(suede,-54,10+j*4,28-j*5,7,6,4);
+      }
+      tube(seam,[[-55,1,42,.75],[-58,21,23,.75],[-56,35,1,.75],[-51,48,-32,.75]],[1,0,0],5);
+    }
+    for(let k=0;k<4;k++)pad(grip,-61,-17,34-k*16,6,13,7);
+    if(detail)for(const h of [-29,1])tube(seam,[[-62,h,33,.65],[-65,h,13,.65],[-61,h,-11,.65]], [0,1,0],5);
+  }else{
+    const mag=pose==='mag',knife=pose==='knife';
+    tube(fabric,[[s*34,-20,72,31,28],[s*33,-12,53,42,29],[s*35,-6,30,47,25],[s*39,-5,6,44,21],[s*37,-6,-14,38,16]]);
+    pad(suede,s*49,-5,20,15,39,39);
+    tube(suede,[[s*34,7,46,22],[s*15,23,47,19],[-s*9,32,35,16],[-s*29,33,12,14],[-s*32,34,-13,11],[-s*31,33,-21,4]]);
+    for(let i=0;i<4;i++){
+      const y=22-i*21, z=(mag?-40:knife?-33:-30)+i*2,r=[10,10.7,10,9][i];
+      const row=right&&!i&&!knife?
+        [[37,23,2,12],[34,23,-21,10],[21,23,-44,9],[5,19,-49,9],[-6,20,-42,7],[-9,21,-39,3]]:
+        [[s*41,y,3,r+2],[s*40,y,z*.56,r],[s*25,y-1,z,r],[s*2,y-2,z-4,r*.92],[-s*18,y-2,z+1,r*.84],[-s*24,y,z+7,4]];
+      tube(i===0?fabric:suede,row);
+      pad(rubber,s*54,y,-4,9,r*.93,15);
+      pad(grip,s*60,y,-5,4,r*.72,10);
+      if(detail){
+        tube(0x81785b,[[s*58,y,5,3],[s*60,y,18,4],[s*55,y,39,3],[s*48,y,52,1]]);
+        for(let j=0;j<3;j++)pad(0x444339,s*63,y,-10+j*5,2,6,1.2);
+        tube(seam,[[s*53,y+7,-6,.55],[s*47,y+7,z*.65,.55],[s*29,y+7,z-4,.55]],[0,1,0],5);
+      }
+    }
+  }
+  const geo=new T.BufferGeometry();
+  for(const [key,values,size] of [['position',pos,3],['color',col,3],['uv',uv,2]])geo.setAttribute(key,new T.Float32BufferAttribute(values,size));
+  geo.setIndex(idx);geo.computeVertexNormals();return geo;
+}
+
+export function glove(pose,detail=false){
+  const key=pose+detail;
+  if(!cache.has(key))cache.set(key,build(pose,detail));
+  return new T.Mesh(cache.get(key),textile());
+}

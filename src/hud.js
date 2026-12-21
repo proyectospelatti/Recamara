@@ -200,10 +200,10 @@ export function hud(state, p, cam, ping, ads) {
     vehicle = state.vehicles.find((v) => v.id === p.vehicle);
   txt($('blue'), state.scores[0]);
   txt($('red'), state.scores[1]);
-  txt($('net'), state.players.length + '/16   ·   ' + ping + ' ms');
+  txt($('net'), state.practice?'LOCAL':state.players.length + '/16   ·   ' + ping + ' ms');
   txt(
     $('notice'),
-    state.phase === 'waiting' ? 'ESPERANDO RIVALES  ·  PUNTUACIÓN EN PAUSA' : t < expires ? message : '',
+    state.phase === 'waiting' ? 'ESPERANDO RIVALES  ·  PUNTUACIÓN EN PAUSA' : t < expires ? message : state.practice?'PRÁCTICA EN SOLITARIO':'',
   );
   logs = logs.filter((it) => it[0] > t - 3600).slice(-3);
   txt($('log'), logs.map((e) => e[1]).join('\n'));
@@ -271,7 +271,7 @@ export function hud(state, p, cam, ping, ads) {
     txt(el.lastElementChild, Math.round(d) + ' m');
     project(el, pt, cam, 8.4);
     if (d < 13) el.hidden = true;
-    el.style.opacity = ads > 0.4 ? 0.3 : 0.92;
+    el.style.opacity = ads > 0.4 ? 0 : 0.92;
     if (Math.abs(view.x) < 0.078 && Math.abs(view.y) < 0.14) el.hidden = true;
   });
   $('capture').hidden = inZone < 0 || !live;
@@ -325,7 +325,7 @@ export function hud(state, p, cam, ping, ads) {
           if (x < 5.6 && y < 8.5) el.hidden = true;
         }
     }
-  if (!vehicle)
+  if (!vehicle && ads<.4)
     for (let v of state.vehicles)
       if (v.team === p.team && v.hp > 0 && dist(v, p) < 32 && !v.seats[0])
         tag(v, (v.kind === 1 ? (v.id>=6?(v.team?'B-2':'M-2'):'BLINDADO') : '4×4') + '  ·  ' + Math.round(dist(v, p)) + ' m', v.kind === 1 ? 3.4 : 2.48);

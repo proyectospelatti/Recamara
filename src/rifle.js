@@ -1,3 +1,4 @@
+import {glove} from './gloves.js';
 import * as T from 'three';
 import { parts, label, group, rad, V } from './parts.js';
 import { fitKit, scopeLensMaterial, SUPP, LASER, SCOPE } from './kit.js';
@@ -57,65 +58,23 @@ export function rifle(detail = false) {
   }
   b(d, [0, 0.046, -0.1], [0.056, 0.04, 0.067], [0.07, 0, 0], round);
   b(k, [0, 0.03, -0.307], [0.035, 0.082, 0.041], [-0.22, 0, 0], round);
-  // Mira tubular: ventana abierta y anillos de goma
-  b(k, [0, 0.145, -0.019], [0.044, 0.025, 0.084], null, round);
-  b(g, [0, 0.155, -0.019], [0.064, 0.015, 0.075], null, round);
-  // El tubo de la mira va en una pieza aparte: se saca al montar la mira 2× (kit.js).
   root.add(end(true));
-  for (let z of [-0.066, 0.025]) ring(d, [0, 0.194, z], 0.036, 0.006, undefined, detail ? 40 : 14);
-  for (let i = 0; i < (detail ? 36 : 16); i++) {
-    let a = (i * Math.PI * 2) / (detail ? 36 : 16);
-    b(
-      d,
-      [0.035 * Math.cos(a), 0.194 + 0.035 * Math.sin(a), -0.021],
-      [0.007, detail ? 0.007 : 0.015, 0.09],
-      [0, 0, a],
-    );
-  }
-  rod(k, [0.031, 0.194, -0.021], [0.055, 0.194, -0.021], 0.017);
-  rod(g, [0.05, 0.194, -0.021], [0.06, 0.194, -0.021], 0.018);
-  rod(k, [0, 0.226, -0.023], [0, 0.244, -0.023], 0.015);
-  if (detail) {
-    for (let z of [0.03, 0.022, -0.055, -0.073])
-      ring(z === 0.022 ? l : k, [0, 0.194, z], 0.0365, 0.003, undefined, 40);
-    for (let i = 0; i < 24; i++) {
-      let a = (i * Math.PI) / 12;
-      rod(
-        g,
-        [0.015 * Math.sin(a), 0.234, -0.023 + 0.015 * Math.cos(a)],
-        [0.015 * Math.sin(a), 0.243, -0.023 + 0.015 * Math.cos(a)],
-        0.0013,
-        0.0013,
-        5,
-      );
+  // Alza de apertura y guion protegido, montados sobre el riel.
+  for(const z of [.026,-.387]){
+    b(d,[0,.14,z],[.041,.028,.034],null,round);
+    rod(g,[-.022,.15,z],[.022,.15,z],.005);
+    for(const sign of [-1,1]){
+      b(k,[sign*.015,.165,z],[.005,.032,.013],[0,0,-sign*.12],.001);
+      if(detail)rod(l,[sign*.022,.15,z],[sign*.024,.15,z],.003);
     }
-    b(s, [0, 0.237, -0.007], [0.002, 0.004, 0.002]);
   }
-  const sight = end(true);
-  sight.name = 'sight';
+  ring(k,[0,.174,.026],.012,.0025,undefined,detail?40:12);
+  b(k,[0,.154,.026],[.012,.014,.012]);
+  b(k,[0,.163,-.387],[.004,.021,.005]);
+  b(0xd5c695,[0,.173,-.387],[.003,.002,.005]);
+  const sight=end(true);
+  sight.name='sight';
   root.add(sight);
-  if (detail) {
-    b(k, [0, 0.139, 0.041], [0.026, 0.016, 0.019], null, 0.003);
-    for (let i of [-1, 1]) {
-      rod(d, [i * 0.013, 0.134, 0.043], [i * 0.013, 0.156, 0.043], 0.004);
-      rod(l, [i * 0.013, 0.149, 0.048], [i * 0.013, 0.152, 0.048], 0.0015);
-    }
-    let txt = label('A  R   •   0  4');
-    txt.position.set(0, 0.104, 0.062);
-    txt.scale.set(0.057, 0.011, 1);
-    root.add(txt);
-    let lens = new T.Mesh(
-      new T.CircleGeometry(0.032, 32),
-      new T.MeshBasicMaterial({ color: 0x579f91, transparent: true, opacity: 0.115, depthWrite: false }),
-    );
-    lens.position.set(0, 0.194, 0.027);
-    sight.add(lens);
-    let dot = new T.Mesh(new T.CircleGeometry(0.00115, 12), new T.MeshBasicMaterial({ color: 0xff3820 }));
-    dot.position.set(0, 0.194, 0.031);
-    dot.name = 'dot';
-    sight.add(dot);
-  }
-  root.add(end(true));
   for (let i = 0; i < 4; i++) {
     b(i === 0 ? g : d, [0, -i * 0.033, -0.005 * i * i], [0.037, 0.046, 0.06], [i * 0.18, 0, 0], round);
     if (detail)
@@ -191,79 +150,16 @@ export function rifle(detail = false) {
   if (!detail) small = root;
   return root;
 }
-function arm(side) {
-  let { b, e, rod, end } = parts(),
-    gl = 0x413e32,
-    cloth = 0x62654a,
-    leather = 0x302e28;
-  const left = side < 0;
-  // origen de la mano en la empuñadura
-  let wrist = left ? [-0.067, -0.021, 0.052] : [0.036, -0.027, 0.064],
-    elbow = left ? [-0.496, -0.128, 0.338] : [0.153, -0.214, 0.32];
-  rod(cloth, wrist, elbow, 0.046, 0.084, 14);
-  for (let i = 0; i < 12; i++) {
-    let p = V(...wrist).lerp(V(...elbow), (i + 1) / 14),
-      q = p.clone().lerp(V(...elbow), 0.1),
-      r = 0.044 + 0.003 * i;
-    rod([0x4d513a, 0x565b43, 0x747153, 0x626449][i % 4], p.toArray(), q.toArray(), r + 0.005, r - 0.002, 13);
-  }
-  let u = V(...wrist),
-    v = V(...elbow);
-  rod(leather, u.toArray(), u.clone().lerp(v, 0.165).toArray(), 0.051, 0.054);
-  rod(gl, u.clone().lerp(v, 0.03).toArray(), u.clone().lerp(v, 0.136).toArray(), 0.052, 0.055);
-  if (left) {
-    for (let j = 0; j < 6; j++)
-      b(
-        j % 2 ? 0x555748 : 0x686657,
-        [-0.084 - j * 0.005, -0.017 + j * 0.001, 0.049 + j * 0.004],
-        [0.006, 0.079, 0.082],
-        [0.08, 0.6, -0.13],
-      );
-  }
-  e(gl, [side * 0.032, -0.008, 0.018], [0.035, 0.055, 0.059], [0, 0, -side * 0.3]);
-  e(leather, [side * 0.052, -0.003, 0.005], [0.022, 0.046, 0.041], [0, 0, -side * 0.3]);
-  for (let i = 0; i < 4; i++) {
-    let y = 0.021 - i * 0.019,
-      x = side * (0.037 - 0.002 * i),
-      tip = left ? -0.021 : -0.023;
-    let a = [x, y, -0.006],
-      h = [x * 0.68, y, tip - 0.012],
-      c = [-side * 0.016, y - 0.002, tip - 0.014];
-    rod(gl, a, h, 0.013, 0.012, 8);
-    rod(gl, h, c, 0.012, 0.009, 8);
-    e(leather, h, [0.012, 0.012, 0.013]);
-    e(gl, c, [0.009, 0.009, 0.009]);
-    e(0x53503f, [x * 1.34, y, -0.009], [0.012, 0.011, 0.015]);
-  }
-  rod(gl, [side * 0.023, 0.017, 0.057], [-side * 0.028, 0.027, 0.023], 0.021, 0.016);
-  e(gl, [-side * 0.025, 0.029, 0.019], [0.017, 0.017, 0.025]);
-  if (left) {
-    rod(gl, [-0.04, 0.014, 0.023], [-0.038, 0.043, -0.055], 0.016, 0.013);
-    e(gl, [-0.036, 0.042, -0.055], [0.013, 0.013, 0.019]);
-  }
-  let arm = end();
-  grainArm(arm);
-  return arm;
-}
-function grainArm(mesh) {
-  let { position: p, color: c } = mesh.geometry.attributes;
-  for (let j = 0; j < p.count; j += 3) {
-    let z = p.getZ(j),
-      x = p.getX(j),
-      y = p.getY(j);
-    if (z < 0.134) continue;
-    let a = Math.sin(z * 228 + x * 109) + Math.cos(y * 140 + x * 128) + Math.cos(y * 679 + z * 77),
-      v = a > 1.6 ? 0.54 : a < -0.97 ? 1.28 : 1;
-    for (let i = j; i < j + 3; i++) c.setXYZ(i, c.getX(i) * v, c.getY(i) * v, c.getZ(i) * v);
-  }
-}
 export function firstPerson() {
   let scene = new T.Scene(),
     cam = new T.PerspectiveCamera(60, 2, 0.01, 4),
     rig = group(),
     gun = rifle(true),
-    lh = arm(-1),
-    rh = arm(1);
+    lh = group(), rh = group();
+  const rail=glove('rail',true),support=glove('support',true),loading=glove('mag',true),
+    trigger=glove('trigger',true),blade=glove('knife',true);
+  lh.add(rail,support,loading);
+  rh.add(trigger,blade);
   rig.add(gun, lh, rh);
   scene.add(rig, new T.HemisphereLight(0xfff8eb, 0xb8ae97, 1.68));
   let sun = new T.DirectionalLight(0xffe4b9, 2.5);
@@ -273,9 +169,6 @@ export function firstPerson() {
   sky.position.set(2, 1, -1);
   scene.add(sky);
   let mag = gun.getObjectByName('mag'),
-    dot = gun.getObjectByName('dot'),
-    dotHome = dot.position.clone(),
-    dotAim = new T.Vector3(),
     flash = gun.getObjectByName('flash'),
     star = flash.getObjectByName('star'),
     side = flash.getObjectByName('side'),
@@ -401,6 +294,7 @@ export function firstPerson() {
     rig.rotation.y += lagY;
     const pistol=gun.userData.slot===3 || gun.userData.slot===4;
     if(pistol)rig.position.y+=.074*ads;
+    else if(!lens&&!holo)rig.position.y+=.020*ads;
     lh.visible=gun.userData.slot<3 || pistol;
     if(gun.userData.slot===5){
       const u=(performance.now()-(gun.userData.slash||-1000))/400;
@@ -411,8 +305,14 @@ export function firstPerson() {
     let a = Math.sin(Math.PI * Math.min(1, reload * 1.7)),
       grab = Math.min(1, reload * 9, (1 - reload) * 4);
     mag.position.set(0, 0.026 - a * 0.255, -0.1 + 0.04 * a);
-    lh.position.set(-0.015 * grab, 0.026 - 0.25 * a - 0.099 * grab, -0.307 + 0.2 * grab + 0.03 * a);
-    if(pistol)lh.position.set(-.04,.002-.2*a,-.042+.03*grab);
+    const loadingMag=grab>.5;
+    loading.visible=loadingMag;
+    rail.visible=!pistol&&!loadingMag;
+    support.visible=pistol&&!loadingMag;
+    blade.visible=gun.userData.slot===5;
+    trigger.visible=!blade.visible;
+    if(pistol)lh.position.set(-.025,-.014-.2*a,-.024);
+    else lh.position.set(-.018*grab,.027-.25*a-.092*grab,-.307+.2*grab+.03*a);
     lh.rotation.z = 0.24 * r;
     rig.rotation.z += kick;
     // Granada: el fusil baja y se inclina mientras la otra mano lanza.
@@ -423,16 +323,21 @@ export function firstPerson() {
       rig.rotation.x -= 0.5 * dip;
       rig.rotation.z -= 0.45 * dip;
     }
-    // El punto rojo, como en una mira réflex de verdad, se queda sobre el blanco aunque el arma
-    // se balancee: marca siempre adonde van las balas (el centro de la pantalla).
-    dot.position.copy(dotHome);
-    if (ads > 0.01) {
+    // Mantener el centro óptico sobre la línea de visión al apoyar la culata.
+    if(ads>.4 && !toss && !reload){
+      const eye=lens?lens.position:V(0,pistol?.12:holo?.194:.174,holo?.039:.026);
+      const projected=eye.clone().applyQuaternion(rig.quaternion).add(rig.position);
+      const weight=T.MathUtils.smoothstep(ads,.4,.98);
+      rig.position.x-=projected.x*weight;
+      rig.position.y-=projected.y*weight;
+    }
+    if(holo){
       rig.updateMatrixWorld();
-      dot.getWorldPosition(dotAim);
-      dotAim.set(0, 0, dotAim.z);
-      // El punto va dentro de la mira (que se puede cambiar): se lleva a su espacio.
-      dot.parent.worldToLocal(dotAim);
-      dot.position.lerp(dotAim, Math.min(1, ads * ads));
+      const center=holo.parent.localToWorld(new T.Vector3(0,.194,.039));
+      center.x=center.y=0;
+      holo.parent.worldToLocal(center);
+      holo.position.set(0,.194,.039).lerp(center,ads);
+      holo.visible=ads>.4 && Math.abs(center.x)<.028 && Math.abs(center.y-.194)<.021;
     }
     flash.visible = fire > 0.62;
     star.material.opacity = Math.min(1, (fire - 0.62) * 4);
@@ -457,13 +362,15 @@ export function firstPerson() {
   // Accesorios: el láser informa dónde está su lente y hacia dónde apunta el arma.
   let quiet = false,
     eye = null,
-    lens = null,
+    holo = null, lens = null,
     eyeIn = 0;
   const lensMat = scopeLensMaterial();
   draw.kit = (kit) => {
     fitKit(gun, kit);
     quiet = !!(kit & SUPP);
-    eyeIn = kit & SCOPE ? 0.14 : 0;
+    eyeIn = kit & SCOPE ? 0.14 : kit&16?.052:0;
+    holo = kit&16 ? gun.getObjectByName('holoDot') : null;
+    lensMat.uniforms.uFour.value=kit&8?1:0;
     lens = kit & SCOPE ? gun.getObjectByName('scopeLens') : null;
     if (lens) lens.material = lensMat;
   };

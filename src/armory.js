@@ -4,15 +4,18 @@ import * as T from 'three';
 import { rifle } from './rifle.js';
 import { SUPP, LASER, SCOPE, fitKit } from './kit.js';
 
+const optics=[0,4,12,16,24];
 const SLOTS = [
   {
     bit: SCOPE,
     title: 'ÓPTICA',
     focus: [0, 0.19, -0.03],
     options: [
-      { name: 'PUNTO ROJO', text: 'Rápida de subir.' },
+      { name: 'HIERRO', text: 'Alza y guion · 1×' },
       { name: 'MIRA 2×', text: 'Doble aumento.' },
-      { name: 'MIRA 4×', text: 'Cuatro aumentos. Menor sensibilidad.' },
+      { name: 'MIRA 4×', text: 'Tubo largo · 4×' },
+      { name:'HOLO C', text:'Compacta · 1× roja' },
+      { name:'HOLO L', text:'Arena · 1× verde' },
     ],
   },
   {
@@ -38,7 +41,7 @@ const STATS = [
   ['SIGILO', (k) => 3 + (k & SUPP ? 6 : 0) - (k & LASER ? 2 : 0)],
   ['PRECISIÓN SIN APUNTAR', (k) => 4 + (k & LASER ? 3 : 0)],
   ['ALCANCE', (k) => (k & SUPP ? 6 : 8)],
-  ['AUMENTO', (k) => (k & SCOPE ? 10 : 5)],
+  ['AUMENTO', (k) => (k & SCOPE ? (k & 8 ? 10 : 6) : 3)],
   ['MANEJO', (k) => (k & SCOPE ? 6 : 9)],
 ];
 const NAMES = [
@@ -101,7 +104,7 @@ export function buildArmory(panel, deps) {
 
   function paint(prev) {
     const kit = deps.get();
-    for (const { b, slot, on } of buttons) b.classList.toggle('picked', (slot.bit===SCOPE && (kit&8)?2:+!!(kit & slot.bit)) === on);
+    for (const { b, slot, on } of buttons) b.classList.toggle('picked', (slot.bit===SCOPE?optics.indexOf(kit&28):+!!(kit & slot.bit)) === on);
     STATS.forEach(([, f], i) => {
       const v = f(kit),
         before = prev === undefined ? v : f(prev),
@@ -114,14 +117,15 @@ export function buildArmory(panel, deps) {
       }
     });
     const list = NAMES.filter(([bit]) => kit & bit).map(([bit,n]) => bit===SCOPE && (kit&8)?'MIRA 4×':n);
+    if(kit&16)list.unshift(kit&8?'HOLO L':'HOLO C');
     if (chips) chips.textContent = list.length ? list.join('  ·  ') : 'SIN ACCESORIOS';
     note.textContent = deps.note();
   }
 
   function choose(slot, on) {
     const before = deps.get();
-    if ((slot.bit===SCOPE && (before&8)?2:+!!(before & slot.bit)) === on) return;
-    const kit = slot.bit===SCOPE ? (before&3)|(on===2?12:on?4:0) : on ? before | slot.bit : before & ~slot.bit;
+    if ((slot.bit===SCOPE?optics.indexOf(before&28):+!!(before & slot.bit)) === on) return;
+    const kit = slot.bit===SCOPE ? (before&3)|optics[on] : on ? before | slot.bit : before & ~slot.bit;
     deps.set(kit);
     deps.click(on);
     want.set(...slot.focus);
@@ -171,7 +175,7 @@ export function buildArmory(panel, deps) {
   // Los accesorios que cambian entran deslizándose y encastran; los que salen se retiran.
   function swap(before, kit, bit) {
     const name = { [SUPP]: 'kit-supp', [LASER]: 'kit-laser', [SCOPE]: 'kit-scope' }[bit];
-    const adding = !!(kit & bit);
+    const adding = bit===SCOPE ? !!(kit&28) : !!(kit & bit);
     if (adding) {
       fitKit(gun, kit);
       anims.push({ node: gun.getObjectByName(name), from: ENTRY[name], t: 0, out: false });

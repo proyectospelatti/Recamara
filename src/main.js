@@ -1,3 +1,4 @@
+import {practice} from './practice.js';
 import {obstacleDistance} from './collision.js';
 import {soldierHit,vehicleHit} from './targets.js';
 import {equip} from './variants.js';
@@ -330,7 +331,7 @@ $('server').value = location.host ? (location.pathname.startsWith('/j/')?locatio
 if(window.cotaPC){
   const pc=window.cotaPC;
   const menu=document.createElement('div');
-  menu.style.cssText='display:flex;gap:8px;flex-wrap:wrap';
+  menu.style.cssText='grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap';
   $('join').append(menu);
   function button(label,fn){
     const b=document.createElement('button');b.type='button';b.textContent=label;
@@ -363,8 +364,9 @@ function endpoint(raw) {
   if (!own && !url.port && url.protocol === 'ws:' && !location.host) url.port = '8787';
   return url.href;
 }
-$('join').onsubmit = (e) => {
-  e.preventDefault();
+$('join').onsubmit = (e) => {e.preventDefault(); connect(false)};
+$('practice').onclick=()=>connect(true);
+function connect(solo){
   if (ws) return;
   let name = $('name').value.trim(),
     addr = $('server').value.trim(),
@@ -374,8 +376,7 @@ $('join').onsubmit = (e) => {
     return;
   }
   try {
-    url = endpoint(addr);
-    ws = new WebSocket(url);
+    ws = solo ? practice() : new WebSocket(endpoint(addr));
   } catch (err) {
     $('status').textContent = addr ? 'Dirección inválida. Ingresá IP:puerto o wss://servidor.' : err.message;
     return;
@@ -399,14 +400,14 @@ $('join').onsubmit = (e) => {
     if (m.t === 'welcome') {
       id = m.id;
       write('name', name);
-      write('host', addr);
+      if(!solo) write('host', addr);
     }
     if (m.t === 'error') {
       error = String(m.message || 'No fue posible entrar.');
       leave(error);
     }
-    if (m.t === 'event') onEvent(m);
-    if (m.t === 'state' && id >= 0) sync(m);
+    if (m.t === 'event' && !(solo && m.kind==='start')) onEvent(m);
+    if (m.t === 'state' && id >= 0){m.practice=solo;sync(m);}
     if (m.t === 'pong') ping = Math.round(performance.now() - m.n);
   };
   ws.onerror = () => {
@@ -983,7 +984,7 @@ function match(t, dt) {
     mark.classList.toggle('ready', !(d.cool > 0.05));
     mark.style.setProperty('--load', 1 - Math.min(1, (d.cool || 0) / (car.id>=6?1.45:CANNON.reload)));
   }
-  const adsFov = me.gun>=3 ? settings.fov : settings.fov * 0.49;
+  const adsFov = settings.fov;
   // Con la mira 2× la vista de alrededor acerca poco: el aumento está dentro de la lente.
   cam.fov = optic?24:mix(settings.fov + 3 * dash, scoped ? settings.fov * 0.66 : adsFov, zoom);
   cam.updateProjectionMatrix();
@@ -1048,7 +1049,7 @@ function match(t, dt) {
   if (scopeView > 0) {
     scopeCam.position.copy(cam.position);
     scopeCam.quaternion.copy(cam.quaternion);
-    scopeCam.fov = scopeFov(360/PI*Math.atan(Math.tan(adsFov*PI/360)*0.0205/(0.1172*Math.tan(drawGun.fov*PI/360))),me.kit&8?4:2);
+    scopeCam.fov = scopeFov(360/PI*Math.atan(Math.tan(adsFov*PI/360)*(me.kit&8?.028/.0955:.0205/.1172)/Math.tan(drawGun.fov*PI/360)),me.kit&8?4:2);
     scopeCam.updateProjectionMatrix();
     const shadows = renderer.shadowMap.autoUpdate;
     renderer.shadowMap.autoUpdate = false;
