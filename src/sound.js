@@ -174,12 +174,73 @@ function impulse(seconds) {
   }
   return buf;
 }
-// Bus maestro: margen -> compresor -> limitador -> recorte suave solo como red final.
-// Antes el recorte (tanh) iba PRIMERO y con tope duro en ±1: en un tiroteo la suma de
-// disparos pasa de 1 a menudo (con 32 jugadores, todo el tiempo), así que se aplanaba la
-// onda (saturación) y después el compresor hundía todo (corte). Ahora el compresor y el
-// limitador manejan los picos y la curva final es lineal hasta 0,82 y no tiene tope duro
-// hasta ±2: solo redondea lo poco que se escape del limitador.
+// Bus maestro. Antes eran dos compresores del navegador con un recortador tanh delante:
+// con fuego continuo la suma pasaba de 1 todo el tiempo, se aplanaba la onda (saturación)
+// y los compresores, que además suben solos el volumen (makeup), quedaban clavados al
+// máximo y hundían el resto hasta dejarlo casi mudo. Ahora, donde se puede, el bus es un
+// limitador propio (AudioWorklet) con 4 ms de anticipación: baja solo lo justo antes de
+// cada pico, vuelve en 150 ms, nunca pasa de -1 dB y limpia cualquier valor inválido
+// (NaN), así nada puede dejar el juego en silencio. Si el navegador no tiene AudioWorklet
+// (por ejemplo, el juego abierto por http desde otro equipo), queda una cadena de respaldo:
+// compresor suave -> limitador -> curva suave final sin tope duro.
+const LIMITER = `
+class CotaLimiter extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    const L = Math.max(32, Math.round(sampleRate * 0.004));
+    this.L = L; this.bl = new Float32Array(L); this.br = new Float32Array(L);
+    this.box = new Float64Array(L).fill(1); this.sum = L; this.i = 0;
+    this.held = 1; this.cnt = 0; this.env = 1; this.ceil = 0.89;
+    this.ra = 1 - Math.exp(-1 / (sampleRate * 0.15)); this.bad = 0; this.tick = 0; this.done = false;
+    this.port.onmessage = () => { this.done = true; };
+  }
+  process(ins, outs) {
+    if (this.done) return false;
+    const o = outs[0], inp = ins[0];
+    if (!o || !o[0]) return true;
+    const n = o[0].length, inL = inp && inp[0], inR = inp && (inp[1] || inp[0]), L = this.L, ceil = this.ceil;
+    for (let k = 0; k < n; k++) {
+      let l = inL ? inL[k] : 0, r = inR ? inR[k] : 0;
+      if (!(Math.abs(l) < 1e4)) { l = 0; this.bad++; }
+      if (!(Math.abs(r) < 1e4)) { r = 0; this.bad++; }
+      const p = Math.max(Math.abs(l), Math.abs(r)), req = p > ceil ? ceil / p : 1;
+      if (req <= this.held) { this.held = req; this.cnt = L; }
+      else if (--this.cnt <= 0) { this.held = req; this.cnt = L; }
+      this.env = this.held < this.env ? this.held : this.env + (this.held - this.env) * this.ra;
+      const j = this.i;
+      this.sum += this.env - this.box[j]; this.box[j] = this.env;
+      const g = this.sum / L, dl = this.bl[j], dr = this.br[j];
+      this.bl[j] = l; this.br[j] = r; this.i = j + 1 === L ? 0 : j + 1;
+      let yl = dl * g, yr = dr * g;
+      yl = yl > 0.995 ? 0.995 : yl < -0.995 ? -0.995 : yl;
+      yr = yr > 0.995 ? 0.995 : yr < -0.995 ? -0.995 : yr;
+      o[0][k] = yl; if (o[1]) o[1][k] = yr;
+    }
+    if (++this.tick >= 375) {
+      this.tick = 0; let s = 0; for (let k = 0; k < L; k++) s += this.box[k]; this.sum = s;
+      if (this.bad) { this.port.postMessage(this.bad); this.bad = 0; }
+    }
+    return true;
+  }
+}
+registerProcessor('cota-limitador', CotaLimiter);
+`;
+let limiterReady = false,
+  limiterAsked = false;
+function loadLimiter() {
+  if (limiterAsked || !a?.audioWorklet || typeof AudioWorkletNode === 'undefined') return;
+  limiterAsked = true;
+  try {
+    const url = URL.createObjectURL(new Blob([LIMITER], { type: 'application/javascript' }));
+    a.audioWorklet
+      .addModule(url)
+      .then(() => {
+        limiterReady = true;
+        buildMaster();
+      })
+      .catch(() => {});
+  } catch {}
+}
 const SOFT_K = 0.82,
   SOFT_TOP = 0.985;
 function softCurve() {
@@ -194,6 +255,9 @@ function softCurve() {
 }
 function buildMaster() {
   if (!a || !out) return;
+  try {
+    guard?.port?.postMessage('fin');
+  } catch {}
   for (const n of [head, comp, limit, makeup, guard])
     try {
       n?.disconnect();
@@ -201,7 +265,22 @@ function buildMaster() {
   try {
     out.disconnect();
   } catch {}
+  comp = limit = makeup = null;
   head = a.createGain();
+  if (limiterReady) {
+    try {
+      // Volumen previo al limitador: lo de siempre (disparo suelto, pasos, ambiente) suena
+      // como antes; en fuego continuo el limitador baja apenas unos dB en cada tiro.
+      head.gain.value = 1.6;
+      guard = new AudioWorkletNode(a, 'cota-limitador', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2] });
+      guard.port.onmessage = () => buildVerb();
+      out.connect(head).connect(guard).connect(a.destination);
+      if (probe) guard.connect(probe);
+      return;
+    } catch {
+      limiterReady = false;
+    }
+  }
   head.gain.value = 0.9;
   comp = a.createDynamicsCompressor();
   comp.threshold.value = -14;
@@ -257,6 +336,7 @@ export function bootSound() {
       probeBuf = null;
     }
     buildMaster();
+    loadLimiter();
     const resumeNow = () => {
       if (a && active && a.state !== 'running' && a.state !== 'closed' && !document.hidden) {
         a.resume().catch(() => {});
@@ -877,8 +957,9 @@ export function empty() {
 
 // ---------- Cuerpo y pasos ----------
 // surface: 'grass' | 'gravel'. kind: 0 agachado, 1 caminar, 2 correr.
-export function footstep(pos, surface, kind) {
-  const v = [0.35, 0.6, 0.95][kind] * (pos ? 1.3 : 0.5);
+// scale: más bajo al ir despacio (stick apenas inclinado), de 0,5 a 1.
+export function footstep(pos, surface, kind, scale = 1) {
+  const v = [0.35, 0.6, 0.95][kind] * (pos ? 1.3 : 0.5) * max(0.4, min(1, Number.isFinite(scale) ? scale : 1));
   const o = { pos, ref: 3, wet: 0.03, range: 45 };
   if (surface === 'hard' || surface === 'wood') {
     if (clip(kitClips.woodStep, pos, 0.72 * v, rnd(0.94, 1.07), 3, 45, 0.04)) return;

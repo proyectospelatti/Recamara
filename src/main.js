@@ -210,6 +210,9 @@ let car = null,
   lastTime = 0,
   airborne = false,
   stride = 0,
+  stepX = null,
+  stepZ = 0,
+  stepSpd = 0,
   bob = 0,
   dash = 0,
   shake = 0,
@@ -975,6 +978,9 @@ function animatePlayers(t, dt) {
         o.tx = mix(o.tx, lx, k);
         o.tz = mix(o.tz, lz, k);
       }
+      // Velocidad real del soldado (posición interpolada): las piernas y los pasos siguen lo
+      // que de verdad camina, no la velocidad máxima de su postura.
+      if (dt > 0) o.spd = d < 3 ? mix(o.spd ?? 0, d / dt, 1 - Math.exp(-dt * 6)) : 0;
       strafe = o.tx;
       back = o.tz;
       root.position.set(ip.x, ip.y, ip.z);
@@ -1003,7 +1009,7 @@ function animatePlayers(t, dt) {
     root.animate({
       t,
       dt,
-      speed: p.moving ? (p.sprint ? 7.4 : p.prone?.92:p.crouch ? 2.15 : p.ads ? 2.4 : 4.4) : 0,
+      speed: p.moving ? min(p.sprint ? 7.4 : p.prone?.92:p.crouch ? 2.15 : p.ads ? 2.4 : 4.4, (o.spd ?? 9) * 1.05) : 0,
       pitch: ip.pitch,
       back,
       low: o.low,
@@ -1020,8 +1026,9 @@ function animatePlayers(t, dt) {
     });
     if (root.userData.footfall) {
       if (p.ground && near < 45) {
-        const kind = p.sprint ? 2 : p.crouch ? 0 : 1;
-        p.prone ? audio.crawl(ip) : audio.footstep({ x: ip.x, y: ip.y + 0.05, z: ip.z }, surfaceAt(ip.x, ip.y, ip.z), kind);
+        const kind = p.sprint ? 2 : p.crouch ? 0 : 1,
+          top = p.sprint ? 7.4 : p.crouch ? 2.15 : p.ads ? 2.4 : 4.4;
+        p.prone ? audio.crawl(ip) : audio.footstep({ x: ip.x, y: ip.y + 0.05, z: ip.z }, surfaceAt(ip.x, ip.y, ip.z), kind, 0.5 + 0.5 * min(1, (o.spd ?? top) / top));
       }
       root.userData.footfall = 0;
     }
@@ -1168,12 +1175,21 @@ function match(t, dt) {
   fall = mix(fall, me.hp > 0 ? 0 : 1, 1 - Math.exp(-dt * 5));
   // Pasos propios: misma cadencia que la animación de los soldados. La cámara baja en cada
   // pisada y el sonido sale justo en ese momento.
+  // El ritmo sale de la velocidad real (lo que se movió en este cuadro), no de la máxima:
+  // con el stick del celu apenas inclinado se camina lento y los pasos van lentos y bajos.
   const pace = run ? 7.4 : me.prone?.92:me.crouch ? 2.15 : me.ads ? 2.4 : 4.4;
-  if (moving) {
+  if (stepX !== null && dt > 0) {
+    const d = Math.hypot(me.x - stepX, me.z - stepZ);
+    stepSpd = d < 3 ? mix(stepSpd, d / dt, 1 - Math.exp(-dt * 8)) : 0;
+  }
+  stepX = me.x;
+  stepZ = me.z;
+  const gait = min(1.15, stepSpd / pace);
+  if (moving && gait > 0.06) {
     const before = stride;
-    stride += dt * 2 * (0.95 + 0.17 * pace);
+    stride += dt * 2 * (0.95 * (0.35 + 0.65 * min(1, gait)) + 0.17 * pace * gait);
     if (Math.floor(stride) > Math.floor(before))
-      me.prone ? audio.crawl(null) : audio.footstep(null, surfaceAt(me.x, me.y, me.z), run ? 2 : me.crouch ? 0 : 1);
+      me.prone ? audio.crawl(null) : audio.footstep(null, surfaceAt(me.x, me.y, me.z), run ? 2 : me.crouch ? 0 : 1, 0.5 + 0.5 * gait);
   } else stride = Math.round(stride);
   const amp = mix(me.crouch ? 0.018 : 0.03, 0.052, dash) * (1 - zoom);
   bob = mix(bob, moving ? 1 : 0, 1 - Math.exp(-dt * 8));
