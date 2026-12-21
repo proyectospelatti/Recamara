@@ -186,6 +186,7 @@ function menuScene(t, dt) {
   portrait.lookAt(0, 1.36, 0);
   portrait.setViewOffset(innerWidth, innerHeight, -innerWidth * 0.206, 0, innerWidth, innerHeight);
   hero.rotation.y = PI + 0.63 + 0.05 * cos(t * 0.38);
+  hero.userData.setRole?.(loadout.role || 0);
   hero.animate({ t, dt, ready: 1 });
   renderer.clearDepth();
   renderer.render(cover, portrait);
@@ -861,16 +862,17 @@ function sync(s) {
       let root = available[q.team].pop();
       if (!root) {
         const gun = rifle();
-        root = makeSoldier(q.team, gun);
+        root = makeSoldier(q.team, gun, q.role || 0);
         root.userData.gun = gun;
         let shade = shadow(1.36, 1.21);
         root.add(shade);
         shade.name = 'shade';
       }
+      root.userData.setRole?.(q.role || 0);
       scene.add(root);
       root.position.set(q.x, q.y, q.z);
       root.rotation.y = q.yaw;
-      others.set(q.id, { root, team: q.team, fire: 0, crouch: 0, dead: 0, low: 1, tx: 0, tz: -1, shotAt: -9, stepAt: 0, reloading: false });
+      others.set(q.id, { root, team: q.team, role: q.role || 0, fire: 0, crouch: 0, dead: 0, low: 1, tx: 0, tz: -1, shotAt: -9, stepAt: 0, reloading: false });
     }
 }
 function tick() {
@@ -1010,6 +1012,10 @@ function animatePlayers(t, dt) {
       o.ragdoll = max(0, o.ragdoll - dt);
       const frac = o.ragdoll / max(0.01, o.ragdollMax || 1);
       tumble = Math.min(1, frac * 2.4);
+    }
+    if ((p.role || 0) !== o.role) {
+      o.role = p.role || 0;
+      root.userData.setRole?.(o.role);
     }
     root.animate({
       t,

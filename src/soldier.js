@@ -1150,7 +1150,197 @@ function clothPBR() {
   return { bumpMap: make(bmp), roughnessMap: make(rgh) };
 }
 let ripPBR;
-export function makeSoldier(team, rifle) {
+const roleMats = new Map();
+function getRoleMats(team) {
+  if (roleMats.has(team)) return roleMats.get(team);
+  const dark = new T.MeshStandardMaterial({ color: team ? 0x5c4f3b : 0x2f3528, roughness: 0.85, metalness: 0.08 });
+  const cloth = new T.MeshStandardMaterial({ color: team ? 0x9b8662 : 0x4b563a, roughness: 0.94, metalness: 0.02 });
+  const camo = new T.MeshStandardMaterial({ color: team ? 0x7d6d4c : 0x3b492d, roughness: 0.96, metalness: 0.02 });
+  const camo2 = new T.MeshStandardMaterial({ color: team ? 0xb09a72 : 0x5c6943, roughness: 0.95, metalness: 0.02 });
+  const armor = new T.MeshStandardMaterial({ color: team ? 0x6f6047 : 0x394031, roughness: 0.65, metalness: 0.25 });
+  const white = new T.MeshStandardMaterial({ color: 0xe8e8e4, roughness: 0.68, metalness: 0.04 });
+  const red = new T.MeshStandardMaterial({ color: 0xb82020, roughness: 0.55, metalness: 0.08 });
+  const brass = new T.MeshStandardMaterial({ color: 0xb99a4a, roughness: 0.35, metalness: 0.78 });
+  const tube = new T.MeshStandardMaterial({ color: 0x4b5535, roughness: 0.62, metalness: 0.22 });
+  const metal = new T.MeshStandardMaterial({ color: 0x2b2d2e, roughness: 0.42, metalness: 0.72 });
+  const accent = new T.MeshStandardMaterial({ color: team ? 0xff9e71 : 0x84d5fa, roughness: 0.5, metalness: 0.15 });
+  const mats = { dark, cloth, camo, camo2, armor, white, red, brass, tube, metal, accent };
+  roleMats.set(team, mats);
+  return mats;
+}
+function crossBadge(mats, scale = 1) {
+  const g = new T.Group();
+  const bg = new T.Mesh(new T.BoxGeometry(0.082 * scale, 0.082 * scale, 0.012 * scale), mats.white);
+  const h = new T.Mesh(new T.BoxGeometry(0.056 * scale, 0.019 * scale, 0.016 * scale), mats.red);
+  const v = new T.Mesh(new T.BoxGeometry(0.019 * scale, 0.056 * scale, 0.016 * scale), mats.red);
+  g.add(bg, h, v);
+  return g;
+}
+function buildRoleKits(team, chest, face) {
+  const m = getRoleMats(team);
+  const chestKits = [0, 1, 2, 3].map(() => new T.Group());
+  const headKits = [0, 1, 2, 3].map(() => new T.Group());
+
+  // 0: ASALTO — parche táctico, cargador frontal inclinado y antena corta en hombro.
+  {
+    const c = chestKits[0];
+    const patch = new T.Mesh(new T.BoxGeometry(0.072, 0.044, 0.01), m.accent);
+    patch.position.set(0.06, 0.44, -0.186);
+    c.add(patch);
+    const bar1 = new T.Mesh(new T.BoxGeometry(0.03, 0.008, 0.014), m.metal);
+    bar1.position.set(0.05, 0.44, -0.188);
+    bar1.rotation.z = 0.52;
+    const bar2 = bar1.clone();
+    bar2.position.x = 0.07;
+    bar2.rotation.z = -0.52;
+    c.add(bar1, bar2);
+    const pouch = new T.Mesh(new T.BoxGeometry(0.11, 0.075, 0.045), m.dark);
+    pouch.position.set(-0.075, 0.255, -0.192);
+    c.add(pouch);
+    const ant = new T.Mesh(new T.CylinderGeometry(0.004, 0.005, 0.16, 6), m.metal);
+    ant.position.set(-0.155, 0.59, 0.13);
+    c.add(ant);
+  }
+
+  // 1: MÉDICO — mochila de trauma blanca con cruz roja, brazaletes y cruz en pecho y casco.
+  {
+    const c = chestKits[1];
+    const h = headKits[1];
+    const pack = new T.Mesh(new T.BoxGeometry(0.24, 0.29, 0.115), m.white);
+    pack.position.set(0, 0.335, 0.205);
+    pack.castShadow = true;
+    const packTrim = new T.Mesh(new T.BoxGeometry(0.255, 0.05, 0.125), m.cloth);
+    packTrim.position.set(0, 0.455, 0.205);
+    const backCross = crossBadge(m, 1.35);
+    backCross.position.set(0, 0.33, 0.264);
+    const roll = new T.Mesh(new T.CylinderGeometry(0.036, 0.036, 0.21, 10), m.cloth);
+    roll.rotation.z = Math.PI / 2;
+    roll.position.set(0, 0.17, 0.205);
+    const chestCross = crossBadge(m, 0.85);
+    chestCross.position.set(0.055, 0.435, -0.188);
+    c.add(pack, packTrim, backCross, roll, chestCross);
+    for (const s of [-1, 1]) {
+      const band = new T.Mesh(new T.BoxGeometry(0.016, 0.068, 0.088), m.white);
+      band.position.set(s * 0.228, 0.45, 0);
+      const armCross = crossBadge(m, 0.58);
+      armCross.rotation.y = s * Math.PI / 2;
+      armCross.position.set(s * 0.236, 0.45, 0);
+      c.add(band, armCross);
+    }
+    const helmCross = crossBadge(m, 0.72);
+    helmCross.position.set(0, 0.118, -0.128);
+    helmCross.rotation.x = -0.35;
+    h.add(helmCross);
+  }
+
+  // 2: APOYO — hombreras y collarín blindados, cajas de munición y lanzacohetes LC-90 en la espalda.
+  {
+    const c = chestKits[2];
+    // Hombreras y cuello blindados.
+    for (const s of [-1, 1]) {
+      const pad = new T.Mesh(new T.BoxGeometry(0.065, 0.14, 0.19), m.armor);
+      pad.position.set(s * 0.235, 0.475, 0.01);
+      pad.rotation.z = -s * 0.18;
+      pad.castShadow = true;
+      const rim = new T.Mesh(new T.BoxGeometry(0.072, 0.025, 0.2), m.dark);
+      rim.position.set(s * 0.238, 0.415, 0.01);
+      rim.rotation.z = -s * 0.18;
+      c.add(pad, rim);
+    }
+    const collar = new T.Mesh(new T.CylinderGeometry(0.118, 0.138, 0.065, 10, 1, true, Math.PI * 0.65, Math.PI * 1.7), m.armor);
+    collar.material = m.armor;
+    collar.position.set(0, 0.558, 0.015);
+    c.add(collar);
+    // Cajas de munición de la AL-100 y cinta de cartuchos en el pecho.
+    for (const s of [-1, 1]) {
+      const box = new T.Mesh(new T.BoxGeometry(0.115, 0.11, 0.065), m.dark);
+      box.position.set(s * 0.095, 0.25, -0.196);
+      c.add(box);
+    }
+    for (let i = 0; i < 6; i++) {
+      const shell = new T.Mesh(new T.CylinderGeometry(0.007, 0.007, 0.052, 6), m.brass);
+      shell.position.set(-0.085 + i * 0.034, 0.38, -0.192);
+      shell.rotation.z = 0.15;
+      c.add(shell);
+    }
+    // Mochila grande de munición + tubo LC-90 en diagonal sobre la espalda.
+    const pack = new T.Mesh(new T.BoxGeometry(0.28, 0.32, 0.125), m.dark);
+    pack.position.set(0, 0.33, 0.205);
+    pack.castShadow = true;
+    c.add(pack);
+    const rpg = new T.Group();
+    const shaft = new T.Mesh(new T.CylinderGeometry(0.034, 0.034, 0.86, 10), m.tube);
+    const bell = new T.Mesh(new T.CylinderGeometry(0.035, 0.056, 0.12, 10), m.metal);
+    bell.position.y = -0.45;
+    const ring1 = new T.Mesh(new T.CylinderGeometry(0.042, 0.042, 0.035, 10), m.metal);
+    ring1.position.y = 0.18;
+    const ring2 = ring1.clone();
+    ring2.position.y = -0.18;
+    const head = new T.Mesh(new T.ConeGeometry(0.058, 0.19, 10), m.camo);
+    head.position.y = 0.51;
+    const band = new T.Mesh(new T.CylinderGeometry(0.056, 0.056, 0.022, 10), m.red);
+    band.position.y = 0.43;
+    const sight = new T.Mesh(new T.BoxGeometry(0.045, 0.055, 0.06), m.metal);
+    sight.position.set(0.045, 0.11, 0.02);
+    rpg.add(shaft, bell, ring1, ring2, head, band, sight);
+    rpg.position.set(0.03, 0.42, 0.285);
+    rpg.rotation.set(0.05, 0.08, 0.52);
+    rpg.castShadow = true;
+    c.add(rpg);
+  }
+
+  // 3: TIRADOR — ala/boonie y tiras ghillie en el casco, capa de camuflaje en hombros y antena larga.
+  {
+    const c = chestKits[3];
+    const h = headKits[3];
+    // Capa/bufanda ghillie sobre los hombros y la parte alta de la espalda.
+    const cowl = new T.Mesh(new T.BoxGeometry(0.41, 0.065, 0.24), m.camo);
+    cowl.position.set(0, 0.505, 0.05);
+    cowl.castShadow = true;
+    c.add(cowl);
+    for (let i = 0; i < 7; i++) {
+      const x = -0.15 + i * 0.05;
+      const strip = new T.Mesh(new T.BoxGeometry(0.046, 0.16 + (i % 2) * 0.07, 0.024), i % 2 ? m.camo2 : m.camo);
+      strip.position.set(x, 0.41 - (i % 2) * 0.03, 0.18 + (i % 3) * 0.008);
+      strip.rotation.set(0.18, 0, (i - 3) * 0.09);
+      c.add(strip);
+    }
+    // Estuche de telémetro en el pecho + antena larga de reconocimiento.
+    const optic = new T.Mesh(new T.BoxGeometry(0.085, 0.07, 0.055), m.camo2);
+    optic.position.set(0.08, 0.39, -0.19);
+    const ant = new T.Mesh(new T.CylinderGeometry(0.003, 0.004, 0.36, 5), m.metal);
+    ant.position.set(0.16, 0.67, 0.14);
+    c.add(optic, ant);
+    // Ala de sombrero/boonie camuflado y tiras de follaje sobre el casco.
+    const brim = new T.Mesh(new T.CylinderGeometry(0.152, 0.172, 0.018, 12), m.camo);
+    brim.position.set(0, 0.088, 0.005);
+    brim.scale.set(1.04, 1, 1.12);
+    brim.castShadow = true;
+    const crown = new T.Mesh(new T.CylinderGeometry(0.118, 0.128, 0.06, 10), m.camo2);
+    crown.position.set(0, 0.135, 0.005);
+    h.add(brim, crown);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + 0.3;
+      const tuft = new T.Mesh(new T.BoxGeometry(0.065, 0.028, 0.045), i % 2 ? m.camo : m.camo2);
+      tuft.position.set(Math.sin(a) * 0.11, 0.145 + (i % 2) * 0.018, Math.cos(a) * 0.11 + 0.01);
+      tuft.rotation.set(0.4 * Math.cos(a), a, 0.35 * Math.sin(a));
+      h.add(tuft);
+    }
+  }
+
+  for (let i = 0; i < 4; i++) {
+    chest.add(chestKits[i]);
+    face.add(headKits[i]);
+  }
+  return (role = 0) => {
+    const r = Number.isInteger(role) && role >= 0 && role <= 3 ? role : 0;
+    for (let i = 0; i < 4; i++) {
+      chestKits[i].visible = i === r;
+      headKits[i].visible = i === r;
+    }
+  };
+}
+export function makeSoldier(team, rifle, role = 0) {
   const root = new T.Group();
   root.name = team ? 'Escuadra · árido' : 'Escuadra · oliva';
   ripPBR ??= clothPBR();
@@ -1190,6 +1380,9 @@ export function makeSoldier(team, rifle) {
   const hip = bones[pelvis],
     chest = bones[torso],
     face = bones[head];
+  const setRole = buildRoleKits(team, chest, face);
+  setRole(role);
+  root.userData.setRole = setRole;
   const m = new T.Matrix4(),
     axisX = V(),
     axisY = V(),
