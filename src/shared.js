@@ -5,6 +5,10 @@ import { rockTop, segmentHit } from './collision.js';
 export const DT = 1 / 30;
 // Lo que tarda el fusil en salir de la posición de pique y quedar listo para disparar.
 export const RISE = 7 * DT;
+// Después de un disparo el soldado se queda en posición de tiro este tiempo antes de poder
+// volver a correr. Se cuenta desde que el tiro sale, así un toque de gatillo corriendo no
+// baja el arma, dispara y la vuelve a cruzar en el acto.
+export const HOLD = 24 * DT;
 export const GOAL = 300;
 export const CAPTURE_RADIUS = 16;
 export const BASE_RADIUS = 20;
@@ -166,7 +170,7 @@ export function seatPlayer(p, v) {
   p.vy = 0;
   p.vx = p.vz = 0;
   p.prone = p.crouch = p.sprint = p.moving = false;
-  p.rise = 0;
+  p.rise = p.calm = 0;
   p.ground = true;
   return p;
 }
@@ -236,9 +240,14 @@ export function stepPlayer(p, input, dt, vehicles = []) {
   // Al dejar de correr el arma tarda RISE en volver al frente: mientras tanto no se vuelve a
   // correr y el servidor guarda el disparo para cuando el arma llega.
   const was = p.sprint,
-    rise = p.rise || 0;
-  p.sprint = !!input.sprint && !p.ads && !p.crouch && !input.fire && !(rise > 0) && f > 0.1;
-  p.rise = was && !p.sprint ? RISE : rise > dt + 1e-8 ? rise - dt : 0;
+    rise = p.rise || 0,
+    calm = p.calm || 0,
+    tick = (t) => (t > dt + 1e-8 ? t - dt : 0);
+  p.sprint = !!input.sprint && !p.ads && !p.crouch && !input.fire && !(rise > 0) && !(calm > 0) && f > 0.1;
+  p.rise = was && !p.sprint ? RISE : tick(rise);
+  // Con el gatillo apretado se mantiene la posición de tiro; si el arma todavía sale del pique,
+  // la espera cuenta desde que llega al frente y dispara.
+  p.calm = input.fire ? max(tick(calm), p.rise + HOLD) : tick(calm);
   const speed = (p.prone ? 0.92 : p.crouch ? 2.15 : p.sprint ? 7.4 : p.ads ? 2.4 : 4.4) / max(1, mag);
   const inDx = (-sin(p.yaw) * f + cos(p.yaw) * s) * speed;
   const inDz = (-cos(p.yaw) * f - sin(p.yaw) * s) * speed;

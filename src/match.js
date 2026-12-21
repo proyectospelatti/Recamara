@@ -233,6 +233,7 @@ export class Match {
       prone:false, crouch: false,
       sprint: false,
       rise: 0,
+      calm: 0,
       ads: false,
       moving: false,
       ground: true,
@@ -439,6 +440,7 @@ export class Match {
     p.reload = p.protect = p.rise = p.ragdoll = 0;
     p.ads = p.moving = p.sprint = false;
     c.pending = false;
+    p.calm = 0;
     attacker.kills++;
     this.scores[attacker.team] += 2;
     this.event('kill', { killer: attacker.id, victim: p.id, weapon });
