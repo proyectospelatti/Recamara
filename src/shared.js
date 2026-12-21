@@ -2,6 +2,8 @@
 import { height, bounds, bases, solids } from './map.js';
 
 export const DT = 1 / 30;
+// Lo que tarda el fusil en salir de la posición de pique y quedar listo para disparar.
+export const RISE = 7 * DT;
 export const GOAL = 300;
 export const CAPTURE_RADIUS = 16;
 export const BASE_RADIUS = 20;
@@ -69,6 +71,7 @@ export function seatPlayer(p, v) {
   p.y = v.y;
   p.vy = 0;
   p.crouch = p.sprint = p.moving = false;
+  p.rise = 0;
   p.ground = true;
   return p;
 }
@@ -96,7 +99,12 @@ export function stepPlayer(p, input, dt, vehicles = []) {
     s = input.s || 0;
   const mag = hypot(f, s);
   p.moving = mag > 0.05;
-  p.sprint = !!input.sprint && !p.ads && !p.crouch && !input.fire && f > 0.1;
+  // Al dejar de correr el arma tarda RISE en volver al frente: mientras tanto no se vuelve a
+  // correr y el servidor guarda el disparo para cuando el arma llega.
+  const was = p.sprint,
+    rise = p.rise || 0;
+  p.sprint = !!input.sprint && !p.ads && !p.crouch && !input.fire && !(rise > 0) && f > 0.1;
+  p.rise = was && !p.sprint ? RISE : rise > dt + 1e-8 ? rise - dt : 0;
   const speed = (p.crouch ? 2.15 : p.sprint ? 7.4 : p.ads ? 2.4 : 4.4) / max(1, mag);
   const dx = (-sin(p.yaw) * f + cos(p.yaw) * s) * speed;
   const dz = (-cos(p.yaw) * f - sin(p.yaw) * s) * speed;

@@ -261,6 +261,7 @@ export class Match {
       protect: 5,
       crouch: false,
       sprint: false,
+      rise: 0,
       ads: false,
       moving: false,
       ground: true,
@@ -427,8 +428,9 @@ export class Match {
     p.hp = 0;
     p.deaths++;
     p.respawn = 6;
-    p.reload = p.protect = 0;
+    p.reload = p.protect = p.rise = 0;
     p.ads = p.moving = p.sprint = false;
+    c.pending = false;
     attacker.kills++;
     this.scores[attacker.team] += 2;
     this.event('kill', { killer: attacker.id, victim: p.id, weapon });
@@ -440,7 +442,17 @@ export class Match {
       if (p.seat === 0) this.cannon(c, ride);
       return;
     }
-    if (c.shot > 0 || !p.ammo || p.reload > 0 || p.seat === 0) return;
+    if (!p.ammo || p.reload > 0 || p.seat === 0) {
+      c.pending = false;
+      return;
+    }
+    // Saliendo del pique: el disparo espera a que el arma esté al frente y sale adonde apunta.
+    if (p.rise > 0) {
+      c.pending = true;
+      return;
+    }
+    if (c.shot > 0) return;
+    c.pending = false;
     c.shot = 60 / WEAPON.rpm;
     p.ammo--;
     p.protect = 0;
@@ -843,7 +855,7 @@ export class Match {
       }
       input.jump = input.use = input.reload = input.toss = false;
     }
-    for (const c of this.clients.values()) if (c.p.hp > 0 && c.input.fire) this.fire(c);
+    for (const c of this.clients.values()) if (c.p.hp > 0 && (c.input.fire || c.pending)) this.fire(c);
     for (const g of this.grenades) {
       stepGrenade(g, DT);
       g.fuse = countdown(g.fuse);

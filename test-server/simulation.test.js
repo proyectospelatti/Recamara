@@ -8,7 +8,7 @@ import { WebSocket } from 'ws';
 import { Match, createGameServer, lanAddresses } from '../src/server.js';
 import { readMessage, encodeState, decodeState } from '../src/codec.js';
 import { bases, height, points, vehicles as garages, bounds, solids } from '../src/map.js';
-import { DT, GOAL, stepPlayer, stepVehicle, clearVehicle, eyeHeight, inBase } from '../src/shared.js';
+import { DT, RISE, GOAL, stepPlayer, stepVehicle, clearVehicle, eyeHeight, inBase } from '../src/shared.js';
 
 const setAt = (p, x, z) => Object.assign(p, { x, z, y: height(x, z), protect: 0, vy: 0, ground: true });
 const mock = () => ({
@@ -743,4 +743,41 @@ test('Armería: el equipo se monta al entrar, en la base o al reaparecer; silenc
   m.tick();
   assert.equal(b.p.kit, 0);
   assert.equal(b.p.beam, false);
+});
+
+test('Disparar corriendo: el tiro espera a que el arma salga del pique y sale adonde se apunta', () => {
+  const [m, a, b] = setup();
+  setAt(a.p, -3, -30);
+  setAt(b.p, 3, -30);
+  const look = aim(a.p, b.p);
+  // Corriendo hacia adelante unos pasos.
+  for (let i = 0; i < 6; i++) {
+    controls(m, a, { f: 1, sprint: true, yaw: look.yaw, pitch: look.pitch });
+    m.tick();
+  }
+  assert.equal(a.p.sprint, true);
+  // Un toque de gatillo sin soltar el stick: deja de correr y no dispara todavía.
+  controls(m, a, { f: 1, sprint: true, fire: true, yaw: look.yaw, pitch: look.pitch });
+  m.tick();
+  assert.equal(a.p.sprint, false);
+  assert.equal(a.p.ammo, 30);
+  const wait = Math.round(RISE / DT);
+  let fired = 0;
+  for (let i = 1; i <= wait + 2; i++) {
+    controls(m, a, { f: 1, sprint: true, yaw: look.yaw, pitch: look.pitch });
+    m.tick();
+    // Mientras el arma vuelve al frente no se puede volver a correr.
+    if (i < wait) assert.equal(a.p.sprint, false);
+    if (!fired && a.p.ammo < 30) fired = i;
+  }
+  assert.ok(fired >= wait - 1 && fired <= wait, 'disparó en el paso ' + fired + ', se esperaba ' + wait);
+  assert.equal(a.p.ammo, 29);
+  assert.ok(b.p.hp < 100, 'el tiro va adonde apunta');
+  // Caminando (sin correr) el disparo sale en el acto.
+  controls(m, a, { fire: false });
+  advance(m, 10);
+  const before = a.p.ammo;
+  controls(m, a, { f: 1, fire: true, yaw: look.yaw, pitch: look.pitch });
+  m.tick();
+  assert.equal(a.p.ammo, before - 1);
 });

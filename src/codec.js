@@ -47,7 +47,9 @@ export function encodeState(s) {
         (p.ground << 5) |
         // Accesorios (silenciador, láser, mira 2×) y láser encendido.
         ((p.kit & 7) << 6) |
-        ((p.beam ? 1 : 0) << 9),
+        ((p.beam ? 1 : 0) << 9) |
+        // Pasos que le faltan al arma para salir del pique (0 a 7).
+        (Math.min(7, Math.round((p.rise || 0) * 30)) << 10),
     );
     d.setInt16(o + 4, q16(p.x, POS));
     d.setInt16(o + 6, q16(p.y, POS));
@@ -132,6 +134,7 @@ export function decodeState(buf, roster) {
       ground: !!(f & 32),
       kit: (f >> 6) & 7,
       beam: !!(f & 512),
+      rise: ((f >> 10) & 7) / 30,
       x: d.getInt16(o + 4) / POS,
       y: d.getInt16(o + 6) / POS,
       z: d.getInt16(o + 8) / POS,
