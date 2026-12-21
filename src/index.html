@@ -48,7 +48,7 @@
  <div id="notice"></div><div id="log"></div>
  <div id="capture" hidden><span></span><div><b></b></div></div>
  <div id="aim"><u></u></div><div id="hit" hidden></div>
- <div id="barrel" hidden><i></i></div>
+ <span id="rangeTank" style="position:absolute;top:64%;left:50%;transform:translateX(-50%);color:#d6f19f;background:#101808bb;padding:.3em .7em;font:600 1.5rem monospace;pointer-events:none" hidden></span><div id="barrel" hidden><i></i></div>
  <div id="net"></div>
  <button id="pause" class="hudbutton" aria-label="Menú"><svg><use href="#pauseIcon"/></svg></button>
  <button id="radar" aria-label="Mapa"><canvas width="264" height="264" id="mini"></canvas><span>M</span></button>
@@ -59,6 +59,8 @@
   <button id="coax" aria-label="Ametralladora coaxial"><svg><use href="#coaxIcon"/></svg></button>
   <button id="reload" aria-label="Recargar"><svg><use href="#mag"/></svg></button>
   <button id="jump" aria-label="Saltar"><svg><use href="#jumpIcon"/></svg></button>
+  <button id="prone" aria-label="Cuerpo a tierra"><svg viewBox="0 0 24 24"><circle cx="17" cy="9" r="2"/><path d="M2 15h7l5-4 3 3h6"/></svg></button>
+  <button id="viewTank" hidden>VISOR</button><button id="cycleGun">ARMA</button>
   <button id="crouch" aria-label="Agacharse"><svg><use href="#crouchIcon"/></svg></button>
   <button id="laser" aria-label="Láser" hidden><svg><use href="#laserIcon"/></svg></button>
   <button id="toss" aria-label="Granada"><svg><use href="#grenadeIcon"/></svg><b id="tossCount"></b></button>

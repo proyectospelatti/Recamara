@@ -529,6 +529,8 @@ test('Compensación de lag: se acierta donde el tirador veía al rival, con lím
   const hp = b.p.hp;
   controls(m, a, { ...aimAt && aim(a.p, aimAt), vt: seen });
   m.tick();
+  assert.equal(b.p.hp,hp,'en vuelo');
+  controls(m,a,{});advance(m,6);
   assert.ok(b.p.hp < hp, 'con rebobinado el disparo debe acertar');
   // Sin el dato de tiempo, el mismo disparo pasa por detrás.
   advance(m, 12);
@@ -634,6 +636,8 @@ test('Blindado: sale de la base, gira en el lugar, la torreta sigue la mira y el
   controls(m, a, { yaw: want, pitch, fire: true });
   m.tick();
   assert.ok(a.ws.events.some((e) => e.kind === 'cannon'));
+  assert.ok(jeep.hp>0,'proyectil en vuelo');
+  controls(m,a,{});advance(m,6);
   assert.equal(jeep.hp, 0, 'el cañón destruye el 4×4');
   assert.ok(a.ws.events.some((e) => e.kind === 'destroy' && e.vehicle === jeep.id), 'aviso de destrucción intacto');
   assert.ok(apc.cool > 1, 'recarga del cañón');
@@ -820,4 +824,86 @@ test('Blindado: la coaxial dispara al soldado que apunta la torreta y el cañón
   const enc = decodeState(encodeState(m.state()), new Map());
   assert.ok(Math.abs(enc.vehicles[apc.id].cool - apc.cool) < 0.03, 'la recarga viaja completa al cliente');
   assert.ok(a.ws.events.length > before);
+});
+
+import {vehicleHit,soldierHit} from '../src/server.js';
+import {velocity,kindOf} from '../src/shared.js';
+import {obstacleDistance} from '../src/collision.js';
+
+test('Armas, cargadores individuales, cuchillo, postura y 4x viajan en estado',()=>{
+  const [m,a]=setup();
+  m.setKit(a,15);
+  a.p.ammo=12;
+  m.changeGun(a,3);
+  assert.equal(a.p.ammo,17);
+  assert.ok(velocity(3,false)<velocity(0,false));
+  advance(m,11);
+  m.changeGun(a,5);
+  assert.equal(a.p.kit,0);
+  advance(m,11);
+  m.changeGun(a,0);
+  assert.equal(a.p.ammo,12);
+  controls(m,a,{prone:true,sprint:true,f:1});m.tick();
+  const q=decodeState(encodeState(m.state())).players[0];
+  assert.equal(q.kit,15);assert.equal(q.prone,true);assert.equal(q.sprint,false);
+  assert.ok(eyeHeight(q)<.5);
+  assert.equal(soldierHit(q,q.x,q.y+1,q.z+3,0,0,-1,0).body,Infinity);
+});
+test('Blindados ligeros, ángulo, torre y espacio sin blindaje',()=>{
+  const [m]=setup();
+  assert.equal(m.vehicles.length,8);
+  const v={...m.vehicles[4],x:0,y:0,z:0,yaw:0};
+  assert.ok(kindOf(m.vehicles[6]).hp<kindOf(v).hp);
+  const front=vehicleHit(v,0,1,-6,0,0,1);
+  assert.equal(front.zone,'FRENTE');
+  assert.equal(vehicleHit(v,0,2,-6,0,0,1).zone,'TORRE');
+  assert.equal(vehicleHit(v,1.5,2,-6,0,0,1).t,Infinity);
+  assert.ok(vehicleHit(v,-2,1,-6,.6,0,.8).effective>front.effective);
+});
+test('Colisión de tronco y hueco por encima del tronco',()=>{
+  const t=solids.find(o=>o.kind==='tree' && o.h>5);
+  const ray=h=>obstacleDistance(t.x,t.y+h,t.z-1,0,0,1,2);
+  assert.ok(ray(1.5)<1);assert.equal(ray(t.h*.8),2);
+});
+test('El salto asistido permite superar una barrera baja',()=>{
+ const [m,a]=setup();
+ const b=solids.find(o=>o.kind==='bags'&&o.d>o.w&&o.x<0);
+ setAt(a.p,b.x-.5*b.w-.38,b.z);
+ const start=a.p.y;let peak=start;
+ for(let i=0;i<36;i++){
+   stepPlayer(a.p,{yaw:-Math.PI/2,f:1,jump:i===0},DT,[]);
+   peak=Math.max(peak,a.p.y);
+ }
+ assert.ok(peak>=b.y+b.h);
+ assert.ok(a.p.x>b.x+b.w*.5);
+});
+
+test('Ambas pistolas solo admiten silenciador, incluso si se cambia el equipo en base',()=>{
+  const [m,a]=setup();
+  m.setKit(a,15);
+  for(const gun of [3,4]){
+    a.p.beam=true;
+    m.changeGun(a,gun);
+    assert.equal(a.p.kit,1);assert.equal(a.p.beam,false);
+    m.setKit(a,14);assert.equal(a.p.kit,0);
+    m.setKit(a,15);assert.equal(a.p.kit,1);
+    controls(m,a,{beam:true});advance(m,12);
+    assert.equal(a.p.beam,false);
+  }
+  m.changeGun(a,0);
+  assert.equal(a.p.kit,15);
+});
+
+test('El blindaje frontal del pesado rechaza al ligero y la trasera recibe daño',()=>{
+ const [m,a]=setup(), light=m.vehicles[6],heavy=m.vehicles[5];
+ Object.assign(light,{x:0,z:0,y:45,yaw:0,ty:0,tp:0,cool:0});
+ Object.assign(heavy,{x:0,z:-12,y:46,yaw:Math.PI});
+ const hp=heavy.hp;
+ m.cannon(a,light);
+ assert.equal(heavy.hp,hp);
+ assert.ok(a.ws.events.some(e=>e.kind==='plate' && !e.penetrated && e.zone==='FRENTE'));
+ heavy.yaw=0;light.cool=0;
+ m.cannon(a,light);
+ assert.ok(heavy.hp<hp);
+ assert.ok(a.ws.events.some(e=>e.kind==='plate' && e.penetrated && e.zone==='TRASERA'));
 });

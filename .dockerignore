@@ -9,6 +9,10 @@ src/*
 !src/server.js
 !src/map.js
 !src/shared.js
+!src/codec.js
+!src/collision.js
+!src/stone.js
+!src/targets.js
 !public/
 public/*
 !public/index.html

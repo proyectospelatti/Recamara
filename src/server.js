@@ -1,3 +1,4 @@
+import {rayBox,obstacleDistance} from './collision.js';
 // Servidor autoritativo. Sólo los clientes conectados crean soldados.
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -10,7 +11,7 @@ import {
   GOAL,
   USE_RADIUS,
   CAPTURE_RADIUS,
-  WEAPONS,
+  gunKit, lightArmor, velocity, WEAPONS,
   JEEP_W,
   JEEP_D,
   JEEP_HP,
@@ -72,60 +73,8 @@ const newPoint = () => ({ owner: -1, progress: 0, contested: false });
 const avatar = (id, name, team) => ({ id, name, team, kills: 0, deaths: 0, seq: -1, kit: 0, beam: false });
 
 // Intersección rayo-caja, en el sistema de coordenadas de la caja.
-function rayBox(x, y, z, dx, dy, dz, w, h, d, drop = 0) {
-  let lo = 0,
-    hi = Infinity;
-  if (abs(dx) < 1e-9) {
-    if (abs(x) > w) return Infinity;
-  } else {
-    const u = (-w - x) / dx,
-      v = (w - x) / dx;
-    lo = max(lo, min(u, v));
-    hi = min(hi, max(u, v));
-    if (lo > hi) return Infinity;
-  }
-  if (abs(dz) < 1e-9) {
-    if (abs(z) > d) return Infinity;
-  } else {
-    const u = (-d - z) / dz,
-      v = (d - z) / dz;
-    lo = max(lo, min(u, v));
-    hi = min(hi, max(u, v));
-    if (lo > hi) return Infinity;
-  }
-  // Al cruzar la huella horizontal resolver y(t) = y + dy*t - drop*t².
-  if (drop) {
-    const entry = y + lo * (dy - drop * lo);
-    if (entry >= 0 && entry <= h) return lo;
-    const disc = dy * dy + 4 * drop * (y - (entry > h ? h : 0));
-    if (disc < 0) return Infinity;
-    const t = (dy + (entry > h ? 1 : -1) * Math.sqrt(disc)) / (2 * drop);
-    return t >= lo && t <= hi ? t : Infinity;
-  }
-  if (abs(dy) < 1e-9) {
-    if (y < 0 || y > h) return Infinity;
-  } else {
-    const u = -y / dy,
-      v = (h - y) / dy;
-    lo = max(lo, min(u, v));
-    hi = min(hi, max(u, v));
-  }
-  return lo <= hi ? lo : Infinity;
-}
-function obstacleDistance(x, y, z, dx, dy, dz, range, drop = 0) {
-  for (const b of solids) {
-    const t = rayBox(x - b.x, y - b.y, z - b.z, dx, dy, dz, b.w / 2, b.h, b.d / 2, drop);
-    if (t < range) range = t;
-  }
-  for (let t = 0.5; t < range; t += 0.75) {
-    const tx = x + dx * t,
-      tz = z + dz * t;
-    if (abs(tx) > bounds.x + 1 || abs(tz) > bounds.z + 1 || height(tx, tz) >= y + t * (dy - drop * t))
-      return t;
-  }
-  return range;
-}
-
+import {soldierHit,vehicleHit} from './targets.js';
+export {soldierHit,vehicleHit};
 export class Match {
   constructor() {
     this.nextId = 1;
@@ -144,7 +93,7 @@ export class Match {
     this.vehicles = garages.map(newVehicle);
     this.parked = garages.map(() => 0);
     this.points = points.map(newPoint);
-    this.grenades = [];
+    this.flights=[]; this.grenades = [];
     this.nextGrenade = 1;
     this.rebalance();
     for (const c of this.clients.values()) {
@@ -201,9 +150,9 @@ export class Match {
     this.history.push({
       time: this.time,
       players: new Map(
-        [...this.clients.values()].map(({ p }) => [p.id, { x: p.x, y: p.y, z: p.z, crouch: p.crouch, vehicle: p.vehicle }]),
+        [...this.clients.values()].map(({ p }) => [p.id, { x: p.x, y: p.y, z: p.z, yaw:p.yaw,prone:p.prone, crouch: p.crouch, vehicle: p.vehicle }]),
       ),
-      vehicles: this.vehicles.map((v) => ({ x: v.x, y: v.y, z: v.z, yaw: v.yaw })),
+      vehicles: this.vehicles.map((v) => ({ x: v.x, y: v.y, z: v.z, yaw: v.yaw,ty:v.ty })),
     });
     while (this.history.length && this.history[0].time < this.time - REWIND - 0.1) this.history.shift();
   }
@@ -225,7 +174,18 @@ export class Match {
     this.phase = 'playing';
     this.event('start');
   }
+  changeGun(c,gun){
+    const p=c.p;
+    if(!Number.isInteger(gun)||!WEAPONS[gun]||p.gun===gun||p.hp<=0||p.vehicle>=0||p.throwing||c.switchAt>this.time)return;
+    c.inventory[p.gun]={ammo:p.ammo,reserve:p.reserve};
+    const w=WEAPONS[gun];
+    Object.assign(p,{gun,reload:0},c.inventory[gun]||{ammo:w.mag,reserve:w.reserve});
+    p.kit=gunKit(gun,c.mounted);
+    if(!(p.kit & KIT.LASER))p.beam=false;
+    c.pending=false;c.shot=max(c.shot||0,.33);c.switchAt=this.time+.33;
+  }
   spawn(c) {
+    c.inventory=[];c.switchAt=0;c.mounted=c.nextKit||0;
     const { p } = c,
       base = bases[p.team];
     const occupied = [...this.clients.values()].map((o) => o.p).filter((o) => o !== p && o.hp > 0);
@@ -260,7 +220,7 @@ export class Match {
       reload: 0,
       respawn: 0,
       protect: 5,
-      crouch: false,
+      prone:false, crouch: false,
       sprint: false,
       rise: 0,
       ads: false,
@@ -311,7 +271,7 @@ export class Match {
   }
   mount(c) {
     const p = c.p;
-    p.kit = c.nextKit;
+    c.mounted=c.nextKit; p.kit = gunKit(p.gun,c.nextKit);
     if (!(p.kit & KIT.LASER)) p.beam = false;
   }
   leave(c) {
@@ -346,7 +306,7 @@ export class Match {
       yaw: m.yaw % (2 * Math.PI),
       pitch: clamp(m.pitch, -1.55, 1.55),
       sprint: m.sprint === true,
-      crouch: m.crouch === true,
+      prone:m.prone===true, crouch: m.crouch === true,
       ads: m.ads === true,
       jump: m.jump === true,
       reload: m.reload === true,
@@ -437,7 +397,15 @@ export class Match {
     this.scores[attacker.team] += 2;
     this.event('kill', { killer: attacker.id, victim: p.id, weapon });
   }
+  flight(delay,apply){
+    if(delay<=DT)return apply();
+    const at=this.time+delay;
+    let i=this.flights.length;
+    while(i && this.flights[i-1].at>at)i--;
+    this.flights.splice(i,0,{at,apply});
+  }
   fire(c) {
+    const WEAPON=WEAPONS[c.p.gun], speed=velocity(c.p.gun,c.p.kit & KIT.SUPP), DROP=9.81/(2*speed**2);
     const p = c.p,
       ride = this.vehicles[p.vehicle];
     if (ride?.kind === 1) {
@@ -456,7 +424,7 @@ export class Match {
     if (c.shot > 0) return;
     c.pending = false;
     c.shot = 60 / WEAPON.rpm;
-    p.ammo--;
+    if(p.gun!==5)p.ammo--;
     p.protect = 0;
     c.lastFire = this.time;
     // El láser encendido cierra la dispersión sin apuntar.
@@ -473,7 +441,7 @@ export class Match {
     const x = p.x,
       y = p.y + eyeHeight(p),
       z = p.z;
-    let range = obstacleDistance(x, y, z, dx, dy, dz, 520, DROP),
+    let range = obstacleDistance(x, y, z, dx, dy, dz, p.gun===5?2:520, DROP),
       target = null,
       car = null,
       head = false;
@@ -483,20 +451,7 @@ export class Match {
       const v = then ? { ...now, ...then.vehicles[now.id] } : now,
         k = kindOf(v);
       if (v.id === p.vehicle) continue; // los restos quemados también frenan las balas
-      const a = cos(v.yaw),
-        b = sin(v.yaw);
-      const t = rayBox(
-        (x - v.x) * a - (z - v.z) * b,
-        y - v.y,
-        (x - v.x) * b + (z - v.z) * a,
-        dx * a - dz * b,
-        dy,
-        dx * b + dz * a,
-        k.w,
-        k.h,
-        k.d,
-        DROP,
-      );
+      const {t}=vehicleHit(v,x,y,z,dx,dy,dz,DROP);
       if (t < range) {
         range = t;
         car = now;
@@ -506,17 +461,7 @@ export class Match {
       const q = then?.players.has(other.p.id) ? { ...other.p, ...then.players.get(other.p.id) } : other.p;
       if (q.hp <= 0 || other.p === p || (p.vehicle >= 0 && q.vehicle === p.vehicle)) continue;
       if (this.vehicles[q.vehicle]?.kind === 1) continue; // dentro del blindado
-      const hx = x - q.x,
-        hz = z - q.z,
-        hy = y - q.y - eyeHeight(q);
-      const hyAtTarget = hy - DROP * (hx * dx + hy * dy + hz * dz) ** 2;
-      const proj = -(hx * dx + hyAtTarget * dy + hz * dz);
-      const r2 = 0.205 ** 2 - (hx * hx + hyAtTarget * hyAtTarget + hz * hz - proj * proj);
-      const face = proj > 0 && r2 >= 0 ? max(0, proj - Math.sqrt(r2)) : Infinity;
-      const body =
-        q.vehicle >= 0
-          ? Infinity
-          : rayBox(hx, y - q.y, hz, dx, dy, dz, 0.305, eyeHeight(q) - 0.14, 0.305, DROP);
+      const {body,face}=soldierHit(q,x,y,z,dx,dy,dz,DROP);
       if (min(body, face) < range) {
         range = min(body, face);
         target = other;
@@ -532,18 +477,20 @@ export class Match {
       tx: x + dx * range,
       ty: y + dy * range - DROP * range * range,
       tz: z + dz * range,
-      quiet: !!(p.kit & KIT.SUPP),
+      gun:p.gun, quiet: !!(p.kit & KIT.SUPP),
     });
     for (const { ws } of this.clients.values()) if (ws.readyState === 1 && ws.bufferedAmount < 256 * 1024) ws.send(shot);
     if (this.phase !== 'playing') return;
+    const melee=p.gun===5,suppressed=!!(p.kit & KIT.SUPP);this.flight(range/speed,()=>{
     let damage = 0,
       kill = false;
-    if (target && target.p.team !== p.team && target.p.protect <= 0) {
+    if (target && target.p.hp>0 && target.p.team !== p.team && target.p.protect <= 0) {
       const q = target.p;
       // El silenciador baja un poco la velocidad de la bala: pierde daño antes.
-      const scale = p.kit & KIT.SUPP ? 1 - 0.38 * clamp((range - 45) / 125, 0, 1) : 1 - 0.32 * clamp((range - 65) / 135, 0, 1);
+      const scale = suppressed ? 1 - 0.38 * clamp((range - 45) / 125, 0, 1) : 1 - 0.32 * clamp((range - 65) / 135, 0, 1);
       damage = min(q.hp, Math.round(WEAPON.damage * scale * (head ? 1.85 : 1)));
       q.hp -= damage;
+      this.event('blood',{x:x+dx*range,y:y+dy*range-DROP*range*range,z:z+dz*range,dx,dy:dy-2*DROP*range,dz,head});
       target.rest = 0;
       say(target.ws, { t: 'event', kind: 'hurt', id: p.id, damage, x: p.x, z: p.z });
       if (q.hp <= 0) {
@@ -551,12 +498,13 @@ export class Match {
         this.kill(target, p, 0);
       }
     } else if (car && car.hp > 0 && car.team !== p.team && !inBase(car, car.team)) {
-      damage = this.hurtVehicle(car, kindOf(car).bullet, p);
+      damage = melee?0:this.hurtVehicle(car, kindOf(car).bullet, p);
       kill = damage < 0;
       damage = abs(damage);
     }
     if (damage)
       say(c.ws, { t: 'event', kind: 'hit', id: p.id, target: target?.p.id ?? -1, damage, head, kill });
+    });
   }
   // Lanza una granada en la dirección de la mira, con un poco de elevación.
   toss(c) {
@@ -635,7 +583,7 @@ export class Match {
   // Cañón del blindado: proyectil rápido con caída, explota al impactar.
   cannon(c, v) {
     if (v.cool > 0 || v.hp <= 0) return;
-    v.cool = CANNON.reload;
+    v.cool = lightArmor(v)?1.45:CANNON.reload;
     const p = c.p;
     p.protect = 0;
     c.lastFire = this.time;
@@ -647,7 +595,7 @@ export class Match {
     const x = v.x + dx * CANNON.barrel,
       y = v.y + CANNON.pivot + dy * CANNON.barrel,
       z = v.z + dz * CANNON.barrel;
-    const drop = 9.81 / (2 * CANNON.speed ** 2);
+    let plate; const drop = 9.81 / (2 * CANNON.speed ** 2);
     let range = obstacleDistance(x, y, z, dx, dy, dz, 700, drop),
       car = null,
       target = null;
@@ -658,28 +606,37 @@ export class Match {
       if (w.id === v.id) continue;
       const a = cos(w.yaw),
         b = sin(w.yaw);
-      const t = rayBox((x - w.x) * a - (z - w.z) * b, y - w.y, (x - w.x) * b + (z - w.z) * a, dx * a - dz * b, dy, dx * b + dz * a, k.w, k.h, k.d, drop);
+      const hit=vehicleHit(w,x,y,z,dx,dy,dz,drop); const t=hit.t;
+      if(t<range)plate=hit;
       if (t < range) (range = t), (car = now);
     }
     for (const other of this.clients.values()) {
       const q = then?.players.has(other.p.id) ? { ...other.p, ...then.players.get(other.p.id) } : other.p;
       if (q.hp <= 0 || q.vehicle >= 0) continue;
-      const t = rayBox(x - q.x, y - q.y, z - q.z, dx, dy, dz, 0.32, eyeHeight(q) + 0.1, 0.32, drop);
+      const {face,body}=soldierHit(q,x,y,z,dx,dy,dz,drop);const t=min(face,body);
       if (t < range) (range = t), (target = other), (car = null);
     }
     const tx = x + dx * range,
       ty = y + dy * range - drop * range * range,
       tz = z + dz * range;
-    this.event('cannon', { id: p.id, vehicle: v.id, x, y, z, tx, ty, tz });
+    const penetrated=car?.kind!==1 || (plate.effective<=(lightArmor(v)?.72:1.15) && plate.angle<74);
+    this.event('cannon', { bounce:!penetrated, id: p.id, vehicle: v.id, x, y, z, tx, ty, tz });
     if (this.phase !== 'playing') return;
+    this.flight(range/CANNON.speed,()=>{
     let hits = 0,
       kills = 0;
     if (car && car.hp > 0 && car.team !== p.team && !inBase(car, car.team)) {
-      const r = this.hurtVehicle(car, car.kind === 1 ? CANNON.direct : CANNON.jeep, p);
+      const light=lightArmor(v);
+      if(car.kind===1){
+
+        this.event('plate',{x:tx,y:ty,z:tz,id:p.id,zone:plate.zone,angle:plate.angle,penetrated});
+        if(!penetrated)return;
+      }
+      const r = this.hurtVehicle(car,(light?.42:1)*(car.kind===1?CANNON.direct*plate.factor:CANNON.jeep),p);
       hits++;
       if (r < 0) kills++;
     }
-    if (target && target.p.team !== p.team && target.p.protect <= 0) {
+    if (target && target.p.hp>0 && target.p.team !== p.team && target.p.protect <= 0) {
       target.p.hp = 0;
       this.kill(target, p, 2);
       hits++;
@@ -689,8 +646,9 @@ export class Match {
     hits += r.hits;
     kills += r.kills;
     if (hits) say(c.ws, { t: 'event', kind: 'hit', id: p.id, target: -1, damage: 0, head: false, kill: kills > 0 });
+    });
   }
-  // Ametralladora coaxial: la dispara el comandante y sale paralela al cañón, desde la boca
+  // Ametralladora coaxial: la dispara el comandante y converge con el cañón a corta distancia, desde la boca
   // montada a la derecha del mantelete. Balas comunes, sin munición limitada.
   coax(c) {
     const p = c.p,
@@ -701,8 +659,8 @@ export class Match {
     c.lastFire = this.time;
     const angle = Math.random() * 2 * Math.PI,
       radius = Math.sqrt(Math.random()) * COAX.spread;
-    const yaw = v.yaw + (v.ty || 0) + cos(angle) * radius,
-      pitch = (v.tp || 0) + sin(angle) * radius;
+    const yaw = v.yaw + (v.ty || 0) + Math.atan2(COAX.x,36) + cos(angle) * radius,
+      pitch = (v.tp || 0) - Math.atan2(COAX.y,36) + sin(angle) * radius;
     const dx = -sin(yaw) * cos(pitch),
       dy = sin(pitch),
       dz = -cos(yaw) * cos(pitch),
@@ -722,21 +680,14 @@ export class Match {
         k = kindOf(w),
         a = cos(w.yaw),
         b = sin(w.yaw);
-      const t = rayBox((x - w.x) * a - (z - w.z) * b, y - w.y, (x - w.x) * b + (z - w.z) * a, dx * a - dz * b, dy, dx * b + dz * a, k.w, k.h, k.d, DROP);
+      const hit=vehicleHit(w,x,y,z,dx,dy,dz,DROP); const t=hit.t;
       if (t < range) (range = t), (car = now);
     }
     for (const other of this.clients.values()) {
       const q = then?.players.has(other.p.id) ? { ...other.p, ...then.players.get(other.p.id) } : other.p;
       if (q.hp <= 0 || other.p === p || q.vehicle === v.id) continue;
       if (this.vehicles[q.vehicle]?.kind === 1) continue; // dentro del blindado
-      const hx = x - q.x,
-        hz = z - q.z,
-        hy = y - q.y - eyeHeight(q);
-      const hyAtTarget = hy - DROP * (hx * dx + hy * dy + hz * dz) ** 2;
-      const proj = -(hx * dx + hyAtTarget * dy + hz * dz);
-      const r2 = 0.205 ** 2 - (hx * hx + hyAtTarget * hyAtTarget + hz * hz - proj * proj);
-      const face = proj > 0 && r2 >= 0 ? max(0, proj - Math.sqrt(r2)) : Infinity;
-      const body = q.vehicle >= 0 ? Infinity : rayBox(hx, y - q.y, hz, dx, dy, dz, 0.305, eyeHeight(q) - 0.14, 0.305, DROP);
+      const {body,face}=soldierHit(q,x,y,z,dx,dy,dz,DROP);
       if (min(body, face) < range) {
         range = min(body, face);
         target = other;
@@ -747,12 +698,14 @@ export class Match {
     const shot = encodeShot({ id: p.id, x, y, z, tx: x + dx * range, ty: y + dy * range - DROP * range * range, tz: z + dz * range, coax: true });
     for (const { ws } of this.clients.values()) if (ws.readyState === 1 && ws.bufferedAmount < 256 * 1024) ws.send(shot);
     if (this.phase !== 'playing') return;
+    this.flight(range/850,()=>{
     let damage = 0,
       kill = false;
-    if (target && target.p.team !== p.team && target.p.protect <= 0) {
+    if (target && target.p.hp>0 && target.p.team !== p.team && target.p.protect <= 0) {
       const q = target.p;
       damage = min(q.hp, Math.round(COAX.damage * (1 - 0.3 * clamp((range - 80) / 150, 0, 1)) * (head ? 1.85 : 1)));
       q.hp -= damage;
+      this.event('blood',{x:x+dx*range,y:y+dy*range-DROP*range*range,z:z+dz*range,dx,dy:dy-2*DROP*range,dz,head});
       target.rest = 0;
       say(target.ws, { t: 'event', kind: 'hurt', id: p.id, damage, x: v.x, z: v.z });
       if (q.hp <= 0) {
@@ -765,6 +718,7 @@ export class Match {
       damage = abs(damage);
     }
     if (damage) say(c.ws, { t: 'event', kind: 'hit', id: p.id, target: target?.p.id ?? -1, damage, head, kill });
+    });
   }
   // Explosión: daño que cae con la distancia; las paredes cubren casi todo.
   blast(g) {
@@ -785,7 +739,7 @@ export class Match {
       if (q.hp <= 0 || q.protect > 0 || q.vehicle >= 0) continue;
       const self = q.id === g.owner;
       if (q.team === g.team && !self) continue;
-      const cy = q.y + (q.crouch ? 0.6 : 1),
+      const cy = q.y + (q.prone ? 0.25 : q.crouch ? 0.6 : 1),
         d = hypot(q.x - g.x, cy - g.y, q.z - g.z);
       if (d >= radius) continue;
       const ux = (q.x - g.x) / (d || 1),
@@ -795,6 +749,7 @@ export class Match {
       const damage = min(q.hp, Math.round(power * (1 - d / radius) ** 1.3 * cover * (self ? 0.6 : 1)));
       if (damage <= 0) continue;
       q.hp -= damage;
+
       target.rest = 0;
       say(target.ws, { t: 'event', kind: 'hurt', id: g.owner, damage, x: g.x, z: g.z });
       if (!self) hits++;
@@ -877,6 +832,10 @@ export class Match {
   }
   tick() {
     this.time += DT;
+    while(this.flights.length && this.flights[0].at<=this.time+1e-8){
+      const flight=this.flights.shift();
+      if(this.phase==='playing')flight.apply();
+    }
     if (!this.clients.size) return;
     if (this.phase === 'ended') {
       this.untilReset = countdown(this.untilReset);
@@ -904,14 +863,14 @@ export class Match {
       if (p.hp <= 0 || c.spawned === this.time) continue;
       stepPlayer(p, input, DT, this.vehicles);
       p.protect = countdown(p.protect);
-      const home = inBase(p, p.team);
+      const WEAPON=WEAPONS[p.gun]; const home = inBase(p, p.team);
       if (home && this.time - c.lastFire > 6) p.protect = max(p.protect, 0.1);
       c.rest += DT;
       if (p.hp < 100 && c.rest >= (home ? 2 : 8)) {
         p.hp = min(100, p.hp + 1);
         c.rest -= home ? 0.04 : 0.1;
       }
-      if (home && c.nextKit !== undefined && p.kit !== c.nextKit) this.mount(c);
+      if (home && c.nextKit !== undefined && c.mounted !== c.nextKit) this.mount(c);
       c.supply = home ? countdown(c.supply) : 1;
       if (!c.supply) {
         p.reserve = min(WEAPON.reserve, p.reserve + WEAPON.mag);
@@ -936,7 +895,11 @@ export class Match {
     for (const c of this.clients.values()) if (c.p.hp > 0 && (c.input.fire || c.pending)) this.fire(c);
     for (const c of this.clients.values()) if (c.p.hp > 0 && c.input.coax) this.coax(c);
     for (const g of this.grenades) {
+      const before=g.bounced||0;
       stepGrenade(g, DT);
+      if((g.bounced||0)>before && (!g.landed || g.landed-g.fuse>0.24)){
+        g.landed=g.fuse; this.event('drop',{x:g.x,y:g.y,z:g.z});
+      }
       g.fuse = countdown(g.fuse);
       if (!g.fuse) this.blast(g);
     }
@@ -967,7 +930,8 @@ export class Match {
   }
 }
 
-export function createGameServer() {
+export function createGameServer({ticket='',servePage=true}={}) {
+  const route=ticket?'/j/'+ticket:'';
   const match = new Match();
   const server = createServer(async (req, res) => {
     const path = req.url.split('?')[0];
@@ -983,7 +947,7 @@ export function createGameServer() {
       res.end();
       return;
     }
-    if (path === '/health') {
+    if (path === route+'/health') {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(
         JSON.stringify({
@@ -995,7 +959,7 @@ export function createGameServer() {
       );
       return;
     }
-    if (path === '/' || path === '/index.html') {
+    if (servePage && (path===(route||'/') || (!route && path==='/index.html'))) {
       try {
         const page = await readFile(new URL('../public/index.html', import.meta.url));
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
@@ -1008,7 +972,7 @@ export function createGameServer() {
     res.writeHead(404);
     res.end('404');
   });
-  const wss = new WebSocketServer({ server, path: '/', maxPayload: 2048, perMessageDeflate: false });
+  const wss = new WebSocketServer({ server, path: route||'/', maxPayload: 2048, perMessageDeflate: false });
   wss.on('connection', (ws) => {
     if (wss.clients.size > MAX_PLAYERS + 8) {
       ws.close(1013, 'Servidor ocupado');
@@ -1050,6 +1014,7 @@ export function createGameServer() {
         clearTimeout(deadline);
         client = match.join(ws, m.name, m.kit);
       } else if (m.t === 'input' && client) match.input(client, m);
+      else if(m.t==='weapon' && client) match.changeGun(client,m.gun);
       else if (m.t === 'kit' && client) match.setKit(client, m.kit);
     });
   });

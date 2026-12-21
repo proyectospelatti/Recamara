@@ -38,7 +38,7 @@ public final class GameActivity extends Activity {
         game.setVerticalScrollBarEnabled(false);
         game.setOverScrollMode(View.OVER_SCROLL_NEVER);
         game.setKeepScreenOn(true);
-        game.setLongClickable(false);
+        game.setLongClickable(true);
         game.setFilterTouchesWhenObscured(true);
         WebSettings settings = game.getSettings();
         settings.setJavaScriptEnabled(true);

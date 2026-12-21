@@ -11,7 +11,8 @@ const SLOTS = [
     focus: [0, 0.19, -0.03],
     options: [
       { name: 'PUNTO ROJO', text: 'Rápida de subir.' },
-      { name: 'MIRA 2×', text: 'Doble aumento. Más lenta al apuntar.' },
+      { name: 'MIRA 2×', text: 'Doble aumento.' },
+      { name: 'MIRA 4×', text: 'Cuatro aumentos. Menor sensibilidad.' },
     ],
   },
   {
@@ -29,7 +30,7 @@ const SLOTS = [
     focus: [0.06, 0.09, -0.37],
     options: [
       { name: 'VACÍO', text: 'Nada que te delate.' },
-      { name: 'LÁSER', text: 'Más precisión sin apuntar. El haz se ve.' },
+      { name: 'LÁSER', text: 'Solo el punto es visible para otros.' },
     ],
   },
 ];
@@ -83,9 +84,9 @@ export function buildArmory(panel, deps) {
       const b = document.createElement('button');
       b.type = 'button';
       b.innerHTML = '<b>' + o.name + '</b><span>' + o.text + '</span><i></i>';
-      b.onclick = () => choose(slot, !!on);
+      b.onclick = () => choose(slot, on);
       box.lastChild.appendChild(b);
-      buttons.push({ b, slot, on: !!on });
+      buttons.push({ b, slot, on: on });
     });
     slotsBox.appendChild(box);
   });
@@ -100,7 +101,7 @@ export function buildArmory(panel, deps) {
 
   function paint(prev) {
     const kit = deps.get();
-    for (const { b, slot, on } of buttons) b.classList.toggle('picked', !!(kit & slot.bit) === on);
+    for (const { b, slot, on } of buttons) b.classList.toggle('picked', (slot.bit===SCOPE && (kit&8)?2:+!!(kit & slot.bit)) === on);
     STATS.forEach(([, f], i) => {
       const v = f(kit),
         before = prev === undefined ? v : f(prev),
@@ -112,15 +113,15 @@ export function buildArmory(panel, deps) {
         row.classList.add(v > before ? 'up' : 'down');
       }
     });
-    const list = NAMES.filter(([bit]) => kit & bit).map(([, n]) => n);
+    const list = NAMES.filter(([bit]) => kit & bit).map(([bit,n]) => bit===SCOPE && (kit&8)?'MIRA 4×':n);
     if (chips) chips.textContent = list.length ? list.join('  ·  ') : 'SIN ACCESORIOS';
     note.textContent = deps.note();
   }
 
   function choose(slot, on) {
     const before = deps.get();
-    if (!!(before & slot.bit) === on) return;
-    const kit = on ? before | slot.bit : before & ~slot.bit;
+    if ((slot.bit===SCOPE && (before&8)?2:+!!(before & slot.bit)) === on) return;
+    const kit = slot.bit===SCOPE ? (before&3)|(on===2?12:on?4:0) : on ? before | slot.bit : before & ~slot.bit;
     deps.set(kit);
     deps.click(on);
     want.set(...slot.focus);

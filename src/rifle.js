@@ -344,12 +344,12 @@ export function firstPerson() {
     // Inercia del arma: girar la empuja en contra y un resorte apenas sub-amortiguado la trae de
     // vuelta, así al frenar se pasa un poquito y se asienta. En reposo vuelve exacto al centro.
     const heft = 0.6 + 0.4 * ads;
-    lagYV -= Math.max(-0.08, Math.min(0.08, dy)) * 70 * heft;
-    lagPV -= Math.max(-0.08, Math.min(0.08, lift)) * 70 * heft;
+    const targetY=-.038*Math.tanh(dy/(dt*3.2))*heft;
+    const targetP=-.03*Math.tanh(lift/(dt*3.2))*heft;
     for (let i = 0; i < 2; i++) {
-      lagYV += (-110 * lagY - 15 * lagYV) * (dt / 2);
+      lagYV += (196*(targetY-lagY) - 28*lagYV) * (dt / 2);
       lagY += lagYV * (dt / 2);
-      lagPV += (-110 * lagP - 15 * lagPV) * (dt / 2);
+      lagPV += (196*(targetP-lagP) - 28*lagPV) * (dt / 2);
       lagP += lagPV * (dt / 2);
       // Al subir el arma a la cara llega un instante tarde y se acomoda.
       adsVel += (-150 * (adsLag - ads) - 17 * adsVel) * (dt / 2);
@@ -367,7 +367,7 @@ export function firstPerson() {
       r = Math.sin(Math.PI * reload),
       w = Math.sin(stride) * moving,
       hop = Math.abs(Math.cos(stride)) * moving * run;
-    sway = T.MathUtils.lerp(sway, T.MathUtils.clamp(dy, -0.07, 0.07), 0.25);
+    sway = T.MathUtils.lerp(sway, -targetY*.4, 1-Math.exp(-dt*13));
     cam.aspect = aspect;
     cam.updateProjectionMatrix();
     // Al correr el arma cruza el pecho, inclinada y con un rebote por cada paso.
@@ -399,11 +399,20 @@ export function firstPerson() {
     );
     rig.rotation.x += lagP - 0.05 * settle;
     rig.rotation.y += lagY;
+    const pistol=gun.userData.slot===3 || gun.userData.slot===4;
+    if(pistol)rig.position.y+=.074*ads;
+    lh.visible=gun.userData.slot<3 || pistol;
+    if(gun.userData.slot===5){
+      const u=(performance.now()-(gun.userData.slash||-1000))/400;
+      const slash=u<1?Math.sin(Math.PI*u):0;
+      rig.rotation.y+=slash*.94;rig.position.x-=slash*.29;rig.position.z-=slash*.25;
+    }
     rig.rotation.z += 0.004 * bx - lagY * 0.35;
     let a = Math.sin(Math.PI * Math.min(1, reload * 1.7)),
       grab = Math.min(1, reload * 9, (1 - reload) * 4);
     mag.position.set(0, 0.026 - a * 0.255, -0.1 + 0.04 * a);
     lh.position.set(-0.015 * grab, 0.026 - 0.25 * a - 0.099 * grab, -0.307 + 0.2 * grab + 0.03 * a);
+    if(pistol)lh.position.set(-.04,.002-.2*a,-.042+.03*grab);
     lh.rotation.z = 0.24 * r;
     rig.rotation.z += kick;
     // Granada: el fusil baja y se inclina mientras la otra mano lanza.

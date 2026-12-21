@@ -9,10 +9,21 @@ export const CAPTURE_RADIUS = 16;
 export const BASE_RADIUS = 20;
 export const USE_RADIUS = 4.6;
 export const JEEP_HP = 450;
-export const WEAPONS = [{ name: 'AR-4', mag: 30, reserve: 120, rpm: 600, reload: 2.4, damage: 34 }];
+export const WEAPONS = [{ name: 'AR-4', mag: 30, reserve: 120, rpm: 600, reload: 2.4, damage: 34, speed:850 },
+ {name:'FAL-7',mag:20,reserve:100,rpm:480,reload:2.7,damage:48,speed:805},
+ {name:'C-9',mag:32,reserve:128,rpm:780,reload:2.1,damage:26,speed:415},
+ {name:'P-9',mag:17,reserve:68,rpm:375,reload:1.6,damage:29,speed:365},
+ {name:'P-45',mag:10,reserve:50,rpm:305,reload:1.85,damage:41,speed:285},
+ {name:'CUCHILLO',mag:1,reserve:0,rpm:88,reload:1,damage:80,speed:Infinity}];
+export const velocity=(gun,quiet)=>WEAPONS[gun||0].speed*(quiet?.95:1);
 // Accesorios del fusil, como bits: silenciador, láser y mira 2×.
 export const KIT = { SUPP: 1, LASER: 2, SCOPE: 4 };
-export const cleanKit = (k) => (Number.isInteger(k) ? k & 7 : 0);
+export const cleanKit = (k) => (Number.isInteger(k) ? (k & 7) | ((k & 4) && k<=15 ? k & 8 : 0) : 0);
+// El fusil conserva la configuración al pasar a pistola o cuchillo.
+export function gunKit(gun,selection){
+  const k=cleanKit(selection);
+  return gun===5 ? 0 : gun===3 || gun===4 ? k & KIT.SUPP : k;
+}
 export const JEEP_W = 1.01,
   JEEP_D = 2.25;
 // Tipos de vehículo. w y d son medias medidas de la huella; h la altura del casco.
@@ -20,7 +31,9 @@ export const KINDS = [
   { name: 'jeep', w: JEEP_W, d: JEEP_D, h: 1.38, hp: JEEP_HP, use: USE_RADIUS, bullet: 18 },
   { name: 'apc', w: 1.55, d: 3.35, h: 2.05, hp: 1800, use: 5.8, bullet: 3 },
 ];
-export const kindOf = (v) => KINDS[v?.kind || 0];
+export const lightArmor=v=>v?.kind===1 && (v.light || v.id===6 || v.id===7);
+const lightKind={...KINDS[1],name:'ifv',w:1.36,d:2.75,hp:900};
+export const kindOf = (v) => lightArmor(v)?lightKind:KINDS[v?.kind || 0];
 // Ametralladora coaxial del blindado (7,62): cadencia, daño por bala y dispersión.
 // x, y, z: boca respecto del pivote del cañón (derecha, arriba, adelante). car multiplica el
 // daño que una bala de fusil le hace a cada vehículo.
@@ -30,7 +43,7 @@ const RADIUS = 0.38,
   STEP = 0.33;
 const { min, max, abs, cos, sin, hypot } = Math;
 const clamp = (n, a, b) => min(b, max(a, n));
-export const eyeHeight = (p) => (p.vehicle >= 0 ? 1.63 : p.crouch ? 1.08 : 1.62);
+export const eyeHeight = (p) => (p.vehicle >= 0 ? 1.63 : p.prone ? 0.42 : p.crouch ? 1.08 : 1.62);
 
 // Índice de obstáculos estáticos para el paso de física y la predicción del cliente.
 const cells = new Map(),
@@ -74,7 +87,7 @@ export function seatPlayer(p, v) {
   p.z = v.z - x * sin(v.yaw) + 0.1 * cos(v.yaw);
   p.y = v.y;
   p.vy = 0;
-  p.crouch = p.sprint = p.moving = false;
+  p.prone = p.crouch = p.sprint = p.moving = false;
   p.rise = 0;
   p.ground = true;
   return p;
@@ -90,7 +103,10 @@ export function stepPlayer(p, input, dt, vehicles = []) {
     const v = vehicles.find((v) => v.id === p.vehicle);
     return v ? seatPlayer(p, v) : p;
   }
-  p.crouch = !!input.crouch;
+  const wasProne=p.prone; p.prone = !!input.prone;
+  if(!p.prone && wasProne) for(const b of nearby(p.x,p.z))
+    if(b.y>=p.y+0.54 && b.y<p.y+1.26 && overlaps(p.x-b.x,p.z-b.z,b.w/2,b.d/2))p.prone=true;
+  p.crouch = p.prone || !!input.crouch;
   if (!p.crouch) {
     for (const b of nearby(p.x, p.z)) {
       if (b.y > p.y + 1.22 && b.y < p.y + 1.81 && overlaps(p.x - b.x, p.z - b.z, b.w / 2, b.d / 2)) {
@@ -109,16 +125,22 @@ export function stepPlayer(p, input, dt, vehicles = []) {
     rise = p.rise || 0;
   p.sprint = !!input.sprint && !p.ads && !p.crouch && !input.fire && !(rise > 0) && f > 0.1;
   p.rise = was && !p.sprint ? RISE : rise > dt + 1e-8 ? rise - dt : 0;
-  const speed = (p.crouch ? 2.15 : p.sprint ? 7.4 : p.ads ? 2.4 : 4.4) / max(1, mag);
+  const speed = (p.prone ? 0.92 : p.crouch ? 2.15 : p.sprint ? 7.4 : p.ads ? 2.4 : 4.4) / max(1, mag);
   const dx = (-sin(p.yaw) * f + cos(p.yaw) * s) * speed;
   const dz = (-cos(p.yaw) * f - sin(p.yaw) * s) * speed;
   if (input.jump && p.ground && !p.crouch) {
-    p.vy = 3.65;
+    let top=0;
+    const ax=p.x+dx*0.22, az=p.z+dz*0.22;
+    if(f>0.15) for(const b of nearby(ax,az)){
+      const h=b.y+b.h-p.y;
+      if(h>STEP && h<=1.32 && overlaps(ax-b.x,az-b.z,b.w/2,b.d/2))top=max(top,h);
+    }
+    p.vy = top ? Math.sqrt(23*(top+0.13)) : 3.65;
     p.ground = false;
   }
   const n = max(1, Math.ceil(dt / DT - 1e-7)),
     amount = dt / n;
-  const size = p.crouch ? 1.26 : 1.81;
+  const size = p.prone ? 0.54 : p.crouch ? 1.26 : 1.81;
   for (let i = 0; i < n; ++i) {
     p.x += dx * amount;
     p.z += dz * amount;
@@ -309,7 +331,7 @@ function stepArmor(v, input, dt, vehicles) {
     v.steer = abs(want - steer) <= rate ? want : steer + Math.sign(want - steer) * rate;
     const s = abs(v.speed);
     if (f && f * v.speed < 0) v.speed += f * slice * 10;
-    else if (f > 0) v.speed = min(13, v.speed + f * slice * (3.8 - 0.2 * s));
+    else if (f > 0) v.speed = min(lightArmor(v)?18:13, v.speed + f * slice * ((lightArmor(v)?5.4:3.8) - 0.2 * s));
     else if (f < 0) v.speed = max(-5, v.speed + f * slice * 2.6);
     else v.speed = Math.sign(v.speed) * max(0, s - slice * (2.4 + 0.12 * s));
     if (abs(v.speed) < 0.001) v.speed = 0;

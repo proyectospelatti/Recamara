@@ -480,7 +480,7 @@ export function shot(pos = null, o = {}) {
   const s = quiet
     ? { vol: own ? 0.34 : 0.42, lowpass: 1500, cut: 0.32, wet: 0.04 }
     : { vol: own ? 0.82 : 1.05, lowpass: 20000, cut: null, wet: own ? 0.06 : 0.1 };
-  const played = sample(rifleShot, pos, s.vol * rnd(0.9, 1.05), rnd(0.95, 1.05), quiet ? 6 : 14, s);
+  const played = sample(rifleShot, pos, s.vol * rnd(0.9, 1.05), rnd(0.95, 1.05)*([1,.88,1.14,1.24,1.06][o.gun]||1), quiet ? 6 : 14, s);
   if (played === null) return synthShot(pos, quiet);
   if (!played) return;
   if (own) {
@@ -554,10 +554,15 @@ export function stand(pos = null) {
 export function flyby(pos, at, closeness) {
   lastCombat = a ? a.currentTime : 0;
   const v = 0.35 + 0.65 * closeness;
+  if(kitClips.fly)setTimeout(()=>clip(kitClips.fly,pos,0.83*v,rnd(.96,1.16),4,10),1000*at);
   voice({ pos, at, dur: 0.028, freq: 3800, filter: 'highpass', vol: 1.1 * v, wet: 0.08, ref: 3 });
   voice({ pos, at, dur: 0.2, freq: 3400, sweep: 1100, q: 5, vol: 0.45 * v, wet: 0.05, ref: 3, attack: 0.01 });
 }
+export function grenadeDrop(pos){if(!clip(kitClips.drop,pos,.74,rnd(.92,1.08),4,55))casing('metal',pos)}
+export function bounce(pos){if(!clip(kitClips.bounce,pos,1,rnd(.94,1.06),12,400))impact('metal',pos)}
+export function slash(pos){voice({pos,dur:.19,freq:940,sweep:170,vol:.46,ref:2})}
 export function impact(kind, pos) {
+  if(kind==='wood'){if(!clip(kitClips.wood,pos,.85,rnd(.91,1.07),5,140))casing('wood',pos);return}
   if (far(pos) > 140) return;
   if (kind === 'dirt') {
     if (dirtHit(pos)) return;
@@ -595,7 +600,9 @@ export function tink(pos = null) {
   voice({ pos, tone: true, type: 'triangle', at: rnd(0.07, 0.12), dur: 0.04, freq: f * 1.08, to: f, vol: 0.03, ref: 2, wet: 0.02, range: 25 });
 }
 // Recarga por etapas, al ritmo de los 2.4 s del AR-4.
-export function reload(pos = null) {
+export function reload(pos = null, gun=0) {
+  const s=gun>=3 ? kitClips.pistol : kitClips.reload;
+  if(s && clip(s,pos,0.72,s.dur/[2.4,2.7,2.1,1.6,1.85][gun],3,40))return;
   const o = { pos, ref: 3, wet: 0.04 };
   voice({ ...o, at: 0.3, dur: 0.03, freq: 3200, q: 2, vol: 0.4 }); // botón del cargador
   voice({ ...o, at: 0.36, dur: 0.14, freq: 1500, q: 1.2, vol: 0.22, sweep: 900 }); // sale el cargador
@@ -713,7 +720,7 @@ function synthGrenade(pos) {
 }
 // Cañón del blindado: la grabación del tanque, en primera persona si lo dispara uno y en
 // 3D para los demás, con retraso por distancia. Si todavía no cargó, el sintetizado.
-export function cannon(pos, own) {
+export function cannon(pos, own,light=false) {
   lastCombat = a ? a.currentTime : 0;
   const p = own ? null : pos,
     v = own ? 1 : 1.3;
@@ -723,12 +730,13 @@ export function cannon(pos, own) {
   voice({ at: rnd(0.5, 0.8), dur: 1.4, freq: 420, filter: 'lowpass', vol: 0.3, pan: rnd(-0.8, 0.8), wet: 0.9 });
   voice({ at: rnd(1.3, 1.8), dur: 1.6, freq: 300, filter: 'lowpass', vol: 0.16, pan: rnd(-0.9, 0.9), wet: 1 });
   // Quien va en el tanque oye al cargador avisar que el cañón está listo.
-  const ready = CANNON.reload,
-    late = ready - 1.5;
-  if (own) sample(loadedVoice, null, rnd(0.55, 0.62), 1, 1, { at: ready + 0.05, wet: 0.02 });
+  const ready = light?1.45:CANNON.reload,
+    late = Math.max(0,ready - 1.5);
+  if (own && !light) sample(loadedVoice, null, rnd(0.55, 0.62), 1, 1, { at: ready + 0.05, wet: 0.02 });
   // Recarga: la grabación termina con el cierre de la recámara justo cuando el cañón
   // vuelve a estar listo (CANNON.reload). Los demás la oyen solo de cerca.
   if (own || far(p) < 80) {
+    if(light){reload(p,3);return}
     const r = sample(tankReload, p, own ? 0.7 : 0.8, rnd(0.98, 1.02), 5, { at: 0.1 + late, wet: 0.04 });
     if (r !== null) return;
   }
@@ -877,13 +885,20 @@ export function ricochet() {}
 // ---------- Accesorios del arma ----------
 // Disparo con silenciador y el clic del láser: grabaciones propias, con un respaldo
 // sintetizado mientras se decodifican.
+import reloadMp3 from './sonidos/reload-el.mp3';
+import dropMp3 from './sonidos/drop-el.mp3';
+import flyMp3 from './sonidos/fly-el.mp3';
+import pistolMp3 from './sonidos/pistol-el.mp3';
+import bounceMp3 from './sonidos/bounce-el.mp3';
+import woodMp3 from './sonidos/wood-el.mp3';
+import sfxMp3 from './sonidos/sfx-el.mp3';
 import quietMp3 from './sonidos/disparo-silenciado.mp3';
 import laserMp3 from './sonidos/laser-encender.mp3';
 import coaxMp3 from './sonidos/disparo-coaxial.mp3';
 import { CANNON } from './shared.js';
 const kitClips = {};
 function loadKitSamples() {
-  for (const [k, bytes] of [['quiet', quietMp3], ['laser', laserMp3], ['coax', coaxMp3]]) {
+  for (const [k, bytes] of [['reload',reloadMp3],['drop',dropMp3],['fly',flyMp3],['pistol',pistolMp3],['bounce',bounceMp3],['wood',woodMp3],['sfx',sfxMp3],['quiet', quietMp3], ['laser', laserMp3], ['coax', coaxMp3]]) {
     try {
       const p = a.decodeAudioData(
         bytes.slice().buffer,
@@ -945,7 +960,7 @@ function clip(s, pos, vol, rate, ref, range, wet = 0.12) {
 export function shotQuiet(pos = null) {
   const own = !pos;
   lastCombat = a ? a.currentTime : 0;
-  if (clip(kitClips.quiet, pos, own ? 0.62 : 0.85, rnd(0.96, 1.04), 3, 75)) return;
+  if (clip(Math.random()<.5 ? kitClips.sfx : kitClips.quiet, pos, own ? 0.62 : 0.85, rnd(0.96, 1.04), 3, 75)) return;
   if (pos && far(pos) > 75) return;
   const k = rnd(0.93, 1.07);
   voice({ pos, tone: true, dur: 0.09, freq: 120 * k, to: 45, vol: own ? 0.55 : 0.7, wet: 0.04, ref: 3, range: 75 });

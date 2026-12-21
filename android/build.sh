@@ -21,7 +21,7 @@ cp "$html" "$stage/assets/index.html"
 
 "$tools/aapt2" compile --dir "$here/res" -o "$stage/res.zip"
 "$tools/aapt2" link -I "$api" --manifest "$here/AndroidManifest.xml" -A "$stage/assets" \
-  --version-code "$version" --version-name "0.1.$version" -o "$stage/base.apk" "$stage/res.zip"
+  --version-code "$version" --version-name "0.2.$version" -o "$stage/base.apk" "$stage/res.zip"
 javac -encoding UTF-8 -Xlint:-options -source 8 -target 8 -bootclasspath "$api" -d "$stage/classes" "$here/src/GameActivity.java"
 jar cf "$stage/classes.jar" -C "$stage/classes" .
 java -cp "$tools/lib/d8.jar" com.android.tools.r8.D8 --lib "$api" --min-api 24 --release --output "$stage/dex" "$stage/classes.jar"

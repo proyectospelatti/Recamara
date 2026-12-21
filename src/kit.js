@@ -1,3 +1,4 @@
+import {obstacleDistance} from './collision.js';
 // Accesorios del AR-4: silenciador, láser y mira de 2 aumentos.
 // Se guardan como bits en un número (kit) que viaja al servidor y vuelve en el estado.
 import * as T from 'three';
@@ -8,7 +9,7 @@ import { KIT, cleanKit } from './shared.js';
 export { cleanKit };
 export const { SUPP, LASER, SCOPE } = KIT;
 // Campo visual con la mira 2×: el doble de aumento que el punto rojo.
-export const scopeFov = (adsFov) => (Math.atan(Math.tan((adsFov * Math.PI) / 360) / 2) * 360) / Math.PI;
+export const scopeFov = (adsFov, power=2) => (Math.atan(Math.tan((adsFov * Math.PI) / 360) / power) * 360) / Math.PI;
 export function loadKit() {
   try {
     return cleanKit(+localStorage.getItem('c17.kit'));
@@ -261,16 +262,7 @@ function slab(o, d, lo, hi) {
   return a < b ? [a, b] : [b, a];
 }
 export function laserRay(x, y, z, dx, dy, dz, range, bodies = []) {
-  for (const s of solids) {
-    if (Math.abs(s.x - x) > range + s.w || Math.abs(s.z - z) > range + s.d) continue;
-    const u = slab(x, dx, s.x - s.w / 2, s.x + s.w / 2),
-      v = slab(y, dy, s.y, s.y + s.h),
-      w = slab(z, dz, s.z - s.d / 2, s.z + s.d / 2);
-    if (!u || !v || !w) continue;
-    const lo = Math.max(u[0], v[0], w[0], 0),
-      hi = Math.min(u[1], v[1], w[1]);
-    if (lo <= hi && lo < range) range = lo;
-  }
+  range=obstacleDistance(x,y,z,dx,dy,dz,range);
   for (const p of bodies) {
     // Cilindro vertical de 0,3 m de radio entre los pies y la cabeza.
     const ox = x - p.x,
@@ -384,7 +376,7 @@ export function makeLasers(scene) {
       o.beam.material.uniforms.uW.value = own ? 0.0022 : 0.004;
       o.beam.material.uniforms.uLen.value = len;
       o.beam.material.uniforms.uPower.value = power * (own ? 0.55 : 1);
-      o.beam.visible = power > 0.01;
+      o.beam.visible = own && power > 0.01;
       // El punto se apoya un poco antes de la superficie y nunca se achica del todo.
       o.dot.position.copy(to).addScaledVector(dir, -0.025);
       const far = o.dot.position.distanceTo(cam.position),

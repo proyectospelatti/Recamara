@@ -77,7 +77,16 @@ function asLoop(buf) {
   let s = 0;
   for (let i = 0; i < d.length; i += 4) s += d[i] * d[i];
   const rms = sqrt(s / (d.length / 4)) || 0.1;
-  return { buf, start: 0, dur: buf.duration, gain: min(4, 0.1 / rms), loop: true };
+  const n=Math.floor(min(buf.length*.2,buf.sampleRate*.095));
+  for(let c=0;c<buf.numberOfChannels;c++){
+    const data=buf.getChannelData(c);
+    for(let j=0;j<n;j++){
+      const theta=j*PI/(2*n), i=data.length-n+j;
+      data[i]=data[i]*cos(theta)+data[j]*sin(theta);
+    }
+  }
+  const start=n/buf.sampleRate;
+  return { buf, start, dur: buf.duration-start, gain: min(4, 0.1 / rms), loop: true };
 }
 // Un sonido suelto: se saltea el silencio del principio y se lleva el pico a un nivel fijo.
 function asShot(buf) {
@@ -508,12 +517,12 @@ class Voice {
       this.squeal.set(cfg.chirrido.volumen * sat(turn), (0.95 + 0.1 * vf) * dp, t, dt, 0.1);
     }
     if (braking && v > 5 && cfg.freno) this.once('brake', t, 2, () => shot(cfg.freno.archivos, this.g.rodadura, cfg.freno.volumen * sat(v / 12 + 0.3), rnd(0.95, 1.05)));
-    // Suspensión: golpe cuando cambia de golpe la velocidad vertical (pozo, loma, caída).
-    // Además, en suelo áspero salen golpes sueltos al azar, más seguidos cuanto más rápido.
-    if (cfg.suspension && !jumped && v > 1.5) {
-      const su = cfg.suspension;
-      if (abs(ay) > su.umbral) this.once('bump', t, 0.28, () => shot(su.archivos, this.g.chasis, su.volumen * (0.5 + 0.5 * sat((abs(ay) - su.umbral) / su.umbral)), rnd(0.92, 1.08)));
-      else if (random() < dt * (su.alAzar ?? 0.9) * surf.aspereza * sat(v / (vmax * 0.5))) this.once('bump', t, 0.6, () => shot(su.archivos, this.g.chasis, su.volumen * rnd(0.25, 0.55), rnd(0.9, 1.1)));
+    // Curvatura real del suelo, independiente de la frecuencia de snapshots.
+    if(cfg.suspension && !jumped && v>4){
+      const dx=sin(s.yaw)*1.5,dz=cos(s.yaw)*1.5;
+      const bump=abs(height(s.x+dx,s.z+dz)+height(s.x-dx,s.z-dz)-2*height(s.x,s.z));
+      if(bump>.23 && !this.onBump)this.once('bump',t,1.35,()=>shot(cfg.suspension.archivos,this.g.chasis,cfg.suspension.volumen*.42,rnd(.95,1.05)));
+      this.onBump=bump>.14;
     }
     // Torreta: suena mientras gira.
     if (this.servo) {

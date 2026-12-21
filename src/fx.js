@@ -432,11 +432,11 @@ class Holes {
     this.q.setFromUnitVectors(V(0, 0, 1), normal);
     this.q.multiply(new T.Quaternion().setFromAxisAngle(V(0, 0, 1), random() * PI * 2));
     const s = scale * rnd(0.8, 1.25);
-    this.m.compose(pos.clone().addScaledVector(normal, 0.05), this.q, V(s, s, s));
+    this.m.compose(pos.clone().addScaledVector(normal, 0.008), this.q, V(s, s, s));
     const i = this.next;
     this.next = (this.next + 1) % this.size;
     this.mesh.setMatrixAt(i, this.m);
-    this.mesh.setColorAt(i, this.color.setScalar(shade));
+    this.mesh.setColorAt(i, shade<0?this.color.setHex(0x930e08):this.color.setScalar(shade));
     this.mesh.count = max(this.mesh.count, i + 1);
     this.mesh.instanceMatrix.needsUpdate = true;
     this.mesh.instanceColor.needsUpdate = true;
@@ -506,16 +506,15 @@ export function makeFx(scene) {
       });
     if (near) flashLight(pos, own ? 5 : 12, 0.06);
   }
-  function tracer(a, b, bright) {
+  function tracer(a, b, bright,speed=850) {
     const d = b.clone().sub(a),
       len = d.length();
     if (len < 5) return;
     d.divideScalar(len);
-    const speed = 640,
-      half = min(2.6, len * 0.12);
+    const half = min(2.6, len * 0.12);
     glow.add({
       pos: a.clone().addScaledVector(d, half),
-      vel: d.clone().multiplyScalar(speed),
+      vel: d.clone().multiplyScalar(speed).add(V(0,4.905*len/speed,0)),grav:9.81,
       dir: d,
       life: max(0.02, (len - half * 2) / speed),
       size: [bright ? 0.03 : 0.018, bright ? 0.03 : 0.018],
@@ -551,7 +550,7 @@ export function makeFx(scene) {
         [b.y + b.h - p.y, V(0, 1, 0)],
         [p.y - b.y, V(0, -1, 0)],
       ].sort((u, w) => abs(u[0]) - abs(w[0]));
-      return { kind: 'stone', n: faces[0][1] };
+      return { kind: b.kind==='tree'?'wood':FLOOR[b.kind]==='soft'?'dirt':(['metal','wood'].includes(FLOOR[b.kind])?FLOOR[b.kind]:'stone'), y:p.y,n: faces[0][1] };
     }
     const h = height(p.x, p.z);
     if (abs(p.y - h) < 0.45) {
@@ -569,13 +568,13 @@ export function makeFx(scene) {
         glow.add({ pos: p.clone().add(V(rnd(-0.6, 0.6), rnd(0.3, 1.4), rnd(-0.6, 0.6))), vel: V(rnd(-3, 3), rnd(2, 5), rnd(-3, 3)), life: rnd(0.4, 0.7), size: [1, 2.6], color: 0xff8a2a, alpha: 0.85, frame: SMOKE, drag: 2.5, curve: 1.4 });
       return;
     }
-    audio.impact(hit.kind, hit.kind === 'dirt' ? { x: p.x, y: hit.y, z: p.z } : p);
+    audio.impact(hit.kind, hit.kind === 'dirt' ? { x: p.x, y: hit.y??p.y, z: p.z } : p);
     const n = hit.n,
       near = p.distanceTo(camPos),
       far = near > 140;
     const bounce = dir.clone().reflect(n);
     if (hit.kind === 'dirt') {
-      p.y = hit.y;
+      p.y = hit.y??p.y;
       dust.add({ pos: p, vel: n.clone().multiplyScalar(1.4), life: rnd(1.2, 1.9), size: [0.2, rnd(1.1, 1.5)], color: 0x9a8160, alpha: 0.7, frame: SMOKE, drag: 2.6, spin: rnd(-1, 1), fadeIn: 0.03 });
       for (let i = 0; i < 3; i++)
         dust.add({ pos: p, vel: cone(n, 0.25).multiplyScalar(rnd(3.5, 6)), life: rnd(0.45, 0.7), size: [0.1, 0.55], color: 0x7d6649, alpha: 0.75, frame: SMOKE, drag: 2.5, grav: 6, spin: rnd(-2, 2) });
@@ -583,7 +582,7 @@ export function makeFx(scene) {
         for (let i = 0; i < many(7); i++)
           dust.add({ pos: p, vel: cone(n, 0.7).multiplyScalar(rnd(2, 5.5)), life: rnd(0.4, 0.8), size: [rnd(0.04, 0.07), 0.03], color: 0x4d3e2c, alpha: 1, frame: SMOKE, grav: 11, bounce: 0.2, curve: 0.3 });
       holes.add(p, n, 0.2, 0.75);
-    } else if (hit.kind === 'stone') {
+    } else if (hit.kind === 'stone' || hit.kind==='wood') {
       dust.add({ pos: p, vel: n.clone().multiplyScalar(1.1), life: rnd(1.1, 1.8), size: [0.15, rnd(0.9, 1.3)], color: 0xc4bba8, alpha: 0.65, frame: SMOKE, drag: 2.4, spin: rnd(-1, 1), fadeIn: 0.03 });
       if (!far) {
         for (let i = 0; i < many(6); i++)
@@ -705,9 +704,9 @@ export function makeFx(scene) {
     // Proyectil trazador
     const len = a.distanceTo(b);
     if (len > 6)
-      glow.add({ pos: a.clone().addScaledVector(dir, 3), vel: dir.clone().multiplyScalar(CANNON_SPEED), dir, life: (len - 3) / CANNON_SPEED, size: [0.07, 0.07], stretch: 3, color: 0xffcf80, alpha: 1, frame: STREAK, curve: 0.1 });
+      glow.add({ pos: a.clone().addScaledVector(dir, 3), vel: dir.clone().multiplyScalar(CANNON_SPEED).add(V(0,4.905*len/CANNON_SPEED,0)),grav:9.81, dir, life: (len - 3) / CANNON_SPEED, size: [0.07, 0.07], stretch: 3, color: 0xffcf80, alpha: 1, frame: STREAK, curve: 0.1 });
     // Impacto
-    pending.push({ at: len / CANNON_SPEED, p: b, dir, hit: { kind: 'shell', n: UP } });
+    pending.push({ at: len / CANNON_SPEED, p: b, dir, hit: { kind: m.bounce?'metal':'shell', n: UP } });
   }
 
   // Motor dañado: humo que sube (más negro cuanto peor) y llamas al final.
@@ -737,6 +736,28 @@ export function makeFx(scene) {
     cannon(m, cam) {
       cannon(m, cam.position);
     },
+    blood(m,cam){
+      const p=V(m.x,m.y,m.z),dir=V(m.dx,m.dy,m.dz).normalize();
+      impact(p,dir,{kind:'flesh',n:dir.clone().negate()},cam.position);
+      if(p.distanceTo(cam.position)>75)return;
+      const reach=m.head?2.2:1.45;
+      const nearby=solids.filter(b=>abs(p.x-b.x)<b.w/2+reach && abs(p.z-b.z)<b.d/2+reach);
+      for(let i=0;i<(m.head?14:9);i++){
+        const ray=new T.Ray(p,cone(dir,i<4?.2:.84).normalize());
+        let dist=reach,mark,n,wall;
+        for(const b of nearby){
+          const box=new T.Box3(V(b.x-b.w/2,b.y,b.z-b.d/2),V(b.x+b.w/2,b.y+b.h,b.z+b.d/2));
+          const q=ray.intersectBox(box,V(0,0,0));
+          if(!q || p.distanceTo(q)>=dist)continue;
+          dist=p.distanceTo(q);mark=q;wall=b;
+          n=abs(abs(q.x-b.x)-b.w/2)<.001?V(Math.sign(q.x-b.x),0,0):abs(abs(q.z-b.z)-b.d/2)<.001?V(0,0,Math.sign(q.z-b.z)):null;
+        }
+        if(n && n.dot(ray.direction)<0 && ['wall','house','concrete','barn','container','hangar','case'].includes(wall.kind)){
+          mark.y-=.065*dist*dist;
+          if(mark.y>wall.y+.06 && mark.y<wall.y+wall.h-.06)holes.add(mark,n,i===0?.31:rnd(.04,.17),-1);
+        }
+      }
+    },
     blast(m) {
       grenade(V(m.x, m.y, m.z));
     },
@@ -760,7 +781,7 @@ export function makeFx(scene) {
           dust.add({ pos: a.clone().addScaledVector(dir, 0.05), vel: dir.clone().multiplyScalar(0.5).add(V(0, 0.25, 0)), life: rnd(0.6, 1.1), size: [0.04, 0.22], color: 0xc9c3b6, alpha: own ? 0.12 : 0.2, frame: SMOKE, drag: 1.6, fadeIn: 0.05 });
         }
       } else if (dist < 320) muzzle(a, dir, dist < 70, own);
-      tracer(a, b, shotCount % 4 === 0);
+      tracer(a, b, shotCount % 4 === 0,m.speed);
       if (own && eject) shells.add(eject.pos, eject.vel, true);
       else if (!own && dist < 30) {
         const right = dir.clone().cross(UP).normalize();
@@ -769,7 +790,7 @@ export function makeFx(scene) {
       const range = V(m.x, m.y, m.z).distanceTo(b);
       if (range > 515) return;
       const hit = surface(b, dir, players, vehicles);
-      if (hit) pending.push({ at: range / 850, p: b, dir, hit });
+      if (hit && hit.kind!=="flesh") pending.push({ at: range / (m.speed||850), p: b, dir, hit });
     },
     explode(m, cam) {
       explosion(V(m.x, m.y, m.z), cam.position);

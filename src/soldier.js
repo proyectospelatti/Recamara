@@ -1102,7 +1102,7 @@ export function makeSoldier(team, rifle) {
     t = 0,
     dt = 0.016,
     speed = 0,
-    crouch = 0,
+    prone = 0, crouch = 0,
     pitch = 0,
     reload = 0,
     fire = 0,
@@ -1123,7 +1123,7 @@ export function makeSoldier(team, rifle) {
       ready = 0;
     }
     dead = sat(dead);
-    crouch = sat(crouch);
+    prone=seated?0:prone*(1-sat(dead)); crouch = sat(crouch)*(1-prone);
     pitch = max(-1.12, min(1.12, pitch));
     strafe = max(-1, min(1, strafe));
     low = sat(low);
@@ -1152,8 +1152,8 @@ export function makeSoldier(team, rifle) {
     const waist = seated
       ? 1.1
       : 0.936 - 0.463 * crouch - (0.04 + 0.05 * sprint) * gait - bob * (0.5 + 0.5 * step) + breath;
-    const hipY = waist * (1 - fall) + 0.157 * fall;
-    hip.position.set(0.028 * drift, hipY, 0.087 * crouch + 0.156 * fall);
+    const hipY = (waist*(1-prone)+0.19*prone) * (1 - fall) + 0.157 * fall;
+    hip.position.set(0.028 * drift, hipY, 0.57*prone + 0.087 * crouch + 0.156 * fall);
     hip.rotation.set(
       0.08 - 0.16 * crouch + fall * 1.42,
       -0.09 + 0.15 * cos(phase) * gait,
@@ -1164,7 +1164,7 @@ export function makeSoldier(team, rifle) {
     chest.position.y += 0.021 + fall * 0.061 - (seated ? 0.038 : 0);
     const tilt = -0.135 - 0.113 * sprint + 0.43 * pitch - 0.192 * crouch - 0.07 * fire + 0.079 * ready;
     chest.rotation.set(
-      tilt * (1 - fall) + 1.56 * fall,
+      (tilt*(1-prone)-1.27*prone) * (1 - fall) + 1.56 * fall,
       -0.29 + 0.085 * drift,
       -0.029 - 0.052 * drift - 0.22 * fall,
       'YXZ',
@@ -1188,7 +1188,7 @@ export function makeSoldier(team, rifle) {
     point
       .set(
         0.114 + 0.047 * ready - 0.035 * rest,
-        0.533 - 0.135 * ready - 0.17 * rest,
+        0.468 - 0.070 * ready - 0.105 * rest,
         -0.138 + 0.036 * ready - 0.07 * rest,
       )
       .applyQuaternion(chest.quaternion)
@@ -1243,7 +1243,7 @@ export function makeSoldier(team, rifle) {
       toe.position.set(
         s * (0.184 - 0.06 * gait + 0.05 * crouch + 0.131 * fall) + along * tx,
         0.1 + rise + max(0, s) * 0.11 * crouch * (1 - gait),
-        shift + along * tz,
+        shift + along * tz + 1.32*prone,
       );
       toe.rotation.set(
         roll * gait - max(0, s) * 0.96 * crouch * (1 - gait) - 0.68 * fall,
@@ -1270,7 +1270,7 @@ export function makeSoldier(team, rifle) {
         .applyQuaternion(chest.quaternion)
         .add(chest.position);
       arm.position
-        .set(i ? 0.019 : -0.006, i ? 0.002 : 0.029, i ? 0.006 : -0.324)
+        .set(i ? 0.019 : -0.006, i ? 0.002 : 0.029, i ? 0.006 : rifle.userData.slot>=3 ? -.045 : -0.324)
         .applyQuaternion(rifle.quaternion)
         .add(rifle.position);
       if (i === 0 && reload > 0) {

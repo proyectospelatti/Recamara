@@ -1,0 +1,45 @@
+import {kindOf,lightArmor,eyeHeight} from './shared.js';
+import {rayBox} from './collision.js';
+const {abs,sin,cos,max,min}=Math;
+const clamp=(v,a,b)=>max(a,min(b,v));
+export function soldierHit(q,x,y,z,dx,dy,dz,drop){
+  const a=cos(q.yaw||0),b=sin(q.yaw||0),hx=x-q.x,hz=z-q.z,hy=y-q.y-eyeHeight(q);
+  const u=hx*a-hz*b,w=hx*b+hz*a,du=dx*a-dz*b,dw=dx*b+dz*a;
+  const headY=hy-drop*(u*du+hy*dy+w*dw)**2;
+  const proj=-(u*du+headY*dy+w*dw);
+  const r2=.163**2-(u*u+headY*headY+w*w-proj*proj);
+  const face=proj>0 && r2>=0?max(0,proj-Math.sqrt(r2)):Infinity;
+  const part=(offset,base,width,h,depth)=>rayBox(u,y-q.y-base,w-offset,du,dy,dw,width,h,depth,drop);
+  const hip=q.crouch?.49:.93;
+  const body=q.vehicle>=0?Infinity:q.prone?
+    min(part(.37,.06,.25,.43,.39),part(1.01,.03,.205,.26,.37)):
+    min(part(.02,hip-.16,.265,eyeHeight(q)-hip+.065,.2),part(.04,.015,.225,hip-.11,q.crouch?.255:.15));
+  return {face,body};
+}
+export function vehicleHit(v,x,y,z,dx,dy,dz,drop=0){
+  const k=kindOf(v);
+  let hit={t:Infinity};
+  function part(yaw,base,w,h,d,turret=false){
+    const a=cos(yaw),b=sin(yaw),u=(x-v.x)*a-(z-v.z)*b,r=(x-v.x)*b+(z-v.z)*a,
+      du=dx*a-dz*b,dr=dx*b+dz*a;
+    const t=rayBox(u,y-v.y-base,r,du,dy,dr,w,h,d,drop);
+    if(t>=hit.t)return;
+    const X=u+du*t,Y=y-v.y-base+t*(dy-drop*t),Z=r+dr*t;
+    const roof=min(abs(Y-h),abs(Y)),side=abs(abs(X)-w),end=abs(abs(Z)-d);
+    const top=roof<min(end,side),front=end<side;
+    const normal=abs(top?dy-2*drop*t:front?dr:du)/Math.hypot(dx,dy-2*drop*t,dz);
+    const zone=top?'TECHO':turret?'TORRE':Y<.66 && !front?'ORUGA':front?(Z<0?'FRENTE':'TRASERA'):'LATERAL';
+    const resistance={TECHO:.3,TORRE:.91,ORUGA:.42,FRENTE:.98,TRASERA:.4,LATERAL:.63}[zone];
+    hit={t,zone,angle:Math.round(Math.acos(clamp(normal,0,1))*180/Math.PI),
+      effective:resistance*(lightArmor(v)?.54:1)/max(.01,normal),
+      factor:{TECHO:1.5,TORRE:1.12,ORUGA:.55,FRENTE:.8,TRASERA:1.65,LATERAL:1.2}[zone]};
+  }
+  if(v.kind===1){
+    part(v.yaw,.16,k.w,1.48,k.d);
+    part(v.yaw+(v.ty||0),1.64,k.w*.73,.94,k.d*.46,true);
+  }else{
+    part(v.yaw,.25,k.w,1.01,k.d);
+    part(v.yaw,1.26,k.w*.9,.12,k.d*.54);
+  }
+  return hit;
+}

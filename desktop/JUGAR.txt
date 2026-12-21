@@ -1,0 +1,23 @@
+RECÁMARA 0.2  |  VALLE NORTE
+Extraé todo el ZIP y abrí Recamara.exe en Windows x64.
+
+PARTIDA ONLINE
+En una PC elegí CREAR POR INTERNET. La invitación temporal se copia al portapapeles.
+Compartila solo con los jugadores de la sala. Es privada por enlace y pasa por Cloudflare.
+Dejá el servidor que se completó en pantalla y entrá en partida.
+En otra PC o Android pegá el enlace en SERVIDOR y entrá con tu indicativo.
+También se puede abrir el enlace en un navegador compatible con WebGL 2.
+Mantené la aplicación abierta. Cerrá la sala desde el menú o salí de la aplicación para terminar.
+En la misma red se puede usar CREAR EN LAN. Usá la misma versión en todos los equipos.
+
+CONTROLES
+WASD para moverte. Mayús para correr. C para agacharte. Z para cuerpo a tierra.
+Espacio para saltar o trepar mientras avanzás hacia una barrera baja.
+Clic para capturar el mouse. Derecho para apuntar. Izquierdo para disparar.
+1 AR-4 / 2 FAL-7 / 3 C-9 / 4 P-9 / 5 P-45 / 6 cuchillo.
+R recarga. G granada. L láser. M mapa. E entrar o salir del vehículo.
+Las pistolas solo admiten silenciador. Los fusiles admiten además láser y miras 2× o 4×.
+En la armería elegí los accesorios de tus armas de fuego. Se montan en base o al reaparecer.
+En blindados V cambia al visor. Izquierdo dispara el cañón y derecho la coaxial.
+En pantalla táctil usá ARMA para cambiar y VISOR en el blindado.
+F11 pantalla completa. Esc pausa y menú.

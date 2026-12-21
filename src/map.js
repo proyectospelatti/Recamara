@@ -21,6 +21,7 @@ export const vehicles = [
   ),
   // Un blindado por bando, entre los dos 4×4.
   ...bases.map((base, team) => ({ x: team ? 253 : -253, z: 0, yaw: ((team ? 1 : -1) * Math.PI) / 2, team, kind: 1 })),
+  ...bases.map((base,team)=>({x:base.x,z:-9,yaw:(team?1:-1)*Math.PI/2,team,kind:1,light:true})),
 ];
 
 export function seeded(seed) {
@@ -63,7 +64,7 @@ export function roadDistance(x, z) {
 
 export const solids = [];
 export const objects = [];
-const protectedPoints = bases.concat(vehicles, points);
+const protectedPoints = bases.concat(vehicles.slice(0,6), points);
 export function clear(x, z, w, d, pad = 0) {
   for (const p of protectedPoints) {
     const dx = max(0, abs(x - p.x) - w * 0.5),
@@ -83,7 +84,7 @@ function add(kind, x, z, w, d, h, variant = 0, pad = 0.25) {
     min(g, height(x - a, z - b), height(x + a, z - b), height(x - a, z + b), height(x + a, z + b)) - 0.09;
   const o = { x, z, w, d, y, h: h + g - y, kind };
   solids.push(o);
-  objects.push({ ...o, kind, variant, phase: rand() });
+  o.phase=rand(); objects.push({ ...o, kind, variant });
   return true;
 }
 const barrier = (x, z, length, vertical = false, kind = 'wall', h = 1.25) =>

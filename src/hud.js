@@ -1,3 +1,4 @@
+import { WEAPONS } from './shared.js';
 import * as T from 'three';
 import { $, touch, ctl } from './controls.js';
 import { points, bases, height, bounds, objects, road, flank } from './map.js';
@@ -234,7 +235,7 @@ export function hud(state, p, cam, ping, ads) {
           '%' +
           (armored && driver ? ' · ' + (vehicle.cool > 0.05 ? 'CARGANDO' : 'CAÑÓN LISTO') : '') +
           '</small>'
-      : '<small>AR-4</small> ' + p.ammo + ' <small>/ ' + p.reserve + '</small><small class="grenades">◆ ' + (p.grenades ?? 0) + '</small>',
+      : p.gun===5?'CUCHILLO': '<small>'+WEAPONS[p.gun||0].name+'</small> ' + p.ammo + ' <small>/ ' + p.reserve + '</small><small class="grenades">◆ ' + (p.grenades ?? 0) + '</small>',
   );
   let near = state.vehicles.find(
     (v) => v.team === p.team && v.hp > 0 && v.seats.includes(null) && dist(v, p) < kindOf(v).use,
@@ -251,11 +252,11 @@ export function hud(state, p, cam, ping, ads) {
   let tip = '';
   if (!touch && !document.pointerLockElement) tip = 'CLIC PARA TOMAR EL CONTROL';
   else if (armored && driver)
-    tip = touch ? 'JOYSTICK CONDUCE · CAÑÓN Y AMETRALLADORA A LA DERECHA' : 'WASD CONDUCE · CLIC CAÑÓN · CLIC DERECHO AMETRALLADORA';
+    tip = touch ? 'JOYSTICK CONDUCE · CAÑÓN Y AMETRALLADORA A LA DERECHA' : 'V VISOR · CLIC CAÑÓN · DERECHO COAXIAL';
   else if (armored) tip = 'PASAJERO PROTEGIDO';
   else if (driver) tip = touch ? 'JOYSTICK PARA CONDUCIR' : 'WASD PARA CONDUCIR';
   else if (p.reload > 0) tip = 'RECARGANDO  ' + p.reload.toFixed(1) + ' s';
-  else if (!p.ammo) tip = p.reserve ? 'RECARGÁ EL FUSIL' : 'VOLVÉ A TU BASE PARA REABASTECERTE';
+  else if (!p.ammo) tip = p.reserve ? 'RECARGÁ EL ARMA' : 'VOLVÉ A TU BASE PARA REABASTECERTE';
   else if (p.protect > 0) tip = 'PROTECCIÓN DE BASE';
   txt($('tip'), tip);
   let inZone = -1;
@@ -327,7 +328,7 @@ export function hud(state, p, cam, ping, ads) {
   if (!vehicle)
     for (let v of state.vehicles)
       if (v.team === p.team && v.hp > 0 && dist(v, p) < 32 && !v.seats[0])
-        tag(v, (v.kind === 1 ? 'BLINDADO' : '4×4') + '  ·  ' + Math.round(dist(v, p)) + ' m', v.kind === 1 ? 3.4 : 2.48);
+        tag(v, (v.kind === 1 ? (v.id>=6?(v.team?'B-2':'M-2'):'BLINDADO') : '4×4') + '  ·  ' + Math.round(dist(v, p)) + ' m', v.kind === 1 ? 3.4 : 2.48);
   for (let i = n; i < labels.length; i++) labels[i].hidden = true;
   if (t - lastMap > 90) {
     drawMap(state, p, false);

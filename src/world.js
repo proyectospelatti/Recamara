@@ -1,3 +1,4 @@
+import {stoneVertices} from './stone.js';
 import * as T from 'three';
 import { height, objects, points, bases, vehicles, road, flank, roadDistance, seeded } from './map.js';
 
@@ -1459,15 +1460,8 @@ function vegetation(scene, mobile) {
     scene.add(stand);
   }
   const stones = objects.filter((o) => o.kind === 'rock'),
-    boulder = new T.IcosahedronGeometry(1, 1);
-  const p = boulder.attributes.position;
-  for (let j = 0; j < p.count; j++) {
-    const x = p.getX(j),
-      y = p.getY(j),
-      z = p.getZ(j);
-    const f = 0.88 + noise(x * 7 - y * 4, z * 7) * 0.28;
-    p.setXYZ(j, x * f, max(-0.64, min(0.72, y * f)), z * f);
-  }
+    boulder = new T.BufferGeometry();
+  boulder.setAttribute('position',new T.Float32BufferAttribute(stoneVertices,3));boulder.computeVertexNormals();
   const stone = paint(256);
   for (let i = 0; i < 256; i++)
     for (let j = 0; j < 256; j++) {

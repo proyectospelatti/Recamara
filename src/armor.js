@@ -293,7 +293,7 @@ function build(team) {
   return v;
 }
 
-export function armor(team) {
+export function armor(team,light=false) {
   const src = (cache[team] ??= build(team));
   const v = src.clone();
   // Cada blindado lleva sus propias orugas: cada lado avanza por separado.
@@ -301,6 +301,23 @@ export function armor(team) {
   for (const b of belts) {
     placeLinks(b, 0);
     v.add(b);
+  }
+  if(light){
+    v.scale.set(.88,1,.82);
+    const turret=v.getObjectByName('turret');
+    const plate=(parent,x,y,z,w,h,d,color)=>{
+      const m=new T.Mesh(new T.BoxGeometry(w,h,d),new T.MeshStandardMaterial({color,roughness:.81}));
+      m.position.set(x,y,z);parent.add(m);m.castShadow=true;
+    };
+    for(const sign of [-1,1]){
+      for(let i=0;i<6;i++)plate(v,sign*1.48,1.09,-2.5+i, .14,.58,.96,team?0x515943:0x877d60);
+      if(!team)plate(turret,sign*1.13,.47,.12,.45,.59,1.54,0x726b52);
+    }
+    if(team){
+      const pod=new T.Mesh(new T.CylinderGeometry(.135,.135,2,12),new T.MeshStandardMaterial({color:0x454c38}));
+      pod.rotation.x=Math.PI/2;pod.position.set(0,1.15,0);turret.add(pod);
+    }
+    v.getObjectByName('tube').scale.set(.55,.55,1);
   }
   v.userData = { recoil: 0, belts, left: 0, right: 0 };
   return v;

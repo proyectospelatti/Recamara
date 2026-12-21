@@ -13,7 +13,7 @@ let keys = {},
   dash = false;
 const allow = () => !$('game').hidden && $('dialog').hidden && $('mapPanel').hidden && $('settings').hidden;
 function look(dx, dy) {
-  let sensitivity = (touch ? 3.35 / innerWidth : 0.00235) * settings.sens * (ctl.ads && !ctl.tank ? settings.adsSens * ctl.zoomSens : 1);
+  let sensitivity = (touch ? 3.35 / innerWidth : 0.00235) * settings.sens * (ctl.tank && ctl.gunner ? .32 : ctl.ads && !ctl.tank ? settings.adsSens * ctl.zoomSens : 1);
   ctl.yaw -= dx * sensitivity;
   ctl.look -= dx * sensitivity;
   const pitch = Math.max(-1.38, Math.min(1.38, ctl.pitch - dy * sensitivity * (settings.invert ? -1 : 1)));
@@ -21,6 +21,12 @@ function look(dx, dy) {
   ctl.pitch = pitch;
 }
 function action(k) {
+  if(k==='viewTank'){ctl.gunner=!ctl.gunner;return}
+  if(k==='cycleGun'){ctl.changeGun?.();return}
+  if(k==='prone'||k==='crouch'){
+    const other=k==='prone'?'crouch':'prone';
+    ctl[other]=false; $(other).classList.remove('active');
+  }
   if (k === 'laser') {
     if (!ctl.hasLaser) return;
     // El láser queda prendido o apagado hasta que se vuelva a tocar.
@@ -29,14 +35,14 @@ function action(k) {
     ctl.onLaser?.();
     return;
   }
-  if (k === 'ads' || k === 'crouch') {
+  if (k === 'prone' || k === 'ads' || k === 'crouch') {
     ctl[k] = !ctl[k];
     $(k).classList.toggle('active', ctl[k]);
   } else tap[k] = true;
 }
 export function rest() {
   ctl.look = ctl.lift = 0;
-  ctl.fire = ctl.ads = ctl.coax = ctl.crouch = right = false;
+  ctl.fire = ctl.ads = ctl.coax = ctl.prone = ctl.crouch = right = false;
   keys = {};
   tap = {};
   drag.clear();
@@ -44,7 +50,7 @@ export function rest() {
   joy = [0, 0];
   dash = false;
   $('joystick').firstElementChild.style.transform = '';
-  for (let k of ['shoot', 'coax', 'ads', 'crouch']) $(k).classList.remove('active');
+  for (let k of ['shoot', 'coax', 'ads', 'prone', 'crouch']) $(k).classList.remove('active');
 }
 export function controlPacket(seq) {
   if (!allow()) rest();
@@ -53,12 +59,12 @@ export function controlPacket(seq) {
     seq,
     yaw: ctl.yaw,
     pitch: ctl.pitch,
-    weapon: 0,
+
     f: Math.max(-1, Math.min(1, joy[1] + +!!keys.KeyW - +!!keys.KeyS)),
     s: Math.max(-1, Math.min(1, joy[0] + +!!keys.KeyD - +!!keys.KeyA)),
     sprint: !!(keys.ShiftLeft || keys.ShiftRight || (dash = joy[1] > (dash ? 0.82 : 0.94))),
     ads: ctl.ads,
-    crouch: ctl.crouch,
+    prone: !!ctl.prone, crouch: ctl.crouch,
     fire: ctl.fire,
     beam: ctl.beam,
     ...tap,
@@ -107,7 +113,7 @@ export function lock() {
 export function bind(pause) {
   $('controls').textContent = touch
     ? 'Mové el joystick izquierdo y deslizá a la derecha para mirar. Llevá el joystick a fondo para correr. Mantené el botón de disparo y arrastrá para corregir la mira. Tocá el mapa para ampliarlo y acercate a un 4×4 aliado para subir. Si llevás láser, el botón rojo lo prende y lo apaga. En el blindado, el botón grande dispara el cañón y el de las balas en fila, la ametralladora coaxial.'
-    : 'WASD para moverte, Mayús para correr, C para agacharte, Espacio para saltar. Clic para capturar el mouse, izquierdo para disparar, derecho para apuntar. R recarga, G lanza una granada, L prende o apaga el láser, E sube o baja del 4×4, M amplía el mapa y Esc libera el mouse. En el blindado, clic izquierdo dispara el cañón y clic derecho la ametralladora coaxial.';
+    : '1–6 para armas, Z cuerpo a tierra, V visor del tanque, Espacio para trepar. WASD para moverte, Mayús para correr, C para agacharte, Espacio para saltar. Clic para capturar el mouse, izquierdo para disparar, derecho para apuntar. R recarga, G lanza una granada, L prende o apaga el láser, E sube o baja del 4×4, M amplía el mapa y Esc libera el mouse. En el blindado, clic izquierdo dispara el cañón y clic derecho la ametralladora coaxial.';
   $('radar').onclick = mapToggle;
   $('mapPanel').onclick = closeMap;
   window.oncontextmenu = (e) => e.preventDefault();
@@ -125,7 +131,8 @@ export function bind(pause) {
     if (!allow()) return;
     keys[e.code] = true;
     if (!e.repeat) {
-      let k = { KeyC: 'crouch', Space: 'jump', KeyR: 'reload', KeyE: 'use', KeyG: 'toss', KeyL: 'laser' }[e.code];
+      if(/^Digit[1-6]$/.test(e.code))ctl.changeGun?.(+e.code.slice(-1)-1);
+      let k = { KeyZ:'prone',KeyV:'viewTank',KeyC: 'crouch', Space: 'jump', KeyR: 'reload', KeyE: 'use', KeyG: 'toss', KeyL: 'laser' }[e.code];
       if (k) action(k);
     }
   });
