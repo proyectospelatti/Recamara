@@ -103,11 +103,14 @@ test('Los cuatro jeeps pueden salir en línea recta los primeros 48 metros', () 
 });
 
 test('Asignación, límite, validación, reequilibrio y partida vacía', () => {
-  const [m, ...players] = setup(16);
-  assert.deepEqual(m.counts(), [8, 8]);
+  const [m, ...players] = setup(32);
+  assert.deepEqual(m.counts(), [16, 16]);
   assert.equal(m.join(mock(), 'Más'), undefined);
-  assert.equal(m.clients.size, 16);
-  assert.equal(new Set(players.map((c) => [c.p.x, c.p.z].join())).size, 16);
+  assert.equal(m.clients.size, 32);
+  assert.equal(new Set(players.map((c) => [c.p.x, c.p.z].join())).size, 32);
+  const synced=decodeState(encodeState(m.state())).players;
+  for(const team of [0,1])for(let squad=0;squad<4;squad++)
+    assert.equal(synced.filter(p=>p.team===team&&p.squad===squad).length,4);
   const a = players[0];
   controls(m, a, { f: 5000, team: 1, hp: 999, kills: 120, vehicle: 2, ammo: 9, x: 250, z: -300, seq: 12 });
   controls(m, a, { seq: 11, yaw: 0 });
@@ -117,7 +120,7 @@ test('Asignación, límite, validación, reequilibrio y partida vacía', () => {
   assert.ok(Math.abs(a.p.x - bases[0].x - 4.4 * DT) < 0.0001);
   assert.deepEqual([a.p.team, a.p.hp, a.p.kills, a.p.vehicle, a.p.ammo], [0, 100, 0, -1, 30]);
   for (const c of players.filter((c) => c.p.team === 1)) m.leave(c);
-  assert.deepEqual(m.counts(), [4, 4]);
+  assert.deepEqual(m.counts(), [8, 8]);
   for (const c of players) m.leave(c);
   assert.equal(m.phase, 'waiting');
   assert.deepEqual(m.state().players, []);
@@ -316,7 +319,7 @@ test('Paridad de movimiento, salto, agacharse, colisión contra una pared y lím
 });
 
 test(
-  '16 clientes WS simultáneos, sala llena, mensajes no válidos y apertura de una plaza',
+  '32 clientes WS simultáneos, sala llena, mensajes no válidos y apertura de una plaza',
   { timeout: 12000 },
   async (t) => {
     const { server, wss, match } = createGameServer();
@@ -348,14 +351,14 @@ test(
       ws.send(JSON.stringify({ t: 'join', name }));
       return p;
     }
-    const clients = await Promise.all(Array.from({ length: 16 }, (_, i) => join('Prueba ' + i)));
+    const clients = await Promise.all(Array.from({ length: 32 }, (_, i) => join('Prueba ' + i)));
     await pause(160);
-    assert.equal(match.clients.size, 16);
-    assert.deepEqual(match.counts(), [8, 8]);
+    assert.equal(match.clients.size, 32);
+    assert.deepEqual(match.counts(), [16, 16]);
     const extra = await join('Extra');
     await once(extra.ws, 'close');
     assert.match(extra.error, /llena/);
-    assert.equal(match.clients.size, 16);
+    assert.equal(match.clients.size, 32);
     let seq = 0;
     const sender = setInterval(() => {
       seq++;
@@ -385,7 +388,7 @@ test(
       clearInterval(sender);
     }
     for (const p of clients) {
-      assert.equal(p.state.players.length, 16);
+      assert.equal(p.state.players.length, 32);
       assert.ok(p.frames >= 16);
       assert.ok(p.shots >= 120);
       assert.ok(p.state.players.every((q) => q.seq > 15 && q.ammo < 30 && q.hp > 0));
@@ -397,7 +400,7 @@ test(
     const replacement = await join('Reemplazo');
     await pause(140);
     assert.ok(replacement.id);
-    assert.deepEqual(match.counts(), [8, 8]);
+    assert.deepEqual(match.counts(), [16, 16]);
   },
 );
 
@@ -489,7 +492,7 @@ test(
 
 test('Formato binario: el estado ida y vuelta conserva los datos y ocupa poco', () => {
   const m = new Match();
-  const cs = Array.from({ length: 16 }, (_, i) => m.join(mock(), 'Jugador ' + i));
+  const cs = Array.from({ length: 32 }, (_, i) => m.join(mock(), 'Jugador ' + i));
   advance(m, 40);
   const s = m.state(),
     bin = encodeState(s),

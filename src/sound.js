@@ -909,7 +909,7 @@ export function click() {
 }
 
 // ---------- Explosión ----------
-export function explosion(pos) {
+export function explosion(pos) { pressure(pos);
   lastCombat = a ? a.currentTime : 0;
   voice({ pos, tone: true, dur: 1.7, freq: 72, to: 22, vol: 1.4, ref: 30, wet: 0.5 });
   voice({ pos, dur: 1.1, freq: 900, sweep: 180, filter: 'lowpass', vol: 1.2, ref: 30, wet: 0.6, attack: 0.004 });
@@ -921,7 +921,7 @@ export function explosion(pos) {
 
 // Granada: la grabación de la explosión en 3D, con retraso por distancia y el aire que
 // apaga los agudos de lejos; encima, tierra que cae y eco largo del valle.
-export function grenade(pos) {
+export function grenade(pos) { pressure(pos);
   lastCombat = a ? a.currentTime : 0;
   const played = sample(grenadeSound, pos, rnd(0.95, 1.05), rnd(0.94, 1.04), 20, { wet: 0.3, important: true });
   if (played === null) synthGrenade(pos);
@@ -1070,7 +1070,7 @@ function sweepGear(t) {
 export function vehicle(id, s) {
   vehicleVoice(id, s);
 }
-export function silence() {
+export function silence() { effort=breath=ric=blastAt=0;
   if (!a) return;
   for (const g of gears.values()) for (const l of g.layers) l.gain.gain.setTargetAtTime(0, a.currentTime, 0.05);
   silenceVehicles();
@@ -1120,7 +1120,31 @@ export function report(distance, pan, blast = false) {
   if (blast) explosion({ x: L.x + distance, y: L.y, z: L.z });
   else shot(distance ? { x: L.x + distance, y: L.y, z: L.z } : null);
 }
-export function ricochet() {}
+let breath=0,effort=0,ric=0,blastAt=0;
+export function ricochet(pos){
+  if(!a||!active||far(pos)>42||a.currentTime<ric)return;
+  ric=a.currentTime+.28;
+  voice({pos,at:.02,dur:.25,freq:rnd(2700,3900),sweep:720,q:10,vol:.19,ref:5,wet:.22});
+}
+function pressure(pos){
+  if(!a||!active||far(pos)>=18||a.currentTime<blastAt)return;
+  blastAt=a.currentTime+.8;
+  const v=1-far(pos)/18;
+  voice({pos,at:.08,dur:.58,freq:185,sweep:55,filter:'lowpass',vol:.5*v,ref:15});
+  voice({pos,at:.19,dur:.74,freq:650,sweep:210,attack:.11,vol:.19*v,ref:15,wet:.35});
+}
+export function exert(dt,running,alive){
+  if(!a||!active||!alive){effort=0;return}
+  effort=min(5,max(0,effort+min(dt,.1)*(running?1:-.65)));
+  if(effort<1.5||a.currentTime<breath)return;
+  breath=a.currentTime+1.68-.13*effort;
+  voice({dur:.34,attack:.11,freq:620,sweep:1160,vol:.025*effort,wet:0});
+  voice({at:.38,dur:.5,attack:.08,freq:930,sweep:330,vol:.033*effort,wet:0});
+}
+export function crawl(pos){
+  voice({pos,dur:.31,attack:.05,freq:rnd(480,780),sweep:240,vol:.24,range:15,ref:2});
+  voice({pos,at:.08,dur:.19,freq:2200,sweep:940,vol:.09,range:12,ref:2});
+}
 
 // ---------- Accesorios del arma ----------
 // Disparo con silenciador y el clic del láser: grabaciones propias, con un respaldo

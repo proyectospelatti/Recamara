@@ -30,7 +30,7 @@ import {
 } from './shared.js';
 import { encodeState, encodeShot } from './codec.js';
 
-export const MAX_PLAYERS = 16,
+export const MAX_PLAYERS = 32,
   REWIND = 0.3,
   WEAPON = WEAPONS[0];
 const DROP = 9.81 / (2 * 850 ** 2);
@@ -117,7 +117,7 @@ export class Match {
       const side = count[0] > count[1] ? 0 : 1;
       if (c.p.team !== side) continue;
       this.unseat(c.p);
-      c.p.team = 1 - side;
+      c.p.team = 1 - side; delete c.p.squad;
       count[side]--;
       count[1 - side]++;
       this.spawn(c);
@@ -127,6 +127,13 @@ export class Match {
   }
   // Los nombres viajan aparte y solo cuando cambia la lista de jugadores.
   roster() {
+    const sizes=[[0,0,0,0],[0,0,0,0]];
+    for(const {p} of this.clients.values())
+      if(p.squad!=null) sizes[p.team][p.squad]++;
+    for(const {p} of this.clients.values()) if(p.squad==null){
+      p.squad=sizes[p.team].findIndex(n=>n<4);
+      sizes[p.team][p.squad]++;
+    }
     const msg = { t: 'roster', players: [...this.clients.values()].map(({ p }) => [p.id, p.name, p.team]) };
     for (const { ws } of this.clients.values()) say(ws, msg);
   }

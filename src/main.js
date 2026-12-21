@@ -949,7 +949,7 @@ function animatePlayers(t, dt) {
     if (root.userData.footfall) {
       if (p.ground && near < 45) {
         const kind = p.sprint ? 2 : p.crouch ? 0 : 1;
-        audio.footstep({ x: ip.x, y: ip.y + 0.05, z: ip.z }, surfaceAt(ip.x, ip.y, ip.z), kind);
+        p.prone ? audio.crawl(ip) : audio.footstep({ x: ip.x, y: ip.y + 0.05, z: ip.z }, surfaceAt(ip.x, ip.y, ip.z), kind);
       }
       root.userData.footfall = 0;
     }
@@ -1101,7 +1101,7 @@ function match(t, dt) {
     const before = stride;
     stride += dt * 2 * (0.95 + 0.17 * pace);
     if (Math.floor(stride) > Math.floor(before))
-      audio.footstep(null, surfaceAt(me.x, me.y, me.z), run ? 2 : me.crouch ? 0 : 1);
+      me.prone ? audio.crawl(null) : audio.footstep(null, surfaceAt(me.x, me.y, me.z), run ? 2 : me.crouch ? 0 : 1);
   } else stride = Math.round(stride);
   const amp = mix(me.crouch ? 0.018 : 0.03, 0.052, dash) * (1 - zoom);
   bob = mix(bob, moving ? 1 : 0, 1 - Math.exp(-dt * 8));
@@ -1360,7 +1360,7 @@ function match(t, dt) {
   if (ctl.fire && !triggerWas && shoot && !me.ammo && !(me.reload > 0) && !me.throwing) audio.empty();
   triggerWas = ctl.fire;
   crouchWas = !!me.crouch;
-  audio.heart(me.hp);
+  audio.exert(dt,run,me.hp>0 && !car); audio.heart(me.hp);
   audio.update();
   if (!car && me.hp > 0) {
     if (!me.ground) airborne = true;

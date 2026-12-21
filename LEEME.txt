@@ -15,7 +15,7 @@ PRIMERA PARTIDA EN LA MISMA RED
    abrí http://127.0.0.1:8787/ en un navegador moderno con WebGL 2.
 4. Con una sola persona conectada podés explorar. La primera vez que entra el rival
    se reinician posiciones y vehículos. La puntuación se pausa si falta un equipo.
-   No se agregan bots. Se admiten hasta 16 conexiones por partida.
+   No se agregan bots. Se admiten hasta 32 conexiones por partida.
 
 Si falla la conexión, probá http://IP-DE-LA-PC:8787/health desde el navegador del teléfono.
 Si no responde, revisá que la IP esté bien, que el servidor siga abierto, que los dispositivos

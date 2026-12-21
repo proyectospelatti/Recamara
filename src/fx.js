@@ -575,6 +575,7 @@ export function makeFx(scene) {
       near = p.distanceTo(camPos),
       far = near > 140;
     const bounce = dir.clone().reflect(n);
+    if ((hit.kind==='metal'||hit.kind==='stone') && Math.abs(dir.dot(n))<.32) audio.ricochet(p);
     if (hit.kind === 'dirt') {
       p.y = hit.y??p.y;
       dust.add({ pos: p, vel: n.clone().multiplyScalar(1.4), life: rnd(1.2, 1.9), size: [0.2, rnd(1.1, 1.5)], color: 0x9a8160, alpha: 0.7, frame: SMOKE, drag: 2.6, spin: rnd(-1, 1), fadeIn: 0.03 });

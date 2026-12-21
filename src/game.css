@@ -1598,3 +1598,10 @@ article p {
     transform: scale(0.6);
   }
 }
+
+#squad{top:1.6rem;left:calc(var(--pad) + 9.5rem);color:#a8ee91;background:#101919ce;padding:.3rem .6rem;text-transform:uppercase;pointer-events:none}
+#squad:empty{display:none}
+#list{gap:.5rem;grid-template-rows:auto auto;align-content:start;max-height:93dvh;overflow-y:auto;font:700 1rem/1.13 Narrow}
+#list,#list *{touch-action:pan-y}
+#list>div{padding:.3rem .55rem;row-gap:.06rem}
+#list b{font-size:1rem;padding-bottom:.12rem;margin-bottom:.1rem}

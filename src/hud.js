@@ -114,7 +114,7 @@ function drawMap(state, p, big) {
       x.fillRect(v.x - 4 * big, v.z - 3 * big, 8 * big, 6 * big);
     }
   for (let other of state.players)
-    if (other.team === p.team && other.id !== p.id && other.hp > 0) dot(other, 3, tint[p.team]);
+    if (other.team === p.team && other.id !== p.id && other.hp > 0) dot(other, squadMate(p,other)?4:3, squadMate(p,other)?'#a8ee91':tint[p.team]);
   x.translate(p.x, p.z);
   x.rotate(-p.yaw);
   x.beginPath();
@@ -139,6 +139,8 @@ function project(el, target, cam, h) {
     el.style.top = (1 - view.y) * 50 + '%';
   }
 }
+const namesSQ=['Alfa','Bravo','Charlie','Delta'];
+const squadMate=(p,q)=>p.squad!=null&&p.team===q.team&&p.squad===q.squad;
 function scoreboard(state, me) {
   const list = $('list');
   list.replaceChildren();
@@ -152,9 +154,9 @@ function scoreboard(state, me) {
       rows.append(x);
     };
     for (let key of [team[i] + '   /   ' + state.scores[i] + ' PTS', 'B', 'M']) add(key, 'b', color(i));
-    for (let p of state.players.filter((p) => p.team === i).sort((a, b) => b.kills - a.kills)) {
+    for (let p of state.players.filter((p) => p.team === i).sort((a, b) => a.squad-b.squad || b.kills-a.kills)) {
       const active = me.id === p.id ? '#efb85c' : p.hp === 0 ? '#969f9b' : '';
-      add((me.id === p.id ? '▸ ' : '') + p.name, 'span', active);
+      add((me.id === p.id ? '▸ ' : '') + (p.squad==null?'':namesSQ[p.squad][0]+' · ') + p.name, 'span', active);
       add(p.kills, 'span', active);
       add(p.deaths, 'span', active);
     }
@@ -203,9 +205,10 @@ export function hud(state, p, cam, ping, ads) {
     live = p.hp > 0,
     driver = p.seat === 0,
     vehicle = state.vehicles.find((v) => v.id === p.vehicle);
+  txt($('squad'),p.squad==null?'':namesSQ[p.squad]+' · '+state.players.filter(q=>squadMate(p,q)).length+'/4');
   txt($('blue'), state.scores[0]);
   txt($('red'), state.scores[1]);
-  txt($('net'), state.practice?'LOCAL':state.players.length + '/16   ·   ' + ping + ' ms');
+  txt($('net'), state.practice?'LOCAL':state.players.length + '/32   ·   ' + ping + ' ms');
   txt(
     $('notice'),
     state.phase === 'waiting' ? 'ESPERANDO RIVALES  ·  PUNTUACIÓN EN PAUSA' : t < expires ? message : state.practice?'PRÁCTICA EN SOLITARIO':'',
@@ -321,8 +324,8 @@ export function hud(state, p, cam, ping, ads) {
       dist(q, p) < 100 &&
       !(p.vehicle >= 0 && q.vehicle === p.vehicle)
     ) {
-      tag(q, '◆  ' + q.name, q.crouch ? 1.62 : 2.14);
-      const ally = labels[n - 1];
+      tag(q, (squadMate(p,q)?'★  ':'◆  ') + q.name, q.crouch ? 1.62 : 2.14);
+      const ally = labels[n - 1]; if(squadMate(p,q)) ally.style.color='#a8ee91';
       if (!ally.hidden)
         for (let el of tags) {
           if (el.hidden) continue;

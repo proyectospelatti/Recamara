@@ -2,7 +2,7 @@ import {openRoom} from '../src/host.js';
 import {readMessage} from '../src/codec.js';
 import {once} from 'node:events';
 const room=openRoom({mode:'test'}),data=await room.ready,server=data.local;
-const peers=[],tot=16,results={states:0,shots:0,max:0,drop:0,blood:0,errors:0},frames=[];
+const peers=[],tot=32,results={states:0,shots:0,max:0,drop:0,blood:0,errors:0},frames=[];
 try{
  if((await fetch(new URL(server).origin)).status!==404)throw Error('route');
  if((await fetch(server+'/health')).status!==200)throw Error('health');

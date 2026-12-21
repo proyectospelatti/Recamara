@@ -1,4 +1,4 @@
-// Formato binario de la red. El estado completo con 16 jugadores ocupa ~0,6 kB
+// Formato binario de la red. El estado completo con 32 jugadores ocupa ~1,5 kB
 // (antes ~3,6 kB en JSON). Posiciones con 2 cm de resolución.
 const POS = 50,
   PHASES = ['waiting', 'playing', 'ended'],
@@ -17,7 +17,7 @@ const PLAYER = 35,
 export function encodeState(s) {
   const grenades = s.grenades || [];
   const buf = new ArrayBuffer(
-      HEAD + s.players.length * PLAYER + s.vehicles.length * VEHICLE + s.points.length * POINT + grenades.length * GRENADE,
+      HEAD + s.players.length * (PLAYER+1) + s.vehicles.length * VEHICLE + s.points.length * POINT + grenades.length * GRENADE,
     ),
     d = new DataView(buf);
   let o = 0;
@@ -107,6 +107,7 @@ export function encodeState(s) {
     d.setUint8(o + 8, u8(g.fuse, 40));
     o += GRENADE;
   }
+  for(const p of s.players) d.setUint8(o++,p.squad??0);
   return buf;
 }
 
@@ -184,6 +185,7 @@ export function decodeState(buf, roster) {
   const grenades = [];
   for (let i = 0, ng = d.getUint8(19); i < ng; i++, o += GRENADE)
     grenades.push({ id: d.getUint16(o), x: d.getInt16(o + 2) / POS, y: d.getInt16(o + 4) / POS, z: d.getInt16(o + 6) / POS, fuse: d.getUint8(o + 8) / 40 });
+  if(d.byteLength>=o+np) for(const p of players) p.squad=d.getUint8(o++);
   return {
     t: 'state',
     time: d.getFloat64(1),
