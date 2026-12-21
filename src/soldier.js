@@ -1204,8 +1204,10 @@ export function makeSoldier(team, rifle) {
     chest.position.copy(hip.position);
     chest.position.y += 0.021 + fall * 0.061 - (seated ? 0.038 : 0);
     const tilt = -0.135 - 0.113 * sprint + 0.43 * pitch - 0.192 * crouch - 0.07 * fire + 0.079 * ready;
+    const pronePitch = max(-0.42, min(0.75, pitch));
+    const effPitch = pitch * (1 - prone) + pronePitch * prone;
     chest.rotation.set(
-      (tilt*(1-prone)-1.27*prone) * (1 - fall) + 1.56 * fall,
+      (tilt * (1 - prone) + (-1.27 + 0.22 * max(0, pronePitch)) * prone) * (1 - fall) + 1.56 * fall,
       -0.29 + 0.085 * drift,
       -0.029 - 0.052 * drift - 0.22 * fall,
       'YXZ',
@@ -1213,11 +1215,11 @@ export function makeSoldier(team, rifle) {
     if (toss > 0) chest.rotation.y += 0.35 * sin(pi * toss) - 0.25 * sat((toss - 0.45) / 0.3);
     if (seated) chest.rotation.set(driver ? -0.15 : -0.185, driver ? 0 : -0.16, 0, 'YXZ');
     face.position
-      .set(0.054 - 0.029 * ready, 0.679 - 0.022 * crouch + 0.014 * ready, -0.061)
+      .set(0.054 - 0.029 * ready - 0.03 * prone, 0.679 - 0.022 * crouch + 0.014 * ready + 0.035 * prone, -0.061 - 0.04 * prone)
       .applyQuaternion(chest.quaternion)
       .add(chest.position);
     face.rotation.set(
-      (-0.066 + pitch * 0.81 + 0.042 * sprint) * (1 - fall) + 1.62 * fall,
+      (-0.066 + effPitch * 0.81 + 0.042 * sprint + 0.12 * prone) * (1 - fall) + 1.62 * fall,
       -0.046 + 0.1 * fall + 0.074 * ready,
       -0.178 - 0.041 * drift - 0.51 * fall + 0.151 * ready,
       'YXZ',
@@ -1228,14 +1230,14 @@ export function makeSoldier(team, rifle) {
     const rest = low * (1 - sprint) * (1 - exchange);
     point
       .set(
-        0.114 + 0.047 * ready - 0.035 * rest,
-        0.468 - 0.070 * ready - 0.105 * rest,
-        -0.138 + 0.036 * ready - 0.07 * rest,
+        0.114 + 0.047 * ready - 0.035 * rest + 0.12 * prone,
+        0.468 - 0.070 * ready - 0.105 * rest - 0.04 * prone,
+        -0.138 + 0.036 * ready - 0.07 * rest - 0.08 * prone,
       )
       .applyQuaternion(chest.quaternion)
       .add(chest.position);
     rifle.rotation.set(
-      (pitch * (1 - 0.6 * rest) + 0.1 * fire - 0.435 * sprint + 0.182 * exchange - 0.368 * ready - 0.72 * rest) *
+      (effPitch * (1 - 0.6 * rest) + 0.1 * fire - 0.435 * sprint + 0.182 * exchange - 0.368 * ready - 0.72 * rest) *
         (1 - fall) -
         0.087 * fall,
       0.054 + 0.365 * sprint + 0.223 * exchange + 0.251 * fall + 0.814 * ready + 0.34 * rest,
@@ -1247,6 +1249,33 @@ export function makeSoldier(team, rifle) {
       .applyQuaternion(rifle.quaternion)
       .negate()
       .add(point);
+    // Garantía matemática anti-penetración: el eje del arma (culata→boca) nunca invade la cabeza/casco.
+    if (fall < 0.1 && !seated) {
+      start.set(0, 0.02, 0.3).applyQuaternion(rifle.quaternion).add(rifle.position);
+      target.set(0, 0.02, -0.55).applyQuaternion(rifle.quaternion).add(rifle.position);
+      pole.subVectors(target, start);
+      const len2 = pole.lengthSq() || 1;
+      const u = max(0, min(1, hint.subVectors(face.position, start).dot(pole) / len2));
+      hint.copy(start).addScaledVector(pole, u); // punto más cercano sobre el arma
+      pole.subVectors(hint, face.position);
+      const minClear = 0.175;
+      const d = pole.length();
+      if (d < minClear) {
+        if (d < 1e-4) pole.set(1, -0.25, 0).normalize();
+        else pole.divideScalar(d);
+        // Si al empujar se mete hacia el centro, se sesga hacia el hombro derecho (+X).
+        if (pole.x < 0.2 && prone > 0.2) {
+          pole.x = 0.85;
+          pole.normalize();
+        }
+        rifle.position.addScaledVector(pole, minClear - d);
+      }
+      if (prone > 0.3) {
+        const muzzleY = target.set(0, 0.02, -0.55).applyQuaternion(rifle.quaternion).add(rifle.position).y;
+        const floorMin = 0.05;
+        if (muzzleY < floorMin) rifle.position.y += (floorMin - muzzleY) * prone;
+      }
+    }
     rifle.position.lerp(point.set(0.474, 0.083, 0.34), fall);
     if (seated && driver) face.rotation.set(0.015, -0.14 * steer, 0);
     rifle.visible = !seated || !driver;
