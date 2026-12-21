@@ -511,16 +511,17 @@ function dirtHit(pos) {
 // poco de cambio de tono y de volumen en cada tiro. Con silenciador (o.suppressed) la
 // misma grabación pierde los agudos, el estampido y casi toda la cola.
 export function shot(pos = null, o = {}) {
-  // Con silenciador suena la grabación propia del arma silenciada (accesorios).
-  if (o.suppressed) return shotQuiet(pos);
+  const gun = o.gun || 0;
+  // Con silenciador suena la grabación propia de esa arma silenciada.
+  if (o.suppressed) return shotQuiet(pos, gun);
   const own = !pos,
     d = far(pos),
-    quiet = !!o.suppressed;
+    quiet = false;
   lastCombat = a ? a.currentTime : 0;
-  const s = quiet
-    ? { vol: own ? 0.34 : 0.42, lowpass: 1500, cut: 0.32, wet: 0.04, priority: own }
-    : { vol: own ? 0.82 : 1.05, lowpass: 20000, cut: null, wet: own ? 0.06 : 0.1, priority: own };
-  const played = sample(rifleShot, pos, s.vol * rnd(0.9, 1.05), rnd(0.95, 1.05)*([1,.88,1.14,1.24,1.06][o.gun]||1), quiet ? 6 : 14, s);
+  const s = { vol: own ? 0.82 : 1.05, lowpass: 20000, cut: null, wet: own ? 0.06 : 0.1, priority: own };
+  const gunClip = (gun > 0 && kitClips['gun' + gun]) || rifleShot;
+  const pitchBase = gun > 0 && kitClips['gun' + gun] ? 1 : [1, 0.88, 1.14, 1.24, 1.06][gun] || 1;
+  const played = sample(gunClip, pos, s.vol * rnd(0.92, 1.05), rnd(0.96, 1.04) * pitchBase, 14, s);
   if (played === null) return synthShot(pos, quiet);
   if (!played) return;
   if (own) {
@@ -965,10 +966,28 @@ import uiOpenMp3 from './sonidos/ui-open.mp3';
 import woodStepMp3 from './sonidos/pisada-madera.mp3';
 import landMp3 from './sonidos/aterrizar.mp3';
 import hitConfirmMp3 from './sonidos/impacto-confirm.mp3';
+import fal7Mp3 from './sonidos/disparo-fal7.mp3';
+import fal7SilMp3 from './sonidos/disparo-fal7-sil.mp3';
+import c9Mp3 from './sonidos/disparo-c9.mp3';
+import c9SilMp3 from './sonidos/disparo-c9-sil.mp3';
+import p9Mp3 from './sonidos/disparo-p9.mp3';
+import p9SilMp3 from './sonidos/disparo-p9-sil.mp3';
+import p45Mp3 from './sonidos/disparo-p45.mp3';
+import p45SilMp3 from './sonidos/disparo-p45-sil.mp3';
 import { CANNON } from './shared.js';
 const kitClips = {};
 function loadKitSamples() {
-  for (const [k, bytes] of [['reload',reloadMp3],['drop',dropMp3],['fly',flyMp3],['pistol',pistolMp3],['bounce',bounceMp3],['wood',woodMp3],['sfx',sfxMp3],['quiet', quietMp3], ['laser', laserMp3], ['coax', coaxMp3], ['swap', swapMp3], ['treeFall', treeFallMp3], ['uiClick', uiClickMp3], ['uiOpen', uiOpenMp3], ['woodStep', woodStepMp3], ['land', landMp3], ['hitConfirm', hitConfirmMp3]]) {
+  for (const [k, bytes] of [
+    ['reload', reloadMp3], ['drop', dropMp3], ['fly', flyMp3], ['pistol', pistolMp3],
+    ['bounce', bounceMp3], ['wood', woodMp3], ['sfx', sfxMp3], ['quiet', quietMp3],
+    ['laser', laserMp3], ['coax', coaxMp3], ['swap', swapMp3], ['treeFall', treeFallMp3],
+    ['uiClick', uiClickMp3], ['uiOpen', uiOpenMp3], ['woodStep', woodStepMp3],
+    ['land', landMp3], ['hitConfirm', hitConfirmMp3],
+    ['gun1', fal7Mp3], ['gun1Sil', fal7SilMp3],
+    ['gun2', c9Mp3], ['gun2Sil', c9SilMp3],
+    ['gun3', p9Mp3], ['gun3Sil', p9SilMp3],
+    ['gun4', p45Mp3], ['gun4Sil', p45SilMp3],
+  ]) {
     try {
       const p = a.decodeAudioData(
         bytes.slice().buffer,
@@ -1035,10 +1054,10 @@ function clip(s, pos, vol, rate, ref, range, wet = 0.12, o = {}) {
   return choke ? { choke, src, t } : true;
 }
 // Disparo con silenciador: usa la misma grabación en ráfaga para mantener ritmo parejo.
-export function shotQuiet(pos = null) {
+export function shotQuiet(pos = null, gun = 0) {
   const own = !pos;
   lastCombat = a ? a.currentTime : 0;
-  const quietClip = kitClips.quiet || kitClips.sfx;
+  const quietClip = (gun > 0 && kitClips['gun' + gun + 'Sil']) || kitClips.quiet || kitClips.sfx;
   const played = clip(quietClip, pos, own ? 0.62 : 0.85, rnd(0.96, 1.04), 3, 75, 0.05, { priority: own, choke: own });
   if (played) {
     if (own && played !== true) {

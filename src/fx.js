@@ -473,40 +473,41 @@ export function makeFx(scene) {
     return dir.clone().add(v).normalize();
   }
   function muzzle(pos, dir, near, own) {
-    // Núcleo, estrella y lenguas de fuego hacia adelante
-    glow.add({ pos, life: 0.055, size: [own ? 0.34 : 0.45, own ? 0.5 : 0.7], color: 0xffe2a8, alpha: 1, frame: STAR, curve: 0.6 });
-    glow.add({ pos, life: 0.07, size: own ? [0.22, 0.45] : [0.5, 1.1], color: 0xff9c3d, alpha: own ? 0.35 : 0.55, frame: GLOW });
-    for (let i = 0; i < 3; i++) {
-      const d = cone(dir, 0.12);
+    // Núcleo blanco-incandescente, estrella y lenguas de fuego hacia adelante
+    glow.add({ pos, life: 0.04, size: [own ? 0.22 : 0.32, own ? 0.34 : 0.52], color: 0xfff8e6, alpha: 1, frame: GLOW, curve: 0.5 });
+    glow.add({ pos, life: 0.055, size: [own ? 0.34 : 0.45, own ? 0.5 : 0.72], color: 0xffe2a8, alpha: 1, frame: STAR, curve: 0.6 });
+    glow.add({ pos, life: 0.075, size: own ? [0.24, 0.5] : [0.55, 1.25], color: 0xff8d2e, alpha: own ? 0.38 : 0.6, frame: GLOW });
+    for (let i = 0; i < 4; i++) {
+      const d = cone(dir, 0.14);
       glow.add({
-        pos: pos.clone().addScaledVector(d, 0.12 + i * 0.05),
+        pos: pos.clone().addScaledVector(d, 0.1 + i * 0.045),
         dir: d,
-        life: 0.045,
-        size: [0.05, 0.07],
-        stretch: rnd(0.16, 0.3),
-        color: 0xffc070,
-        alpha: 0.9,
+        life: 0.048,
+        size: [0.055, 0.075],
+        stretch: rnd(0.18, 0.34),
+        color: i === 0 ? 0xffe8b0 : 0xffb35a,
+        alpha: 0.92,
         frame: STREAK,
       });
     }
-    // Chispas de pólvora
-    for (let i = 0; i < many(own ? 3 : 4); i++)
-      glow.add({ pos, vel: cone(dir, 0.35).multiplyScalar(rnd(14, 30)), life: rnd(0.06, 0.14), size: [0.012, 0.008], stretch: 0.25, color: 0xffd59a, frame: STREAK, drag: 4, cool: 1 });
-    // Humo que queda flotando
-    for (let i = 0; i < many(near ? 2 : 1); i++)
+    // Chispas de pólvora con estela
+    for (let i = 0; i < many(own ? 4 : 6); i++)
+      glow.add({ pos, vel: cone(dir, 0.38).multiplyScalar(rnd(16, 34)), life: rnd(0.06, 0.17), size: [0.013, 0.008], stretch: 0.28, color: 0xffe0a8, frame: STREAK, drag: 4, cool: 1 });
+    // Humo y bocanada de gases que queda flotando
+    for (let i = 0; i < many(near ? 3 : 1); i++)
       dust.add({
-        pos: pos.clone().addScaledVector(dir, rnd(0.05, 0.3)),
-        vel: dir.clone().multiplyScalar(rnd(0.6, 1.6)).add(V(rnd(-0.15, 0.15), rnd(0.2, 0.5), rnd(-0.15, 0.15))),
-        life: rnd(0.9, 1.6),
-        size: [0.08, rnd(0.45, 0.7)],
-        color: 0xc9c3b6,
-        alpha: own ? 0.2 : 0.32,
+        pos: pos.clone().addScaledVector(dir, rnd(0.05, 0.34)),
+        vel: dir.clone().multiplyScalar(rnd(0.9, 2.2)).add(V(rnd(-0.22, 0.22), rnd(0.25, 0.65), rnd(-0.22, 0.22))),
+        life: rnd(0.9, 1.75),
+        size: [0.07, rnd(0.5, 0.85)],
+        color: i === 0 ? 0xd8d2c6 : 0xb8b2a6,
+        alpha: own ? 0.22 : 0.35,
         frame: SMOKE,
-        drag: 1.6,
-        spin: rnd(-0.8, 0.8),
-        fadeIn: 0.05,
+        drag: 1.8,
+        spin: rnd(-1.1, 1.1),
+        fadeIn: 0.04,
       });
-    if (near) flashLight(pos, own ? 5 : 12, 0.06);
+    if (near) flashLight(pos, own ? 6.5 : 15, 0.065);
   }
   function tracer(a, b, bright,speed=850) {
     const d = b.clone().sub(a),
@@ -604,22 +605,30 @@ export function makeFx(scene) {
         for (let i = 0; i < many(7); i++)
           dust.add({ pos: p, vel: cone(n, 0.7).multiplyScalar(rnd(2, 5.5)), life: rnd(0.4, 0.8), size: [rnd(0.04, 0.07), 0.03], color: 0x4d3e2c, alpha: 1, frame: SMOKE, grav: 11, bounce: 0.2, curve: 0.3 });
       holes.add(p, n, 0.2, 0.75);
-    } else if (hit.kind === 'stone' || hit.kind==='wood') {
-      dust.add({ pos: p, vel: n.clone().multiplyScalar(1.1), life: rnd(1.1, 1.8), size: [0.15, rnd(0.9, 1.3)], color: 0xc4bba8, alpha: 0.65, frame: SMOKE, drag: 2.4, spin: rnd(-1, 1), fadeIn: 0.03 });
+    } else if (hit.kind === 'wood') {
+      dust.add({ pos: p, vel: n.clone().multiplyScalar(1.2), life: rnd(0.8, 1.4), size: [0.12, rnd(0.75, 1.15)], color: 0xb08a5e, alpha: 0.55, frame: SMOKE, drag: 2.6, spin: rnd(-1.4, 1.4), fadeIn: 0.02 });
       if (!far) {
-        for (let i = 0; i < many(6); i++)
-          dust.add({ pos: p, vel: cone(n, 0.8).multiplyScalar(rnd(2, 6)), life: rnd(0.35, 0.7), size: [rnd(0.02, 0.04), 0.015], color: 0x9d9584, alpha: 1, frame: SMOKE, grav: 10, bounce: 0.25, curve: 0.3 });
-        for (let i = 0; i < many(3); i++)
-          glow.add({ pos: p, vel: cone(bounce, 0.5).multiplyScalar(rnd(6, 14)), life: rnd(0.08, 0.2), size: [0.022, 0.012], stretch: 0.25, color: 0xffc070, frame: STREAK, grav: 9, cool: 1 });
+        for (let i = 0; i < many(8); i++)
+          dust.add({ pos: p, vel: cone(n, 0.85).multiplyScalar(rnd(2.5, 7)), life: rnd(0.4, 0.85), size: [rnd(0.028, 0.055), 0.018], color: random() < 0.5 ? 0x8a5d33 : 0x5c3c20, alpha: 1, frame: SMOKE, grav: 11, bounce: 0.28, spin: rnd(-9, 9), curve: 0.3 });
       }
-      glow.add({ pos: p, life: 0.05, size: [0.15, 0.3], color: 0xffe0b0, alpha: 0.7, frame: GLOW });
+      holes.add(p, n, 0.14, 0.65);
+    } else if (hit.kind === 'stone') {
+      dust.add({ pos: p, vel: n.clone().multiplyScalar(1.2), life: rnd(1.1, 1.9), size: [0.16, rnd(1.0, 1.45)], color: 0xc8bfb0, alpha: 0.68, frame: SMOKE, drag: 2.4, spin: rnd(-1.1, 1.1), fadeIn: 0.03 });
+      if (!far) {
+        for (let i = 0; i < many(7); i++)
+          dust.add({ pos: p, vel: cone(n, 0.85).multiplyScalar(rnd(2.5, 6.8)), life: rnd(0.38, 0.75), size: [rnd(0.024, 0.048), 0.015], color: 0x9d9584, alpha: 1, frame: SMOKE, grav: 10.5, bounce: 0.28, spin: rnd(-6, 6), curve: 0.3 });
+        for (let i = 0; i < many(4); i++)
+          glow.add({ pos: p, vel: cone(bounce, 0.55).multiplyScalar(rnd(7, 16)), life: rnd(0.08, 0.22), size: [0.024, 0.012], stretch: 0.28, color: 0xffd088, frame: STREAK, grav: 9, cool: 1 });
+      }
+      glow.add({ pos: p, life: 0.055, size: [0.18, 0.35], color: 0xffe8c2, alpha: 0.8, frame: GLOW });
       holes.add(p, n, 0.17, 0.6);
     } else if (hit.kind === 'metal') {
-      glow.add({ pos: p, life: 0.08, size: [0.25, 0.55], color: 0xffd9a0, alpha: 1, frame: STAR });
-      glow.add({ pos: p, life: 0.12, size: [0.4, 0.8], color: 0xff9a40, alpha: 0.6, frame: GLOW });
-      for (let i = 0; i < many(far ? 4 : 12); i++)
-        glow.add({ pos: p, vel: cone(bounce, 0.65).multiplyScalar(rnd(5, 16)), life: rnd(0.2, 0.55), size: [0.028, 0.016], stretch: 0.35, color: 0xffc070, frame: STREAK, grav: 9.8, bounce: 0.35, cool: 1 });
-      dust.add({ pos: p, vel: n.clone().multiplyScalar(0.8), life: 0.9, size: [0.1, 0.6], color: 0x6e6a62, alpha: 0.35, frame: SMOKE, drag: 2 });
+      glow.add({ pos: p, life: 0.05, size: [0.18, 0.4], color: 0xffffff, alpha: 1, frame: GLOW });
+      glow.add({ pos: p, life: 0.09, size: [0.28, 0.65], color: 0xffd9a0, alpha: 1, frame: STAR });
+      glow.add({ pos: p, life: 0.13, size: [0.45, 0.9], color: 0xff9230, alpha: 0.65, frame: GLOW });
+      for (let i = 0; i < many(far ? 5 : 16); i++)
+        glow.add({ pos: p, vel: cone(bounce, 0.7).multiplyScalar(rnd(6, 19)), life: rnd(0.22, 0.6), size: [0.03, 0.015], stretch: 0.38, color: i < 4 ? 0xfff0c8 : 0xffb858, frame: STREAK, grav: 9.8, bounce: 0.38, cool: 1 });
+      dust.add({ pos: p, vel: n.clone().multiplyScalar(0.9), life: 0.95, size: [0.12, 0.65], color: 0x736f66, alpha: 0.38, frame: SMOKE, drag: 2 });
 
     } else if (hit.kind === 'flesh') {
       dust.add({ pos: p, vel: dir.clone().multiplyScalar(1.2), life: 0.35, size: [0.1, 0.42], color: 0x6e1912, alpha: 0.55, frame: SMOKE, drag: 4 });
@@ -629,67 +638,88 @@ export function makeFx(scene) {
   }
   function explosion(p, camPos) {
     const near = p.distanceTo(camPos);
-    flashLight(p.clone().add(V(0, 1.5, 0)), 900, 0.5);
-    glow.add({ pos: p.clone().add(V(0, 1, 0)), life: 0.25, size: [2, 7], color: 0xfff0c0, alpha: 1, frame: GLOW, curve: 1.5 });
-    for (let i = 0; i < many(14); i++)
+    flashLight(p.clone().add(V(0, 1.8, 0)), 1100, 0.55);
+    glow.add({ pos: p.clone().add(V(0, 1.1, 0)), life: 0.14, size: [2.2, 6.5], color: 0xffffff, alpha: 1, frame: GLOW, curve: 1.6 });
+    glow.add({ pos: p.clone().add(V(0, 1.0, 0)), life: 0.28, size: [2.4, 8.2], color: 0xffe4a0, alpha: 0.95, frame: GLOW, curve: 1.4 });
+    // Onda expansiva rasante de polvo
+    for (let i = 0; i < many(22); i++) {
+      const a = (i / 22) * PI * 2 + rnd(-0.08, 0.08);
+      dust.add({ pos: p.clone().add(V(0, 0.35, 0)), vel: V(cos(a), 0.04, sin(a)).multiplyScalar(rnd(14, 21)), life: rnd(0.85, 1.4), size: [0.65, rnd(2.8, 4.2)], color: 0xa49070, alpha: 0.55, frame: SMOKE, drag: 2.8, spin: rnd(-1.2, 1.2) });
+    }
+    for (let i = 0; i < many(16); i++)
       glow.add({
-        pos: p.clone().add(V(rnd(-1, 1), rnd(0.4, 1.6), rnd(-1.5, 1.5))),
-        vel: V(rnd(-3, 3), rnd(2, 6), rnd(-3, 3)),
-        life: rnd(0.5, 1),
-        size: [rnd(0.8, 1.4), rnd(2.2, 3.4)],
-        color: random() < 0.5 ? 0xff8a2a : 0xffb347,
-        alpha: 0.85,
+        pos: p.clone().add(V(rnd(-1.1, 1.1), rnd(0.4, 1.8), rnd(-1.5, 1.5))),
+        vel: V(rnd(-3.5, 3.5), rnd(2.5, 7), rnd(-3.5, 3.5)),
+        life: rnd(0.55, 1.15),
+        size: [rnd(0.9, 1.5), rnd(2.4, 3.8)],
+        color: random() < 0.5 ? 0xff7e20 : 0xffb347,
+        alpha: 0.88,
         frame: SMOKE,
-        drag: 2.5,
+        drag: 2.4,
         spin: rnd(-2, 2),
         curve: 1.4,
       });
-    for (let i = 0; i < many(26); i++)
+    // Brasas calientes subiendo después de la explosión
+    for (let i = 0; i < many(18); i++)
+      glow.add({
+        pos: p.clone().add(V(rnd(-1.5, 1.5), rnd(0.4, 2.2), rnd(-1.5, 1.5))),
+        vel: V(rnd(-2.2, 2.2), rnd(3.5, 8.5), rnd(-2.2, 2.2)),
+        delay: rnd(0.1, 0.7),
+        life: rnd(1.5, 3.2),
+        size: [0.055, 0.02],
+        color: 0xffa840,
+        alpha: 0.95,
+        frame: GLOW,
+        drag: 0.7,
+        cool: 0.7,
+      });
+    for (let i = 0; i < many(28); i++)
       dust.add({
         pos: p.clone().add(V(rnd(-1.2, 1.2), rnd(0.5, 2), rnd(-1.5, 1.5))),
-        vel: V(rnd(-1.5, 1.5), rnd(2.5, 6), rnd(-1.5, 1.5)),
-        delay: rnd(0, 0.6),
-        life: rnd(3.5, 6.5),
-        size: [rnd(0.9, 1.5), rnd(4, 6.5)],
-        color: random() < 0.6 ? 0x332d28 : 0x4f473f,
-        alpha: 0.5,
+        vel: V(rnd(-1.5, 1.5), rnd(2.8, 6.8), rnd(-1.5, 1.5)),
+        delay: rnd(0, 0.65),
+        life: rnd(3.6, 6.8),
+        size: [rnd(1.0, 1.6), rnd(4.2, 7.0)],
+        color: random() < 0.6 ? 0x2e2824 : 0x4f473f,
+        alpha: 0.52,
         frame: SMOKE,
-        drag: 0.9,
+        drag: 0.88,
         spin: rnd(-0.5, 0.5),
-        fadeIn: 0.25,
+        fadeIn: 0.22,
       });
-    for (let i = 0; i < many(30); i++)
-      glow.add({ pos: p.clone().add(V(0, 1, 0)), vel: V(rnd(-1, 1), rnd(0.3, 1.3), rnd(-1, 1)).normalize().multiplyScalar(rnd(8, 22)), life: rnd(0.5, 1.4), size: [0.03, 0.02], stretch: 0.5, color: 0xffd090, frame: STREAK, grav: 9.8, bounce: 0.3, cool: 1, drag: 0.6 });
-    for (let i = 0; i < many(22); i++)
-      dust.add({ pos: p.clone().add(V(0, 1, 0)), vel: V(rnd(-1, 1), rnd(0.4, 1.4), rnd(-1, 1)).normalize().multiplyScalar(rnd(4, 13)), life: rnd(1.2, 2.4), size: [rnd(0.06, 0.16), 0.06], color: 0x1d1b18, alpha: 1, frame: SMOKE, grav: 9.8, bounce: 0.3, spin: rnd(-8, 8), curve: 0.2 });
+    for (let i = 0; i < many(34); i++)
+      glow.add({ pos: p.clone().add(V(0, 1, 0)), vel: V(rnd(-1, 1), rnd(0.3, 1.3), rnd(-1, 1)).normalize().multiplyScalar(rnd(9, 25)), life: rnd(0.5, 1.45), size: [0.032, 0.02], stretch: 0.55, color: 0xffd698, frame: STREAK, grav: 9.8, bounce: 0.32, cool: 1, drag: 0.6 });
+    for (let i = 0; i < many(24); i++)
+      dust.add({ pos: p.clone().add(V(0, 1, 0)), vel: V(rnd(-1, 1), rnd(0.4, 1.4), rnd(-1, 1)).normalize().multiplyScalar(rnd(4.5, 14)), life: rnd(1.2, 2.5), size: [rnd(0.06, 0.17), 0.06], color: 0x1d1b18, alpha: 1, frame: SMOKE, grav: 9.8, bounce: 0.3, spin: rnd(-8, 8), curve: 0.2 });
     holes.add(V(p.x, height(p.x, p.z), p.z), UP, 5.5, 0.85);
     audio.explosion(p);
   }
 
-  // Granada: más seca que la del 4×4, con tierra que salta y esquirlas.
+  // Granada: más seca que la del 4×4, con tierra que salta, onda rasante y esquirlas.
   function grenade(p) {
     const ground = height(p.x, p.z);
     p = V(p.x, max(p.y, ground), p.z);
-    flashLight(p.clone().add(V(0, 0.8, 0)), 380, 0.22);
-    glow.add({ pos: p.clone().add(V(0, 0.4, 0)), life: 0.12, size: [1.2, 3.6], color: 0xfff2cc, alpha: 1, frame: GLOW, curve: 1.6 });
-    glow.add({ pos: p.clone().add(V(0, 0.3, 0)), life: 0.09, size: [1.5, 3], color: 0xffd9a0, alpha: 0.9, frame: STAR });
-    for (let i = 0; i < many(6); i++)
-      glow.add({ pos: p.clone().add(V(rnd(-0.4, 0.4), rnd(0.2, 0.8), rnd(-0.4, 0.4))), vel: V(rnd(-2, 2), rnd(1, 4), rnd(-2, 2)), life: rnd(0.25, 0.45), size: [0.6, 1.6], color: 0xff9a3c, alpha: 0.8, frame: SMOKE, drag: 3, curve: 1.5 });
+    flashLight(p.clone().add(V(0, 0.85, 0)), 440, 0.24);
+    glow.add({ pos: p.clone().add(V(0, 0.45, 0)), life: 0.08, size: [1.4, 3.2], color: 0xffffff, alpha: 1, frame: GLOW, curve: 1.5 });
+    glow.add({ pos: p.clone().add(V(0, 0.4, 0)), life: 0.14, size: [1.3, 4.0], color: 0xfff0c0, alpha: 0.95, frame: GLOW, curve: 1.6 });
+    glow.add({ pos: p.clone().add(V(0, 0.3, 0)), life: 0.09, size: [1.6, 3.2], color: 0xffd9a0, alpha: 0.92, frame: STAR });
+    for (let i = 0; i < many(8); i++)
+      glow.add({ pos: p.clone().add(V(rnd(-0.4, 0.4), rnd(0.2, 0.8), rnd(-0.4, 0.4))), vel: V(rnd(-2.2, 2.2), rnd(1.2, 4.5), rnd(-2.2, 2.2)), life: rnd(0.25, 0.5), size: [0.65, 1.75], color: 0xff9a3c, alpha: 0.82, frame: SMOKE, drag: 3, curve: 1.5 });
     // Columna de tierra y nube de polvo
-    for (let i = 0; i < many(14); i++)
-      dust.add({ pos: p.clone().add(V(rnd(-0.5, 0.5), 0.2, rnd(-0.5, 0.5))), vel: V(rnd(-1.8, 1.8), rnd(4, 11), rnd(-1.8, 1.8)), life: rnd(1.3, 2.2), size: [0.7, rnd(2.4, 3.6)], color: 0x86704f, alpha: 0.85, frame: SMOKE, drag: 2, grav: 3, spin: rnd(-1, 1) });
+    for (let i = 0; i < many(16); i++)
+      dust.add({ pos: p.clone().add(V(rnd(-0.5, 0.5), 0.2, rnd(-0.5, 0.5))), vel: V(rnd(-2.0, 2.0), rnd(4.5, 12), rnd(-2.0, 2.0)), life: rnd(1.3, 2.3), size: [0.7, rnd(2.5, 3.8)], color: 0x86704f, alpha: 0.85, frame: SMOKE, drag: 2, grav: 3, spin: rnd(-1, 1) });
     // Onda de polvo al ras del suelo
-    for (let i = 0; i < many(18); i++) {
-      const a = (i / 18) * PI * 2 + rnd(-0.1, 0.1);
-      dust.add({ pos: p.clone().add(V(0, 0.25, 0)), vel: V(cos(a), 0.05, sin(a)).multiplyScalar(rnd(9, 13)), life: rnd(0.9, 1.4), size: [0.4, rnd(1.6, 2.4)], color: 0x9c8664, alpha: 0.55, frame: SMOKE, drag: 3.2, spin: rnd(-1, 1) });
+    for (let i = 0; i < many(20); i++) {
+      const a = (i / 20) * PI * 2 + rnd(-0.1, 0.1);
+      dust.add({ pos: p.clone().add(V(0, 0.25, 0)), vel: V(cos(a), 0.05, sin(a)).multiplyScalar(rnd(10, 14.5)), life: rnd(0.9, 1.45), size: [0.42, rnd(1.7, 2.6)], color: 0x9c8664, alpha: 0.58, frame: SMOKE, drag: 3.1, spin: rnd(-1, 1) });
     }
     for (let i = 0; i < many(14); i++)
       dust.add({ pos: p.clone().add(V(0, 0.3, 0)), vel: V(rnd(-1, 1), rnd(0.1, 0.6), rnd(-1, 1)).normalize().multiplyScalar(rnd(3, 7)), delay: rnd(0, 0.1), life: rnd(2.2, 3.6), size: [0.8, rnd(2.6, 3.8)], color: random() < 0.5 ? 0x7a6a55 : 0x5c5248, alpha: 0.45, frame: SMOKE, drag: 1.6, spin: rnd(-0.5, 0.5), fadeIn: 0.1 });
-    for (let i = 0; i < many(16); i++)
-      dust.add({ pos: p.clone().add(V(0, 0.3, 0)), vel: V(rnd(-1, 1), rnd(0.5, 1.6), rnd(-1, 1)).normalize().multiplyScalar(rnd(4, 11)), life: rnd(0.8, 1.6), size: [rnd(0.05, 0.11), 0.04], color: 0x3e3326, alpha: 1, frame: SMOKE, grav: 9.8, bounce: 0.25, spin: rnd(-6, 6), curve: 0.3 });
+    for (let i = 0; i < many(18); i++)
+      dust.add({ pos: p.clone().add(V(0, 0.3, 0)), vel: V(rnd(-1, 1), rnd(0.5, 1.6), rnd(-1, 1)).normalize().multiplyScalar(rnd(4, 12)), life: rnd(0.8, 1.65), size: [rnd(0.05, 0.11), 0.04], color: 0x3e3326, alpha: 1, frame: SMOKE, grav: 9.8, bounce: 0.25, spin: rnd(-6, 6), curve: 0.3 });
     // Esquirlas: estelas rápidas y bajas
-    for (let i = 0; i < many(26); i++)
-      glow.add({ pos: p.clone().add(V(0, 0.35, 0)), vel: V(rnd(-1, 1), rnd(-0.1, 0.5), rnd(-1, 1)).normalize().multiplyScalar(rnd(18, 40)), life: rnd(0.12, 0.3), size: [0.02, 0.012], stretch: 0.45, color: 0xffd090, frame: STREAK, grav: 6, cool: 1 });
+    for (let i = 0; i < many(28); i++)
+      glow.add({ pos: p.clone().add(V(0, 0.35, 0)), vel: V(rnd(-1, 1), rnd(-0.1, 0.5), rnd(-1, 1)).normalize().multiplyScalar(rnd(19, 42)), life: rnd(0.12, 0.32), size: [0.022, 0.012], stretch: 0.48, color: 0xffd090, frame: STREAK, grav: 6, cool: 1 });
     holes.add(V(p.x, ground, p.z), UP, 2.6, 0.8);
     audio.grenade(p);
   }
