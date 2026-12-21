@@ -22,6 +22,8 @@ export const vehicles = [
   // Un blindado por bando, entre los dos 4×4.
   ...bases.map((base, team) => ({ x: team ? 253 : -253, z: 0, yaw: ((team ? 1 : -1) * Math.PI) / 2, team, kind: 1 })),
   ...bases.map((base,team)=>({x:base.x,z:-9,yaw:(team?1:-1)*Math.PI/2,team,kind:1,light:true})),
+  // Un cuatriciclo táctico (ATV) por bando.
+  ...bases.map((base, team) => ({ x: team ? 259 : -259, z: 5.5, yaw: ((team ? 1 : -1) * Math.PI) / 2, team, kind: 0, quad: true })),
 ];
 
 export function seeded(seed) {

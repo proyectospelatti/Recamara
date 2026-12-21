@@ -1817,21 +1817,54 @@ function vegetation(scene, mobile) {
     let trunkDirty = false;
     const canopyDirty = new Set();
     for (const tr of treeRecs) {
-      if (!tr.solid?.fallen || tr.fall >= 1) continue;
-      tr.fall = min(1, tr.fall + dt * 0.95);
-      // Acelera por gravedad y apoya el árbol en ~86° sobre el suelo.
-      const ang = (tr.fall * tr.fall) * 1.5;
-      const yaw = tr.solid.fallYaw || 0;
-      _tBase.makeTranslation(tr.x, tr.y, tr.z);
-      _tTilt.makeRotationFromQuaternion(_tq.setFromEuler(_te.set(ang, yaw, 0, 'YXZ')));
-      _tBase.multiply(_tTilt);
-      _tf.compose(_tp.set(0, -0.2, 0), _tq.setFromEuler(_te.set(0, tr.ry, 0)), _ts.set(tr.w, tr.h * 0.59, tr.w));
-      trunks.setMatrixAt(tr.ti, _tTilt.multiplyMatrices(_tBase, _tf));
-      trunkDirty = true;
-      if (tr.stand) {
-        _tf.compose(_tp.set(0, tr.stem, 0), _tq.setFromEuler(_te.set(0, tr.cry, 0)), _ts.set(tr.cw, tr.h - tr.stem, tr.cw));
-        tr.stand.setMatrixAt(tr.ci, _tTilt.multiplyMatrices(_tBase, _tf));
-        canopyDirty.add(tr.stand);
+      if (!tr.solid?.fallen || tr.gone) continue;
+      if (tr.fall < 1) {
+        tr.fall = min(1, tr.fall + dt * 0.95);
+        tr.fallenAge = 0;
+        // Acelera por gravedad y apoya el árbol en ~86° sobre el suelo.
+        const ang = (tr.fall * tr.fall) * 1.5;
+        const yaw = tr.solid.fallYaw || 0;
+        _tBase.makeTranslation(tr.x, tr.y, tr.z);
+        _tTilt.makeRotationFromQuaternion(_tq.setFromEuler(_te.set(ang, yaw, 0, 'YXZ')));
+        _tBase.multiply(_tTilt);
+        _tf.compose(_tp.set(0, -0.2, 0), _tq.setFromEuler(_te.set(0, tr.ry, 0)), _ts.set(tr.w, tr.h * 0.59, tr.w));
+        trunks.setMatrixAt(tr.ti, _tTilt.multiplyMatrices(_tBase, _tf));
+        trunkDirty = true;
+        if (tr.stand) {
+          _tf.compose(_tp.set(0, tr.stem, 0), _tq.setFromEuler(_te.set(0, tr.cry, 0)), _ts.set(tr.cw, tr.h - tr.stem, tr.cw));
+          tr.stand.setMatrixAt(tr.ci, _tTilt.multiplyMatrices(_tBase, _tf));
+          canopyDirty.add(tr.stand);
+        }
+      } else {
+        tr.fallenAge = (tr.fallenAge || 0) + dt;
+        if (tr.fallenAge < 4.5) continue;
+        // Luego de ~4.5 s en el suelo, se hunde y desaparece en 1.2 s.
+        const fade = min(1, (tr.fallenAge - 4.5) / 1.2);
+        const sc = 1 - fade;
+        const yaw = tr.solid.fallYaw || 0;
+        if (fade >= 1) {
+          tr.gone = true;
+          _tf.makeScale(0, 0, 0);
+          _tf.setPosition(0, -999, 0);
+          trunks.setMatrixAt(tr.ti, _tf);
+          trunkDirty = true;
+          if (tr.stand) {
+            tr.stand.setMatrixAt(tr.ci, _tf);
+            canopyDirty.add(tr.stand);
+          }
+        } else {
+          _tBase.makeTranslation(tr.x, tr.y - fade * 1.1, tr.z);
+          _tTilt.makeRotationFromQuaternion(_tq.setFromEuler(_te.set(1.5, yaw, 0, 'YXZ')));
+          _tBase.multiply(_tTilt);
+          _tf.compose(_tp.set(0, -0.2, 0), _tq.setFromEuler(_te.set(0, tr.ry, 0)), _ts.set(tr.w * sc, tr.h * 0.59 * sc, tr.w * sc));
+          trunks.setMatrixAt(tr.ti, _tTilt.multiplyMatrices(_tBase, _tf));
+          trunkDirty = true;
+          if (tr.stand) {
+            _tf.compose(_tp.set(0, tr.stem * sc, 0), _tq.setFromEuler(_te.set(0, tr.cry, 0)), _ts.set(tr.cw * sc, (tr.h - tr.stem) * sc, tr.cw * sc));
+            tr.stand.setMatrixAt(tr.ci, _tTilt.multiplyMatrices(_tBase, _tf));
+            canopyDirty.add(tr.stand);
+          }
+        }
       }
     }
     if (trunkDirty) trunks.instanceMatrix.needsUpdate = true;

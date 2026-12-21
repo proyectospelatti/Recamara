@@ -1365,12 +1365,27 @@ export function makeSoldier(team, rifle) {
         arm.position.lerp(hint, sat(exchange * 1.7)).lerp(target, pouch);
       }
       if (i === 0 && toss > 0) {
-        // Lanzamiento: la mano va atrás y arriba del hombro y después se estira hacia adelante.
-        const k = sat((toss - 0.35) / 0.4),
+        // Lanzamiento realista: la mano lleva la granada atrás y arriba del hombro y luego se extiende hacia adelante.
+        const k = sat((toss - 0.32) / 0.42),
           swing = k * k * (3 - 2 * k);
-        target.set(-0.34, 0.72, 0.3).lerp(hint.set(-0.06, 0.7, -0.64), swing);
+        target.set(-0.38, 0.8, 0.34).lerp(hint.set(-0.08, 0.72, -0.7), swing);
         target.applyQuaternion(chest.quaternion).add(chest.position);
-        arm.position.lerp(target, pow(sin(pi * toss), 0.6));
+        arm.position.lerp(target, pow(sin(pi * sat(toss)), 0.52));
+      }
+      if (i === 0) {
+        let hg = arm.getObjectByName('heldGrenade');
+        if (!hg) {
+          hg = new T.Group();
+          hg.name = 'heldGrenade';
+          const gb = new T.Mesh(new T.SphereGeometry(0.048, 10, 8), new T.MeshStandardMaterial({ color: 0x3b4832, roughness: 0.72, metalness: 0.2 }));
+          gb.scale.set(0.88, 1.18, 0.88);
+          const cap = new T.Mesh(new T.CylinderGeometry(0.02, 0.022, 0.032, 8), new T.MeshStandardMaterial({ color: 0x8e9596, roughness: 0.35, metalness: 0.8 }));
+          cap.position.y = 0.06;
+          hg.add(gb, cap);
+          hg.position.set(0.0, 0.03, -0.05);
+          arm.add(hg);
+        }
+        hg.visible = toss > 0.02 && toss < 0.72 && !seated && fall < 0.1;
       }
       if (i === 0) arm.position.lerp(hint.set(-0.523, 0.101, 0.302), fall);
       arm.quaternion.copy(rifle.quaternion);

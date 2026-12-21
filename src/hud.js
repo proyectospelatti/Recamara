@@ -2,7 +2,7 @@ import { WEAPONS } from './shared.js';
 import * as T from 'three';
 import { $, touch, ctl } from './controls.js';
 import { points, bases, height, bounds, objects, road, flank } from './map.js';
-import { CAPTURE_RADIUS, GOAL, USE_RADIUS, JEEP_HP, kindOf } from './shared.js';
+import { CAPTURE_RADIUS, GOAL, USE_RADIUS, JEEP_HP, kindOf, isQuad } from './shared.js';
 const tint = ['#84d5fa', '#ff9e71'],
   team = ['AZUL', 'ÁMBAR'],
   white = '#f4f2e8';
@@ -230,12 +230,13 @@ export function hud(state, p, cam, ping, ads) {
     );
   }
   html('health', '<small style="color:' + tint[p.team] + '">' + team[p.team] + '</small> ' + Math.ceil(p.hp));
+  const quadV = isQuad(vehicle);
   html(
     'ammo',
     driver || armored
       ? Math.round(Math.abs(vehicle?.speed || 0) * 3.6) +
           ' <small>KM/H · ' +
-          (armored ? 'BLINDAJE ' : '4×4 ') +
+          (armored ? 'BLINDAJE ' : quadV ? 'ATV ' : '4×4 ') +
           Math.ceil(((vehicle?.hp || 0) / kindOf(vehicle).hp) * 100) +
           '%' +
           (armored && driver ? ' · ' + (vehicle.cool > 0.05 ? 'CARGANDO' : 'CAÑÓN LISTO') : '') +
@@ -249,7 +250,7 @@ export function hud(state, p, cam, ping, ads) {
   txt(
     $('use'),
     (touch ? '' : '[E]  ') +
-      (vehicle ? 'BAJAR' : near?.seats[0] ? 'SUBIR · PASAJERO' : near?.kind === 1 ? 'TOMAR EL BLINDADO' : 'CONDUCIR 4×4'),
+      (vehicle ? 'BAJAR' : near?.seats[0] ? 'SUBIR · PASAJERO' : near?.kind === 1 ? 'TOMAR EL BLINDADO' : isQuad(near) ? 'SUBIR AL CUATRICICLO' : 'CONDUCIR 4×4'),
   );
   $('touch').classList.toggle('driving', driver);
   $('touch').classList.toggle('armor', armored && driver);
@@ -333,7 +334,7 @@ export function hud(state, p, cam, ping, ads) {
   if (!vehicle && ads<.4)
     for (let v of state.vehicles)
       if (v.team === p.team && v.hp > 0 && dist(v, p) < 32 && !v.seats[0])
-        tag(v, (v.kind === 1 ? (v.id>=6?(v.team?'B-2':'M-2'):'BLINDADO') : '4×4') + '  ·  ' + Math.round(dist(v, p)) + ' m', v.kind === 1 ? 3.4 : 2.48);
+        tag(v, (v.kind === 1 ? (v.id>=6?(v.team?'B-2':'M-2'):'BLINDADO') : isQuad(v) ? 'CUATRICICLO' : '4×4') + '  ·  ' + Math.round(dist(v, p)) + ' m', v.kind === 1 ? 3.4 : isQuad(v) ? 1.85 : 2.48);
   for (let i = n; i < labels.length; i++) labels[i].hidden = true;
   if (t - lastMap > 90) {
     drawMap(state, p, false);

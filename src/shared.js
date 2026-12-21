@@ -40,8 +40,10 @@ export const KINDS = [
   { name: 'apc', w: 1.55, d: 3.35, h: 2.05, hp: 1800, use: 5.8, bullet: 3 },
 ];
 export const lightArmor=v=>v?.kind===1 && (v.light || v.id===6 || v.id===7);
+export const isQuad = (v) => v?.kind === 0 && (v.quad || v.id === 8 || v.id === 9);
 const lightKind={...KINDS[1],name:'ifv',w:1.36,d:2.75,hp:900};
-export const kindOf = (v) => lightArmor(v)?lightKind:KINDS[v?.kind || 0];
+const quadKind = { name: 'quad', w: 0.62, d: 1.05, h: 1.18, hp: 220, use: 3.8, bullet: 26 };
+export const kindOf = (v) => (lightArmor(v) ? lightKind : isQuad(v) ? quadKind : KINDS[v?.kind || 0]);
 // Ametralladora coaxial del blindado (7,62): cadencia, daño por bala y dispersión.
 // x, y, z: boca respecto del pivote del cañón (derecha, arriba, adelante). car multiplica el
 // daño que una bala de fusil le hace a cada vehículo.
@@ -379,18 +381,19 @@ export function stepVehicle(v, input, dt, vehicles = []) {
     const steer = v.steer || 0,
       rate = (want && want * steer >= 0 ? 3.2 : 5.5) * slice;
     v.steer = abs(want - steer) <= rate ? want : steer + Math.sign(want - steer) * rate;
+    const qd = isQuad(v);
     const s = abs(v.speed);
-    if (f && f * v.speed < 0) v.speed += f * slice * 14; // freno
-    else if (f > 0) v.speed = min(25, v.speed + f * slice * (9 - 0.2 * s)); // el empuje cae con la velocidad
-    else if (f < 0) v.speed = max(-7.5, v.speed + f * slice * 4.5);
-    else v.speed = Math.sign(v.speed) * max(0, s - slice * (1.6 + 0.05 * s)); // freno motor y rodadura
+    if (f && f * v.speed < 0) v.speed += f * slice * (qd ? 18 : 14); // freno
+    else if (f > 0) v.speed = min(qd ? 32 : 25, v.speed + f * slice * ((qd ? 13.5 : 9) - 0.2 * s)); // empuje
+    else if (f < 0) v.speed = max(qd ? -9 : -7.5, v.speed + f * slice * (qd ? 6 : 4.5));
+    else v.speed = Math.sign(v.speed) * max(0, s - slice * ((qd ? 2.2 : 1.6) + 0.05 * s)); // freno motor y rodadura
     if (abs(v.speed) < 0.001) {
       v.speed = 0;
       break;
     }
-    // Modelo de bicicleta: distancia entre ejes de 2.8 m y menos ángulo de volante a más velocidad.
-    const angle = (v.steer * 0.6) / (1 + 0.06 * s + 0.006 * s * s);
-    const turn = ((v.speed * Math.tan(angle)) / 2.8) * slice;
+    // Modelo de bicicleta: distancia entre ejes más corta y ágil en el cuatriciclo.
+    const angle = (v.steer * (qd ? 0.68 : 0.6)) / (1 + 0.06 * s + 0.006 * s * s);
+    const turn = ((v.speed * Math.tan(angle)) / (qd ? 1.65 : 2.8)) * slice;
     if (turn && clearVehicle(v, v.x, v.z, v.yaw - turn, vehicles)) v.yaw -= turn;
     const x = v.x - sin(v.yaw) * v.speed * slice,
       z = v.z - cos(v.yaw) * v.speed * slice;

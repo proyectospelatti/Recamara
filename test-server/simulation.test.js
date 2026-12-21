@@ -851,7 +851,7 @@ test('Armas, cargadores individuales, cuchillo, postura y 4x viajan en estado',(
 });
 test('Blindados ligeros, ángulo, torre y espacio sin blindaje',()=>{
   const [m]=setup();
-  assert.equal(m.vehicles.length,8);
+  assert.equal(m.vehicles.length,10);
   const v={...m.vehicles[4],x:0,y:0,z:0,yaw:0};
   assert.ok(kindOf(m.vehicles[6]).hp<kindOf(v).hp);
   const front=vehicleHit(v,0,1,-6,0,0,1);

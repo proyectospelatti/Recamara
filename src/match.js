@@ -548,9 +548,9 @@ export class Match {
   // Lanza una granada en la dirección de la mira, con un poco de elevación.
   toss(c) {
     const p = c.p;
-    c.toss = 1.1;
+    c.toss = 1.6;
     p.grenades--;
-    p.throwing = 0.6;
+    p.throwing = 1.05;
     p.protect = 0;
     c.lastFire = this.time;
     const dx = -sin(p.yaw) * cos(p.pitch),

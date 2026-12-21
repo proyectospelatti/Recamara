@@ -6,10 +6,11 @@ import * as T from 'three';
 import { makeSoldier } from './soldier.js';
 import { makeWorld, vehicleSurface } from './world.js';
 import { height, bases, vehicles as garages, roadDistance } from './map.js';
-import { stepVehicle, stepPlayer, eyeHeight, DT, gunKit, loadoutOf, cleanLoadout, velocity, WEAPONS, aimTurret, CANNON, COAX, knockTrees } from './shared.js';
+import { stepVehicle, stepPlayer, eyeHeight, DT, gunKit, loadoutOf, cleanLoadout, velocity, WEAPONS, aimTurret, CANNON, COAX, knockTrees, isQuad } from './shared.js';
 import { V, shadow, applyEnv } from './parts.js';
 import { rifle, firstPerson } from './rifle.js';
 import { jeep, drivingHands, hideHands, updateJeep, deformJeep } from './jeep.js';
+import { quad, updateQuad } from './quad.js';
 import { armor, updateArmor, fireArmor } from './armor.js';
 import { $, ctl, touch, bind, controlPacket, rest, lock } from './controls.js';
 import { hud, events, wipe, note, dist } from './hud.js';
@@ -122,7 +123,7 @@ const crashSpeed = [],
 const surfaceAt = (x, y, z) => (y > height(x, z) + 0.2 ? 'hard' : roadDistance(x, z) < 3.2 ? 'gravel' : 'grass');
 const drawGun = firstPerson(),
   vehicles = garages.map((g) => {
-    let m = g.kind === 1 ? armor(g.team,g.light) : jeep(g.team);
+    let m = g.kind === 1 ? armor(g.team, g.light) : g.quad ? quad(g.team) : jeep(g.team);
     scene.add(m);
     return m;
   });
@@ -790,14 +791,16 @@ function animatePlayers(t, dt) {
       d.cool = s.cool;
       d.hp = s.hp;
     }
+    const qd = isQuad(s);
     if (s.kind === 1) updateArmor(vehicles[s.id], d, dt);
+    else if (qd) updateQuad(vehicles[s.id], d, dt, d.steer || 0);
     else {
       updateJeep(vehicles[s.id], d, dt, d.steer || 0);
       // Los restos quedan bien abollados; al reaparecer el 4×4 vuelve sano.
       if (s.dents) deformJeep(vehicles[s.id], s.hp > 0 ? s.dents : s.dents.map((x, k) => Math.max(x, [0.45, 0.3, 0.35, 0.4][k])));
     }
     // Motor dañado: humo y, al final, fuego.
-    const life = s.hp / (s.kind === 1 ? 1800 : 450);
+    const life = s.hp / (s.kind === 1 ? 1800 : qd ? 220 : 450);
     if (life < 0.4 && dist(d, me) < 260) {
       smokeAt[s.id] = (smokeAt[s.id] || 0) - dt;
       if (smokeAt[s.id] <= 0) {
@@ -805,8 +808,8 @@ function animatePlayers(t, dt) {
         const wreck = s.hp <= 0,
           burning = wreck && s.respawn > (s.kind === 1 ? 20 : 12);
         smokeAt[s.id] = wreck ? 0.12 : 0.09 + 0.12 * life;
-        const bay = s.kind === 1 ? 2.2 : -1.6;
-        fx.damaged({ x: d.x - sin(d.yaw) * bay, y: d.y + (s.kind === 1 ? 1.7 : 1.3), z: d.z - cos(d.yaw) * bay }, wreck ? (burning ? 1 : 0.7) : 1 - life / 0.4);
+        const bay = s.kind === 1 ? 2.2 : qd ? -0.1 : -1.6;
+        fx.damaged({ x: d.x - sin(d.yaw) * bay, y: d.y + (s.kind === 1 ? 1.7 : qd ? 0.85 : 1.3), z: d.z - cos(d.yaw) * bay }, wreck ? (burning ? 1 : 0.7) : 1 - life / 0.4);
       }
     }
   }
@@ -876,7 +879,7 @@ function animatePlayers(t, dt) {
       pitch: ip.pitch,
       back,
       low: o.low,
-      toss: progress('t' + p.id, 0.6, serverNow()),
+      toss: progress('t' + p.id, 1.05, serverNow()),
       steer: v ? v.steer || 0 : 0,
       prone:o.prone, crouch: o.crouch,
       reload: progress('r' + p.id, WEAPONS[p.gun].reload, serverNow()),
@@ -1207,7 +1210,7 @@ function match(t, dt) {
       flash,
       progress('r' + id, WEAPONS[shownGun >= 0 ? shownGun : me.gun].reload, serverNow()),
       ctl.look,
-      progress('t' + id, 0.6, serverNow()),
+      progress('t' + id, 1.05, serverNow()),
       ctl.lift,
       swapT,
     );
