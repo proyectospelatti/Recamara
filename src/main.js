@@ -1208,7 +1208,9 @@ function match(t, dt) {
   if (scopeView > 0) {
     scopeCam.position.copy(cam.position);
     scopeCam.quaternion.copy(cam.quaternion);
-    scopeCam.fov = scopeFov(360/PI*Math.atan(Math.tan(adsFov*PI/360)*(me.kit&8?.028/.0955:.0205/.1172)/Math.tan(drawGun.fov*PI/360)),me.kit&8?4:2);
+    // El ancho de la lente se mide con el campo visual real de la cámara en este cuadro, así
+    // adentro se ve exactamente 2× (o 4×) más cerca que lo que la rodea.
+    scopeCam.fov = scopeFov(360/PI*Math.atan(Math.tan(cam.fov*PI/360)*(me.kit&8?.028/.0955:.0205/.1172)/Math.tan(drawGun.fov*PI/360)),me.kit&8?4:2);
     scopeCam.updateProjectionMatrix();
     const shadows = renderer.shadowMap.autoUpdate;
     renderer.shadowMap.autoUpdate = false;
