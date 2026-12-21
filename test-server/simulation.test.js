@@ -605,7 +605,7 @@ test('Blindado: sale de la base, gira en el lugar, la torreta sigue la mira y el
   m.tick();
   assert.equal(a.p.vehicle, apc.id);
   const x0 = apc.x;
-  for (let i = 0; i < 150; i++) {
+  for (let i = 0; i < 130; i++) {
     controls(m, a, { f: 1, yaw: apc.yaw, pitch: 0 });
     m.tick();
   }

@@ -670,7 +670,8 @@ export function empty() {
 export function footstep(pos, surface, kind) {
   const v = [0.35, 0.6, 0.95][kind] * (pos ? 1.3 : 0.5);
   const o = { pos, ref: 3, wet: 0.03, range: 45 };
-  if (surface === 'hard') {
+  if (surface === 'hard' || surface === 'wood') {
+    if (clip(kitClips.woodStep, pos, 0.72 * v, rnd(0.94, 1.07), 3, 45, 0.04)) return;
     // Madera o piedra: golpe seco con un chasquido de suela
     voice({ ...o, dur: 0.06, freq: rnd(380, 520), filter: 'lowpass', vol: 0.6 * v });
     voice({ ...o, dur: 0.025, freq: rnd(2400, 3400), q: 2, vol: 0.22 * v });
@@ -693,6 +694,7 @@ export function crash(pos, power, heavy) {
   crashSound(pos, power, heavy);
 }
 export function land() {
+  if (clip(kitClips.land, null, 0.58, rnd(0.95, 1.05), 1, 10, 0.03, { priority: true })) return;
   voice({ dur: 0.12, freq: 600, filter: 'lowpass', vol: 0.5, wet: 0.03 });
   voice({ tone: true, dur: 0.1, freq: 90, to: 40, vol: 0.4, wet: 0 });
 }
@@ -708,12 +710,16 @@ export function soundStep(t, moving, run, surface = 'grass', crouch = false) {
 
 // ---------- Avisos ----------
 export function hitMarker(head, kill) {
-  voice({ dur: 0.04, freq: 5200, filter: 'highpass', vol: 0.3, wet: 0, bus: 'ui' });
-  voice({ tone: true, type: 'triangle', dur: 0.06, freq: 1900, to: 1700, vol: 0.12, wet: 0, bus: 'ui' });
-  if (head) voice({ tone: true, type: 'triangle', at: 0.03, dur: 0.22, freq: 2800, to: 2750, vol: 0.12, wet: 0.05, bus: 'ui' });
+  if (kitClips.hitConfirm) {
+    clip(kitClips.hitConfirm, null, head ? 0.62 : 0.48, head ? 1.2 : rnd(0.96, 1.05), 1, 10, 0.01, { priority: true });
+  } else {
+    voice({ dur: 0.04, freq: 5200, filter: 'highpass', vol: 0.3, wet: 0, bus: 'ui' });
+    voice({ tone: true, type: 'triangle', dur: 0.06, freq: 1900, to: 1700, vol: 0.12, wet: 0, bus: 'ui' });
+  }
+  if (head) voice({ tone: true, type: 'sine', at: 0.025, dur: 0.18, freq: 2450, to: 2380, vol: 0.11, wet: 0.04, bus: 'ui', attack: 0.002 });
   if (kill) {
-    voice({ tone: true, type: 'triangle', at: 0.08, dur: 0.12, freq: 880, vol: 0.14, wet: 0.05, bus: 'ui' });
-    voice({ tone: true, type: 'triangle', at: 0.17, dur: 0.18, freq: 1320, vol: 0.12, wet: 0.08, bus: 'ui' });
+    voice({ tone: true, type: 'sine', at: 0.07, dur: 0.11, freq: 780, vol: 0.12, wet: 0.05, bus: 'ui', attack: 0.004 });
+    voice({ tone: true, type: 'sine', at: 0.15, dur: 0.16, freq: 1170, vol: 0.1, wet: 0.07, bus: 'ui', attack: 0.004 });
   }
 }
 export function hurt() {
@@ -730,8 +736,17 @@ export function heart(hp) {
   voice({ tone: true, at: 0.17, dur: 0.09, freq: 52, to: 38, vol: v * 0.7, wet: 0, bus: 'ui' });
 }
 export function beep(up = true) {
-  voice({ tone: true, type: 'triangle', dur: 0.14, freq: up ? 740 : 430, to: up ? 955 : 280, vol: 0.13, wet: 0.08, bus: 'ui' });
-  if (up) voice({ tone: true, type: 'triangle', at: 0.087, dur: 0.12, freq: 955, to: 1024, vol: 0.085, wet: 0.08, bus: 'ui' });
+  if (up && kitClips.uiOpen) {
+    clip(kitClips.uiOpen, null, 0.36, 1.08, 1, 10, 0.04, { priority: true });
+    return;
+  }
+  if (!up && kitClips.uiClick) {
+    clip(kitClips.uiClick, null, 0.34, 0.92, 1, 10, 0.02, { priority: true });
+    return;
+  }
+  voice({ tone: true, type: 'sine', dur: 0.09, freq: up ? 580 : 420, to: up ? 760 : 300, vol: 0.09, wet: 0.04, bus: 'ui', attack: 0.004 });
+  voice({ dur: 0.018, freq: up ? 4200 : 2800, q: 4, vol: 0.08, wet: 0.01, bus: 'ui' });
+  if (up) voice({ tone: true, type: 'sine', at: 0.06, dur: 0.14, freq: 880, to: 880, vol: 0.065, wet: 0.07, bus: 'ui', attack: 0.005 });
 }
 export function click() {
   reload(null);
@@ -943,10 +958,17 @@ import sfxMp3 from './sonidos/sfx-el.mp3';
 import quietMp3 from './sonidos/disparo-silenciado.mp3';
 import laserMp3 from './sonidos/laser-encender.mp3';
 import coaxMp3 from './sonidos/disparo-coaxial.mp3';
+import swapMp3 from './sonidos/cambio-arma.mp3';
+import treeFallMp3 from './sonidos/arbol-caer.mp3';
+import uiClickMp3 from './sonidos/ui-click.mp3';
+import uiOpenMp3 from './sonidos/ui-open.mp3';
+import woodStepMp3 from './sonidos/pisada-madera.mp3';
+import landMp3 from './sonidos/aterrizar.mp3';
+import hitConfirmMp3 from './sonidos/impacto-confirm.mp3';
 import { CANNON } from './shared.js';
 const kitClips = {};
 function loadKitSamples() {
-  for (const [k, bytes] of [['reload',reloadMp3],['drop',dropMp3],['fly',flyMp3],['pistol',pistolMp3],['bounce',bounceMp3],['wood',woodMp3],['sfx',sfxMp3],['quiet', quietMp3], ['laser', laserMp3], ['coax', coaxMp3]]) {
+  for (const [k, bytes] of [['reload',reloadMp3],['drop',dropMp3],['fly',flyMp3],['pistol',pistolMp3],['bounce',bounceMp3],['wood',woodMp3],['sfx',sfxMp3],['quiet', quietMp3], ['laser', laserMp3], ['coax', coaxMp3], ['swap', swapMp3], ['treeFall', treeFallMp3], ['uiClick', uiClickMp3], ['uiOpen', uiOpenMp3], ['woodStep', woodStepMp3], ['land', landMp3], ['hitConfirm', hitConfirmMp3]]) {
     try {
       const p = a.decodeAudioData(
         bytes.slice().buffer,
@@ -1058,4 +1080,26 @@ export function coax(pos = null) {
   }
   // Eco del valle, más corto que el del fusil porque la ráfaga lo tapa.
   if (random() < 0.35) voice({ at: rnd(0.4, 0.7), dur: 0.4, freq: 620, filter: 'lowpass', vol: own ? 0.06 : 0.05, pan: rnd(-0.8, 0.8), wet: 0.5, pos: null });
+}
+
+// Cambio de arma realista (roce de correa + encastre metálico grabado con ElevenLabs).
+export function weaponSwap() {
+  if (clip(kitClips.swap, null, 0.65, rnd(0.96, 1.04), 1, 10, 0.03, { priority: true })) return;
+  voice({ dur: 0.09, freq: 1400, q: 1.5, vol: 0.14, wet: 0.02, bus: 'ui' });
+  voice({ at: 0.08, dur: 0.03, freq: 3800, q: 4, vol: 0.16, wet: 0.02, bus: 'ui' });
+}
+// Árbol tumbado por un blindado/tanque: crujido de tronco, ramas y caída.
+export function treeFall(pos) {
+  if (clip(kitClips.treeFall, pos, 0.95, rnd(0.93, 1.06), 9, 180, 0.18)) return;
+  voice({ pos, tone: true, dur: 0.6, freq: 140, to: 42, vol: 0.7, ref: 9, range: 160, wet: 0.25 });
+  voice({ pos, dur: 0.45, freq: 950, sweep: 280, filter: 'lowpass', vol: 0.55, ref: 9, range: 160, wet: 0.2 });
+}
+// Interfaz táctil moderna: clic seco y apertura de paneles.
+export function uiClick() {
+  if (clip(kitClips.uiClick, null, 0.35, rnd(0.96, 1.04), 1, 10, 0.01, { priority: true })) return;
+  voice({ dur: 0.016, freq: 3600, q: 4, vol: 0.07, wet: 0, bus: 'ui' });
+}
+export function uiOpen() {
+  if (clip(kitClips.uiOpen, null, 0.42, 1, 1, 10, 0.03, { priority: true })) return;
+  voice({ tone: true, type: 'sine', dur: 0.08, freq: 420, to: 620, vol: 0.07, wet: 0.03, bus: 'ui' });
 }

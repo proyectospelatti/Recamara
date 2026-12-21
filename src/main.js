@@ -6,7 +6,7 @@ import * as T from 'three';
 import { makeSoldier } from './soldier.js';
 import { makeWorld, vehicleSurface } from './world.js';
 import { height, bases, vehicles as garages, roadDistance } from './map.js';
-import { stepVehicle, stepPlayer, eyeHeight, DT, gunKit, loadoutOf, cleanLoadout, velocity, WEAPONS, aimTurret, CANNON, COAX } from './shared.js';
+import { stepVehicle, stepPlayer, eyeHeight, DT, gunKit, loadoutOf, cleanLoadout, velocity, WEAPONS, aimTurret, CANNON, COAX, knockTrees } from './shared.js';
 import { V, shadow, applyEnv } from './parts.js';
 import { rifle, firstPerson } from './rifle.js';
 import { jeep, drivingHands, hideHands, updateJeep, deformJeep } from './jeep.js';
@@ -332,13 +332,42 @@ $('back').onclick = () => {
   $('dialog').hidden = true;
   if (state) lock();
 };
-// Ajustes: se abren desde el menú y desde la pausa, y se aplican al instante.
+// Ajustes, Controles y Armería: paneles modales con sonido de interfaz.
+function openControls() {
+  audio.bootSound();
+  audio.uiOpen();
+  rest();
+  document.exitPointerLock?.();
+  const useTouch = !!touch;
+  $('ctlPc').hidden = useTouch;
+  $('ctlTouch').hidden = !useTouch;
+  for (const el of document.querySelectorAll('.ctlTab'))
+    el.classList.toggle('active', el.dataset.tab === (useTouch ? 'touch' : 'pc'));
+  $('controlsModal').hidden = false;
+}
+$('controlsOpen').onclick = $('openControls').onclick = openControls;
+$('controlsDone').onclick = () => {
+  audio.uiClick();
+  $('controlsModal').hidden = true;
+};
+for (const tab of document.querySelectorAll('.ctlTab')) {
+  tab.onclick = () => {
+    audio.uiClick();
+    const isPc = tab.dataset.tab === 'pc';
+    $('ctlPc').hidden = !isPc;
+    $('ctlTouch').hidden = isPc;
+    for (const el of document.querySelectorAll('.ctlTab')) el.classList.toggle('active', el === tab);
+  };
+}
 function openSettings() {
+  audio.bootSound();
+  audio.uiOpen();
   rest();
   document.exitPointerLock?.();
   $('settings').hidden = false;
 }
 buildPanel($('settings'), touch, () => {
+  audio.uiClick();
   $('settings').hidden = true;
 });
 $('gear').onclick = $('openSettings').onclick = openSettings;
@@ -356,8 +385,9 @@ onChange((s, key) => {
   audio.volumes(s);
 });
 $('sound').onclick = () => {
-  $('sound').classList.toggle('mute', !audio.toggle());
-  audio.beep();
+  const on = audio.toggle();
+  $('sound').classList.toggle('mute', !on);
+  audio.beep(on);
 };
 $('name').value = read('name') || 'Lince ' + (10 + Math.floor(Math.random() * 90));
 $('server').value = location.host ? (location.pathname.startsWith('/j/')?location.origin+location.pathname:location.host) : read('host')||'';
@@ -935,7 +965,7 @@ function match(t, dt) {
     } else if (swapTo !== me.gun) {
       swapTo = me.gun;
       swapT = swapT < 0.5 ? swapT : 0;
-      audio.aim();
+      audio.weaponSwap();
     }
   }
   if (swapT < 1) {
@@ -1183,6 +1213,13 @@ function match(t, dt) {
       audio.crash(at, power, s.kind === 1);
       fx.crash(at, power);
       if (car?.id === s.id) shake = max(shake, 0.6 + power);
+    }
+    if (s.kind === 1 && s.hp > 0) {
+      const knocked = knockTrees({ ...d, kind: s.kind, speed: d.speed });
+      for (const tr of knocked) {
+        audio.treeFall({ x: tr.x, y: tr.y + 1.5, z: tr.z });
+        if (car?.id === s.id) shake = max(shake, 0.35);
+      }
     }
     crashSpeed[s.id] = d.speed;
   }

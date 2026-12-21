@@ -1037,39 +1037,56 @@ function tailor(team, level) {
 
 // Two-bone IK: both legs plant on the ground. Both hands follow the independently
 // aimed weapon, including the supporting hand's trip to the vest on reload.
-function clothBump() {
-  const n = 128,
-    bytes = new Uint8Array(n * n * 4);
+function clothPBR() {
+  const n = 512,
+    bmp = new Uint8Array(n * n * 4),
+    rgh = new Uint8Array(n * n * 4);
+  const clampB = (v) => Math.max(0, Math.min(255, Math.round(v)));
+  let s = 31337;
+  const rnd = () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296);
   for (let y = 0; y < n; y++)
     for (let x = 0; x < n; x++) {
-      const rip = x % 8 === 0 || y % 8 === 0 ? 78 : 138;
-      const weave = ((x + y) & 1) ? 14 : -14;
-      const v = Math.max(0, Math.min(255, rip + weave));
-      bytes.set([v, v, v, 255], 4 * (y * n + x));
+      const rip = x % 16 === 0 || y % 16 === 0 ? -46 : 12;
+      const weave = ((x + y) & 1) ? 18 : -18;
+      const twill = ((x * 2 + y) % 8 < 3) ? 8 : -8;
+      const noise = (rnd() - 0.5) * 24;
+      const b = clampB(132 + rip + weave + twill + noise);
+      const r = clampB(218 + (rip < 0 ? 18 : -6) + (rnd() - 0.5) * 22 - twill);
+      const i = 4 * (y * n + x);
+      bmp[i] = bmp[i + 1] = bmp[i + 2] = b;
+      bmp[i + 3] = 255;
+      rgh[i] = rgh[i + 1] = rgh[i + 2] = r;
+      rgh[i + 3] = 255;
     }
-  const t = new T.DataTexture(bytes, n, n);
-  t.wrapS = t.wrapT = T.RepeatWrapping;
-  t.repeat.set(4, 4);
-  t.magFilter = T.LinearFilter;
-  t.minFilter = T.LinearMipmapLinearFilter;
-  t.generateMipmaps = true;
-  t.needsUpdate = true;
-  return t;
+  const make = (data) => {
+    const t = new T.DataTexture(data, n, n);
+    t.wrapS = t.wrapT = T.RepeatWrapping;
+    t.repeat.set(3, 3);
+    t.magFilter = T.LinearFilter;
+    t.minFilter = T.LinearMipmapLinearFilter;
+    t.anisotropy = 4;
+    t.generateMipmaps = true;
+    t.needsUpdate = true;
+    return t;
+  };
+  return { bumpMap: make(bmp), roughnessMap: make(rgh) };
 }
-let ripBump;
+let ripPBR;
 export function makeSoldier(team, rifle) {
   const root = new T.Group();
   root.name = team ? 'Escuadra · árido' : 'Escuadra · oliva';
-  ripBump ??= clothBump();
+  ripPBR ??= clothPBR();
   const art = (cached[team] ??= {
     geometry: [0, 1, 2].map((level) => tailor(team, level)),
     mat: new T.MeshStandardMaterial({
       map: textile(team),
-      bumpMap: ripBump,
-      bumpScale: 0.0022,
+      bumpMap: ripPBR.bumpMap,
+      bumpScale: 0.0036,
+      roughnessMap: ripPBR.roughnessMap,
+      roughness: 1,
+      metalness: 0.04,
       vertexColors: true,
-      roughness: 0.88,
-      envMapIntensity: 0.35,
+      envMapIntensity: 0.42,
     }),
   });
   const bones = Array.from({ length: 15 }, () => new T.Bone());
@@ -1081,7 +1098,7 @@ export function makeSoldier(team, rifle) {
     mesh.bind(skeleton, new T.Matrix4());
     mesh.castShadow = k !== 2;
     mesh.receiveShadow = true;
-    mesh.boundingSphere = new T.Sphere(V(0, 0.83, 0), 1.48);
+    mesh.boundingSphere = new T.Sphere(V(0, 0.83, 0), 1.85);
     lod.addLevel(mesh, [0, 9, 27][k], 0.12);
   });
   root.add(lod);

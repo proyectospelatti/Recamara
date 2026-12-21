@@ -95,6 +95,7 @@ export function seatPlayer(p, v) {
   p.z = v.z - x * sin(v.yaw) + 0.1 * cos(v.yaw);
   p.y = v.y;
   p.vy = 0;
+  p.vx = p.vz = 0;
   p.prone = p.crouch = p.sprint = p.moving = false;
   p.rise = 0;
   p.ground = true;
@@ -134,8 +135,16 @@ export function stepPlayer(p, input, dt, vehicles = []) {
   p.sprint = !!input.sprint && !p.ads && !p.crouch && !input.fire && !(rise > 0) && f > 0.1;
   p.rise = was && !p.sprint ? RISE : rise > dt + 1e-8 ? rise - dt : 0;
   const speed = (p.prone ? 0.92 : p.crouch ? 2.15 : p.sprint ? 7.4 : p.ads ? 2.4 : 4.4) / max(1, mag);
-  const dx = (-sin(p.yaw) * f + cos(p.yaw) * s) * speed;
-  const dz = (-cos(p.yaw) * f - sin(p.yaw) * s) * speed;
+  const inDx = (-sin(p.yaw) * f + cos(p.yaw) * s) * speed;
+  const inDz = (-cos(p.yaw) * f - sin(p.yaw) * s) * speed;
+  let dx, dz;
+  if (p.ground) {
+    dx = p.vx = inDx;
+    dz = p.vz = inDz;
+  } else {
+    dx = p.vx ?? inDx;
+    dz = p.vz ?? inDz;
+  }
   if (input.jump && p.ground && !p.crouch) {
     let top=0;
     const ax=p.x+dx*0.22, az=p.z+dz*0.22;
@@ -165,6 +174,7 @@ export function stepPlayer(p, input, dt, vehicles = []) {
         p.z = b.z + (bz * BASE_RADIUS) / distance;
       }
       for (const b of nearby(p.x, p.z)) {
+        if (b.fallen) continue;
         if (b.y + b.h > ledge && b.y < p.y + size) pushOut(p, b.x, b.z, b.w / 2, b.d / 2);
         const ch = chimneyOf(b);
         if (ch && ch.y + ch.h > ledge && ch.y < p.y + size) pushOut(p, ch.x, ch.z, ch.w / 2, ch.d / 2);
@@ -218,6 +228,7 @@ export function stepPlayer(p, input, dt, vehicles = []) {
     let floor = height(p.x, p.z),
       ceiling = Infinity;
     for (const b of nearby(p.x, p.z)) {
+      if (b.fallen) continue;
       if (overlaps(p.x - b.x, p.z - b.z, b.w / 2, b.d / 2)) {
         if (b.y + b.h <= ledge) floor = max(floor, b.y + b.h);
         if (b.y >= p.y + size) ceiling = min(ceiling, b.y - size);
@@ -280,6 +291,8 @@ export function clearVehicle(v, x, z, yaw, vehicles = []) {
     return false;
   const y = height(x, z);
   for (const b of nearby(x, z)) {
+    if (b.fallen) continue;
+    if (v.kind === 1 && b.kind === 'tree') continue;
     if (b.y + b.h > y + 0.21 && b.y < y + k.h + 0.67 && boxOverlap(x - b.x, z - b.z, c, s, b.w / 2, b.d / 2, 1, 0, k.w, k.d))
       return false;
   }
@@ -289,6 +302,23 @@ export function clearVehicle(v, x, z, yaw, vehicles = []) {
     if (boxOverlap(x - b.x, z - b.z, c, s, o.w, o.d, cos(b.yaw), sin(b.yaw), k.w, k.d)) return false;
   }
   return true;
+}
+// Tumba árboles que toca un vehículo pesado en movimiento; devuelve los recién caídos.
+export function knockTrees(v) {
+  if (v.kind !== 1 || (abs(v.speed || 0) < 0.5 && abs(v.steer || 0) < 0.05)) return [];
+  const c = cos(v.yaw),
+    s = sin(v.yaw),
+    k = kindOf(v),
+    out = [];
+  for (const b of nearby(v.x, v.z)) {
+    if (b.kind !== 'tree' || b.fallen) continue;
+    if (boxOverlap(v.x - b.x, v.z - b.z, c, s, b.w / 2 + 0.25, b.d / 2 + 0.25, 1, 0, k.w, k.d)) {
+      b.fallen = true;
+      b.fallYaw = Math.atan2(b.x - v.x, b.z - v.z);
+      out.push(b);
+    }
+  }
+  return out;
 }
 
 export function stepVehicle(v, input, dt, vehicles = []) {
@@ -369,6 +399,7 @@ export function stepGrenade(g, dt) {
     g.y += g.vy * h;
     g.z += g.vz * h;
     for (const b of nearby(g.x, g.z)) {
+      if (b.fallen) continue;
       const ch = chimneyOf(b);
       if (ch && bounceBox(g, ox, oy, oz, ch, R)) continue;
       const cap = chimneyCapOf(b);
@@ -465,6 +496,7 @@ function stepArmor(v, input, dt, vehicles) {
     v.x = x;
     v.z = z;
     v.y = height(x, z);
+    knockTrees(v);
   }
   return v;
 }

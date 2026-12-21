@@ -1694,12 +1694,18 @@ function vegetation(scene, mobile) {
     new T.MeshLambertMaterial({ map: texture(bark) }),
     trees.length,
   );
+  const treeRecs = [];
   trees.forEach((o, i) => {
     const { x, z, y, w, h, variant: k } = o;
     instance(trunks, i, x, y - 0.2, z, w, h * 0.59, w, o.phase * 3);
-    groups[k === 0 && i % 2 ? 5 : k].push({ x, z, y, h });
+    const gk = k === 0 && i % 2 ? 5 : k;
+    const solid = solids.find((s) => s.kind === 'tree' && abs(s.x - x) < 0.01 && abs(s.z - z) < 0.01);
+    const rec = { x, z, y, w, h, k: gk, ti: i, ci: groups[gk].length, ry: o.phase * 3, solid, fall: 0, stand: null, cw: 0, stem: 0, cry: 0 };
+    groups[gk].push(rec);
+    treeRecs.push(rec);
   });
   trunks.castShadow = trunks.receiveShadow = true;
+  trunks.instanceMatrix.setUsage(T.DynamicDrawUsage);
   scene.add(trunks);
   // A belt of forest on the unplayable slopes, without extra colliders.
   for (let i = 0; i < 1050; i++) {
@@ -1740,12 +1746,20 @@ function vegetation(scene, mobile) {
     const tex = k === 1 || k === 4 ? pine : k === 5 ? leaves(0, 832) : leaves(k);
     // Árboles y arbustos cercanos se mecen; el cinturón lejano de bosque queda quieto (más barato).
     const stand = new T.InstancedMesh(shape, plants(tex, time, [0.05, 0.03, 0.045, 0.07, 0, 0.05][k]), group.length);
+    if (k < 3 || k === 5) stand.instanceMatrix.setUsage(T.DynamicDrawUsage);
     group.forEach((tree, i) => {
       const { x, z, y, h } = tree;
       const w =
         [1.055, 0.51, 0.266, 1.53, 0.62, 1.18][k] * h * (0.83 + tree.x * 0.00024 + 0.14 * sin(z * 0.85));
       const stem = [0.185, 0.055, 0.098, 0, 0, 0.12][k] * h;
-      instance(stand, i, x, y + stem, z, w, h - stem, w, rnd() * tau);
+      const cry = rnd() * tau;
+      instance(stand, i, x, y + stem, z, w, h - stem, w, cry);
+      if (tree.solid !== undefined) {
+        tree.stand = stand;
+        tree.cw = w;
+        tree.stem = stem;
+        tree.cry = cry;
+      }
       const shade = rnd() * 0.24 + 0.79;
       tint.setRGB(shade * (0.88 + rnd() * 0.41), shade, shade * (0.69 + rnd() * 0.4));
       stand.setColorAt(i, tint);
@@ -1787,9 +1801,41 @@ function vegetation(scene, mobile) {
   flowers.frustumCulled = false;
   flowers.instanceMatrix.setUsage(T.DynamicDrawUsage);
   scene.add(flowers);
+  const _tf = new T.Matrix4(),
+    _tq = new T.Quaternion(),
+    _te = new T.Euler(),
+    _tp = new T.Vector3(),
+    _ts = new T.Vector3(),
+    _tBase = new T.Matrix4(),
+    _tTilt = new T.Matrix4();
+  let lastT = 0;
   let lastX, lastZ;
   return (t, p) => {
+    const dt = lastT ? min(0.1, max(0, t - lastT)) : 0.016;
+    lastT = t;
     time.value = t;
+    let trunkDirty = false;
+    const canopyDirty = new Set();
+    for (const tr of treeRecs) {
+      if (!tr.solid?.fallen || tr.fall >= 1) continue;
+      tr.fall = min(1, tr.fall + dt * 0.95);
+      // Acelera por gravedad y apoya el árbol en ~86° sobre el suelo.
+      const ang = (tr.fall * tr.fall) * 1.5;
+      const yaw = tr.solid.fallYaw || 0;
+      _tBase.makeTranslation(tr.x, tr.y, tr.z);
+      _tTilt.makeRotationFromQuaternion(_tq.setFromEuler(_te.set(ang, yaw, 0, 'YXZ')));
+      _tBase.multiply(_tTilt);
+      _tf.compose(_tp.set(0, -0.2, 0), _tq.setFromEuler(_te.set(0, tr.ry, 0)), _ts.set(tr.w, tr.h * 0.59, tr.w));
+      trunks.setMatrixAt(tr.ti, _tTilt.multiplyMatrices(_tBase, _tf));
+      trunkDirty = true;
+      if (tr.stand) {
+        _tf.compose(_tp.set(0, tr.stem, 0), _tq.setFromEuler(_te.set(0, tr.cry, 0)), _ts.set(tr.cw, tr.h - tr.stem, tr.cw));
+        tr.stand.setMatrixAt(tr.ci, _tTilt.multiplyMatrices(_tBase, _tf));
+        canopyDirty.add(tr.stand);
+      }
+    }
+    if (trunkDirty) trunks.instanceMatrix.needsUpdate = true;
+    for (const s of canopyDirty) s.instanceMatrix.needsUpdate = true;
     const u = 4 * floor(p.x / (4 * step)),
       v = 4 * floor(p.z / (4 * step));
     if (u === lastX && v === lastZ) return;

@@ -3,20 +3,79 @@ import * as T from 'three';
 const cache = new Map(), V = (...a) => new T.Vector3(...a);
 const fabric=0x6b634c, suede=0x514937, rubber=0x292921, seam=0xa69871, grip=0x393931;
 let material;
-function textile(){
-  if(material)return material;
-  const data=new Uint8Array(128*128*4);
-  let seed=853;
-  for(let y=0;y<128;y++)for(let x=0;x<128;x++){
-    seed=(seed*16807)%2147483647;
-    const h=177+Math.floor(43*seed/2147483647)+(((x+y*2)%5)<2?33:0);
-    data.set([h,h,h,255],(y*128+x)*4);
+function hash2(x, y) {
+  let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+function vnoise(x, y, p) {
+  const xi = Math.floor(x),
+    yi = Math.floor(y),
+    fx = x - xi,
+    fy = y - yi,
+    ux = fx * fx * (3 - 2 * fx),
+    uy = fy * fy * (3 - 2 * fy);
+  const x0 = ((xi % p) + p) % p,
+    x1 = (x0 + 1) % p,
+    y0 = ((yi % p) + p) % p,
+    y1 = (y0 + 1) % p;
+  const a = hash2(x0, y0),
+    b = hash2(x1, y0),
+    c = hash2(x0, y1),
+    d = hash2(x1, y1);
+  return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+}
+function textile() {
+  if (material) return material;
+  const n = 512;
+  const alb = new Uint8Array(n * n * 4);
+  const bmp = new Uint8Array(n * n * 4);
+  const rgh = new Uint8Array(n * n * 4);
+  const clampB = (v) => Math.max(0, Math.min(255, Math.round(v)));
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      const u = x / n,
+        v = y / n;
+      // Trama cordura / ripstop + micrograno de gamuza/cuero táctico.
+      const rip = x % 16 === 0 || y % 16 === 0 ? 1 : 0;
+      const twill = ((x + y) % 4 < 2 ? 1 : -1) * 0.5 + (((x - y) & 1) ? 0.25 : -0.25);
+      const fiber = (vnoise(u * 48, v * 48, 48) - 0.5) * 0.9;
+      const grain = (hash2(x, y) - 0.5) * 0.65;
+      const mott = (vnoise(u * 8, v * 8, 8) - 0.5) * 0.8 + (vnoise(u * 18, v * 18, 18) - 0.5) * 0.4;
+      const crease = Math.sin(u * Math.PI * 10 + mott * 2.2) * 0.22;
+      const i = (y * n + x) * 4;
+      const a = clampB(218 + twill * 16 + rip * 18 + fiber * 24 + mott * 26 + grain * 14 + crease * 12);
+      const b = clampB(128 + twill * 34 + rip * 48 + fiber * 42 + grain * 30 + mott * 18);
+      const ro = clampB(214 - rip * 16 - twill * 10 + mott * 28 + grain * 14);
+      alb[i] = alb[i + 1] = alb[i + 2] = a;
+      alb[i + 3] = 255;
+      bmp[i] = bmp[i + 1] = bmp[i + 2] = b;
+      bmp[i + 3] = 255;
+      rgh[i] = rgh[i + 1] = rgh[i + 2] = ro;
+      rgh[i + 3] = 255;
+    }
   }
-  const map=new T.DataTexture(data,128,128);
-  map.wrapS=map.wrapT=T.RepeatWrapping;
-  map.magFilter=T.LinearFilter;map.minFilter=T.LinearMipmapLinearFilter;
-  map.generateMipmaps=map.needsUpdate=true;
-  return material=new T.MeshStandardMaterial({map,bumpMap:map,bumpScale:.00028,vertexColors:true,roughness:.87});
+  const make = (data, srgb) => {
+    const t = new T.DataTexture(data, n, n);
+    t.wrapS = t.wrapT = T.RepeatWrapping;
+    t.magFilter = T.LinearFilter;
+    t.minFilter = T.LinearMipmapLinearFilter;
+    t.anisotropy = 4;
+    t.generateMipmaps = true;
+    if (srgb) t.colorSpace = T.SRGBColorSpace;
+    t.needsUpdate = true;
+    return t;
+  };
+  return (material = new T.MeshStandardMaterial({
+    map: make(alb, true),
+    bumpMap: make(bmp, false),
+    bumpScale: 0.0014,
+    roughnessMap: make(rgh, false),
+    roughness: 1,
+    metalness: 0.04,
+    vertexColors: true,
+    envMapIntensity: 0.35,
+  }));
 }
 
 // Secciones elípticas en milímetros. Un único búfer por mano, compartido entre soldados.

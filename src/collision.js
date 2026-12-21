@@ -144,7 +144,7 @@ for(const b of solids){
       const shift=span*(j+.5-n/2),X=x+(w>d?shift:0),Z=z+(d>w?shift:0);
       shapes.push({...b,x:X,z:Z,w:w>d?span:w,d:d>w?span:d,h:h+.14*(height(X,Z)-height(x,z))});
     }
-  }else if(kind==='tree')shapes.push({...b,y:y-.2,h:h*.59,w:w*1.14,d:d*1.14});
+  }else if(kind==='tree')shapes.push({...b,src:b,y:y-.2,h:h*.59,w:w*1.14,d:d*1.14});
   else {
     shapes.push(b);
     const rf = roofOf(b);
@@ -162,6 +162,7 @@ for(const b of solids){
 }
 export function obstacleDistance(x,y,z,dx,dy,dz,range,drop=0){
   for(const b of shapes){
+    if (b.fallen || b.src?.fallen) continue;
     const u=x-b.x,v=y-b.y,w=z-b.z;
     if(abs(u)>range+b.w || abs(w)>range+b.d)continue;
     if (b.kind === 'gable') {
