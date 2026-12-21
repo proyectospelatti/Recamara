@@ -36,8 +36,8 @@ function makeWheel(team) {
   // Llanta beadlock metálica con 5 pernos.
   const rim = parts();
   rim.rod(dark, [-w / 2 - 0.005, 0, 0], [w / 2 + 0.005, 0, 0], 0.165, 0.165, 14);
-  rim.ring(steel, [-w / 2 - 0.008, 0, 0], [1, 0, 0], 0.145, 0.014, 14);
-  rim.ring(steel, [w / 2 + 0.008, 0, 0], [1, 0, 0], 0.145, 0.014, 14);
+  rim.ring(steel, [-w / 2 - 0.008, 0, 0], 0.145, 0.014, [0, Math.PI / 2, 0], 14);
+  rim.ring(steel, [w / 2 + 0.008, 0, 0], 0.145, 0.014, [0, Math.PI / 2, 0], 14);
   for (let s of [-1, 1]) {
     rim.rod(chrome, [s * (w / 2 + 0.008), 0, 0], [s * (w / 2 + 0.022), 0, 0], 0.045, 0.04, 10);
     for (let i = 0; i < 5; i++) {
@@ -237,12 +237,12 @@ export function updateQuad(obj, d, dt, steer = 0) {
   const ang = steer * 0.45;
   for (const w of u.frontWheels) {
     w.rotation.y = -ang;
-    const sp = w.userData.spin || w.children[0];
-    if (sp) sp.rotation.x = u.spinAngle;
+    const sp = w.children[0];
+    if (sp?.rotation) sp.rotation.x = u.spinAngle;
   }
   for (const w of u.rearWheels) {
-    const sp = w.userData.spin || w.children[0];
-    if (sp) sp.rotation.x = u.spinAngle;
+    const sp = w.children[0];
+    if (sp?.rotation) sp.rotation.x = u.spinAngle;
   }
   if (u.handlebar) u.handlebar.rotation.y = -ang * 0.85;
 }

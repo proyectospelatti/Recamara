@@ -6,7 +6,7 @@ import * as T from 'three';
 import { makeSoldier } from './soldier.js';
 import { makeWorld, vehicleSurface } from './world.js';
 import { height, bases, vehicles as garages, roadDistance } from './map.js';
-import { stepVehicle, stepPlayer, eyeHeight, DT, gunKit, loadoutOf, cleanLoadout, velocity, WEAPONS, aimTurret, CANNON, COAX, knockTrees, isQuad } from './shared.js';
+import { stepVehicle, stepPlayer, eyeHeight, DT, gunKit, loadoutOf, cleanLoadout, velocity, WEAPONS, aimTurret, CANNON, COAX, knockTrees, isQuad, lightArmor, kindOf } from './shared.js';
 import { V, shadow, applyEnv } from './parts.js';
 import { rifle, firstPerson } from './rifle.js';
 import { jeep, drivingHands, hideHands, updateJeep, deformJeep } from './jeep.js';
@@ -682,7 +682,9 @@ function sync(s) {
     track('t' + q.id, q.throwing, s.time);
   }
   state = s;
-  me = { ...p };
+  const keepRag = p.hp > 0 && p.vehicle < 0 && old?.ragdoll > 0 ? old.ragdoll : 0;
+  const keepRagMax = keepRag > 0 ? old.ragdollMax || keepRag : 0;
+  me = { ...p, ragdoll: keepRag, ragdollMax: keepRagMax };
   car = p.vehicle < 0 ? null : { ...s.vehicles[p.vehicle] };
   if (switchSeat) {
     history = [];
@@ -698,14 +700,26 @@ function sync(s) {
     }
     hideHands();
     if (!snap && old.vehicle !== p.vehicle) audio.door(null, state.vehicles[p.vehicle >= 0 ? p.vehicle : old.vehicle]?.kind === 1);
-    if (car && me.seat === 0 && car.kind !== 1) drivingHands(vehicles[car.id].getObjectByName('helm'));
+    if (car && me.seat === 0 && car.kind !== 1 && !isQuad(car)) drivingHands(vehicles[car.id].getObjectByName('helm'));
     if (car) {
       lastVAngle = carState[car.id]?.yaw ?? car.yaw;
       if (car.kind === 1) {
         ctl.yaw = car.yaw + (car.ty || 0);
         ctl.pitch = 0;
       }
-      note(car.kind === 1 ? (me.seat ? 'BLINDADO  /  PASAJERO' : 'BLINDADO  /  COMANDANTE') : me.seat ? '4×4  /  PASAJERO' : '4×4  /  CONDUCTOR');
+      note(
+        car.kind === 1
+          ? me.seat
+            ? 'BLINDADO  /  PASAJERO'
+            : 'BLINDADO  /  COMANDANTE'
+          : isQuad(car)
+            ? me.seat
+              ? 'CUATRICICLO  /  PASAJERO'
+              : 'CUATRICICLO  /  CONDUCTOR'
+            : me.seat
+              ? '4×4  /  PASAJERO'
+              : '4×4  /  CONDUCTOR',
+      );
     }
     actual.set(p.x, p.y + eyeHeight(p), p.z);
   }
@@ -800,7 +814,7 @@ function animatePlayers(t, dt) {
       if (s.dents) deformJeep(vehicles[s.id], s.hp > 0 ? s.dents : s.dents.map((x, k) => Math.max(x, [0.45, 0.3, 0.35, 0.4][k])));
     }
     // Motor dañado: humo y, al final, fuego.
-    const life = s.hp / (s.kind === 1 ? 1800 : qd ? 220 : 450);
+    const life = s.hp / kindOf(s).hp;
     if (life < 0.4 && dist(d, me) < 260) {
       smokeAt[s.id] = (smokeAt[s.id] || 0) - dt;
       if (smokeAt[s.id] <= 0) {
@@ -1054,13 +1068,19 @@ function match(t, dt) {
     cam.position.copy(actual);
   } else if (car) {
     let obj = vehicles[car.id];
+    const qd = isQuad(car);
     if (jeepThird) {
-      const pivot = V(0, 1.55, 0).applyQuaternion(obj.quaternion).add(obj.position),
+      const pivot = V(0, qd ? 1.2 : 1.55, 0).applyQuaternion(obj.quaternion).add(obj.position),
         back = V(-sin(ctl.yaw) * cos(ctl.pitch), sin(ctl.pitch), -cos(ctl.yaw) * cos(ctl.pitch));
-      const want = pivot.clone().addScaledVector(back, -6.4).add(V(0, 1.15, 0));
+      const want = pivot.clone().addScaledVector(back, qd ? -4.6 : -6.4).add(V(0, qd ? 0.9 : 1.15, 0));
       want.y = max(want.y, height(want.x, want.z) + 0.8);
       actual.lerp(want, 1 - Math.exp(-dt * 12));
       cam.position.copy(actual);
+    } else if (qd) {
+      cam.position
+        .set(0, 1.32, me.seat ? 0.45 : 0.14)
+        .applyQuaternion(obj.quaternion)
+        .add(obj.position);
     } else {
       cam.position
         .set(me.seat ? 0.46 : -0.46, 1.63, 0.1)
@@ -1121,7 +1141,7 @@ function match(t, dt) {
     mark.style.left = ((tip.x + 1) / 2) * 100 + '%';
     mark.style.top = ((1 - tip.y) / 2) * 100 + '%';
     mark.classList.toggle('ready', !(d.cool > 0.05));
-    mark.style.setProperty('--load', 1 - Math.min(1, (d.cool || 0) / (car.id>=6?1.45:CANNON.reload)));
+    mark.style.setProperty('--load', 1 - Math.min(1, (d.cool || 0) / (lightArmor(car) ? 1.45 : CANNON.reload)));
   }
   const adsFov = settings.fov;
   // Con la mira 2× la vista de alrededor acerca poco: el aumento está dentro de la lente.
@@ -1224,7 +1244,8 @@ function match(t, dt) {
       occupied = s.seats.some((x) => x !== null);
     // El motor suena desde su lugar: adelante en el 4×4, atrás en el blindado. El acelerador
     // es el del jugador si maneja; para los demás el audio lo deduce de la velocidad.
-    const bay = s.kind === 1 ? 2.2 : -1.7;
+    const qd = isQuad(s);
+    const bay = s.kind === 1 ? 2.2 : qd ? -0.1 : -1.7;
     audio.vehicle(s.id, {
       kind: s.kind,
       x: d.x + sin(d.yaw) * -bay,
@@ -1247,7 +1268,7 @@ function match(t, dt) {
     if (!jumped && Math.abs(prev) > 4 && Math.abs(d.speed) < Math.abs(prev) - 3.5 && s.hp > 0)
     {
       const power = (Math.abs(prev) - Math.abs(d.speed)) / 12,
-        ahead = (prev > 0 ? 1 : -1) * (s.kind === 1 ? 3.4 : 2.3);
+        ahead = (prev > 0 ? 1 : -1) * (s.kind === 1 ? 3.4 : qd ? 1.15 : 2.3);
       const at = { x: d.x - sin(d.yaw) * ahead, y: d.y + 0.7, z: d.z - cos(d.yaw) * ahead };
       audio.crash(at, power, s.kind === 1);
       fx.crash(at, power);
