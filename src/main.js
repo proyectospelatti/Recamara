@@ -6,7 +6,7 @@ import * as T from 'three';
 import { makeSoldier } from './soldier.js';
 import { makeWorld, vehicleSurface } from './world.js';
 import { height, bases, vehicles as garages, roadDistance } from './map.js';
-import { stepVehicle, stepPlayer, eyeHeight, DT, gunKit, loadoutOf, cleanLoadout, velocity, WEAPONS, aimTurret, CANNON, COAX, knockTrees, isQuad, lightArmor, kindOf } from './shared.js';
+import { stepVehicle, stepPlayer, eyeHeight, DT, gunKit, loadoutOf, cleanLoadout, velocity, WEAPONS, aimTurret, CANNON, AUTOCANNON, COAX, knockTrees, isQuad, lightArmor, kindOf } from './shared.js';
 import { V, shadow, applyEnv } from './parts.js';
 import { rifle, firstPerson } from './rifle.js';
 import { jeep, drivingHands, hideHands, updateJeep, deformJeep } from './jeep.js';
@@ -489,6 +489,7 @@ function connect(solo){
   ws.onclose = () => leave(error || 'Terminó la conexión al servidor.');
 };
 // Ráfaga de la coaxial: fogonazo en la boca real del modelo, trazadora y sonido propio.
+let coaxHeat = { heat: 0, hot: false, at: 0 };
 function coaxShot(m) {
   const own = m.id === id,
     v = state?.vehicles.find((w) => w.kind === 1 && w.seats[0] === m.id),
@@ -532,6 +533,12 @@ function onEvent(m) {
   if(m.kind==='drop')return audio.grenadeDrop(m);
   // Impacto del cañón contra un blindado: rebote, sin perforar o perforación, con su sonido y aviso.
   if(m.kind==='plate')return onPlate(m);
+  // Calor de la coaxial (lo manda el servidor al tirador del blindado).
+  if (m.kind === 'coaxHeat') {
+    if (m.hot && !coaxHeat.hot) note('AMETRALLADORA RECALENTADA  ·  SOLTÁ EL GATILLO');
+    coaxHeat = { heat: m.heat, hot: m.hot, at: performance.now() };
+    return;
+  }
   events(m, state, id);
   if(m.kind==='shot' && m.gun===5){
     audio.slash(m.id===id?null:m);
@@ -1128,6 +1135,7 @@ function match(t, dt) {
   for(const obj of vehicles)if(obj?.userData?.belts)obj.visible=!(optic && obj===vehicles[car.id]);
   $('rangeTank').hidden=!optic;
   mark.hidden = !armored || me.seat !== 0;
+  if (mark.hidden) $('coaxHeat').hidden = true;
   if (!mark.hidden) {
     const d = carState[car.id] || car,
       yaw = d.yaw + (d.ty || 0),
@@ -1149,7 +1157,17 @@ function match(t, dt) {
     mark.style.left = ((tip.x + 1) / 2) * 100 + '%';
     mark.style.top = ((1 - tip.y) / 2) * 100 + '%';
     mark.classList.toggle('ready', !(d.cool > 0.05));
-    mark.style.setProperty('--load', 1 - Math.min(1, (d.cool || 0) / (lightArmor(car) ? 1.45 : CANNON.reload)));
+    // Barra de calor de la coaxial debajo de la marca: se llena al tirar y se pone roja y
+    // titila al recalentarse. Entre avisos del servidor se enfría al mismo ritmo que allá.
+    const heat = max(0, coaxHeat.heat - (COAX.cool * (performance.now() - coaxHeat.at)) / 1000),
+      bar = $('coaxHeat');
+    bar.hidden = heat < 0.03 && !coaxHeat.hot;
+    bar.style.left = mark.style.left;
+    bar.style.top = mark.style.top;
+    bar.style.setProperty('--heat', heat.toFixed(3));
+    bar.classList.toggle('hot', coaxHeat.hot);
+    bar.classList.toggle('warm', !coaxHeat.hot && heat > 0.7);
+    mark.style.setProperty('--load', 1 - Math.min(1, (d.cool || 0) / (lightArmor(car) ? AUTOCANNON.reload : CANNON.reload)));
   }
   const adsFov = settings.fov;
   // Con la mira 2× la vista de alrededor acerca poco: el aumento está dentro de la lente.

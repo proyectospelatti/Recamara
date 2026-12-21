@@ -20,6 +20,7 @@ import {
   stepGrenade,
   kindOf,
   CANNON,
+  AUTOCANNON,
   COAX,
   aimTurret,
   KIT,
@@ -627,7 +628,7 @@ export class Match {
   // Cañón del blindado: proyectil rápido con caída, explota al impactar.
   cannon(c, v) {
     if (v.cool > 0 || v.hp <= 0) return;
-    v.cool = lightArmor(v)?1.45:CANNON.reload;
+    v.cool = lightArmor(v) ? AUTOCANNON.reload : CANNON.reload;
     const p = c.p;
     p.protect = 0;
     c.lastFire = this.time;
@@ -639,26 +640,23 @@ export class Match {
     const x = v.x + dx * CANNON.barrel,
       y = v.y + CANNON.pivot + dy * CANNON.barrel,
       z = v.z + dz * CANNON.barrel;
-    let plate; const drop = 9.81 / (2 * CANNON.speed ** 2);
+    const drop = 9.81 / (2 * CANNON.speed ** 2);
     let range = obstacleDistance(x, y, z, dx, dy, dz, 700, drop),
       car = null,
+      seen = null, // el blindado como lo veía el tirador (compensación de lag)
       target = null;
     const then = this.past(c.input.vt);
     for (const now of this.vehicles) {
-      const w = then ? { ...now, ...then.vehicles[now.id] } : now,
-        k = kindOf(w);
+      const w = then ? { ...now, ...then.vehicles[now.id] } : now;
       if (w.id === v.id) continue;
-      const a = cos(w.yaw),
-        b = sin(w.yaw);
-      const hit=vehicleHit(w,x,y,z,dx,dy,dz,drop); const t=hit.t;
-      if(t<range)plate=hit;
-      if (t < range) (range = t), (car = now);
+      const t = vehicleHit(w, x, y, z, dx, dy, dz, drop).t;
+      if (t < range) (range = t), (car = now), (seen = w);
     }
     for (const other of this.clients.values()) {
       const q = then?.players.has(other.p.id) ? { ...other.p, ...then.players.get(other.p.id) } : other.p;
       if (q.hp <= 0 || q.vehicle >= 0) continue;
       const {face,body}=soldierHit(q,x,y,z,dx,dy,dz,drop);const t=min(face,body);
-      if (t < range) (range = t), (target = other), (car = null);
+      if (t < range) (range = t), (target = other), (car = seen = null);
     }
     const tx = x + dx * range,
       ty = y + dy * range - drop * range * range,
@@ -666,8 +664,10 @@ export class Match {
     // Contra otro blindado decide la placa: inclinación, espesor efectivo, perforación a esa
     // distancia y la chance de rebotar (penetration.js).
     let armor = null;
-    if (car?.kind === 1 && car.hp > 0) {
-      const hit = armorHit(car, { x: tx, y: ty, z: tz }, { x: dx, y: dy - 2 * drop * range, z: dz }, range, Math.random, lightArmor(v));
+    // La placa se decide con el tanque donde estaba en la pantalla del tirador, que es donde
+    // está el punto de impacto; con el de ahora, un tanque en marcha cambiaba de placa.
+    if (car?.kind === 1 && car.hp > 0 && car.team !== p.team) {
+      const hit = armorHit(seen, { x: tx, y: ty, z: tz }, { x: dx, y: dy - 2 * drop * range, z: dz }, range, Math.random, lightArmor(v));
       armor = { target: car.id, shooter: p.id, res: hit.result, plate: hit.plate, angle: hit.angle, eff: hit.eff, pen: hit.pen, ammo: hit.ammo };
       if (hit.ricochet) Object.assign(armor, { rx: hit.ricochet.x, ry: hit.ricochet.y, rz: hit.ricochet.z });
     }
@@ -679,7 +679,9 @@ export class Match {
       kills = 0;
     if (car && car.hp > 0 && car.team !== p.team && !inBase(car, car.team)) {
       const light=lightArmor(v);
-      let amount = (light ? 0.42 : 1) * CANNON.jeep;
+      // Contra 4×4 y cuatriciclo: el pesado los destruye de un tiro; el del IFV necesita dos
+      // para el 4×4 y uno para el cuatriciclo (con 0,42 le dejaba 2 de vida al cuatriciclo).
+      let amount = (light ? CANNON.lightSoft : 1) * CANNON.jeep;
       if (armor) {
         this.event('plate', { x: tx, y: ty, z: tz, id: p.id, zone: PLATES[armor.plate].name, angle: armor.angle, penetrated: armor.res === PIERCED, dx, dy: dy - 2 * drop * range, dz, ...armor });
         // Perforación: daño según la zona (la munición detonada lo destruye de una). Sin
@@ -707,45 +709,74 @@ export class Match {
       hits++;
       kills++;
     }
-    const r = this.explode(tx, ty, tz, p.id, p.team, CANNON.radius, CANNON.damage, 4.5, 160, car);
+    const he = lightArmor(v) ? AUTOCANNON : { radius: CANNON.radius, damage: CANNON.damage, carRadius: 4.5, carDamage: 160 };
+    const r = this.explode(tx, ty, tz, p.id, p.team, he.radius, he.damage, he.carRadius, he.carDamage, car);
     hits += r.hits;
     kills += r.kills;
     if (hits) say(c.ws, { t: 'event', kind: 'hit', id: p.id, target: -1, damage: 0, head: false, kill: kills > 0 });
     });
   }
-  // Ametralladora coaxial: la dispara el comandante y converge con el cañón a corta distancia, desde la boca
-  // montada a la derecha del mantelete. Balas comunes, sin munición limitada.
+  // Ametralladora coaxial: la dispara el comandante desde la boca montada a la derecha del
+  // mantelete. Balas comunes, sin munición limitada, pero se recalienta (COAX.heat/cool).
   coax(c) {
     const p = c.p,
       v = this.vehicles[p.vehicle];
-    if (v?.kind !== 1 || p.seat !== 0 || v.hp <= 0 || this.time < (v.mgAt || 0)) return;
+    if (v?.kind !== 1 || p.seat !== 0 || v.hp <= 0 || v.hot || this.time < (v.mgAt || 0)) return;
     v.mgAt = this.time + 60 / COAX.rpm - 1e-6;
+    v.heat = min(1, (v.heat || 0) + COAX.heat);
+    if (v.heat >= 1) v.hot = true;
     p.protect = 0;
     c.lastFire = this.time;
+    const then = this.past(c.input.vt);
+    // Adónde apunta la mira: el mismo punto que marca el anillo del cañón (con la caída del
+    // proyectil del cañón). La coaxial apunta desde su boca a ese punto, compensando la caída de
+    // su propia bala, así pega en la marca a cualquier distancia y no solo a 36 m.
+    const cy = v.yaw + (v.ty || 0),
+      cp = v.tp || 0,
+      ax = -sin(cy) * cos(cp),
+      ay = sin(cp),
+      az = -cos(cy) * cos(cp),
+      ox = v.x + ax * CANNON.barrel,
+      oy = v.y + CANNON.pivot + ay * CANNON.barrel,
+      oz = v.z + az * CANNON.barrel,
+      cdrop = 9.81 / (2 * CANNON.speed ** 2);
+    let aim = obstacleDistance(ox, oy, oz, ax, ay, az, 700, cdrop);
+    for (const now of this.vehicles) {
+      if (now.id === v.id) continue;
+      const w = then ? { ...now, ...then.vehicles[now.id] } : now;
+      aim = min(aim, vehicleHit(w, ox, oy, oz, ax, ay, az, cdrop).t);
+    }
+    for (const other of this.clients.values()) {
+      const q = then?.players.has(other.p.id) ? { ...other.p, ...then.players.get(other.p.id) } : other.p;
+      if (q.hp <= 0 || other.p === p || q.vehicle >= 0) continue;
+      const { body, face } = soldierHit(q, ox, oy, oz, ax, ay, az, cdrop);
+      aim = min(aim, body, face);
+    }
+    aim = clamp(aim, 12, 700);
+    const rx = cos(cy),
+      rz = -sin(cy);
+    const x = v.x + rx * COAX.x + ax * COAX.z,
+      y = v.y + CANNON.pivot + COAX.y + ay * COAX.z,
+      z = v.z + rz * COAX.x + az * COAX.z;
+    const gx = ox + ax * aim - x,
+      gz = oz + az * aim - z,
+      flat = Math.hypot(gx, gz),
+      gy = oy + ay * aim - cdrop * aim * aim - y + DROP * flat * flat;
     const angle = Math.random() * 2 * Math.PI,
       radius = Math.sqrt(Math.random()) * COAX.spread;
-    const yaw = v.yaw + (v.ty || 0) + Math.atan2(COAX.x,36) + cos(angle) * radius,
-      pitch = (v.tp || 0) - Math.atan2(COAX.y,36) + sin(angle) * radius;
+    const yaw = Math.atan2(-gx, -gz) + cos(angle) * radius,
+      pitch = Math.atan2(gy, flat) + sin(angle) * radius;
     const dx = -sin(yaw) * cos(pitch),
       dy = sin(pitch),
-      dz = -cos(yaw) * cos(pitch),
-      rx = cos(yaw),
-      rz = -sin(yaw);
-    const x = v.x + rx * COAX.x + dx * COAX.z,
-      y = v.y + CANNON.pivot + COAX.y + dy * COAX.z,
-      z = v.z + rz * COAX.x + dz * COAX.z;
+      dz = -cos(yaw) * cos(pitch);
     let range = obstacleDistance(x, y, z, dx, dy, dz, 520, DROP),
       target = null,
       car = null,
       head = false;
-    const then = this.past(c.input.vt);
     for (const now of this.vehicles) {
       if (now.id === v.id) continue;
-      const w = then ? { ...now, ...then.vehicles[now.id] } : now,
-        k = kindOf(w),
-        a = cos(w.yaw),
-        b = sin(w.yaw);
-      const hit=vehicleHit(w,x,y,z,dx,dy,dz,DROP); const t=hit.t;
+      const w = then ? { ...now, ...then.vehicles[now.id] } : now;
+      const t = vehicleHit(w, x, y, z, dx, dy, dz, DROP).t;
       if (t < range) (range = t), (car = now);
     }
     for (const other of this.clients.values()) {
@@ -868,6 +899,14 @@ export class Match {
     if (v.respawn > 0) v.respawn = countdown(v.respawn);
     const driver = this.clients.get(v.seats[0]);
     v.cool = countdown(v.cool || 0);
+    if (v.heat > 0) {
+      v.heat = max(0, v.heat - COAX.cool * DT);
+      if (v.hot && v.heat <= COAX.resume) v.hot = false;
+      // El tirador ve el calor de la coaxial en la mira (unas 8 veces por segundo).
+      if (driver && (v.hot !== v.sentHot || (this.tickCount || 0) % 4 === 0))
+        say(driver.ws, { t: 'event', kind: 'coaxHeat', heat: Math.round(v.heat * 100) / 100, hot: !!v.hot });
+      v.sentHot = !!v.hot;
+    }
     if (v.kind === 1 && driver && v.hp > 0) aimTurret(v, driver.input.yaw, driver.input.pitch, DT);
     if (driver || v.seats[1] !== null || (v.hp === kindOf(v).hp && dist(v, garages[v.id]) < 0.2))
       this.parked[v.id] = 0;
@@ -897,6 +936,7 @@ export class Match {
   }
   tick() {
     this.time += DT;
+    this.tickCount = (this.tickCount || 0) + 1;
     while(this.flights.length && this.flights[0].at<=this.time+1e-8){
       const flight=this.flights.shift();
       if(this.phase==='playing')flight.apply();

@@ -48,8 +48,14 @@ export const kindOf = (v) => (lightArmor(v) ? lightKind : isQuad(v) ? quadKind :
 // Ametralladora coaxial del blindado (7,62): cadencia, daño por bala y dispersión.
 // x, y, z: boca respecto del pivote del cañón (derecha, arriba, adelante). car multiplica el
 // daño que una bala de fusil le hace a cada vehículo.
-export const COAX = { rpm: 650, damage: 30, spread: 0.006, car: 1.3, x: 0.28, y: -0.06, z: 1.5 };
-export const CANNON = { reload: 4, speed: 400, radius: 6, damage: 115, direct: 380, jeep: 520, pivot: 2.12, barrel: 3.5 };
+// heat: calor por bala; cool: lo que enfría por segundo (también mientras tira); resume: al
+// recalentarse deja de tirar hasta enfriar a este nivel. Ráfagas cortas nunca la traban; el
+// gatillo apretado sin parar la traba a los ~6 s (unas 68 balas) por ~3 s.
+export const COAX = { rpm: 650, damage: 30, spread: 0.006, car: 1.3, x: 0.28, y: -0.06, z: 1.5, heat: 0.035, cool: 0.22, resume: 0.35 };
+export const CANNON = { reload: 4, speed: 400, radius: 6, damage: 115, direct: 380, jeep: 520, pivot: 2.12, barrel: 3.5, lightSoft: 0.5 };
+// Cañón automático del blindado liviano (IFV): recarga corta y granada chica. Con la explosión del
+// pesado tiraba casi 3 veces más fuego explosivo contra la infantería que el propio tanque.
+export const AUTOCANNON = { reload: 1.45, radius: 3.8, damage: 80, carRadius: 3, carDamage: 90 };
 const RADIUS = 0.38,
   STEP = 0.33;
 const { min, max, abs, cos, sin, hypot } = Math;

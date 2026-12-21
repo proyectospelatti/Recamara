@@ -1014,6 +1014,41 @@ article p {
   transform: scale(1.08);
   filter: drop-shadow(0 0 0.4rem #efb85c);
 }
+/* Calor de la ametralladora coaxial: barra fina debajo de la marca del cañón */
+#coaxHeat {
+  position: absolute;
+  width: 3.6rem;
+  height: 0.32rem;
+  margin: 2.25rem 0 0 -1.8rem;
+  pointer-events: none;
+  border-radius: 0.2rem;
+  background: #0b0f0bb0;
+  box-shadow: 0 0 0 1px #ffffff26;
+  overflow: hidden;
+  transition: opacity 0.25s;
+}
+#coaxHeat b {
+  position: absolute;
+  inset: 0;
+  transform-origin: left;
+  transform: scaleX(var(--heat, 0));
+  background: linear-gradient(90deg, #efb85c, #f08a3c 70%, #e5482e);
+  transition: background 0.2s;
+}
+#coaxHeat.warm b {
+  background: linear-gradient(90deg, #f08a3c, #e5482e);
+}
+#coaxHeat.hot b {
+  background: #e5482e;
+  animation: coaxHot 0.45s ease-in-out infinite alternate;
+}
+#coaxHeat.hot {
+  box-shadow: 0 0 0 1px #e5482e, 0 0 0.6rem #e5482e99;
+}
+@keyframes coaxHot {
+  from { opacity: 1; }
+  to { opacity: 0.35; }
+}
 #touch.driving.armor #viewTank:not([hidden]),
 #touch.driving.armor #shoot {
   display: grid;

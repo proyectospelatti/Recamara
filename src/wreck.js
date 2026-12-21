@@ -52,7 +52,10 @@ export function makeWrecks(scene, fx) {
     _inv = new T.Matrix4(),
     _q = new T.Quaternion(),
     _e = new T.Euler(),
-    _s = V(1, 1, 1);
+    _s = V(1, 1, 1),
+    // Una sola caja para todas las chapas (se estira con la escala): antes cada chapa creaba
+    // una geometría nueva que nunca se liberaba y en una partida larga se juntaban cientos.
+    plate = new T.BoxGeometry(1, 1, 1);
 
   function play(clip, p, vol, ref, o = {}) {
     return audio.playClip(clip, p ? { x: p.x, y: p.y, z: p.z } : null, vol, o.rate ?? 1, ref, { wet: 0.32, ...o });
@@ -63,7 +66,7 @@ export function makeWrecks(scene, fx) {
     mesh.position.copy(pos);
     mesh.castShadow = true;
     scene.add(mesh);
-    const p = { mesh, vel, spin, owner, life, fire, rest: false, size: 0.4 };
+    const p = { mesh, vel, spin, owner, life, fire, rest: false, size: 0.4, base: mesh.scale.clone() };
     const box = new T.Box3().setFromObject(mesh);
     p.size = Math.max(0.15, box.getSize(V()).length() * 0.3);
     pieces.push(p);
@@ -80,7 +83,9 @@ export function makeWrecks(scene, fx) {
     for (let i = 0; i < count; i++) {
       const w = (big ? 0.5 : 0.3) + rnd() * (big ? 0.8 : 0.6),
         d = (big ? 0.4 : 0.25) + rnd() * (big ? 0.7 : 0.5);
-      const m = new T.Mesh(new T.BoxGeometry(w, 0.04 + rnd() * 0.05, d), rnd() < 0.5 ? burnt : scorched);
+      const h = 0.04 + rnd() * 0.05,
+        m = new T.Mesh(plate, rnd() < 0.5 ? burnt : scorched);
+      m.scale.set(w, h, d);
       m.rotation.set(rnd() * 6, rnd() * 6, rnd() * 6);
       const a = yaw + rnd() * Math.PI * 2,
         out = power * (0.4 + rnd() * 0.8);
@@ -270,7 +275,7 @@ export function makeWrecks(scene, fx) {
         drop(p);
         continue;
       }
-      if (p.life < 3) p.mesh.scale.setScalar(Math.max(0.01, p.life / 3));
+      if (p.life < 3) p.mesh.scale.copy(p.base).multiplyScalar(Math.max(0.01, p.life / 3));
       if (p.rest) continue;
       p.vel.y -= 9.81 * dt;
       p.mesh.position.addScaledVector(p.vel, dt);
