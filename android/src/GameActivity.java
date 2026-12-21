@@ -66,7 +66,8 @@ public final class GameActivity extends Activity {
             }
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 String scheme = request.getUrl().getScheme();
-                if (HOME.equals(request.getUrl().toString()) || "data".equals(scheme)
+                // blob: y data: los crea la propia página (el limitador de sonido se carga así).
+                if (HOME.equals(request.getUrl().toString()) || "data".equals(scheme) || "blob".equals(scheme)
                         || "ws".equals(scheme) || "wss".equals(scheme)) return null;
                 return new WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden",
                         null, new ByteArrayInputStream(new byte[0]));
