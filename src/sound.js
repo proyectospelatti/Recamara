@@ -902,6 +902,7 @@ export function silence() {
 // ---------- Ambiente: ráfagas de viento y pájaros cuando hay calma ----------
 export function update() {
   if (!a || !wind) return;
+  if (active && a.state !== 'running' && a.state !== 'closed') a.resume().catch(() => {});
   const t = a.currentTime;
   sweepGear(t);
   sweepVehicles();

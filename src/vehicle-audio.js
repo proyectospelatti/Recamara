@@ -109,6 +109,7 @@ function panner(ref) {
   return p;
 }
 function place(p, x, y, z, t, tau = 0.03) {
+  if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z) || !Number.isFinite(t)) return;
   if (p.positionX) {
     p.positionX.setTargetAtTime(x, t, tau);
     p.positionY.setTargetAtTime(y, t, tau);
@@ -117,6 +118,7 @@ function place(p, x, y, z, t, tau = 0.03) {
 }
 // Cambia un parámetro de a poco y solo si cambió de verdad (menos trabajo por cuadro).
 function ease(param, value, t, tau, key, store) {
+  if (!Number.isFinite(value) || !Number.isFinite(t)) return;
   const last = store[key];
   if (last !== undefined && abs(last - value) <= 0.002 * max(1, abs(value))) return;
   store[key] = value;
@@ -185,20 +187,28 @@ function pick(list) {
 }
 function shot(list, dest, vol, rate, at = 0) {
   const s = pick(list);
-  if (!s || !dest) return;
+  if (!s || !dest || !Number.isFinite(rate) || rate <= 0) return;
   const a = core.a,
-    t = a.currentTime + at,
-    src = a.createBufferSource(),
-    g = a.createGain(),
+    t = a.currentTime + max(0, at),
     len = s.dur / rate;
+  if (!Number.isFinite(len) || len <= 0.005) return;
+  const src = a.createBufferSource(),
+    g = a.createGain(),
+    peak = min(1.5, max(0, vol * s.gain * rnd(0.9, 1.05))),
+    fadeOut = min(0.05, len * 0.4);
   src.buffer = s.buf;
   src.playbackRate.value = rate;
-  g.gain.setValueAtTime(vol * s.gain * rnd(0.9, 1.05), t);
-  g.gain.setValueAtTime(vol * s.gain, t + max(0, len - 0.05));
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.linearRampToValueAtTime(peak, t + min(0.004, len * 0.2));
+  g.gain.setValueAtTime(peak, t + max(0.004, len - fadeOut));
   g.gain.linearRampToValueAtTime(0.0001, t + len);
   src.connect(g).connect(dest);
   src.start(t, s.start, s.dur);
-  src.onended = () => g.disconnect();
+  src.onended = () => {
+    try {
+      g.disconnect();
+    } catch {}
+  };
 }
 
 // ---------- Ocultación ----------
@@ -422,13 +432,18 @@ class Voice {
     const mode = s.seat === 0 ? 'conductor' : s.seat > 0 ? 'interior' : 'exterior';
     const prof = cfg.perfiles[mode] || cfg.perfiles.exterior;
     const inside = mode !== 'exterior';
-    if (mode !== this.mode) this.k = {}; // que se reapliquen todos los niveles
+    const nyq = min(18000, (a.sampleRate || 48000) * 0.45);
+    if (mode !== this.mode) {
+      this.k = {}; // que se reapliquen todos los niveles
+      this.dop = 1;
+      listener.vx = listener.vz = 0;
+    }
     this.mode = mode;
     for (const g of ['motor', 'transmision', 'rodadura', 'chasis', 'torreta']) ease(this.g[g].gain, prof[g] ?? 1, t, 0.15, 'p' + g, this.k);
-    ease(this.g.motorLp.frequency, prof.pasoBajo ?? 20000, t, 0.12, 'lpm', this.k);
-    ease(this.g.rodaduraLp.frequency, min(20000, (prof.pasoBajo ?? 20000) * 1.6), t, 0.12, 'lpr', this.k);
-    ease(this.toPan.gain, inside ? 0 : 1, t, 0.06, 'pan', this.k);
-    ease(this.toDirect.gain, inside ? 0.55 : 0, t, 0.06, 'dir', this.k);
+    ease(this.g.motorLp.frequency, min(nyq, prof.pasoBajo ?? nyq), t, 0.12, 'lpm', this.k);
+    ease(this.g.rodaduraLp.frequency, min(nyq, (prof.pasoBajo ?? nyq) * 1.6), t, 0.12, 'lpr', this.k);
+    ease(this.toPan.gain, inside ? 0 : 1, t, 0.08, 'pan', this.k);
+    ease(this.toDirect.gain, inside ? 0.55 : 0, t, 0.08, 'dir', this.k);
 
     // ----- Espacio: posición, distancia, aire, ocultación y Doppler (solo afuera) -----
     const L = core.L,
@@ -448,12 +463,12 @@ class Voice {
         const vs = vx * ux + vz * uz, // la fuente se acerca al oyente
           vl = -(listener.vx * ux + listener.vz * uz); // el oyente se acerca a la fuente
         dop = (C + vl) / (C - min(vs, C * 0.5));
-        dop = exp(log(min(1.15, max(0.87, dop))) * (cfg.doppler ?? 1));
+        dop = Number.isFinite(dop) ? exp(log(min(1.15, max(0.87, dop))) * (cfg.doppler ?? 1)) : 1;
       }
     }
     this.occ = lerp(this.occ, occTarget, 1 - exp(-dt * 4));
     this.dop = lerp(this.dop, dop, 1 - exp(-dt * 6));
-    const airHz = inside ? 20000 : min(20000, 600 + 17000 * exp(-d / 120)) * (1 - 0.72 * this.occ);
+    const airHz = inside ? nyq : min(nyq, 600 + 17000 * exp(-d / 120)) * (1 - 0.72 * this.occ);
     ease(this.air.frequency, max(350, airHz), t, 0.1, 'air', this.k);
     ease(this.send.gain, inside ? 0.02 : 0.06 + 0.4 * sat(d / 260) + 0.15 * this.occ, t, 0.2, 'wet', this.k);
     const far = this.fade * (1 - 0.45 * this.occ) * (cfg.volumen ?? 1);
@@ -474,7 +489,7 @@ class Voice {
       this.decel.set(off * dc.volumen, (pitch / (dc.afinacion || 1)) * dp, t, dt, 0.12);
     }
     const [b0, b1] = m.brillo || [1500, 9000];
-    ease(this.bright.frequency, b0 + (b1 - b0) * (0.35 * spin + 0.65 * effLoad), t, 0.1, 'br', this.k);
+    ease(this.bright.frequency, min(nyq, b0 + (b1 - b0) * (0.35 * spin + 0.65 * effLoad)), t, 0.1, 'br', this.k);
 
     // ----- Transmisión y chasis -----
     const vmax = gears[gears.length - 1],
@@ -654,21 +669,29 @@ export function doorSound(pos, heavy) {
 // Sonido suelto en un punto del mundo (o propio si pos es nula o está pegado al oyente).
 function oneShot(list, pos, vol, rate, ref, range) {
   const s = pick(list);
-  if (!s) return;
+  if (!s || !Number.isFinite(rate) || rate <= 0) return;
   const a = core.a,
-    L = core.L;
+    L = core.L,
+    len = s.dur / rate;
+  if (!Number.isFinite(len) || len <= 0.005) return;
   const d = pos ? hypot(pos.x - L.x, (pos.y ?? L.y) - L.y, pos.z - L.z) : 0;
   if (d > range) return;
   const own = !pos || d < 2.5;
   const t = a.currentTime + (own ? 0 : d / C);
+  const nyq = min(18000, (a.sampleRate || 48000) * 0.45);
   const src = a.createBufferSource(),
     g = a.createGain(),
-    f = a.createBiquadFilter();
+    f = a.createBiquadFilter(),
+    peak = min(1.5, max(0, vol * s.gain)),
+    fadeOut = min(0.04, len * 0.35);
   src.buffer = s.buf;
   src.playbackRate.value = rate;
   f.type = 'lowpass';
-  f.frequency.value = own ? 20000 : min(20000, 600 + 17000 * exp(-d / 110));
-  g.gain.value = vol * s.gain;
+  f.frequency.value = own ? nyq : min(nyq, 600 + 17000 * exp(-d / 110));
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.linearRampToValueAtTime(peak, t + min(0.004, len * 0.2));
+  g.gain.setValueAtTime(peak, t + max(0.004, len - fadeOut));
+  g.gain.linearRampToValueAtTime(0.0001, t + len);
   let node = src.connect(f).connect(g);
   if (!own) {
     const p = panner(ref);
