@@ -296,11 +296,12 @@ export class Bots {
     } else if (b.target && time - b.seenAt > (b.cover ? 3 : 2.2)) {
       b.target = null;
     }
-    // Vehículos rivales con gente: el asalto los enfrenta con el cohete; el resto se cubre.
+    // Vehículos rivales con gente: el apoyo los enfrenta con el cohete; el resto se cubre.
     b.vehicle = null;
-    if (!b.target || p.role === 0) {
+    const antiTank = ROLES[c.role].launcher;
+    if (!b.target || antiTank) {
       let best = null,
-        bd = p.role === 0 ? 140 : 70;
+        bd = antiTank ? 140 : 70;
       for (const v of m.vehicles) {
         if (v.hp <= 0 || v.team === p.team || !v.seats.some((s) => s !== null) || inBase(v, v.team)) continue;
         const d = dist(p, v);
@@ -391,7 +392,7 @@ export class Bots {
     const want = this.weapon(c, b, t);
     if (want !== p.gun && c.switchAt <= time && p.reload <= 0 && !p.throwing) m.changeGun(c, want);
     if (!danger && !b.nade) {
-      if (b.vehicle && p.role === 0 && p.gun === LAUNCHER) {
+      if (b.vehicle && antiTank && p.gun === LAUNCHER) {
         aimPoint = this.leadRocket(c, b);
         this.fightMove(c, b, null, out, (mv) => (move = mv));
       } else if (t) {
@@ -497,13 +498,13 @@ export class Bots {
     return out;
   }
 
-  // Qué arma usa: el cohete contra vehículos (asalto), la pistola de cerca con el rifle de cerrojo.
+  // Qué arma usa: el cohete contra vehículos (apoyo), la pistola de cerca con el rifle de cerrojo.
   weapon(c, b, t) {
     const p = c.p,
       time = this.m.time;
     const tube = p.gun === LAUNCHER ? p : c.inventory?.[LAUNCHER];
     const rockets = ROLES[c.role].launcher && (!tube || tube.ammo > 0 || tube.reserve > 0);
-    if (b.vehicle && p.role === 0 && rockets && dist(p, b.vehicle) > 16 && (!t || dist(p, t.p) > 25)) return LAUNCHER;
+    if (b.vehicle && rockets && dist(p, b.vehicle) > 16 && (!t || dist(p, t.p) > 25)) return LAUNCHER;
     if (p.gun === LAUNCHER && time < b.rocketBack && p.reload > 0 && b.vehicle) return LAUNCHER;
     if (c.primary === SNIPER) {
       const d = t ? dist(p, t.p) : 99;

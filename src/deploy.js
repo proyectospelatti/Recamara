@@ -12,9 +12,9 @@ const TEAM = ['AZUL', 'ÁMBAR'],
 const INFO = [
   {
     tag: 'PRIMERA LÍNEA',
-    text: 'Toma las posiciones y es el único que frena a los blindados.',
-    gear: [['LC-90', 'Lanzacohetes · 2 cohetes'], ['GRANADAS', '× 2']],
-    skill: ['ANTIBLINDADO', 'Al costado o atrás del blindado, el cohete perfora. Tecla 4 o el botón del cohete.'],
+    text: 'Toma las posiciones y encabeza el asalto de infantería.',
+    gear: [['FUSIL', 'AR-4 o FAL-7'], ['GRANADAS', '× 2']],
+    skill: ['VERSÁTIL', 'Equilibrado para pelear de cerca o a media distancia y sostener la línea con sus dos granadas.'],
     stats: [7, 6, 8, 3],
   },
   {
@@ -26,9 +26,9 @@ const INFO = [
   },
   {
     tag: 'FUEGO DE COBERTURA',
-    text: 'Clava al rival en su lugar y reparte munición al grupo.',
-    gear: [['CAJA DE MUNICIÓN', 'A 8 m'], ['GRANADAS', '× 2']],
-    skill: ['MUNICIÓN', 'Los aliados a 8 m y vos recuperan cargadores, granadas y cohetes. La AL-100 es precisa agachado o cuerpo a tierra.'],
+    text: 'Clava al rival en su lugar, reparte munición y es el único que frena a los blindados.',
+    gear: [['LC-90', 'Lanzacohetes · 2 cohetes'], ['CAJA DE MUNICIÓN', 'A 8 m · Granadas × 2']],
+    skill: ['ANTIBLINDADO Y MUNICIÓN', 'Tecla 4 o el botón del cohete: al costado o atrás del blindado perfora. Los aliados a 8 m y vos recuperan cargadores, granadas y cohetes.'],
     stats: [8, 6, 4, 8],
   },
   {

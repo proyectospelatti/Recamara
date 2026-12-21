@@ -46,11 +46,12 @@ Al entrar y al caer aparece DESPLIEGUE: elegí clase y escuadrón (ALFA, BRAVO, 
 cuatro por escuadrón). También se abre desde el menú con CLASE · ESCUADRÓN. Teclas 1 a 4 eligen
 clase y Enter despliega. El cambio de clase se aplica en la base o al reaparecer.
 
-ASALTO    AR-4 o FAL-7, P-45, lanzacohetes LC-90 y dos granadas. El único antiblindado.
+ASALTO    AR-4 o FAL-7, P-45 y dos granadas. Primera línea de infantería.
 MÉDICO    C-9 o P-9, P-45 y una granada. Cura a los aliados a 6 m que no reciben fuego y
           levanta a un compañero caído si se queda 1,5 s a su lado (vuelve con 50 de vida).
-APOYO     AL-100 (caja de 100, precisa agachado o cuerpo a tierra), P-45 y dos granadas.
-          Los aliados a 8 m y él mismo recuperan cargadores, granadas y cohetes.
+APOYO     AL-100 (caja de 100, precisa agachado o cuerpo a tierra), P-45, lanzacohetes LC-90
+          y dos granadas. El único antiblindado. Los aliados a 8 m y él mismo recuperan
+          cargadores, granadas y cohetes.
 TIRADOR   TP-8 de cerrojo con mira 4× fija, P-45 y una granada. A la cabeza mata de un tiro.
           Cada rival que impacta queda marcado 8 s en el mapa de su equipo.
 
@@ -62,8 +63,8 @@ PRÁCTICA EN SOLITARIO abre un panel: elegí las tropas por bando (SOLO, 4, 8, 1
 igual cantidad; vos contás en el AZUL) y el nivel de los bots (RECLUTA, SOLDADO o VETERANO).
 Los bots usan las mismas clases, armas y reglas que un jugador: van a las zonas por escuadrón,
 las capturan y las sostienen, se cubren, se asoman para tirar, flanquean, recargan a cubierto,
-tiran granadas, esquivan las ajenas, reaniman (médico), reparten munición (apoyo), vigilan
-de lejos (tirador) y usan el LC-90 contra vehículos con gente (asalto). Tu escuadrón te sigue
+tiran granadas, esquivan las ajenas, reaniman (médico), reparten munición y usan el LC-90
+contra vehículos con gente (apoyo), y vigilan de lejos (tirador). Tu escuadrón te sigue
 a la zona más cercana. En el celular rinde mejor hasta 8 VS 8.
 
 CONTROLES

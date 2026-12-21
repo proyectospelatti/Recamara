@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Match } from '../src/match.js';
 import { readMessage } from '../src/codec.js';
 import { height } from '../src/map.js';
-import { LAUNCHER, ROCKET, WEAPONS, loadoutOf, eyeHeight } from '../src/shared.js';
+import { LAUNCHER, LMG, ROCKET, WEAPONS, loadoutOf, eyeHeight } from '../src/shared.js';
 
 const mock = () => ({
   readyState: 1,
@@ -16,8 +16,8 @@ const mock = () => ({
 });
 function arena() {
   const m = new Match();
-  const a = m.join(mock(), 'A'),
-    b = m.join(mock(), 'B');
+  const a = m.join(mock(), 'A', 0, { role: 2 }),
+    b = m.join(mock(), 'B', 0, { role: 0 });
   for (let i = 0; i < 2; i++) m.tick();
   return { m, a, b };
 }
@@ -45,9 +45,12 @@ function fireAt(m, c, tx, ty, tz) {
   for (let i = 0; i < 90; i++) m.tick();
 }
 
-test('Lanzacohetes: está en todas las cargas, con dos cohetes por vida', () => {
+test('Lanzacohetes: solo el apoyo lo lleva, con dos cohetes por vida', () => {
   assert.equal(WEAPONS[LAUNCHER].rocket, true);
-  assert.ok(loadoutOf(1, 4).includes(LAUNCHER));
+  assert.ok(loadoutOf(LMG, 4, 2).includes(LAUNCHER));
+  assert.ok(!loadoutOf(1, 4, 0).includes(LAUNCHER));
+  assert.ok(!loadoutOf(2, 4, 1).includes(LAUNCHER));
+  assert.ok(!loadoutOf(8, 4, 3).includes(LAUNCHER));
   const { m, a } = arena();
   shooter(m, a, 0, -60);
   assert.equal(a.p.ammo + a.p.reserve, 2);
@@ -135,7 +138,7 @@ test('Lanzacohetes: guardado, se repone en la base', () => {
   a.p.ammo = 0;
   a.p.reserve = 0;
   a.switchAt = 0;
-  m.changeGun(a, 0);
+  m.changeGun(a, LMG);
   assert.equal(a.inventory[LAUNCHER].ammo, 0);
   // Volver a la base y esperar el reabastecimiento.
   const base = m.vehicles; // solo para no dejar sin uso

@@ -23,16 +23,17 @@ const put = (c, x, z, extra = {}) =>
 const kinds = (c, kind) => c.ws.events.filter((e) => e?.t === 'event' && e.kind === kind);
 
 test('Clases: cada una lleva sus armas', () => {
-  assert.deepEqual(loadoutOf(1, 4, 0), [1, 4, 5, LAUNCHER]);
+  assert.deepEqual(loadoutOf(1, 4, 0), [1, 4, 5]);
   assert.deepEqual(loadoutOf(0, 4, 1), [2, 4, 5]);
-  assert.deepEqual(loadoutOf(0, 4, 2), [LMG, 4, 5]);
+  assert.deepEqual(loadoutOf(0, 4, 2), [LMG, 4, 5, LAUNCHER]);
   assert.deepEqual(loadoutOf(0, 4, 3), [SNIPER, 4, 5]);
   assert.deepEqual(cleanLoadout({ role: 1, primary: 3 }), { role: 1, primary: 3, secondary: 4 });
   assert.deepEqual(cleanLoadout({ role: 9, primary: 8 }), { role: 0, primary: 0, secondary: 4 });
   // El rifle del tirador lleva siempre la mira 4×, aunque se elija otra.
   assert.equal(gunKit(SNIPER, KIT.SUPP | 16), KIT.SUPP | 12);
   const m = new Match();
-  const t = m.join(mock(), 'Tirador', 0, { role: 3 }),
+  const s = m.join(mock(), 'Asalto', 0, { role: 0 }),
+    t = m.join(mock(), 'Tirador', 0, { role: 3 }),
     a = m.join(mock(), 'Apoyo', 0, { role: 2, primary: 0 });
   assert.equal(t.p.gun, SNIPER);
   assert.equal(t.p.kit, 12);
@@ -43,6 +44,12 @@ test('Clases: cada una lleva sus armas', () => {
   t.switchAt = 0;
   m.changeGun(t, LAUNCHER);
   assert.equal(t.p.gun, SNIPER, 'el tirador no lleva lanzacohetes');
+  s.switchAt = 0;
+  m.changeGun(s, LAUNCHER);
+  assert.equal(s.p.gun, 0, 'el asalto no lleva lanzacohetes');
+  a.switchAt = 0;
+  m.changeGun(a, LAUNCHER);
+  assert.equal(a.p.gun, LAUNCHER, 'el apoyo lleva lanzacohetes');
 });
 
 test('Clases: cambiar de clase en la base se aplica al momento', () => {

@@ -40,9 +40,9 @@ export const isShort = (g) => g === 3 || g === 4;
 // Clases. primaries: fusiles que puede elegir; launcher: lleva el LC-90; grenades: granadas por vida.
 // glyph: marca corta que se ve en las etiquetas, el mapa y la tabla.
 export const ROLES = [
-  { key: 'asalto', name: 'ASALTO', glyph: '▲', primaries: [0, 1], launcher: true, grenades: 2 },
+  { key: 'asalto', name: 'ASALTO', glyph: '▲', primaries: [0, 1], launcher: false, grenades: 2 },
   { key: 'medico', name: 'MÉDICO', glyph: '✚', primaries: [2, 3], launcher: false, grenades: 1 },
-  { key: 'apoyo', name: 'APOYO', glyph: '■', primaries: [LMG], launcher: false, grenades: 2 },
+  { key: 'apoyo', name: 'APOYO', glyph: '■', primaries: [LMG], launcher: true, grenades: 2 },
   { key: 'tirador', name: 'TIRADOR', glyph: '◎', primaries: [SNIPER], launcher: false, grenades: 1 },
 ];
 export const cleanRole = (r) => (Number.isInteger(r) && ROLES[r] ? r : 0);
