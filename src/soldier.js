@@ -1249,8 +1249,13 @@ export function makeSoldier(team, rifle) {
       .applyQuaternion(rifle.quaternion)
       .negate()
       .add(point);
-    // Garantía matemática anti-penetración: el eje del arma (culata→boca) nunca invade la cabeza/casco.
+    // Garantía matemática anti-penetración: la boca no entra al suelo y el eje del arma nunca invade la cabeza/casco.
     if (fall < 0.1 && !seated) {
+      if (prone > 0.3) {
+        const muzzleY = target.set(0, 0.02, -0.55).applyQuaternion(rifle.quaternion).add(rifle.position).y;
+        const floorMin = 0.05;
+        if (muzzleY < floorMin) rifle.position.y += (floorMin - muzzleY) * prone;
+      }
       start.set(0, 0.02, 0.3).applyQuaternion(rifle.quaternion).add(rifle.position);
       target.set(0, 0.02, -0.55).applyQuaternion(rifle.quaternion).add(rifle.position);
       pole.subVectors(target, start);
@@ -1261,19 +1266,9 @@ export function makeSoldier(team, rifle) {
       const minClear = 0.175;
       const d = pole.length();
       if (d < minClear) {
-        if (d < 1e-4) pole.set(1, -0.25, 0).normalize();
+        if (d < 1e-4) pole.set(1, 0, 0);
         else pole.divideScalar(d);
-        // Si al empujar se mete hacia el centro, se sesga hacia el hombro derecho (+X).
-        if (pole.x < 0.2 && prone > 0.2) {
-          pole.x = 0.85;
-          pole.normalize();
-        }
         rifle.position.addScaledVector(pole, minClear - d);
-      }
-      if (prone > 0.3) {
-        const muzzleY = target.set(0, 0.02, -0.55).applyQuaternion(rifle.quaternion).add(rifle.position).y;
-        const floorMin = 0.05;
-        if (muzzleY < floorMin) rifle.position.y += (floorMin - muzzleY) * prone;
       }
     }
     rifle.position.lerp(point.set(0.474, 0.083, 0.34), fall);
