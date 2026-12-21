@@ -1,5 +1,7 @@
 import * as T from 'three';
 import { parts, shadow } from './parts.js';
+import { height } from './map.js';
+import { char } from './jeep.js';
 
 // Cuatriciclo táctico (ATV militar) con texturas PBR compartidas (paint, tread, steel, polymer, rubber).
 // Orientación: frente hacia -Z, ruedas apoyadas en y = 0.
@@ -228,11 +230,39 @@ export function quad(team = 0) {
   return out;
 }
 
-// Anima el giro de ruedas, dirección del manubrio e inclinación ágil del cuatriciclo.
+// Posiciona el cuatriciclo en el mundo, sigue el relieve y anima ruedas, manubrio e inclinación.
 export function updateQuad(obj, d, dt, steer = 0) {
   const u = obj.userData;
   if (!u?.isQuad) return;
+  obj.visible = true;
+  char(obj, d.hp <= 0);
   const speed = d.speed || 0;
+  const accel = u.speed === undefined || dt <= 0 ? 0 : (speed - u.speed) / dt;
+  u.speed = speed;
+  // Inclinación del terreno bajo los ejes del cuatriciclo.
+  const sy = Math.sin(d.yaw),
+    cy = Math.cos(d.yaw),
+    fd = 0.85,
+    wd = 0.52;
+  const hf = height(d.x - sy * fd, d.z - cy * fd),
+    hb = height(d.x + sy * fd, d.z + cy * fd),
+    hl = height(d.x - cy * wd, d.z + sy * wd),
+    hr = height(d.x + cy * wd, d.z - sy * wd);
+  const tPitch = Math.atan2(hf - hb, fd * 2),
+    tRoll = Math.atan2(hl - hr, wd * 2);
+  const lean = T.MathUtils.clamp(steer * speed * speed * 0.00055, -0.09, 0.09);
+  const squat = T.MathUtils.clamp(accel * 0.0055, -0.06, 0.06);
+  if (u.y === undefined || Math.abs(d.y - u.y) > 4) {
+    u.pitch = tPitch;
+    u.roll = tRoll;
+    u.y = d.y;
+  }
+  const k = 1 - Math.exp(-dt * 8);
+  u.pitch += (tPitch + squat - u.pitch) * k;
+  u.roll += (tRoll + lean - u.roll) * k;
+  u.y += (d.y - u.y) * (1 - Math.exp(-dt * 18));
+  obj.position.set(d.x, u.y + 0.01 - (d.hp <= 0 ? 0.14 : 0), d.z);
+  obj.rotation.set(u.pitch, d.yaw, u.roll + (d.hp <= 0 ? 0.08 : 0), 'YXZ');
   u.spinAngle = (u.spinAngle || 0) - (speed * dt) / 0.31;
   const ang = steer * 0.45;
   for (const w of u.frontWheels) {
