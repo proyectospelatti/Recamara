@@ -573,7 +573,9 @@ export function vehicle(id, s) {
   }
   const audible = inside || d < (cfg.alcance || 250);
   if (!v) {
-    if (!audible || !s.alive || (!s.on && abs(s.speed || 0) < 0.3)) return;
+    // Se arma aunque esté apagado: así, cuando alguien sube, suena el arranque. Apagado y
+    // quieto no gasta nada (los bucles se crean recién cuando tienen volumen).
+    if (!audible || !s.alive) return;
     v = new Voice(id, type, cfg, s);
     voices.set(id, v);
   }
@@ -675,4 +677,9 @@ function oneShot(list, pos, vol, rate, ref, range) {
       send.disconnect();
     } catch {}
   };
+}
+// Estado del motor simulado de un vehículo (para pruebas y para ajustar la configuración).
+export function vehicleState(id) {
+  const v = voices.get(id);
+  return v && { rpm: v.rpm, gear: v.gear, level: v.level, load: v.load, doppler: v.dop, occlusion: v.occ, mode: v.mode, state: v.state };
 }
