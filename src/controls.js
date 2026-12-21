@@ -53,16 +53,47 @@ export function rest() {
   $('joystick').firstElementChild.style.transform = '';
   for (let k of ['shoot', 'coax', 'ads', 'prone', 'crouch']) $(k).classList.remove('active');
 }
+// Paso al caminar en PC, con la rueda del mouse (como en Tarkov): de muy lento a normal.
+// Correr con Mayús sigue yendo a fondo. En el celular el stick ya regula la velocidad.
+let gait = 6,
+  wheelAcc = 0,
+  paceTimer = 0;
+export const PACES = [0.22, 0.35, 0.48, 0.61, 0.74, 0.87, 1];
+try {
+  const raw = localStorage.getItem('cota17.paso'),
+    saved = raw === null ? NaN : +raw;
+  if (Number.isInteger(saved) && saved >= 0 && saved < PACES.length) gait = saved;
+} catch {}
+function showPace() {
+  const box = $('pace');
+  if (!box) return;
+  if (!box.firstChild) {
+    box.innerHTML =
+      '<svg viewBox="0 0 24 24"><circle cx="13" cy="4" r="2"/><path d="M10 22l2-7 3 3v6M12 15l-1-6 4 1 3 4M11 9l-4 3v4"/></svg>' +
+      '<div class="ladder">' + PACES.map(() => '<i></i>').join('') + '</div><b></b>';
+  }
+  box.querySelectorAll('.ladder i').forEach((el, i) => el.classList.toggle('on', i <= gait));
+  box.style.setProperty('--fill', (gait + 1) / PACES.length);
+  box.querySelector('b').textContent = Math.round(PACES[gait] * 100) + '%';
+  box.hidden = false;
+  box.classList.remove('show');
+  void box.offsetWidth;
+  box.classList.add('show');
+  clearTimeout(paceTimer);
+  paceTimer = setTimeout(() => box.classList.remove('show'), 1300);
+}
 export function controlPacket(seq) {
   if (!allow()) rest();
+  // Con Mayús se corre a fondo; si no, el teclado camina al paso elegido con la rueda.
+  const walk = keys.ShiftLeft || keys.ShiftRight ? 1 : PACES[gait];
   let m = {
     t: 'input',
     seq,
     yaw: ctl.yaw,
     pitch: ctl.pitch,
 
-    f: Math.max(-1, Math.min(1, joy[1] + +!!keys.KeyW - +!!keys.KeyS)),
-    s: Math.max(-1, Math.min(1, joy[0] + +!!keys.KeyD - +!!keys.KeyA)),
+    f: Math.max(-1, Math.min(1, joy[1] + walk * (+!!keys.KeyW - +!!keys.KeyS))),
+    s: Math.max(-1, Math.min(1, joy[0] + walk * (+!!keys.KeyD - +!!keys.KeyA))),
     sprint: !!(keys.ShiftLeft || keys.ShiftRight || (dash = joy[1] > (dash ? 0.82 : 0.94))),
     ads: ctl.ads,
     prone: !!ctl.prone, crouch: ctl.crouch,
@@ -135,6 +166,26 @@ export function bind(pause) {
     }
   });
   document.addEventListener('keyup', (e) => (keys[e.code] = false));
+  // Rueda arriba: más rápido. Rueda abajo: más lento. Se acumula para que un touchpad no
+  // salte varios pasos de una.
+  document.addEventListener(
+    'wheel',
+    (e) => {
+      if (touch || $('game').hidden || !$('dialog').hidden || !allow()) return;
+      e.preventDefault();
+      wheelAcc += e.deltaMode ? e.deltaY * 40 : e.deltaY;
+      if (Math.abs(wheelAcc) < 40) return;
+      const next = Math.max(0, Math.min(PACES.length - 1, gait + (wheelAcc < 0 ? 1 : -1)));
+      wheelAcc = 0;
+      if (next === gait) return showPace();
+      gait = next;
+      try {
+        localStorage.setItem('cota17.paso', String(gait));
+      } catch {}
+      showPace();
+    },
+    { passive: false },
+  );
   window.addEventListener('blur', rest);
   document.addEventListener('visibilitychange', rest);
   document.addEventListener('pointerlockchange', () => {

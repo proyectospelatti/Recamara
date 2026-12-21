@@ -1130,3 +1130,26 @@ test('Disparar corriendo: después del tiro se queda en posición de tiro antes 
   }
   assert.ok(again <= Math.round(RISE / DT) + 1, 'volvió a correr en ' + again + ' pasos');
 });
+
+test('Paso al caminar: con el teclado a media marcha el soldado avanza a esa velocidad', () => {
+  const [m, a] = setup();
+  const speedAt = (f, extra = {}) => {
+    setAt(a.p, -3, -30);
+    a.p.calm = a.p.rise = 0;
+    const x0 = a.p.x,
+      z0 = a.p.z;
+    for (let i = 0; i < 30; i++) {
+      controls(m, a, { f, yaw: a.p.yaw, pitch: 0, ...extra });
+      m.tick();
+    }
+    return Math.hypot(a.p.x - x0, a.p.z - z0);
+  };
+  const full = speedAt(1),
+    slow = speedAt(0.22),
+    half = speedAt(0.48);
+  assert.ok(Math.abs(full - 4.4) < 0.3, 'normal ' + full);
+  assert.ok(Math.abs(slow - 4.4 * 0.22) < 0.15, 'muy lento ' + slow);
+  assert.ok(Math.abs(half - 4.4 * 0.48) < 0.2, 'medio ' + half);
+  // Correr va siempre a fondo.
+  assert.ok(speedAt(1, { sprint: true }) > 7, 'corriendo');
+});
