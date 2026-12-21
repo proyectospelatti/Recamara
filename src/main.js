@@ -1014,7 +1014,10 @@ function match(t, dt) {
   // Con la mira 2× subir el arma tarda un poco más; durante el cambio se suelta el apuntado.
   zoom = mix(zoom, +(ctl.ads && shoot && shownGun !== 5 && !me.reload && swapT >= 0.85), 1 - Math.exp(-dt * (scoped ? 10.5 : 16)));
   const optic=armored && me.seat===0 && ctl.gunner;
-  $('viewTank').hidden=!armored || me.seat!==0;
+  const jeepThird = car && !armored && ctl.gunner;
+  const vt = $('viewTank');
+  vt.hidden = !car || (armored && me.seat !== 0);
+  vt.textContent = armored ? 'VISOR' : (jeepThird ? '1ª P' : '3ª P');
   $('cycleGun').hidden=!!car;
   ctl.zoomSens = optic ? .32 : scoped ? ((me.kit & 8) ? .29 : .55) : 1;
   // Sonido del arma que sube a la cara al empezar a apuntar.
@@ -1048,10 +1051,19 @@ function match(t, dt) {
     cam.position.copy(actual);
   } else if (car) {
     let obj = vehicles[car.id];
-    cam.position
-      .set(me.seat ? 0.46 : -0.46, 1.63, 0.1)
-      .applyQuaternion(obj.quaternion)
-      .add(obj.position);
+    if (jeepThird) {
+      const pivot = V(0, 1.55, 0).applyQuaternion(obj.quaternion).add(obj.position),
+        back = V(-sin(ctl.yaw) * cos(ctl.pitch), sin(ctl.pitch), -cos(ctl.yaw) * cos(ctl.pitch));
+      const want = pivot.clone().addScaledVector(back, -6.4).add(V(0, 1.15, 0));
+      want.y = max(want.y, height(want.x, want.z) + 0.8);
+      actual.lerp(want, 1 - Math.exp(-dt * 12));
+      cam.position.copy(actual);
+    } else {
+      cam.position
+        .set(me.seat ? 0.46 : -0.46, 1.63, 0.1)
+        .applyQuaternion(obj.quaternion)
+        .add(obj.position);
+    }
     if (me.seat === 0) {
       // La mirada acompaña el giro que se ve en pantalla, no el paso de simulación.
       const seen = carState[car.id]?.yaw ?? car.yaw;
@@ -1068,9 +1080,9 @@ function match(t, dt) {
   const ragdollK = me.ragdoll > 0 ? Math.min(1, (me.ragdoll / Math.max(0.01, me.ragdollMax || 1)) * 2.2) : 0;
   const ragdollSpin = me.ragdoll > 0 ? Math.sin(me.ragdoll * 7.5) * ragdollK : 0;
   cam.rotation.set(
-    ctl.pitch + raise + (car && !armored ? vehicles[car.id].rotation.x : armored ? -0.11 : 0) - fall * 0.18 - ragdollK * 0.35,
+    ctl.pitch + raise + (car && !armored && !jeepThird ? vehicles[car.id].rotation.x : armored || jeepThird ? -0.11 : 0) - fall * 0.18 - ragdollK * 0.35,
     ctl.yaw,
-    (car && !armored ? vehicles[car.id].rotation.z : armored ? 0 : sway * 0.35) + fall * 1.12 + ragdollSpin * 0.65,
+    (car && !armored && !jeepThird ? vehicles[car.id].rotation.z : armored || jeepThird ? 0 : sway * 0.35) + fall * 1.12 + ragdollSpin * 0.65,
     'YXZ',
   );
   // Marca donde apunta de verdad el cañón (la torreta llega con retraso).

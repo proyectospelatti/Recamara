@@ -216,7 +216,7 @@ export function hud(state, p, cam, ping, ads) {
   $('hit').hidden = hitTime <= 0 || t - hitTime > 175;
   $('damage').style.opacity = damage > 0 ? Math.max(0, 1 - (t - damage) / 650) : 0;
   const armored = vehicle?.kind === 1;
-  $('aim').hidden = (driver && !armored) || (armored && !driver) || !live || ads > 0.48 || p.reload > 0 || p.sprint;
+  $('aim').hidden = driver || armored || !live || ads > 0.48 || p.reload > 0 || p.sprint;
   $('death').hidden = live && state.phase !== 'ended';
   if (!$('death').hidden) {
     let end = state.phase === 'ended';
@@ -259,7 +259,7 @@ export function hud(state, p, cam, ping, ads) {
   else if (armored && driver)
     tip = touch ? 'JOYSTICK CONDUCE · CAÑÓN Y AMETRALLADORA A LA DERECHA' : 'V VISOR · CLIC CAÑÓN · DERECHO COAXIAL';
   else if (armored) tip = 'PASAJERO PROTEGIDO';
-  else if (driver) tip = touch ? 'JOYSTICK PARA CONDUCIR' : 'WASD PARA CONDUCIR';
+  else if (driver) tip = touch ? 'JOYSTICK PARA CONDUCIR · CÁMARA' : 'WASD PARA CONDUCIR · V CÁMARA';
   else if (p.reload > 0) tip = 'RECARGANDO  ' + p.reload.toFixed(1) + ' s';
   else if (!p.ammo) tip = p.reserve ? 'RECARGÁ EL ARMA' : 'VOLVÉ A TU BASE PARA REABASTECERTE';
   else if (p.protect > 0) tip = 'PROTECCIÓN DE BASE';
