@@ -659,6 +659,8 @@ export function shot(pos = null, o = {}) {
     // Los disparos ajenos no se descartan por el límite blando.
     important: true,
   };
+  // La C-9, la P-9 y la P-45 usan la grabación del fusil afinada (pitchBase): las tomas
+  // propias que tenían eran casi silencio.
   const gunClip = (gun > 0 && kitClips['gun' + gun]) || rifleShot;
   const pitchBase = gun > 0 && kitClips['gun' + gun] ? 1 : [1, 0.88, 1.14, 1.24, 1.06][gun] || 1;
   const k = rnd(0.95, 1.05);
@@ -1140,9 +1142,6 @@ import woodStepMp3 from './sonidos/pisada-madera.mp3';
 import landMp3 from './sonidos/aterrizar.mp3';
 import hitConfirmMp3 from './sonidos/impacto-confirm.mp3';
 import fal7Mp3 from './sonidos/disparo-fal7.mp3';
-import c9Mp3 from './sonidos/disparo-c9.mp3';
-import p9Mp3 from './sonidos/disparo-p9.mp3';
-import p45Mp3 from './sonidos/disparo-p45.mp3';
 import sil0v1Mp3 from './sonidos/silenciador/ar4-sil-1.mp3';
 import sil0v2Mp3 from './sonidos/silenciador/ar4-sil-2.mp3';
 import sil0v3Mp3 from './sonidos/silenciador/ar4-sil-3.mp3';
@@ -1172,9 +1171,6 @@ function loadKitSamples() {
     ['uiClick', uiClickMp3], ['uiOpen', uiOpenMp3], ['woodStep', woodStepMp3],
     ['land', landMp3], ['hitConfirm', hitConfirmMp3],
     ['gun1', fal7Mp3],
-    ['gun2', c9Mp3],
-    ['gun3', p9Mp3],
-    ['gun4', p45Mp3],
   ]) {
     try {
       const p = a.decodeAudioData(
