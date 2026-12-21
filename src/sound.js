@@ -951,8 +951,9 @@ export function empty() {
 
 // ---------- Cuerpo y pasos ----------
 // surface: 'grass' | 'gravel'. kind: 0 agachado, 1 caminar, 2 correr.
-export function footstep(pos, surface, kind) {
-  const v = [0.35, 0.6, 0.95][kind] * (pos ? 1.3 : 0.5);
+// scale: más bajo al ir despacio (stick apenas inclinado), de 0,5 a 1.
+export function footstep(pos, surface, kind, scale = 1) {
+  const v = [0.35, 0.6, 0.95][kind] * (pos ? 1.3 : 0.5) * max(0.4, min(1, Number.isFinite(scale) ? scale : 1));
   const o = { pos, ref: 3, wet: 0.03, range: 45 };
   if (surface === 'hard' || surface === 'wood') {
     if (clip(kitClips.woodStep, pos, 0.72 * v, rnd(0.94, 1.07), 3, 45, 0.04)) return;
