@@ -411,7 +411,8 @@ export function buildDeploy(deps) {
       lastSquads = key;
       squadButtons.forEach((b, i) => {
         const list = members[i],
-          full = list.length >= 4 && mine !== i;
+          // En la práctica siempre hay lugar: un bot cede el suyo.
+          full = list.length >= 4 && mine !== i && !state.practice;
         b.classList.toggle('on', mine === i);
         b.classList.toggle('full', full);
         b.querySelector('em').hidden = !full;

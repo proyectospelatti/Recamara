@@ -14,7 +14,12 @@ export function practice(){
     send(text){
       if(this.readyState!==1)return;
       const m=JSON.parse(text);
-      if(m.t==='join'&&!player)player=match.join(peer,m.name,m.kit,{role:m.role,primary:m.primary,secondary:m.secondary,squad:m.squad});
+      if(m.t==='join'&&!player){
+        player=match.join(peer,m.name,m.kit,{role:m.role,primary:m.primary,secondary:m.secondary,squad:m.squad});
+        // Bots: n soldados por bando (el jugador cuenta en el suyo) y nivel 0 a 2.
+        const n=Math.min(16,Math.max(0,m.bots?.n|0));
+        if(player&&n>1)match.addBots({allies:n-1,enemies:n,level:m.bots.level|0},player);
+      }
       else if(m.t==='ping')peer.send(JSON.stringify({t:'pong',n:m.n}));
       else if(player){
         if(m.t==='input'){
