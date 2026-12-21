@@ -557,7 +557,7 @@ export class Match {
       dy = sin(p.pitch),
       dz = -cos(p.yaw) * cos(p.pitch);
     const y = p.y + eyeHeight(p) - 0.1,
-      reach = min(0.5, obstacleDistance(p.x, y, p.z, dx, dy, dz, 0.6) - 0.1);
+      reach = max(0, min(0.5, obstacleDistance(p.x, y, p.z, dx, dy, dz, 0.6) - 0.1));
     this.grenades.push({
       id: this.nextGrenade++ % 65535 || 1,
       owner: p.id,
@@ -935,7 +935,7 @@ export class Match {
     for (const c of this.clients.values()) if (c.p.hp > 0 && c.input.coax) this.coax(c);
     for (const g of this.grenades) {
       const before=g.bounced||0;
-      stepGrenade(g, DT);
+      stepGrenade(g, DT, this.vehicles);
       if((g.bounced||0)>before && (!g.landed || g.landed-g.fuse>0.24)){
         g.landed=g.fuse; this.event('drop',{x:g.x,y:g.y,z:g.z});
       }

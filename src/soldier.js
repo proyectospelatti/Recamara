@@ -1183,7 +1183,7 @@ export function makeSoldier(team, rifle) {
     hands[2].visible=lod.levels[0].object.visible && slot!==5;
     hands[3].visible=lod.levels[0].object.visible && slot===5;
     dead = sat(dead);
-    prone=seated?0:prone*(1-sat(dead)); crouch = sat(crouch)*(1-prone);
+    prone = seated ? 0 : prone * (1 - max(dead, sat(tumble))); crouch = sat(crouch)*(1-prone);
     pitch = max(-1.12, min(1.12, pitch));
     strafe = max(-1, min(1, strafe));
     low = sat(low);
@@ -1246,7 +1246,8 @@ export function makeSoldier(team, rifle) {
     // Stock remains seated at the shoulder. In +X pitch, forward (-Z) turns upward.
     const exchange = pow(max(0, sin(reload * pi)), 0.69);
     // Arma baja (patrulla): la culata baja del hombro al pecho y el cañón apunta al suelo.
-    const rest = low * (1 - sprint) * (1 - exchange);
+    const throwDip = toss > 0 ? pow(max(0, sin(pi * sat(toss))), 0.65) : 0;
+    const rest = max(low, throwDip * 0.75) * (1 - sprint) * (1 - exchange);
     point
       .set(
         0.114 + 0.047 * ready - 0.035 * rest + 0.12 * prone,
@@ -1290,7 +1291,7 @@ export function makeSoldier(team, rifle) {
         rifle.position.addScaledVector(pole, minClear - d);
       }
     }
-    rifle.position.lerp(point.set(0.474, 0.083, 0.34), fall);
+    rifle.position.lerp(point.set(0.474, 0.045, 0.34), fall);
     if (seated && driver) face.rotation.set(0.015, -0.14 * steer, 0);
     rifle.visible = !seated || !driver;
     for (let i = 0; i <= 1; i++) {
@@ -1323,7 +1324,7 @@ export function makeSoldier(team, rifle) {
       lift *= gait;
       const shift = s * (0.146 * (1 - gait) + 0.244 * crouch * (1 - gait));
       const rise = lift * (0.085 + 0.05 * min(1, speed / 4.4) + 0.08 * sprint);
-      const feetFall = sat((dead - 0.35) / 0.65);
+      const feetFall = max(sat((dead - 0.35) / 0.65), sat((tumble - 0.1) / 0.5));
       toe.position.set(
         s * (0.184 - 0.06 * gait + 0.05 * crouch + 0.131 * fall) + along * tx,
         0.1 + rise + max(0, s) * 0.11 * crouch * (1 - gait),

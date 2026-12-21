@@ -512,31 +512,53 @@ function dirtHit(pos) {
 // misma grabación pierde los agudos, el estampido y casi toda la cola.
 export function shot(pos = null, o = {}) {
   const gun = o.gun || 0;
-  // Con silenciador suena la grabación propia de esa arma silenciada.
+  // Con silenciador suena la grabación propia de esa arma silenciada + mecánica.
   if (o.suppressed) return shotQuiet(pos, gun);
   const own = !pos,
-    d = far(pos),
-    quiet = false;
+    d = far(pos);
   lastCombat = a ? a.currentTime : 0;
-  const s = { vol: own ? 0.82 : 1.05, lowpass: 20000, cut: null, wet: own ? 0.06 : 0.1, priority: own };
+  // Perfil acústico por calibre: [0:AR-4, 1:FAL-7, 2:C-9, 3:P-9, 4:P-45]
+  const prof = [
+    { vol: 1.55, wet: 0.16, sub: 145, to: 36, subDur: 0.13, subVol: 0.62, crack: 2900, crackVol: 0.55, bolt: 4200, echo: 0.18 }, // AR-4
+    { vol: 1.85, wet: 0.22, sub: 122, to: 28, subDur: 0.18, subVol: 0.88, crack: 2300, crackVol: 0.65, bolt: 3300, echo: 0.25 }, // FAL-7
+    { vol: 1.38, wet: 0.12, sub: 175, to: 48, subDur: 0.09, subVol: 0.45, crack: 3300, crackVol: 0.46, bolt: 4700, echo: 0.12 }, // C-9
+    { vol: 1.35, wet: 0.13, sub: 195, to: 58, subDur: 0.08, subVol: 0.42, crack: 3600, crackVol: 0.5, bolt: 5000, echo: 0.12 },  // P-9
+    { vol: 1.52, wet: 0.15, sub: 158, to: 42, subDur: 0.11, subVol: 0.58, crack: 2700, crackVol: 0.54, bolt: 4100, echo: 0.15 }, // P-45
+  ][gun] || { vol: 1.55, wet: 0.16, sub: 145, to: 36, subDur: 0.13, subVol: 0.62, crack: 2900, crackVol: 0.55, bolt: 4200, echo: 0.18 };
+  const s = {
+    vol: own ? prof.vol : prof.vol * 1.18,
+    lowpass: 20000,
+    cut: null,
+    wet: own ? prof.wet : prof.wet + 0.08,
+    priority: own,
+  };
   const gunClip = (gun > 0 && kitClips['gun' + gun]) || rifleShot;
   const pitchBase = gun > 0 && kitClips['gun' + gun] ? 1 : [1, 0.88, 1.14, 1.24, 1.06][gun] || 1;
-  const played = sample(gunClip, pos, s.vol * rnd(0.92, 1.05), rnd(0.96, 1.04) * pitchBase, 14, s);
-  if (played === null) return synthShot(pos, quiet);
+  const k = rnd(0.95, 1.05);
+  const played = sample(gunClip, pos, s.vol * rnd(0.94, 1.06), k * pitchBase, 20, s);
+  if (played === null) return synthShot(pos, false);
   if (!played) return;
   if (own) {
     chokeOwn(lastOwn, played.t);
     lastOwn = played;
   }
-  if (quiet) return;
+  // Capas balísticas reales: golpe en el pecho (sub-grave), chasquido supersónico y cerrojo/corredera.
+  const punchScale = own ? 1 : 0.85;
+  voice({ pos, tone: true, dur: prof.subDur, freq: prof.sub * k, to: prof.to, vol: prof.subVol * punchScale, wet: own ? 0.08 : 0.14, ref: 18 });
+  if (own || d < 120) {
+    voice({ pos, dur: 0.026 + rnd(0, 0.012), freq: prof.crack * k, filter: 'highpass', q: 0.6, vol: prof.crackVol * punchScale, wet: own ? 0.08 : 0.18, ref: 18 });
+  }
+  if (own) {
+    voice({ at: gun >= 3 ? 0.018 : 0.015, dur: 0.028, freq: prof.bolt * k, q: 2.6, vol: 0.34, wet: 0.03 });
+  }
   // Lejos solo llega el "pop" grave.
-  if (!own && d > 140) voice({ pos, dur: 0.34, freq: 520 * rnd(0.93, 1.07), filter: 'lowpass', vol: 0.8, wet: 0.5, ref: 25 });
+  if (!own && d > 120) voice({ pos, dur: 0.36, freq: 520 * k, filter: 'lowpass', vol: 1.05, wet: 0.55, ref: 28 });
   // Eco del valle: espaciado en ráfaga para no acumular voces ni tapar cada disparo.
-  if (!own || played.t - lastEcho > 0.45) {
+  if (!own || played.t - lastEcho > 0.38) {
     if (own) lastEcho = played.t;
-    const echo = own ? 0.09 : 0.07;
-    voice({ at: rnd(0.42, 0.75), dur: 0.45, freq: 700, filter: 'lowpass', vol: echo, pan: rnd(-0.8, 0.8), wet: 0.5, pos: null });
-    voice({ at: rnd(1.0, 1.5), dur: 0.6, freq: 480, filter: 'lowpass', vol: echo * 0.5, pan: rnd(-0.9, 0.9), wet: 0.6 });
+    const echo = own ? prof.echo : prof.echo * 0.72;
+    voice({ at: rnd(0.32, 0.62), dur: 0.48, freq: 780, filter: 'lowpass', vol: echo, pan: rnd(-0.85, 0.85), wet: 0.55, pos: null });
+    voice({ at: rnd(0.85, 1.35), dur: 0.65, freq: 500, filter: 'lowpass', vol: echo * 0.52, pan: rnd(-0.9, 0.9), wet: 0.65 });
   }
 }
 // Disparo sintetizado: el de antes, para los primeros instantes mientras se carga la grabación.
@@ -1057,20 +1079,27 @@ function clip(s, pos, vol, rate, ref, range, wet = 0.12, o = {}) {
 export function shotQuiet(pos = null, gun = 0) {
   const own = !pos;
   lastCombat = a ? a.currentTime : 0;
+  const k = rnd(0.95, 1.05);
+  const subFreq = [130, 108, 155, 170, 140][gun] || 130;
   const quietClip = (gun > 0 && kitClips['gun' + gun + 'Sil']) || kitClips.quiet || kitClips.sfx;
-  const played = clip(quietClip, pos, own ? 0.62 : 0.85, rnd(0.96, 1.04), 3, 75, 0.05, { priority: own, choke: own });
+  const played = clip(quietClip, pos, own ? 1.28 : 1.45, k, 5, 85, 0.06, { priority: own, choke: own });
   if (played) {
     if (own && played !== true) {
       chokeOwn(lastOwn, played.t);
       lastOwn = played;
     }
+    // Golpe seco del silenciador + ruido de gas y ciclo metálico del cerrojo/corredera.
+    if (own || far(pos) < 50) {
+      voice({ pos, tone: true, dur: 0.085, freq: subFreq * k, to: 42, vol: own ? 0.42 : 0.34, wet: 0.04, ref: 4, range: 60 });
+      voice({ pos, dur: 0.055, freq: 1100 * k, filter: 'lowpass', vol: own ? 0.34 : 0.28, wet: 0.04, ref: 4, range: 50 });
+      if (own) voice({ at: 0.012, dur: 0.026, freq: 4400 * k, q: 2.8, vol: 0.36, wet: 0.02 });
+    }
     return;
   }
-  if (pos && far(pos) > 75) return;
-  const k = rnd(0.93, 1.07);
-  voice({ pos, tone: true, dur: 0.09, freq: 120 * k, to: 45, vol: own ? 0.55 : 0.7, wet: 0.04, ref: 3, range: 75 });
-  voice({ pos, dur: 0.11, freq: 900 * k, filter: 'lowpass', vol: own ? 0.4 : 0.5, wet: 0.05, ref: 3, range: 75 });
-  voice({ pos, at: 0.01, dur: 0.03, freq: 4300 * k, q: 3, vol: own ? 0.3 : 0.2, wet: 0.02, ref: 2, range: 40 });
+  if (pos && far(pos) > 85) return;
+  voice({ pos, tone: true, dur: 0.095, freq: subFreq * k, to: 45, vol: own ? 0.78 : 0.9, wet: 0.05, ref: 4, range: 85 });
+  voice({ pos, dur: 0.11, freq: 950 * k, filter: 'lowpass', vol: own ? 0.56 : 0.65, wet: 0.05, ref: 4, range: 85 });
+  voice({ pos, at: 0.01, dur: 0.03, freq: 4300 * k, q: 3, vol: own ? 0.4 : 0.28, wet: 0.02, ref: 3, range: 45 });
 }
 // Encender o apagar el láser.
 export function laserToggle(pos = null) {

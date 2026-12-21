@@ -402,34 +402,100 @@ export function stepVehicle(v, input, dt, vehicles = []) {
 
 // ---------- Granadas ----------
 export const GRENADE = { fuse: 3, radius: 8.5, damage: 125, carVsRadius: 6, carDamage: 230, max: 2, speed: 15.5 };
+// Rebote exacto contra una caja alineada (entrada continua por losas; si ya estaba dentro, sale por la cara más cercana).
 function bounceBox(g, ox, oy, oz, b, R) {
-  if (abs(g.x - b.x) > b.w / 2 + R || abs(g.z - b.z) > b.d / 2 + R || g.y < b.y - R || g.y > b.y + b.h + R) return false;
+  const minX = b.x - b.w / 2 - R, maxX = b.x + b.w / 2 + R;
+  const minY = b.y - R, maxY = b.y + b.h + R;
+  const minZ = b.z - b.d / 2 - R, maxZ = b.z + b.d / 2 + R;
+  const dx = g.x - ox, dy = g.y - oy, dz = g.z - oz;
+  // Prueba de segmento continuo contra la AABB expandida.
+  let t0 = 0, t1 = 1, nx = 0, ny = 0, nz = 0;
+  const axes = [
+    [ox, dx, minX, maxX, -1, 0, 0],
+    [oy, dy, minY, maxY, 0, -1, 0],
+    [oz, dz, minZ, maxZ, 0, 0, -1],
+  ];
+  for (const [o, d, lo, hi, ax, ay, az] of axes) {
+    if (abs(d) < 1e-8) {
+      if (o < lo || o > hi) return false;
+    } else {
+      let a = (lo - o) / d, c = (hi - o) / d, sgn = 1;
+      if (a > c) { const tmp = a; a = c; c = tmp; sgn = -1; }
+      if (a > t0) { t0 = a; nx = ax * sgn; ny = ay * sgn; nz = az * sgn; }
+      if (c < t1) t1 = c;
+      if (t0 > t1) return false;
+    }
+  }
   g.bounced = (g.bounced || 0) + 1;
-  if (oy >= b.y + b.h + R - 1e-6) {
-    g.y = b.y + b.h + R;
-    g.vy = abs(g.vy) * 0.3;
-    g.vx *= 0.65;
-    g.vz *= 0.65;
-  } else if (oy <= b.y - R + 1e-6) {
-    g.y = b.y - R;
-    g.vy = -abs(g.vy) * 0.35;
-    g.vx *= 0.7;
-    g.vz *= 0.7;
-  } else if (abs(ox - b.x) >= b.w / 2 + R - 1e-6) {
-    g.x = ox;
-    g.vx = -g.vx * 0.35;
-    g.vz *= 0.8;
-  } else {
-    g.z = oz;
-    g.vz = -g.vz * 0.35;
-    g.vx *= 0.8;
+  if (t0 > 0 && (nx || ny || nz)) {
+    g.x = ox + dx * t0 + nx * 1e-4;
+    g.y = oy + dy * t0 + ny * 1e-4;
+    g.z = oz + dz * t0 + nz * 1e-4;
+    const dot = g.vx * nx + g.vy * ny + g.vz * nz;
+    if (dot < 0) {
+      const rest = ny !== 0 ? 0.3 : 0.35;
+      g.vx -= (1 + rest) * dot * nx;
+      g.vy -= (1 + rest) * dot * ny;
+      g.vz -= (1 + rest) * dot * nz;
+      if (ny !== 0) { g.vx *= 0.68; g.vz *= 0.68; }
+      else { g.vx *= 0.8; g.vz *= 0.8; }
+      if (ny > 0 && abs(g.vy) < 0.5) g.vy = 0;
+    }
+    return true;
+  }
+  // Si el origen ya estaba dentro de la caja: expulsar por la cara más cercana.
+  const pen = [
+    [g.x - minX, -1, 0, 0, minX - 1e-4],
+    [maxX - g.x, 1, 0, 0, maxX + 1e-4],
+    [g.y - minY, 0, -1, 0, minY - 1e-4],
+    [maxY - g.y, 0, 1, 0, maxY + 1e-4],
+    [g.z - minZ, 0, 0, -1, minZ - 1e-4],
+    [maxZ - g.z, 0, 0, 1, maxZ + 1e-4],
+  ];
+  let best = pen[0];
+  for (let i = 1; i < pen.length; i++) if (pen[i][0] < best[0]) best = pen[i];
+  const [, bx, by, bz, edge] = best;
+  if (bx) g.x = edge;
+  else if (by) g.y = edge;
+  else g.z = edge;
+  const dot = g.vx * bx + g.vy * by + g.vz * bz;
+  if (dot < 0) {
+    const rest = by !== 0 ? 0.3 : 0.35;
+    g.vx -= (1 + rest) * dot * bx;
+    g.vy -= (1 + rest) * dot * by;
+    g.vz -= (1 + rest) * dot * bz;
+    if (by > 0 && abs(g.vy) < 0.5) g.vy = 0;
   }
   return true;
 }
-// Rebota en el terreno y en las cajas del mapa, con fricción. y es el centro de la granada.
-export function stepGrenade(g, dt) {
+function bounceVehicle(g, ox, oy, oz, v, R) {
+  if (v.hp <= 0) return false;
+  const k = kindOf(v),
+    reach = max(k.w, k.d) + 1.5;
+  if (abs(g.x - v.x) > reach && abs(ox - v.x) > reach) return false;
+  if (abs(g.z - v.z) > reach && abs(oz - v.z) > reach) return false;
+  const c = cos(v.yaw), s = sin(v.yaw);
+  const toLocal = (wx, wy, wz) => {
+    const rx = wx - v.x, rz = wz - v.z;
+    return { x: rx * c - rz * s, y: wy - v.y, z: rx * s + rz * c };
+  };
+  const lo = toLocal(ox, oy, oz), lc = toLocal(g.x, g.y, g.z);
+  const lv = { x: g.vx * c - g.vz * s, y: g.vy, z: g.vx * s + g.vz * c };
+  const tmp = { x: lc.x, y: lc.y, z: lc.z, vx: lv.x, vy: lv.y, vz: lv.z, bounced: g.bounced || 0 };
+  if (!bounceBox(tmp, lo.x, lo.y, lo.z, { x: 0, y: 0, z: 0, w: k.w * 2, h: k.h, d: k.d * 2 }, R)) return false;
+  g.x = v.x + tmp.x * c + tmp.z * s;
+  g.y = v.y + tmp.y;
+  g.z = v.z - tmp.x * s + tmp.z * c;
+  g.vx = tmp.vx * c + tmp.vz * s;
+  g.vy = tmp.vy;
+  g.vz = -tmp.vx * s + tmp.vz * c;
+  g.bounced = tmp.bounced;
+  return true;
+}
+// Rebota en el terreno, cajas del mapa y vehículos, con fricción. y es el centro de la granada.
+export function stepGrenade(g, dt, vehicles = []) {
   const R = 0.05,
-    n = max(1, Math.ceil(dt / (DT / 2))),
+    n = max(1, Math.ceil(dt / (DT / 4))),
     h = dt / n;
   for (let i = 0; i < n; i++) {
     g.vy -= 9.8 * h;
@@ -481,6 +547,7 @@ export function stepGrenade(g, dt) {
       }
       bounceBox(g, ox, oy, oz, b, R);
     }
+    for (const v of vehicles) bounceVehicle(g, ox, oy, oz, v, R);
     const floor = height(g.x, g.z) + R;
     if (g.y < floor) {
       const k = 0.4,
