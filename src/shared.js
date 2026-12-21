@@ -57,8 +57,8 @@ export const eyeHeight = (p) => (p.vehicle >= 0 ? 1.63 : p.prone ? 0.42 : p.crou
 const cells = new Map(),
   cell = (v) => Math.floor(v / 12);
 for (const b of solids) {
-  for (let x = cell(b.x - b.w / 2 - 3); x <= cell(b.x + b.w / 2 + 3); x++) {
-    for (let z = cell(b.z - b.d / 2 - 3); z <= cell(b.z + b.d / 2 + 3); z++) {
+  for (let x = cell(b.x - b.w / 2 - 4); x <= cell(b.x + b.w / 2 + 4); x++) {
+    for (let z = cell(b.z - b.d / 2 - 4); z <= cell(b.z + b.d / 2 + 4); z++) {
       const key = x * 1024 + z;
       if (!cells.has(key)) cells.set(key, []);
       cells.get(key).push(b);
@@ -131,6 +131,11 @@ export function stepPlayer(p, input, dt, vehicles = []) {
       for (const b of nearby(p.x, p.z)) {
         if (b.fallen) continue;
         if (b.y + b.h > p.y + 0.05 && b.y < p.y + 0.54) pushOut(p, b.x, b.z, b.w / 2, b.d / 2);
+      }
+      for (const v of vehicles) {
+        const k = kindOf(v);
+        if (abs(p.x - v.x) < k.d + 1 && abs(p.z - v.z) < k.d + 1 && p.y < v.y + k.h + 0.65 && p.y + 0.54 > v.y)
+          pushOut(p, v.x, v.z, k.w, k.d, cos(v.yaw), sin(v.yaw));
       }
       p.vy = (p.vy || 0) - 11.5 * amount;
       p.y += p.vy * amount;
