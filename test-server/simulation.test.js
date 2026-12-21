@@ -8,7 +8,7 @@ import { WebSocket } from 'ws';
 import { Match, createGameServer, lanAddresses } from '../src/server.js';
 import { readMessage, encodeState, decodeState } from '../src/codec.js';
 import { bases, height, points, vehicles as garages, bounds, solids } from '../src/map.js';
-import { DT, RISE, GOAL, stepPlayer, stepVehicle, clearVehicle, eyeHeight, inBase } from '../src/shared.js';
+import { DT, RISE, HOLD, GOAL, stepPlayer, stepVehicle, clearVehicle, eyeHeight, inBase } from '../src/shared.js';
 
 const setAt = (p, x, z) => Object.assign(p, { x, z, y: height(x, z), protect: 0, vy: 0, ground: true });
 const mock = () => ({
@@ -1091,4 +1091,65 @@ test('Las colisiones coinciden con lo que se ve: rocas, troncos, antena, fardos 
  const g={x:pole.x-0.6,y:pole.y+3,z:pole.z,vx:12,vy:0,vz:0};
  for(let i=0;i<3;i++)stepGrenade(g,DT);
  assert.ok(g.vx<0 && g.x<pole.x,'la granada rebota en el poste');
+});
+
+test('Disparar corriendo: después del tiro se queda en posición de tiro antes de volver a correr', () => {
+  const [m, a, b] = setup();
+  setAt(a.p, -3, -30);
+  setAt(b.p, 40, -30);
+  const run = { f: 1, sprint: true, yaw: a.p.yaw, pitch: 0 };
+  for (let i = 0; i < 6; i++) {
+    controls(m, a, run);
+    m.tick();
+  }
+  assert.equal(a.p.sprint, true);
+  // Un solo toque de gatillo y el jugador sigue empujando para correr.
+  controls(m, a, { ...run, fire: true });
+  m.tick();
+  let shot = 0,
+    back = 0;
+  for (let i = 1; i <= 60 && !back; i++) {
+    controls(m, a, run);
+    m.tick();
+    if (!shot && a.p.ammo < 30) shot = i;
+    if (a.p.sprint) back = i;
+  }
+  assert.ok(shot > 0, 'disparó');
+  const hold = Math.round(HOLD / DT);
+  assert.ok(back - shot >= hold - 1 && back - shot <= hold + 1, 'volvió a correr ' + (back - shot) + ' pasos después del tiro, se esperaba ~' + hold);
+  // Sin disparar, dejar de correr y volver a correr no tiene esa espera.
+  for (let i = 0; i < 3; i++) {
+    controls(m, a, { f: 1, yaw: a.p.yaw, pitch: 0 });
+    m.tick();
+  }
+  let again = 0;
+  for (let i = 1; i <= 20 && !again; i++) {
+    controls(m, a, run);
+    m.tick();
+    if (a.p.sprint) again = i;
+  }
+  assert.ok(again <= Math.round(RISE / DT) + 1, 'volvió a correr en ' + again + ' pasos');
+});
+
+test('Paso al caminar: con el teclado a media marcha el soldado avanza a esa velocidad', () => {
+  const [m, a] = setup();
+  const speedAt = (f, extra = {}) => {
+    setAt(a.p, -3, -30);
+    a.p.calm = a.p.rise = 0;
+    const x0 = a.p.x,
+      z0 = a.p.z;
+    for (let i = 0; i < 30; i++) {
+      controls(m, a, { f, yaw: a.p.yaw, pitch: 0, ...extra });
+      m.tick();
+    }
+    return Math.hypot(a.p.x - x0, a.p.z - z0);
+  };
+  const full = speedAt(1),
+    slow = speedAt(0.22),
+    half = speedAt(0.48);
+  assert.ok(Math.abs(full - 4.4) < 0.3, 'normal ' + full);
+  assert.ok(Math.abs(slow - 4.4 * 0.22) < 0.15, 'muy lento ' + slow);
+  assert.ok(Math.abs(half - 4.4 * 0.48) < 0.2, 'medio ' + half);
+  // Correr va siempre a fondo.
+  assert.ok(speedAt(1, { sprint: true }) > 7, 'corriendo');
 });

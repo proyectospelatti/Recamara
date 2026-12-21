@@ -8,7 +8,7 @@ export const STATE = 1,
 const q16 = (v, s) => Math.max(-32768, Math.min(32767, Math.round(v * s)));
 const u8 = (v, s = 1) => Math.max(0, Math.min(255, Math.round(v * s)));
 const angle = (a) => Math.round((((a % TAU) + TAU) % TAU) * (65535 / TAU)) & 65535;
-const PLAYER = 35,
+const PLAYER = 36,
   GRENADE = 9,
   VEHICLE = 30,
   POINT = 4,
@@ -71,6 +71,8 @@ export function encodeState(s) {
     d.setUint8(o + 32, p.gun || 0);
     d.setUint8(o + 33, p.grenades ?? 0);
     d.setUint8(o + 34, u8(p.throwing || 0, 100));
+    // Pasos que le faltan para poder volver a correr después de disparar.
+    d.setUint8(o + 35, Math.min(255, Math.round((p.calm || 0) * 30)));
     o += PLAYER;
   }
   for (const v of s.vehicles) {
@@ -158,6 +160,7 @@ export function decodeState(buf, roster) {
       gun: d.getUint8(o + 32),
       grenades: d.getUint8(o + 33),
       throwing: d.getUint8(o + 34) / 100,
+      calm: d.getUint8(o + 35) / 30,
     });
   }
   for (let i = 0; i < nv; i++, o += VEHICLE) {

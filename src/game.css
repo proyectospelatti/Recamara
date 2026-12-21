@@ -1606,7 +1606,7 @@ article p {
 #list>div{padding:.3rem .55rem;row-gap:.06rem}
 #list b{font-size:1rem;padding-bottom:.12rem;margin-bottom:.1rem}
 
-/* =============================================================================================
+/* ======================================================================================
    HUD · "Carta de campo"
    Identidad: instrumental topográfico militar. Placas de vidrio oscuro con esquinas cortadas,
    reglas con marcas como una mira de agrimensor, rombos de zona y avisos que se estampan como
@@ -2810,4 +2810,97 @@ article p {
     animation-duration: 0.01s !important;
     animation-iteration-count: 1 !important;
   }
+=======
+/* Paso al caminar (rueda del mouse): aparece un momento al cambiarlo. */
+#pace {
+  position: absolute;
+  left: 50%;
+  bottom: 9.2rem;
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.45rem 0.85rem 0.45rem 0.6rem;
+  background: linear-gradient(90deg, #0c1414c4, #0c141488);
+  border-left: 2px solid var(--gold);
+  font-size: 1.15rem;
+  letter-spacing: 0.08em;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, 0.6rem) scale(0.96);
+  transition: opacity 0.45s ease, transform 0.45s ease;
+}
+#pace.show {
+  opacity: 1;
+  transform: translate(-50%, 0) scale(1);
+  transition-duration: 0.14s;
+}
+#pace svg {
+  width: 1.6rem;
+  height: 1.6rem;
+  fill: none;
+  stroke: #f6f5ec;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  animation: paceStep calc(1.1s - 0.6s * var(--fill, 1)) ease-in-out infinite alternate;
+}
+#pace svg circle {
+  fill: #f6f5ec;
+  stroke: none;
+}
+#pace .ladder {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.22rem;
+  height: 1.5rem;
+}
+#pace .ladder i {
+  width: 0.42rem;
+  background: #f6f5ec2e;
+  transition: background 0.18s, box-shadow 0.18s, transform 0.18s;
+}
+#pace .ladder i:nth-child(1) { height: 25%; }
+#pace .ladder i:nth-child(2) { height: 37%; }
+#pace .ladder i:nth-child(3) { height: 50%; }
+#pace .ladder i:nth-child(4) { height: 62%; }
+#pace .ladder i:nth-child(5) { height: 75%; }
+#pace .ladder i:nth-child(6) { height: 87%; }
+#pace .ladder i:nth-child(7) { height: 100%; }
+#pace .ladder i.on {
+  background: var(--gold);
+  box-shadow: 0 0 6px #efb85c88;
+}
+#pace.show .ladder i.on:has(+ i:not(.on)),
+#pace.show .ladder i.on:last-child {
+  animation: pop 0.28s ease-out;
+}
+#pace b {
+  min-width: 3.2rem;
+  text-align: right;
+  color: var(--gold);
+  font-weight: 600;
+}
+@keyframes paceStep {
+  from { transform: rotate(-6deg) translateY(0.05rem); }
+  to { transform: rotate(6deg) translateY(-0.05rem); }
+}
+/* El paso al caminar con el estilo "carta de campo": placa de vidrio con esquinas cortadas,
+   por encima de las indicaciones para que no se tapen. */
+#game #pace {
+  bottom: 9.8rem;
+  background: var(--glass2);
+  clip-path: var(--plate);
+  border-left: none;
+  box-shadow: inset 2px 0 0 var(--gold);
+  font: 700 0.95rem Barlow;
+  letter-spacing: 0.16em;
+}
+#game #pace .ladder i {
+  display: block;
+  width: 0.42rem;
+}
+#game #pace b {
+  font: 800 1.3rem/1 Narrow;
+  font-variant-numeric: tabular-nums;
 }
