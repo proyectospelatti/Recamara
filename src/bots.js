@@ -18,7 +18,9 @@ import { points, bases, height } from './map.js';
 import { obstacleDistance } from './collision.js';
 import { findPath, lineClear, blockedAt, coversNear, nearestFree } from './nav.js';
 
-const { sin, cos, atan2, hypot, min, max, abs, sqrt, exp, random, PI } = Math;
+const { sin, cos, atan2, hypot, min, max, abs, sqrt, exp, PI } = Math;
+// Siempre por Math.random en el momento: así las pruebas pueden fijar el azar con una semilla.
+const random = () => Math.random();
 const clamp = (x, a, b) => min(b, max(a, x));
 const wrap = (a) => atan2(sin(a), cos(a));
 const yawTo = (dx, dz) => atan2(-dx, -dz);

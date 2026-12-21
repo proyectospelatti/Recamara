@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { Match } from '../src/match.js';
 import { findPath, blockedAt, ready } from '../src/nav.js';
 import { bases, points, solids } from '../src/map.js';
+import { rockTop } from '../src/collision.js';
 
 // Azar con semilla: las partidas de prueba salen siempre iguales.
 function seed(n) {
@@ -82,7 +83,14 @@ test('Bots: toman zonas, pelean y no se meten en las paredes', () => {
         if (![p.x, p.y, p.z, p.yaw, p.pitch].every(Number.isFinite)) bad++;
         if (!c.bot || p.hp <= 0) continue;
         for (const b of solids)
-          if (!b.fallen && b.kind !== 'housefloor' && Math.abs(p.x - b.x) < b.w / 2 - 0.1 && Math.abs(p.z - b.z) < b.d / 2 - 0.1 && p.y + 0.5 > b.y && p.y < b.y + b.h - 0.4) inside++;
+          if (!b.fallen && b.kind !== 'housefloor' && Math.abs(p.x - b.x) < b.w / 2 - 0.1 && Math.abs(p.z - b.z) < b.d / 2 - 0.1 && p.y + 0.5 > b.y && p.y < b.y + b.h - 0.4) {
+            // Las rocas no son cajas: cuenta solo si está de verdad dentro de la piedra.
+            if (b.kind === 'rock') {
+              const top = rockTop(b, p.x, p.z);
+              if (top === null || p.y >= top - 0.15) continue;
+            }
+            inside++;
+          }
       }
     }
     assert.equal(bad, 0, 'posiciones válidas');
