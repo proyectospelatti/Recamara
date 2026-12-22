@@ -102,7 +102,8 @@ function asShot(buf) {
 // ---------- Piezas ----------
 function panner(ref) {
   const p = core.a.createPanner();
-  p.panningModel = core.mobile ? 'equalpower' : 'HRTF';
+  // Motores y orugas suenan todo el tiempo: con HRTF eran carga fija en el hilo de audio.
+  p.panningModel = 'equalpower';
   p.distanceModel = 'inverse';
   p.refDistance = ref;
   p.rolloffFactor = 1;
