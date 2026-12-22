@@ -79,6 +79,10 @@ export function drivingHands(helm) {
 export function hideHands() {
   driverRig?.removeFromParent();
 }
+// En tercera persona se ve el soldado entero al volante: las manos de primera persona se ocultan.
+export function handsShown(on) {
+  if (driverRig) driverRig.visible = on;
+}
 const wrist = new T.Vector3(),
   shoulder = new T.Vector3(),
   elbow = new T.Vector3(),
