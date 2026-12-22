@@ -1274,9 +1274,9 @@ function animatePlayers(t, dt) {
     const ip = sample('p', p.id, rt) || p;
     let root = o.root,
       v = carState[p.vehicle];
-    // Caído: primero se desploma y, al rato, queda cuerpo a tierra arrastrándose.
+    // Caído: primero se desploma y, al rato, queda boca arriba apretándose la herida.
     o.downT = p.hp === 0 && p.down ? (o.downT || 0) + dt : 0;
-    o.dead = p.hauled ? min(1, o.dead + dt * 2.2) : p.hp === 0 ? (o.downT > 1.3 && p.respawn > 0.3 ? max(0, o.dead - dt * 1.4) : min(1, o.dead + dt * 1.65)) : 0;
+    o.dead = p.hauled ? min(1, o.dead + dt * 2.2) : p.hp === 0 ? (o.downT > 2 && p.respawn > 0.3 ? max(0, o.dead - dt * 1.4) : min(1, o.dead + dt * 1.65)) : 0;
     o.fire = max(0, o.fire - dt * 10);
     // Cuerpo despedido por una explosión: lo mueve la física (ragdoll.js) hasta que reaparece.
     if (ragdollOf(root)) {
@@ -1374,7 +1374,7 @@ function animatePlayers(t, dt) {
       turn: v || !(dt > 0) ? 0 : turnRate(o, ip.yaw, dt),
       jolt: o.jolt || null,
       haul: (o.haul = mix(o.haul || 0, p.drag ? 1 : 0, 1 - Math.exp(-dt * 7))) > 0.01 ? o.haul : 0,
-      wounded: p.hp === 0 && p.down && !p.hauled ? sat01((o.downT - 1.3) * 1.5) : 0,
+      wounded: (o.wound = mix(o.wound || 0, +(p.hp === 0 && p.down && !p.hauled && o.downT > 1.2), 1 - Math.exp(-dt * 6))) > 0.01 ? o.wound : 0,
     });
     o.jolt = null;
     if (p.ground || v) o.airT = 0;
