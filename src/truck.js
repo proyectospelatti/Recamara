@@ -1,6 +1,8 @@
 import * as T from 'three';
 import { parts, group, rad, shadow, label, camoFor, V } from './parts.js';
-import { rubber, weather, updateJeep, forearm, upperArm, place } from './jeep.js';
+import { rubber, weather, updateJeep } from './jeep.js';
+import { sleeve } from './sleeve.js';
+import { cloth } from './gloves.js';
 import { HMG } from './shared.js';
 // Camioneta 4×4 de cabina simple levantada, con una ametralladora pesada 12,7 sobre pedestal en
 // la caja. Frente hacia -Z; ejes a z = ±1,575. Diseño propio, con las proporciones de una pickup real.
@@ -532,8 +534,6 @@ function grips() {
 }
 const wrist = V(0, 0, 0),
   shoulder = V(0, 0, 0),
-  elbow = V(0, 0, 0),
-  reach = V(0, 0, 0),
   bend = V(0, 0, 0);
 export function gunnerHands(obj, on) {
   if (!on) return void rig?.removeFromParent();
@@ -543,23 +543,12 @@ export function gunnerHands(obj, on) {
     rig = group();
     rig.add(grips());
     for (const s of [-1, 1]) {
-      const a = forearm(),
-        b = upperArm();
-      wrist.set(s * 0.114, -0.024, 0.505);
-      shoulder.set(s * 0.215, -0.13, HMG.back + 0.1);
-      reach.subVectors(wrist, shoulder);
-      const d = reach.length(),
-        F = 0.3,
-        U = 0.31;
-      reach.normalize();
-      const along = (U * U - F * F + d * d) / (2 * d),
-        h = Math.sqrt(Math.max(U * U - along * along, 0));
-      bend.set(s * 0.75, -0.75, 0.1);
-      bend.addScaledVector(reach, -bend.dot(reach)).normalize();
-      elbow.copy(shoulder).addScaledVector(reach, along).addScaledVector(bend, h);
-      place(a, wrist, elbow, F);
-      place(b, elbow, shoulder, U);
-      rig.add(a, b);
+      const arm = sleeve(cloth(), 60, 24);
+      wrist.set(s * 0.112, -0.022, 0.5);
+      shoulder.set(s * 0.215, -0.15, HMG.back + 0.06);
+      bend.set(s * 0.45, -0.55, 0.65).normalize();
+      arm.userData.pose(wrist, bend, shoulder, s);
+      rig.add(arm);
     }
   }
   if (rig.parent !== gun) gun.add(rig);

@@ -1,6 +1,7 @@
 import {glove} from './gloves.js';
 import * as T from 'three';
 import { parts } from './parts.js';
+import { desert } from './map.js';
 
 // Infantry. Everything, including the fabric swatches, is authored here in metres.
 // A complete LOD fits in one skinned draw. Joints are hidden at fabric overlaps.
@@ -24,8 +25,9 @@ const pelvis = 0,
   Rsleeve = 12,
   Lhand = 13,
   Rhand = 14;
-const cached = [];
-const SKIN = new T.Color(0xb07e5e);
+const cached = [],
+  dyeLip = new T.Color(0x8a4f43);
+const SKIN = new T.Color(0xa07d66);
 
 // Layered shapes, flecks, ripstop weft and a plain webbing strip. Seeded.
 // An atlas avoids additional material batches on mobile.
@@ -41,8 +43,8 @@ function textile(team) {
     bytes = new Uint8Array(w * h * 4),
     swatch = new Uint8Array(grid * h);
   const palette = team
-    ? [0xb89e78, 0xd9c198, 0x927c5c, 0x695a45, 0x4d4133, 0xe4cca3]
-    : [0x6e7854, 0x999d73, 0x4e593d, 0x3b402c, 0x293024, 0xb0aa80];
+    ? [0xae9873, 0xc6b18a, 0x917d5e, 0x75644c, 0x5c4e3c, 0xd0bd97]
+    : [0x6c7152, 0x8c8b66, 0x545b40, 0x5e4e38, 0x33382a, 0x9f9873];
   for (let layer = 0; layer < 3; layer++) {
     for (let q = 0; q < [89, 216, 840][layer]; q++) {
       let x = random() * grid,
@@ -76,6 +78,7 @@ function textile(team) {
       bytes[i + 3] = 255;
     }
   const tex = new T.DataTexture(bytes, w, h);
+  tex.wrapT = T.RepeatWrapping;
   tex.colorSpace = T.SRGBColorSpace;
   tex.magFilter = T.LinearFilter;
   tex.minFilter = T.LinearMipmapLinearFilter;
@@ -88,11 +91,11 @@ function tailor(team, level) {
   const close = level === 0,
     mid = level <= 1;
   const cloth = 0xffffff,
-    web = team ? 0x9a7d58 : 0x535c42,
-    trim = team ? 0x705841 : 0x3b422e,
-    band = team ? 0xff842b : 0x3eb8d9,
-    leather = team ? 0x69553f : 0x484234,
-    velcro = team ? 0x8a7253 : 0x464f36,
+    web = team ? 0x8b7a5d : 0x535c42,
+    trim = team ? 0x665843 : 0x3b422e,
+    band = team ? 0xe8752a : 0x3099bd,
+    leather = team ? 0x60523f : 0x484234,
+    velcro = team ? 0x786a51 : 0x464f36,
     edge = team ? 0xc8b18c : 0x8e926f,
     black = 0x222622,
     rubber = 0x30322e,
@@ -103,6 +106,9 @@ function tailor(team, level) {
     uv = [],
     ids = [],
     weights = [],
+    // De qué está hecho cada punto: tela, cordura, piel y vidrio (lo demás es goma o cuero).
+    stuff = [],
+    fabric = new Set([web, trim, velcro, edge, band, mask]),
     indices = [];
   const rotate = new T.Matrix4(),
     v = V(),
@@ -114,6 +120,9 @@ function tailor(team, level) {
     bone = b;
     rotate.identity();
   };
+  // Piel y vidrio los marca la forma de cada pieza mientras se arma.
+  let bare = 0,
+    glassy = false;
   const signedPow = (n, e) => Math.sign(n) * pow(abs(n), e);
   // Analytic vertex occlusion. Cavity terms stay anchored to the individual
   // moving pieces, so nothing has to be recomputed per frame.
@@ -208,6 +217,7 @@ function tailor(team, level) {
         }
         v.set(x * rx * r + ox, h + dy, z * rz * r + oz);
         dye.setHex(col);
+        bare = 0;
         if (shape) shade *= shape(v, j, i, x, z, dye);
         v.applyMatrix4(rotate);
         shade *= occlusion(v, col);
@@ -219,6 +229,7 @@ function tailor(team, level) {
         } else {
           uv.push(0.774 + 0.195 * f, 0.5 + (h + dy - (rings[0][0] + rings[end][0]) / 2) * 1.53);
         }
+        stuff.push(col === cloth ? 1 : 0, (fabric.has(col) ? 1 : 0) * (1 - bare), bare, glassy ? 1 : 0);
         ids.push(bone, 0, 0, 0);
         weights.push(1, 0, 0, 0);
         if (i && k) {
@@ -540,36 +551,64 @@ function tailor(team, level) {
 
   // Face origin is the eye line, approx. 16cm under helmet crown.
   joint(head);
-  shell(
-    mask,
-    [
-      [-0.128, 0.047, 0.056, -0.017, 0, 0.51],
-      [-0.112, 0.064, 0.086, -0.024],
-      [-0.089, 0.074, 0.093, -0.023, 0, 0.78],
-      [-0.064, 0.081, 0.104, -0.017],
-      [-0.039, 0.086, 0.113, -0.012],
-      [-0.021, 0.09, 0.113, -0.002, 0, 0.72],
+  // Cara: mandíbula, boca, nariz y pómulos esculpidos. El pasamontañas de los que lo llevan lo
+  // pinta el material sobre la misma malla (makeSoldier elige uno para cada soldado).
+  const jaw = [
+      [-0.128, 0.034, 0.05, -0.026, 0, 0.5],
+      [-0.121, 0.048, 0.073, -0.03, 0, 0.7],
+      [-0.108, 0.061, 0.09, -0.026],
+      [-0.089, 0.071, 0.097, -0.021],
+      [-0.064, 0.079, 0.103, -0.016],
+      [-0.039, 0.085, 0.108, -0.012],
+      [-0.012, 0.089, 0.111, -0.003],
       [0.027, 0.092, 0.111],
       [0.078, 0.086, 0.099],
       [0.115, 0.065, 0.075],
     ],
-    20,
+    fine = [];
+  // De cerca, anillos cada pocos milímetros entre el mentón y la nariz.
+  if (close)
+    for (let y = -0.128; y < 0.0001; y += 0.0052) {
+      const i = max(1, jaw.findIndex((q) => q[0] >= y)),
+        p0 = jaw[i - 1],
+        p1 = jaw[i],
+        t = sat((y - p0[0]) / (p1[0] - p0[0]));
+      fine.push([y, ...[1, 2, 3, 4, 5].map((q) => (p0[q] ?? (q === 5 ? 1 : 0)) * (1 - t) + (p1[q] ?? (q === 5 ? 1 : 0)) * t)]);
+    }
+  const bump = (d, w) => Math.exp(-((d / w) ** 2));
+  shell(
+    SKIN.getHex(),
+    close ? [...fine, ...jaw.slice(7)] : jaw,
+    close ? 44 : 20,
     0.94,
-    0.12,
+    0,
     (p, j, i, x, z, c) => {
-      // Piel visible donde el pasamontañas deja abierto: pómulos y nariz entre las antiparras
-      // y el respirador, y una franja de frente bajo el casco.
-      const front = sat((-z - 0.2) / 0.45),
-        cheek = front * sat(1 - abs(p.y + 0.043) / 0.024),
-        brow = front * sat(1 - abs(p.y - 0.05) / 0.016),
-        bare = max(cheek, brow);
-      if (bare > 0) c.lerp(SKIN, sat(bare * 1.6));
-      if (z < -0.65) {
-        const nose = Math.exp(-14 * x * x) * max(0, 1 - abs(p.y + 0.039) * 15);
-        p.z -= 0.026 * nose;
-        return (0.91 + 0.27 * nose) * (bare > 0.3 ? 1 : 0.91 + sin(p.y * 155) * 0.09);
+      bare = 1;
+      const front = sat((-z - 0.15) / 0.5),
+        y = p.y,
+        w = p.x; // metros desde el centro
+      if (!front) return 0.8;
+      if (!close) {
+        p.z -= 0.022 * front * bump(w, 0.016) * bump(y + 0.036, 0.018);
+        return 0.92;
       }
-      return 0.86 + 0.1 * bare;
+      const ridge = bump(w, 0.0085 + 0.006 * sat((-y - 0.01) * 30)) * sat((0.02 - y) * 22) * sat((y + 0.053) * 130),
+        wings = (bump(w - 0.0135, 0.0065) + bump(w + 0.0135, 0.0065)) * bump(y + 0.043, 0.0075),
+        cheek = (bump(w - 0.05, 0.02) + bump(w + 0.05, 0.02)) * bump(y + 0.028, 0.016),
+        mouth = bump(w, 0.024),
+        upper = mouth * bump(y + 0.0665, 0.0062),
+        lower = mouth * bump(y + 0.0785, 0.0068),
+        line = bump(w, 0.027) * bump(y + 0.0722, 0.0032),
+        under = bump(w, 0.02) * bump(y + 0.09, 0.006),
+        chin = bump(w, 0.024) * bump(y + 0.106, 0.013),
+        fold = (bump(w - 0.029, 0.0055) + bump(w + 0.029, 0.0055)) * bump(y + 0.057, 0.016),
+        hollow = (bump(w - 0.053, 0.014) + bump(w + 0.053, 0.014)) * bump(y + 0.074, 0.02);
+      p.z -= front * (0.013 * ridge * (1 + 1.1 * sat((-y - 0.004) * 26)) + 0.0065 * wings + 0.004 * cheek + 0.0052 * upper + 0.0062 * lower - 0.0055 * line - 0.0045 * under + 0.0075 * chin - 0.0028 * fold - 0.0045 * hollow);
+      // Labios, orificios de la nariz y surcos.
+      const lips = sat(1.5 * (upper + lower) - 0.35);
+      c.lerp(dyeLip, 0.55 * lips);
+      const nostril = (bump(w - 0.0075, 0.0042) + bump(w + 0.0075, 0.0042)) * bump(y + 0.0535, 0.0042);
+      return (0.95 + 0.14 * ridge + 0.05 * cheek) * (1 - 0.62 * line) * (1 - 0.7 * nostril) * (1 - 0.2 * fold) * (1 - 0.2 * under) * (1 - 0.14 * hollow);
     },
   );
   if (mid) {
@@ -595,24 +634,6 @@ function tailor(team, level) {
           ],
           0.006,
         );
-        pipe(
-          black,
-          [
-            [0.047 * s, -0.075, -0.104],
-            [0.059 * s, -0.044, -0.096],
-            [0.062 * s, -0.023, -0.088],
-          ],
-          0.002,
-        );
-        for (let j = 0; j < 3; j++)
-          pipe(
-            rubber,
-            [
-              [0.012 * s, -0.066 - j * 0.008, -0.124 + j * 0.002],
-              [0.041 * s, -0.061 - j * 0.008, -0.116 + j * 0.001],
-            ],
-            0.002,
-          );
       }
     }
     // Antifaz / antiparras balísticas tácticas con marco envolvente, ventilaciones y lente iridiscente.
@@ -625,90 +646,68 @@ function tailor(team, level) {
       20,
       0.92,
     );
-    for (let s of [-1, 1]) {
-      axis(s * 0.048, 0.002, -0.107, 0.08, -s * 0.44, 0.04 * s);
-      const lensForm = (p, j, i, x, z, c) => {
-        p.y += 0.003 * x * s;
-        if (z < 0) {
-          p.z -= 0.0035 * (1 - x * x);
-          const k = sat((p.y + 0.018 * s * x + 0.016) * 26),
-            sheen = pow(k, 2.0) * 1.35,
-            edge = sat(1 - abs(p.y) * 24) * 0.15;
-          if (team) {
-            // Iridio ámbar-dorado / humo para equipo árido.
-            c.setRGB(
-              0.08 + 0.34 * sheen + edge * 0.3,
-              0.065 + 0.24 * sheen + edge * 0.2,
-              0.05 + 0.12 * sheen + edge * 0.1,
-            );
-          } else {
-            // Humo con un reflejo azulado contenido para equipo oliva.
-            c.setRGB(
-              0.03 + 0.085 * sheen + edge * 0.12,
-              0.042 + 0.125 * sheen + edge * 0.15,
-              0.05 + 0.155 * sheen + edge * 0.17,
-            );
-          }
-        }
+    // Una sola pieza: marco de goma y lente curva que envuelve la cara de sien a sien, más baja a
+    // los costados y con el hueco de la nariz abajo.
+    axis(0, 0.002, 0);
+    const wrap = (tall, dip) => (p, j, i, x, z) => {
+      const side = sat((abs(p.x) - 0.045) / 0.05);
+      p.y *= 1 - 0.42 * side * side;
+      if (p.y < 0) p.y += dip * Math.exp(-((p.x / 0.02) ** 2)) * sat(-p.y / tall);
+      // De la sien para atrás se mete debajo de la correa.
+      if (z > -0.12) (p.x *= 0.86), (p.z *= 0.8);
+    };
+    const gasket = wrap(0.04, 0.017),
+      visor = wrap(0.031, 0.015);
+    shell(
+      black,
+      [
+        [-0.041, 0.091, 0.112, -0.004, 0, 0.7],
+        [-0.038, 0.095, 0.124, -0.004],
+        [-0.02, 0.0965, 0.127, -0.004],
+        [0.02, 0.0965, 0.127, -0.004],
+        [0.037, 0.095, 0.123, -0.004],
+        [0.04, 0.091, 0.112, -0.004],
+      ],
+      34,
+      0.9,
+      0,
+      (p, j, i, x, z) => (gasket(p, j, i, x, z), 1),
+    );
+    glassy = true;
+    shell(
+      team ? 0x3b2c1a : 0x1a2e38,
+      [
+        [-0.031, 0.094, 0.124, -0.004],
+        [-0.029, 0.0965, 0.1295, -0.004],
+        [-0.012, 0.0985, 0.1325, -0.004],
+        [0.008, 0.0985, 0.1325, -0.004],
+        [0.027, 0.0965, 0.129, -0.004],
+        [0.03, 0.094, 0.1235, -0.004],
+      ],
+      34,
+      0.9,
+      0,
+      (p, j, i, x, z, c) => {
+        const sheen = pow(sat((p.y + 0.016) * 26), 2) * 1.35;
+        visor(p, j, i, x, z);
+        if (team) c.setRGB(0.08 + 0.34 * sheen, 0.065 + 0.24 * sheen, 0.05 + 0.12 * sheen);
+        else c.setRGB(0.03 + 0.085 * sheen, 0.042 + 0.125 * sheen, 0.05 + 0.155 * sheen);
         return 1;
-      };
-      shell(
-        black,
-        [
-          [-0.036, 0.034, 0.012, 0, 0.004 * s],
-          [-0.03, 0.049, 0.022, 0, 0.002 * s],
-          [-0.009, 0.056, 0.026],
-          [0.014, 0.056, 0.026],
-          [0.031, 0.049, 0.021],
-          [0.036, 0.034, 0.015],
-        ],
-        18,
-        0.54,
-        0.0,
-        (p) => {
-          p.y += (0.004 * p.x * s) / 0.05;
-          return 1;
-        },
-      );
-      shell(
-        team ? 0x3b2c1a : 0x1a2e38,
-        [
-          [-0.029, 0.03, 0.01, -0.018, 0.003 * s],
-          [-0.024, 0.043, 0.013, -0.017, 0.001 * s],
-          [-0.003, 0.05, 0.016, -0.016],
-          [0.006, 0.05, 0.016, -0.016],
-          [0.023, 0.044, 0.014, -0.016],
-          [0.028, 0.03, 0.01, -0.016],
-        ],
-        20,
-        0.69,
-        0,
-        lensForm,
-      );
-      if (close) {
-        // Reflejo diagonal nítido sobre el lente.
-        pipe(
-          team ? 0xd4b27a : 0x9cc0d0,
-          [
-            [s * 0.034, 0.017, -0.029],
-            [s * 0.022, 0.023, -0.031],
-            [s * 0.006, 0.022, -0.031],
-          ],
-          0.0015,
-        );
-        // Ventilaciones superiores/inferiores y bisagra lateral metálica.
-        for (let v = -1; v <= 1; v++) {
-          pad(rubber, v * 0.018, 0.034, -0.012, 0.011, 0.004, 0.009);
-          pad(rubber, v * 0.016, -0.034, -0.012, 0.01, 0.004, 0.009);
-        }
-        pad(steel, s * 0.052, 0.0, 0.001, 0.013, 0.032, 0.013);
-        pad(edge, s * 0.057, 0.0, 0.002, 0.004, 0.018, 0.008);
+      },
+    );
+    glassy = false;
+    if (close) {
+      // Ventilaciones arriba y hebillas de la correa.
+      for (let v = -3; v <= 3; v++) {
+        const x = v * 0.016;
+        pad(rubber, x, 0.0395, -0.004 - 0.119 * sqrt(1 - (x / 0.096) ** 2), 0.01, 0.005, 0.01);
+      }
+      for (const s of [-1, 1]) {
+        pad(black, s * 0.1, 0.001, -0.03, 0.008, 0.036, 0.024);
+        pad(edge, s * 0.1035, 0.001, -0.03, 0.004, 0.022, 0.007);
       }
     }
     axis();
-    // Puente nasal reforzado con almohadilla de goma.
-    pad(black, 0, 0.013, -0.126, 0.034, 0.03, 0.014);
-    pad(rubber, 0, 0.002, -0.129, 0.024, 0.014, 0.01);
   } else pad(black, 0, 0, -0.099, 0.184, 0.066, 0.057);
   // Sculpted high cut, rim and cloth helmet cover.
   const rim = (p, j, i, x, z) => {
@@ -1008,13 +1007,14 @@ function tailor(team, level) {
     shell(
       band,
       [
-        [-0.233, 0.076, 0.084, 0, 0, 0.65],
-        [-0.219, 0.079, 0.084],
-        [-0.192, 0.082, 0.086],
+        [-0.229, 0.077, 0.084, 0, 0, 0.7],
+        [-0.222, 0.0795, 0.0855],
+        [-0.2, 0.0835, 0.0885],
+        [-0.193, 0.0825, 0.0875, 0, 0, 0.8],
       ],
       14,
       0.94,
-      0.35,
+      0.2,
     );
     if (mid) {
       axis(s * 0.081, -0.091, 0, 0, s * pi * 0.5);
@@ -1107,6 +1107,7 @@ function tailor(team, level) {
   geo.setAttribute('position', new T.Float32BufferAttribute(positions, 3));
   geo.setAttribute('color', new T.Float32BufferAttribute(colors, 3));
   geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
+  geo.setAttribute('stuff', new T.Float32BufferAttribute(stuff, 4));
   geo.setAttribute('skinIndex', new T.Uint16BufferAttribute(ids, 4));
   geo.setAttribute('skinWeight', new T.Float32BufferAttribute(weights, 4));
   geo.setIndex(indices);
@@ -1354,6 +1355,141 @@ function buildRoleKits(team, chest, face) {
       });
   };
 }
+// Material del soldado: una sola pasada para todo el cuerpo, pero cada parte se ve de lo que es.
+// Tela con pliegues y desgaste, cordura con costuras, piel con barba o pintura, y vidrio que refleja.
+// El barro sube desde las botas y se junta en rodillas, codos y asiento.
+const HEAD = `
+attribute vec4 stuff;varying vec4 vStuff;varying vec3 vRest;varying float vBone;
+`;
+const LOOK = `
+varying vec4 vStuff;varying vec3 vRest;varying float vBone;
+uniform vec4 uLook;uniform vec4 uFace;uniform vec3 uTone;uniform vec3 uDirt;uniform vec3 uKnit;
+float sHash(vec3 p){p=fract(p*.3183099+vec3(.11,.17,.13));p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
+float sNoise(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);
+ return mix(mix(mix(sHash(i),sHash(i+vec3(1,0,0)),f.x),mix(sHash(i+vec3(0,1,0)),sHash(i+vec3(1,1,0)),f.x),f.y),
+  mix(mix(sHash(i+vec3(0,0,1)),sHash(i+vec3(1,0,1)),f.x),mix(sHash(i+vec3(0,1,1)),sHash(i+vec3(1,1,1)),f.x),f.y),f.z);}
+float isBone(float a,float b){return step(a-.5,vBone)*step(vBone,b+.5);}
+// Pliegues: arrugas que cruzan el brazo o la pierna, más marcadas cerca de las articulaciones.
+float sFold(vec3 q){
+ float w=sNoise(q*vec3(9.,7.,9.)+uLook.x);
+ float a=sNoise(vec3(q.x*11.,q.y*30.+w*5.,q.z*11.)+uLook.x*3.);
+ float b=sNoise(vec3(q.x*26.,q.y*58.+w*9.,q.z*26.)+7.);
+ a=1.-abs(a*2.-1.);b=1.-abs(b*2.-1.);
+ return a*a*.72+b*b*.28;}
+float sKnit(){return uFace.z*step(1.5,vBone)*step(vBone,2.5)*smoothstep(-.03,-.036,vRest.y-.35*max(0.,abs(vRest.x)-.045));}
+`;
+const SURFACE = `#include <color_fragment>
+float sNear=1.-smoothstep(14.,30.,vViewPosition.z);
+vec3 sP=vRest+vBone*vec3(1.7,.9,2.3);
+float sBig=sNoise(sP*7.+uLook.x*5.),sMid=sNoise(sP*31.),sTiny=sNear>0.?sNoise(sP*210.):.5;
+float sMask=vStuff.z*sKnit(),sSkin=vStuff.z-sMask,sGlass=vStuff.w,sCloth=vStuff.x,sWeb=vStuff.y+sMask;
+float sWear=0.,sF=0.;
+{
+ vec3 c=diffuseColor.rgb;float l=dot(c,vec3(.3,.59,.11));
+ // Tela: colores lavados por el sol y sombra adentro de cada pliegue.
+ if(sCloth>.01){sF=sFold(sP);
+  vec3 k=mix(c,vec3(l),.13+.16*uLook.z);k=mix(k,k*1.22+.012,uLook.z*.55);
+  k*=.74+.42*smoothstep(.05,.75,sF);k*=.92+.17*sBig;c=mix(c,k,sCloth);}
+ // Cordura y cinta: trama horizontal, roces claros en los bordes y costuras.
+ if(sWeb>.01){float close=sNear*smoothstep(4.5,2.,vViewPosition.z),t=.5+.25*(sin((vRest.x+vRest.z)*1500.)+sin(vRest.y*1500.));
+  // Costura de refuerzo cada 2,5 cm, como la cinta MOLLE.
+  float row=abs(fract(vRest.y*40.)-.5);
+  vec3 k=c*(.95+.1*mix(.5,t,close))*(.84+.3*sBig)*(1.-.13*smoothstep(.455,.49,row)*sNear);sWear=smoothstep(.62,.9,sMid)*smoothstep(.35,.7,sBig);
+  k=mix(k,vec3(l)*1.35+.02,.3*sWear);c=mix(c,k,vStuff.y);}
+ // Goma, cuero y metal pintado: rayas y polvo.
+ float hard=clamp(1.-sCloth-vStuff.y-vStuff.z-sGlass,0.,1.);
+ c=mix(c,c*(.82+.3*sBig)+vec3(.035,.032,.027)*smoothstep(.55,.95,sMid),hard);
+ // Piel: tono propio, rojez en nariz y pómulos, poros, barba de varios días y pintura de cara.
+ if(sSkin>.01){
+  vec3 k=mix(c,vec3(dot(c,vec3(.3,.59,.11))),.2)*1.06*uTone;float y=vRest.y,x=abs(vRest.x),fr=smoothstep(-.04,-.09,vRest.z);
+  k=mix(k,k*vec3(1.17,.86,.8),fr*.65*exp(-pow((y+.036)/.017,2.))*(.35+.65*smoothstep(.0,.05,x)+exp(-pow(x/.012,2.))));
+  k*=.93+.1*sMid+.07*(sTiny-.5)*sNear;
+  float beard=uFace.x*.85*smoothstep(-.05,-.071,y+.12*max(0.,x-.045))*(1.-.75*exp(-pow((y+.0725)/.011,2.)-pow(x/.026,2.)))*(.75+.25*sMid);
+  k=mix(k,vec3(.045,.036,.03)+k*.16,beard*(.5+.5*mix(.5,smoothstep(.35,.7,sTiny),sNear)));
+  float st=sNoise(vec3(vRest.x*19.+vRest.y*34.+uLook.x,vRest.y*21.-vRest.x*12.,uLook.x*2.));
+  k=mix(k,st>.57?vec3(.028,.034,.022):vec3(.105,.115,.062),uFace.y*fr*smoothstep(.4,.47,abs(st-.5)+.36)*.82);
+  k=mix(k,k*.75,.5*smoothstep(.5,.85,sBig));
+  c=mix(c,k,sSkin/max(.001,vStuff.z));}
+ if(sMask>.01){float rib=.5+.5*sin(vRest.x*1500.);c=mix(c,uKnit*(.8+.3*mix(.5,rib,sNear))*(.85+.3*sBig)*(.55+.6*l/.25),clamp(sMask,0.,1.));}
+ // Lente: oscuro, lo que se ve es el reflejo.
+ c=mix(c,vec3(.012,.014,.016)+c*.35,sGlass);
+ // Barro y polvo.
+ float y=vRest.y;
+ float d=isBone(7.,8.)*.85+isBone(5.,6.)*mix(.85,.12,smoothstep(-.4,-.05,y))+isBone(5.,6.)*.55*smoothstep(-.1,0.,y)*smoothstep(.02,-.05,vRest.z)
+  +isBone(3.,4.)*.4*smoothstep(-.28,-.42,y)+isBone(0.,0.)*.22+isBone(1.,1.)*.12+isBone(2.,2.)*.1+isBone(9.,10.)*.16+isBone(11.,12.)*mix(.18,.5,smoothstep(-.09,0.,y))+isBone(13.,14.)*.35;
+ float dn=smoothstep(.95-d*uLook.y,1.35-d*uLook.y*.9,sBig*.62+sMid*.38+.35*d);
+ dn=clamp(dn+.16*d*uLook.y,0.,.88)*(1.-.75*sGlass)*(1.-.55*vStuff.z);
+ c=mix(c,uDirt*(.72+.5*sMid),dn*.8);
+ diffuseColor.rgb=c;
+ sWear=max(sWear,dn);
+}
+`;
+const looks = [
+  // tono de piel, barba, pintura de cara, pasamontañas
+  [[1.06, 1.03, 1.0], 0.55, 0, 0],
+  [[0.94, 0.9, 0.86], 0.25, 0.9, 0],
+  [[1.1, 1.1, 1.1], 0.1, 0, 1],
+  [[0.72, 0.64, 0.58], 0.75, 0, 0],
+  [[1.0, 0.97, 0.92], 0.95, 0, 0],
+  [[0.5, 0.42, 0.37], 0.4, 0, 0],
+  [[1.12, 1.08, 1.05], 0.35, 0.75, 0],
+  [[0.86, 0.78, 0.7], 0.3, 0, 1],
+];
+function dress(base, team) {
+  const mat = base.clone(),
+    u = {
+      uLook: { value: new T.Vector4(0, 0.8, 0.4, 0) }, // semilla, suciedad, desgaste, corrimiento del camuflaje
+      uFace: { value: new T.Vector4(0.5, 0, 0, 0) },
+      uTone: { value: new T.Vector3(1, 1, 1) },
+      uDirt: { value: new T.Color(desert ? 0xa3845c : 0x5a4932) },
+      uKnit: { value: new T.Color(team ? 0x6d5d48 : 0x3f4437) },
+    };
+  mat.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, u);
+    s.vertexShader = HEAD + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvStuff=stuff;vRest=position;vBone=skinIndex.x;');
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', '#include <common>\n' + LOOK)
+      .replace('#include <map_fragment>', 'diffuseColor.rgb*=mix(vec3(.92),texture2D(map,vMapUv+vec2(0.,uLook.w*vStuff.x)).rgb,vStuff.x);')
+      .replace('#include <color_fragment>', SURFACE)
+      .replace(
+        '#include <roughnessmap_fragment>',
+        `#include <roughnessmap_fragment>
+        roughnessFactor=clamp(roughnessFactor*(sCloth+.9*sWeb+.72*clamp(1.-sCloth-vStuff.y-vStuff.z-sGlass,0.,1.))+(.5+.16*sMid)*sSkin,.05,1.);
+        roughnessFactor=mix(mix(roughnessFactor,.97,.7*sWear),.07+.25*sWear,sGlass);`,
+      )
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor=mix(metalnessFactor*(1.-vStuff.z),.42,sGlass);')
+      .replace(
+        '#include <normal_fragment_maps>',
+        `#ifdef USE_BUMPMAP
+        {
+          // Relieve de la trama (no sobre la piel ni el vidrio) y, encima, el de los pliegues.
+          vec2 dh=dHdxy_fwd()*(1.-vStuff.z)*(1.-sGlass);
+          float h=(sF*sCloth*.0105+sTiny*sSkin*.0009+sMid*(sSkin*.0012+sWeb*.0016))*sNear;
+          dh+=vec2(dFdx(h),dFdy(h));
+          normal=perturbNormalArb(-vViewPosition,normal,dh,faceDirection);
+        }
+        #endif`,
+      )
+      .replace(
+        '#include <opaque_fragment>',
+        `{
+          // Pelusa de la tela y borde de la piel a contraluz.
+          float rim=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),3.5);
+          outgoingLight+=diffuseColor.rgb*rim*(.16*(sCloth+sWeb)+.22*sSkin)*(reflectedLight.indirectDiffuse/max(diffuseColor.rgb,vec3(.02)));
+        }
+        #include <opaque_fragment>`,
+      );
+  };
+  mat.customProgramCacheKey = () => 'soldado';
+  mat.userData.vary = (n) => {
+    const r = (k) => ((Math.sin(n * 12.9898 + k * 78.233) * 43758.5453) % 1 + 1) % 1,
+      [tone, beard, paint, knit] = looks[Math.floor(r(1) * looks.length)];
+    u.uLook.value.set(r(2) * 20, 0.55 + 0.5 * r(3), r(4), r(5));
+    u.uFace.value.set(beard, paint, knit, 0);
+    u.uTone.value.fromArray(tone);
+  };
+  return mat;
+}
 export function makeSoldier(team, rifle, role = 0) {
   const root = new T.Group();
   root.name = team ? 'Escuadra · árido' : 'Escuadra · oliva';
@@ -1371,12 +1507,15 @@ export function makeSoldier(team, rifle, role = 0) {
       envMapIntensity: 0.42,
     }),
   });
+  // Misma malla y mismo programa para todos; cambian la cara, la mugre y el dibujo del camuflaje.
+  const skin = dress(art.mat, team);
+  skin.userData.vary(role * 3 + 1);
   const bones = Array.from({ length: 15 }, () => new T.Bone());
   root.add(...bones);
   const skeleton = new T.Skeleton(bones),
     lod = new T.LOD();
   art.geometry.forEach((geometry, k) => {
-    const mesh = new T.SkinnedMesh(geometry, art.mat);
+    const mesh = new T.SkinnedMesh(geometry, skin);
     mesh.bind(skeleton, new T.Matrix4());
     mesh.castShadow = k !== 2;
     mesh.receiveShadow = true;
@@ -1455,7 +1594,10 @@ export function makeSoldier(team, rifle, role = 0) {
   // Inercia del cuerpo: aceleración, giro en el lugar, salto, caída, golpes y cansancio.
   // quirk: desfase propio de cada soldado (sale de su número, igual en todas las pantallas).
   let quirk = 7.3;
-  root.userData.setQuirk = (n) => (quirk = (n * 7.919) % 40);
+  root.userData.setQuirk = (n) => {
+    quirk = (n * 7.919) % 40;
+    skin.userData.vary(n);
+  };
   const lag = [0, 0], // cuánto quedó atrás cada pie al girar en el lugar
     swing = [0, 0], // paso en curso para acomodarlo (1 a 0)
     swung = [0, 0],

@@ -11,6 +11,8 @@ import { stepVehicle, stepPlayer, braking, eyeHeight, DT, gunKit, loadoutOf, cle
 import { V, shadow, applyEnv } from './parts.js';
 import { rifle, firstPerson } from './rifle.js';
 import { truck, updateTruck, kickTruck, gunnerHands } from './truck.js';
+import { showCabin, hideCabin } from './cabin.js';
+import { cloth } from './gloves.js';
 import { jeep, drivingHands, hideHands, handsShown, updateJeep, deformJeep } from './jeep.js';
 import { quad, updateQuad } from './quad.js';
 import { armor, updateArmor, fireArmor } from './armor.js';
@@ -415,6 +417,7 @@ function leave(msg = '') {
   others.forEach(discard);
   others.clear();
   hideHands();
+  hideCabin();
   for (let m of vehicles) m.visible = false;
   fx.clear();
   wrecks.clear();
@@ -1638,6 +1641,23 @@ function match(t, dt) {
   if (!(armored || jeepThird) || !carObj) camReach = null;
   // En tercera persona: el soldado propio entero y sin las manos de primera persona.
   handsShown(!jeepThird);
+  // Interior con instrumentos: solo el del vehículo propio y en primera persona.
+  if (car && carObj && !armored && !mg && !jeepThird && me.hp > 0 && (!isQuad(car) || me.seat === 0)) {
+    const d = carState[car.id] || car;
+    showCabin(carObj, isQuad(car) ? 'quad' : isTruck(car) ? 'truck' : 'jeep', {
+      speed: d.speed || 0,
+      steer: d.steer || 0,
+      throttle: me.seat === 0 ? history.at(-1)?.f || 0 : 0,
+      hand: me.seat === 0 ? !!history.at(-1)?.hand : !!d.hand,
+      life: max(0, min(1, state.vehicles[car.id].hp / kindOf(car).hp)),
+      driver: me.seat === 0,
+      x: d.x,
+      z: d.z,
+      yaw: d.yaw,
+      pitch: carObj.rotation.x,
+      roll: carObj.rotation.z,
+    }, dt, cloth());
+  } else hideCabin();
   ownRider(t, dt, !!jeepThird && !!carObj);
   const ragdollK = me.ragdoll > 0 ? Math.min(1, (me.ragdoll / Math.max(0.01, me.ragdollMax || 1)) * 2.2) : 0;
   const ragdollSpin = me.ragdoll > 0 ? Math.sin(me.ragdoll * 7.5) * ragdollK : 0;

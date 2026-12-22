@@ -1,15 +1,15 @@
 import * as T from 'three';
-// Brazo izquierdo en primera persona con codo de verdad: la manga se vuelve a tender en cada cuadro
+// Brazo en primera persona con codo de verdad: la manga se vuelve a tender en cada cuadro
 // siguiendo muñeca, codo y hombro, así el brazo se dobla y nunca queda como un palo recto.
 const FORE = 0.265,
   UPPER = 0.3,
   // Sigue más allá del hombro, hacia atrás de la cámara: nunca se ve dónde termina la manga.
   TAIL = 0.45,
-  RINGS = 92,
-  SIDES = 30;
+  FULL = 92,
+  ROUND = 30;
 const V = () => new T.Vector3();
 const C1 = V(), C2 = V(), P = V(), D = V(), A = V(), U = V(), N = V(), back = V(), reach = V(), bend = V(), E = V(), prev = V();
-export function sleeve(material) {
+export function sleeve(material, RINGS = FULL, SIDES = ROUND) {
   const count = (RINGS + 1) * (SIDES + 1),
     pos = new Float32Array(count * 3),
     nor = new Float32Array(count * 3),
@@ -46,7 +46,7 @@ export function sleeve(material) {
   mesh.frustumCulled = false;
   mesh.name = 'sleeve';
   // wrist: centro del puño; out: hacia dónde sale el antebrazo de la mano; shoulder: hombro.
-  mesh.userData.pose = (wrist, out, shoulder) => {
+  mesh.userData.pose = (wrist, out, shoulder, side = -1) => {
     reach.subVectors(shoulder, wrist);
     const full = reach.length(),
       d = Math.min(full, FORE + UPPER - 0.012);
@@ -56,11 +56,11 @@ export function sleeve(material) {
       along = (FORE * FORE - UPPER * UPPER + d * d) / (2 * d),
       h = Math.sqrt(Math.max(0, FORE * FORE - along * along));
     // El codo se abre hacia donde apunta la muñeca, y siempre algo para abajo y afuera.
-    bend.copy(out).addScaledVector(D.set(-0.45, -0.75, 0), 0.6);
+    bend.copy(out).addScaledVector(D.set(0.45 * side, -0.75, 0), 0.6);
     bend.addScaledVector(reach, -bend.dot(reach));
     if (bend.lengthSq() < 1e-6) bend.set(0, -1, 0);
     E.copy(wrist).addScaledVector(reach, along).addScaledVector(bend.normalize(), h);
-    back.copy(shoulder).add(D.set(-0.08, -0.16, 0.3));
+    back.copy(shoulder).add(D.set(0.08 * side, -0.16, 0.3));
     const sx = end.x, sy = end.y, sz = end.z;
     // Curva: sale siguiendo la muñeca, dobla redondeado en el codo y termina en el hombro.
     const at = (t, o) => {

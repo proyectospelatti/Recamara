@@ -196,3 +196,5 @@ export function glove(pose,detail=false){
 
 // Dónde termina el puño de la mano de apoyo y hacia dónde sale el antebrazo (en el espacio de la mano).
 export const CUFF=V(-.1015,-.0336,.085), CUFF_OUT=V(-.822,-.217,.527).normalize();
+// Tela de las mangas y los guantes, para las piezas que se arman en otros módulos.
+export const cloth=()=>textile();
