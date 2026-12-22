@@ -121,10 +121,12 @@ function build(pose,detail){
   const pad=(c,x,y,z,w,h,d)=>tube(c,[-1,-.72,0,.72,1].map((t,i)=>{
     const r=[.15,.77,1,.77,.15][i];return [x,y,z+t*d,h*r,w*r];
   }));
-  const support=pose==='rail',right=pose==='trigger'||pose==='knife',s=right?1:-1;
+  // 'reach': la misma mano de apoyo con la manga más larga, para cuando el brazo se estira lejos
+  // de la cámara (recarga del lanzacohetes) y la manga corta terminaría a la vista.
+  const reach=pose==='reach',support=pose==='rail'||reach,right=pose==='trigger'||pose==='knife',s=right?1:-1;
   const wrist=support?[-58,-22,57]:[s*34,-21,61];
   if(detail){
-    const start=V(...wrist),end=support?V(-496,-138,338):V(s*220,-204,356);
+    const start=V(...wrist),end=reach?V(-1400,-420,980):support?V(-496,-138,338):V(s*220,-204,356);
     const section=(t,r)=>[...start.clone().lerp(end,t).toArray(),r,r*.91];
     tube(0x676947,Array.from({length:58},(_,i)=>section(.12+i*.015,49+i*.69+Math.sin(i*.9)*2)),[0,1,0],32);
     for(const [a,b,r,c] of [[0,.155,44,rubber],[.02,.13,46,suede],[.039,.109,48,grip],[.052,.093,48.6,0x514f40]]){
