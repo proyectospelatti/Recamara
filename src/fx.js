@@ -838,7 +838,7 @@ export function makeFx(scene) {
   }
   function impact(p, dir, hit, camPos) {
     if (hit.kind === 'shell') {
-      shellHit(p, dir);
+      shellHit(p, dir, hit);
       return;
     }
     audio.impact(hit.kind, hit.kind === 'dirt' ? { x: p.x, y: hit.y??p.y, z: p.z } : p);
@@ -939,9 +939,12 @@ export function makeFx(scene) {
     audio.grenade(p);
   }
   // Proyectil de cañón o cohete: más fuego que una granada y un cono de tierra hacia donde venía.
-  function shellHit(p, dir) {
+  // spec: munición del cañón ({ shell: 0 perforante, 1 explosiva; light }). El cohete no la trae.
+  function shellHit(p, dir, spec) {
     const ground = height(p.x, p.z);
     p = V(p.x, max(p.y, ground), p.z);
+    if (spec?.shell === 0) return dartHit(p, dir, spec, ground);
+    if (spec?.shell === 1) return fragHit(p, dir, spec, ground);
     flashLight(p.clone().add(V(0, 1, 0)), 850, 0.32);
     spray(p, 1.5, 40, 16);
     boom.burst(p, { k: 1.5, fuel: 0.62, smoke: 0.6, soil: p.y - ground < 0.8 ? 1.2 : 0.2, chunks: 20, hot: 0.5, air: p.y - ground > 1.6 });
@@ -949,6 +952,58 @@ export function makeFx(scene) {
       boom.puff({ pos: p, vel: V(dir.x * rnd(3, 9) + rnd(-2, 2), rnd(2, 6), dir.z * rnd(3, 9) + rnd(-2, 2)), life: rnd(0.9, 1.7), size: [0.4, rnd(1.4, 2.1)], heat: 0.8, cool: 0.3, color: 0x57493a, alpha: 0.85, drag: 2.4, rise: -1.5 });
     scorch(p, 4);
     audio.explosion(p);
+  }
+
+  // Perforante: no explota. Un destello blanco y seco, chispas largas que siguen de largo y rebotan
+  // en abanico, y apenas un golpe de polvo.
+  function dartHit(p, dir, spec, ground) {
+    const k = spec.light ? 0.6 : 1,
+      low = p.y - ground < 0.5,
+      n = low ? V(height(p.x - 0.5, p.z) - height(p.x + 0.5, p.z), 1, height(p.x, p.z - 0.5) - height(p.x, p.z + 0.5)).normalize() : dir.clone().negate(),
+      skip = dir.clone().reflect(n).normalize();
+    flashLight(p.clone().addScaledVector(n, 0.4), 420 * k, 0.1);
+    glow.add({ pos: p, life: 0.07, size: [0.9 * k, 2.5 * k], color: 0xffffff, alpha: 1, frame: STAR, curve: 0.8 });
+    glow.add({ pos: p, life: 0.13, size: [0.5 * k, 1.5 * k], color: 0xffd9a0, alpha: 0.8, frame: GLOW });
+    for (let i = 0; i < many(30 * k); i++)
+      glow.add({ pos: p, vel: cone(i % 3 ? skip : n, i % 3 ? 0.42 : 0.95).multiplyScalar(rnd(9, 34)), life: rnd(0.2, 0.62), size: [0.034, 0.012], stretch: 0.55, color: random() < 0.55 ? 0xfff2d0 : 0xffc066, frame: STREAK, grav: 9.8, bounce: 0.4, cool: 1, drag: 0.4 });
+    if (low)
+      for (let i = 0; i < many(7 * k); i++)
+        boom.puff({ pos: p, vel: cone(skip, 0.35).multiplyScalar(rnd(3, 9)), life: rnd(0.6, 1.2), size: [0.16, rnd(0.6, 1.1) * k], color: 0x9a8362, alpha: 0.7, drag: 3, rise: -0.8 });
+    else dust.add({ pos: p, vel: n.clone().multiplyScalar(1.6), life: rnd(0.8, 1.3), size: [0.16, 1.1 * k], color: 0xb9b0a2, alpha: 0.5, frame: SMOKE, drag: 2.6 });
+    if (low) scorch(p, 0.9 * k);
+    audio.shellHit(p, 0, spec.light);
+  }
+  // Explosiva: bola de fuego, mucha tierra, metralla al rojo que sale rasante para todos lados y pica
+  // en el piso, y una nube de polvo que queda flotando.
+  function fragHit(p, dir, spec, ground) {
+    const k = spec.light ? 0.62 : 1,
+      air = p.y - ground;
+    flashLight(p.clone().add(V(0, 1.2, 0)), 1050 * k, 0.36);
+    spray(p, 1.7 * k, 46 * k, 18);
+    boom.burst(p, { k: 1.75 * k, fuel: 0.6, smoke: 0.75, soil: air < 0.8 ? 1.7 : 0.25, chunks: 30 * k, hot: 0.7, air: air > 1.6 });
+    for (let i = 0; i < many(34 * k); i++) {
+      const a = rnd(0, PI * 2),
+        d = V(cos(a), rnd(0.02, 0.34), sin(a)).normalize(),
+        v = rnd(26, 52) * (0.7 + 0.3 * k);
+      glow.add({ pos: p.clone().add(V(0, 0.35, 0)), vel: d.clone().multiplyScalar(v), life: rnd(0.22, 0.5), size: [0.045, 0.016], stretch: 0.75, color: random() < 0.5 ? 0xffb45a : 0xff8a34, frame: STREAK, grav: 9.8, bounce: 0.25, cool: 1, drag: 0.9 });
+      // Cada tanto una esquirla pica en el suelo y levanta su propia tierrita.
+      if (i % 3 === 0) {
+        const r = rnd(2.5, 8.5) * k,
+          x = p.x + d.x * r,
+          z = p.z + d.z * r,
+          y = height(x, z);
+        if (abs(y - ground) < 1.5)
+          pending.push({ at: r / v, run: () => dust.add({ pos: V(x, y + 0.05, z), vel: V(d.x * 1.2, rnd(1.4, 2.8), d.z * 1.2), life: rnd(0.5, 0.95), size: [0.07, rnd(0.4, 0.75)], color: 0x97805d, alpha: 0.65, frame: SMOKE, drag: 2.4, grav: 2 }) });
+      }
+    }
+    for (let i = 0; i < many(9 * k); i++) {
+      const a = rnd(0, PI * 2),
+        r = rnd(0.6, 3.2) * k;
+      dust.add({ pos: V(p.x + cos(a) * r, max(p.y, ground) + rnd(0.4, 1.6), p.z + sin(a) * r), delay: rnd(0.3, 0.9), vel: V(cos(a) * 0.5, rnd(0.1, 0.45), sin(a) * 0.5), life: rnd(4.5, 7.5), size: [1.1 * k, rnd(3, 4.6) * k], color: 0xa38d6b, alpha: 0.3, frame: SMOKE, drag: 0.6, spin: rnd(-0.25, 0.25), fadeIn: 0.7 });
+    }
+    void dir;
+    scorch(p, 5 * k);
+    audio.shellHit(p, 1, spec.light);
   }
 
   // Cañón del blindado: fogonazo, chorros del freno de boca, polvo alrededor y proyectil.
@@ -982,9 +1037,9 @@ export function makeFx(scene) {
     // Proyectil trazador
     const len = a.distanceTo(b);
     if (len > 6)
-      glow.add({ pos: a.clone().addScaledVector(dir, 3), vel: dir.clone().multiplyScalar(CANNON_SPEED).add(V(0,4.905*len/CANNON_SPEED,0)),grav:9.81, dir, life: (len - 3) / CANNON_SPEED, size: [0.07, 0.07], stretch: 3, color: 0xffcf80, alpha: 1, frame: STREAK, curve: 0.1 });
+      glow.add({ pos: a.clone().addScaledVector(dir, 3), vel: dir.clone().multiplyScalar(CANNON_SPEED).add(V(0,4.905*len/CANNON_SPEED,0)),grav:9.81, dir, life: (len - 3) / CANNON_SPEED, size: m.shell === 0 ? [0.05, 0.05] : [0.1, 0.1], stretch: m.shell === 0 ? 4.6 : 2.2, color: m.shell === 0 ? 0xeaffe2 : 0xffb45e, alpha: 1, frame: STREAK, curve: 0.1 });
     // Impacto. Si rebota en un blindado no explota: el rebote lo dibuja armorfx.js con el aviso 'plate'.
-    if (!m.bounce) pending.push({ at: len / CANNON_SPEED, p: b, dir, hit: { kind: 'shell', n: UP } });
+    if (!m.bounce) pending.push({ at: len / CANNON_SPEED, p: b, dir, hit: { kind: 'shell', n: UP, shell: m.shell, light: m.vehicle >= 6 } });
   }
 
   // Motor dañado: humo que sube (más negro cuanto peor) y llamas al final.

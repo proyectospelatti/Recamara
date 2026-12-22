@@ -2507,20 +2507,6 @@ article p {
 #carBox.low .seg i {
   background: var(--danger);
 }
-#cannon {
-  font: 800 0.8rem Narrow;
-  letter-spacing: 0.2em;
-  padding: 0.12rem 0.45rem;
-  color: var(--dim);
-  background: repeating-linear-gradient(-55deg, rgba(239, 184, 92, 0.2) 0 0.3rem, transparent 0.3rem 0.6rem);
-  align-self: flex-start;
-}
-#cannon.ready {
-  color: #11160f;
-  background: var(--gold);
-  animation: readyGlow 1.2s ease-in-out infinite alternate;
-  text-shadow: none;
-}
 /* Testigo del freno de mano en el tablero: se prende rojo con un golpe y queda latiendo. */
 #handLamp {
   position: absolute;
@@ -2559,9 +2545,6 @@ article p {
     box-shadow: 0 0 0.3rem #ff3a1a55;
     filter: brightness(0.86);
   }
-}
-@keyframes readyGlow {
-  to { box-shadow: 0 0 0.8rem var(--gold); }
 }
 /* ---------- Indicaciones y botón de usar ---------- */
 #game #tip {
@@ -3746,3 +3729,205 @@ article p {
 @keyframes koPulse {
   50% { opacity: 0.25; }
 }
+
+/* ======================================================================================
+   PANTALLA DEL TANQUE (tankhud.js)
+   Un solo instrumento abajo al centro: actitud del casco, planta con la torreta y munición. Todo se
+   mide en em desde #tankScreen, así escala entero. Mismas placas, tintas y tipografías del HUD.
+   ====================================================================================== */
+#game #tankScreen {
+  position: absolute;
+  left: 50%;
+  bottom: 0.8rem;
+  width: 42em;
+  margin-left: -21em;
+  font-size: 1rem;
+  color: var(--ink);
+  background:
+    repeating-linear-gradient(0deg, rgba(238, 240, 228, 0.022) 0 1px, transparent 1px 3px),
+    radial-gradient(ellipse 34% 90% at 47% 62%, color-mix(in srgb, var(--team) 15%, transparent), transparent),
+    linear-gradient(180deg, rgba(10, 17, 15, 0.84), rgba(6, 10, 9, 0.9));
+  clip-path: polygon(0 1.7em, 0.8em 0.9em, 12.2em 0.9em, 13.1em 0, 25.8em 0, 26.7em 0.9em, calc(100% - 0.8em) 0.9em, 100% 1.7em, 100% calc(100% - 0.8em), calc(100% - 0.8em) 100%, 0.8em 100%, 0 calc(100% - 0.8em));
+  pointer-events: none;
+  animation: tsOpen 0.55s cubic-bezier(0.2, 0.9, 0.25, 1) both;
+}
+#tankScreen[hidden] { display: none !important; }
+#tankScreen svg { display: block; overflow: visible; fill: none; stroke: currentColor; stroke-width: 1; }
+#tankScreen .tsSweep {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--team) 45%, transparent) 48%, #fff8 50%, transparent 53%);
+  transform: translateX(-100%);
+  animation: tsSweep 0.75s 0.12s ease-out both;
+}
+#tankScreen .tsTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 2.9em;
+  padding: 1.05em 1em 0;
+}
+#tankScreen .tsName {
+  font: 800 1.12em Narrow;
+  letter-spacing: 0.12em;
+  color: var(--team);
+  white-space: nowrap;
+}
+#tankScreen .crew { display: flex; gap: 0.3em; }
+#tankScreen .crew span {
+  font: 800 0.88em/1 Narrow;
+  letter-spacing: 0.06em;
+  padding: 0.28em 0.42em 0.24em;
+  color: var(--dim);
+  opacity: 0.6;
+  box-shadow: inset 0 0 0 1px var(--hair);
+}
+#tankScreen .crew span.on { color: #0c1311; background: var(--team); box-shadow: none; opacity: 0.85; text-shadow: none; }
+#tankScreen .crew span.me { background: var(--gold); opacity: 1; }
+#tankScreen .tsBody { display: grid; grid-template-columns: 12.1em 14.7em minmax(0, 1fr); height: 9.9em; }
+/* Actitud: perfil y vista de atrás sobre su horizonte */
+#tankScreen .tsAtt { padding: 0 0 0 0.9em; display: grid; grid-template-rows: 5.5em 1fr; }
+#tankScreen .dials { display: flex; gap: 0.2em; }
+#tankScreen .dial { position: relative; width: 5.5em; }
+#tankScreen .dial svg { width: 5.5em; height: 3.8em; }
+#tankScreen .dial .sky { stroke: var(--hair); stroke-dasharray: 2 2; }
+#tankScreen .dial .tilt { stroke: var(--team); stroke-width: 1.3; stroke-linejoin: round; }
+#tankScreen .dial .tilt .solid { fill: color-mix(in srgb, var(--team) 26%, transparent); }
+#tankScreen .dial .tube { stroke: var(--gold); stroke-width: 2.4; stroke-linecap: round; }
+#tankScreen .dial .marks { stroke: var(--dim); }
+#tankScreen .dial .hand { stroke: var(--ink); stroke-width: 1.6; }
+#tankScreen .dial p { margin: 0; display: flex; justify-content: center; gap: 0.35em; align-items: baseline; font: 800 1.15em/1 Narrow; font-variant-numeric: tabular-nums; }
+#tankScreen small { font: 600 0.82em Barlow; letter-spacing: 0.06em; color: var(--dim); margin: 0; }
+#tankScreen .dial.steep p { color: var(--gold); }
+#tankScreen .dial small { font-size: 0.74em; letter-spacing: 0.01em; }
+#tankScreen .dial p { gap: 0.25em; }
+#tankScreen .run { display: flex; align-items: flex-end; gap: 0.9em; padding-bottom: 0.65em; }
+#tankScreen .run div { display: flex; flex-direction: column; }
+#tankScreen .run b { font: 800 2.35em/0.95 Narrow; font-variant-numeric: tabular-nums; }
+#tankScreen .run .hd b { font-size: 1.75em; line-height: 1.2; }
+#tankScreen .run .hd em { font: 800 0.8em Narrow; font-style: normal; color: var(--gold); margin-left: 0.25em; }
+#tankScreen .run .kmh { min-width: 4.6em; position: relative; }
+#tankScreen .brake { position: absolute; left: -0.2em; bottom: -0.1em; padding: 0.12em 0.4em; font: 800 0.86em Narrow; letter-spacing: 0.1em; color: #fff1ec; background: #d8301e; animation: tsWarn 0.5s ease-in-out infinite alternate; }
+#tankScreen .brake[hidden] { display: none; }
+/* Planta */
+#tankScreen .tsPlan { position: relative; }
+#tankScreen .tsPlan svg { position: absolute; left: 50%; top: -2.55em; width: 12.1em; height: 12.1em; margin-left: -6.05em; }
+#tankScreen .ring circle { stroke: rgba(238, 240, 228, 0.16); stroke-width: 2.6; stroke-dasharray: 3.8 1.2; }
+#tankScreen .ring .life { stroke: var(--team); stroke-dasharray: 100; stroke-dashoffset: calc(100 * (1 - var(--hp, 1))); }
+#tankScreen .ring .ghost { stroke: #fff; stroke-dasharray: 100; stroke-dashoffset: calc(100 * (1 - var(--ghost, 1))); }
+#tankScreen.low .ring .life { stroke: var(--danger); }
+#tankScreen .rose { stroke: var(--dim); stroke-width: 0.8; }
+#tankScreen .rose text { font: 800 8.5px Narrow; fill: var(--ink); stroke: none; text-anchor: middle; dominant-baseline: central; }
+#tankScreen .rose .n { fill: var(--gold); }
+#tankScreen .hull path { stroke: var(--team); stroke-width: 0.9; stroke-linejoin: round; fill: color-mix(in srgb, var(--team) 15%, transparent); }
+#tankScreen .hull .belt { stroke-dasharray: 1.6 1.4; stroke-width: 3.4; stroke: color-mix(in srgb, var(--team) 55%, transparent); fill: none; }
+#tankScreen .hurt path { stroke: none; fill: var(--danger); opacity: calc(var(--h, 0) * 0.72); transition: opacity 0.3s; }
+#tankScreen .hurt path.flash { animation: tsHit 0.9s ease-out; }
+#tankScreen .cone { fill: url(#tsCone); stroke: none; opacity: 0.5; }
+#tankScreen .turret .shell { stroke: var(--gold); stroke-width: 1.1; stroke-linejoin: round; fill: rgba(20, 24, 17, 0.88); }
+#tankScreen .turret .bore { stroke: var(--gold); stroke-width: 2.6; }
+#tankScreen .turret .bore2 { stroke: #fff4d8; stroke-width: 1; stroke-dasharray: 100; stroke-dashoffset: calc(100 * (1 - var(--load, 1))); }
+#tankScreen .turret .tip { fill: var(--gold); stroke: none; }
+#tankScreen .hatch circle { stroke: var(--ink); stroke-width: 0.8; }
+#tankScreen .hatch path { stroke: var(--ink); stroke-width: 1.4; }
+#tankScreen .hatch.on circle { fill: var(--ok); stroke: var(--ok); }
+#tankScreen .hatch.on path { stroke: var(--ok); }
+#tankScreen .seat { fill: transparent; stroke: var(--ink); stroke-width: 0.7; }
+#tankScreen .seat.on { fill: var(--ok); stroke: none; }
+#tankScreen .eye { fill: var(--team); stroke: none; }
+#tankScreen .recoil { transition: transform 0.7s cubic-bezier(0.3, 0, 0.3, 1); }
+#tankScreen .recoil.shot { transform: translateY(5px); transition-duration: 0.04s; }
+#tankScreen .rd { position: absolute; bottom: 0.45em; display: flex; flex-direction: column; font: 800 1.35em/1 Narrow; font-variant-numeric: tabular-nums; }
+#tankScreen .rd small { font-size: 0.6em; }
+#tankScreen .rd.hp { left: 0; bottom: auto; top: -1.55em; }
+#tankScreen .rd.rng { right: 0.15em; bottom: auto; top: -1.55em; text-align: right; }
+#tankScreen .rd.tw { left: 0; }
+#tankScreen .rd.el { right: 0.15em; text-align: right; }
+#tankScreen .rd em { font-style: normal; font-size: 0.72em; color: var(--gold); margin-left: 0.15em; }
+/* Munición */
+#tankScreen .tsAmmo { padding: 0.15em 1em 0 0.8em; display: flex; flex-direction: column; gap: 0.32em; }
+#tankScreen .round {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1.15em 3.1em minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.5em;
+  height: 3em;
+  padding: 0 0.6em 0 0.5em;
+  background: rgba(238, 240, 228, 0.05);
+  color: var(--dim);
+  overflow: hidden;
+  transition: color 0.2s, background 0.2s;
+}
+#tankScreen .round:before { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(239, 184, 92, 0.34), rgba(239, 184, 92, 0.1)); transform: scaleX(var(--load, 0)); transform-origin: left; }
+#tankScreen .round:after { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 0.24em; background: var(--gold); transform: scaleY(0); transition: transform 0.28s cubic-bezier(0.2, 1.4, 0.4, 1); }
+#tankScreen .round > * { position: relative; }
+#tankScreen .round.on { color: var(--ink); background: rgba(238, 240, 228, 0.09); }
+#tankScreen .round.on:after { transform: none; }
+#tankScreen .round.on svg { color: var(--gold); }
+#tankScreen .round.ready svg { animation: tsReady 0.4s ease-out; }
+#tankScreen .round svg { width: 3.1em; height: 1.3em; stroke-width: 1.5; stroke-linejoin: round; }
+#tankScreen .round kbd { font: 800 0.95em Narrow; border: 1px solid currentColor; text-align: center; border-radius: 0.15em; opacity: 0.75; padding: 0; background: none; color: inherit; box-shadow: none; min-width: 0; }
+#tankScreen .round strong { display: block; color: inherit; font: 800 0.98em/1.1 Narrow; letter-spacing: 0.01em; white-space: nowrap; }
+#tankScreen .round span i { display: block; height: 0.28em; margin-top: 0.28em; background: rgba(238, 240, 228, 0.14); position: relative; }
+#tankScreen .round span i:after { content: ''; position: absolute; inset: 0; background: currentColor; transform: scaleX(var(--left, 1)); transform-origin: left; transition: transform 0.3s; }
+#tankScreen .round b { font: 800 2em/1 Narrow; font-variant-numeric: tabular-nums; text-align: right; }
+#tankScreen .round b.bump { animation: tsBump 0.3s ease-out; }
+#tankScreen .round.none { color: var(--danger); }
+#tankScreen .round.none svg { opacity: 0.4; }
+#tankScreen .fire { position: relative; display: block; text-decoration: none; height: 1.75em; overflow: hidden; background: repeating-linear-gradient(-55deg, rgba(239, 184, 92, 0.2) 0 0.4em, transparent 0.4em 0.8em); }
+#tankScreen .fire i { position: absolute; inset: 0; background: var(--gold); transform: scaleX(var(--load, 0)); transform-origin: left; opacity: 0.4; }
+#tankScreen .fire span { position: absolute; inset: 0; display: grid; place-items: center; font: 800 1.08em/1 Narrow; letter-spacing: 0.2em; text-indent: 0.2em; color: var(--ink); font-variant-numeric: tabular-nums; }
+#tankScreen .fire.ok i { opacity: 1; }
+#tankScreen .fire.ok span { color: #11160f; text-shadow: none; }
+#tankScreen .fire.bad { background: #c22c1b; }
+#tankScreen .fire.bad i { opacity: 0; }
+#tankScreen.low .hp b { color: var(--danger); animation: blink 0.6s steps(2) infinite; }
+#tankScreen.low .tsHull .seg i { background: var(--danger); }
+#tankScreen.jolt { animation: tsJolt 0.35s linear; }
+/* En la escotilla: solo la planta y el casco, contra la esquina, para dejar libre el arma */
+#game #tankScreen.mini { left: var(--pad); margin-left: 0; width: 17em; bottom: 5.6rem; clip-path: var(--plate); }
+#tankScreen.mini .tsAtt, #tankScreen.mini .tsAmmo, #tankScreen.mini .tsName { display: none; }
+#tankScreen.mini .tsTop { height: 2.1em; padding: 0.5em 0.8em 0; }
+#tankScreen.mini .tsBody { grid-template-columns: 1fr; height: 12.3em; padding: 0 0.7em; }
+#tankScreen.mini .tsPlan svg { top: -0.15em; }
+#tankScreen.mini .rd.hp, #tankScreen.mini .rd.rng { top: 0.3em; }
+#tankScreen.mini .rng { display: none; }
+/* Con la pantalla abajo, la vida propia va a la esquina y los avisos suben */
+#game.tanking #vitals { left: var(--pad); right: auto; bottom: 1.1rem; transform: none; }
+#game.tanking #tip { bottom: 14.4rem; }
+#game.tanking.driver #tip { bottom: 14.4rem; }
+@media (pointer: coarse) {
+  #game.tanking #vitals #squad { display: none; }
+  #game.tanking #touch.mg #swap { bottom: 21rem; }
+  #tankScreen .round { grid-template-columns: 3.1em minmax(0, 1fr) auto; }
+}
+@media (pointer: fine) {
+  #game #tankScreen { font-size: 0.8rem; bottom: 1.1rem; margin-left: -19.8em; }
+  #game #tankScreen.mini { bottom: 7.2rem; margin-left: 0; }
+  #game.tanking #tip, #game.tanking.driver #tip { bottom: 11.9rem; }
+}
+/* Botón de munición: donde va APUNTAR a pie. Muestra lo que hay cargado. */
+#touch #shellBtn {
+  display: none;
+  width: 5.4rem;
+  height: 5.4rem;
+  right: calc(var(--pad) + 1.2rem);
+  bottom: 16.1rem;
+  align-content: center;
+  color: var(--gold);
+  border-color: #efb85ccc;
+  background: conic-gradient(rgba(239, 184, 92, 0.42) calc(var(--load, 1) * 360deg), rgba(10, 16, 14, 0.62) 0);
+}
+#touch.driving.armor #shellBtn { display: grid; animation: coaxIn 0.35s cubic-bezier(0.2, 1.4, 0.4, 1) backwards; }
+#touch #shellBtn svg { width: 3.5rem; height: 1.45rem; grid-area: 1 / 1; stroke-width: 1.6; transition: transform 0.3s cubic-bezier(0.3, 1.3, 0.5, 1), opacity 0.2s; }
+#touch #shellBtn span { font: 800 0.95rem/1 Narrow; letter-spacing: 0.06em; color: var(--ink); }
+#touch #shellBtn .he, #touch #shellBtn.isHe .ap { opacity: 0; transform: translateX(-2rem); }
+#touch #shellBtn.isHe .he { opacity: 1; transform: none; }
+@keyframes tsOpen { from { opacity: 0; transform: translateY(2.2em) scale(0.94, 0.7); } }
+@keyframes tsSweep { to { transform: translateX(100%); } }
+@keyframes tsWarn { to { background: #ff5a3c; } }
+@keyframes tsHit { 0%, 30%, 60% { opacity: 1; } 15%, 45% { opacity: 0.2; } }
+@keyframes tsReady { 0% { transform: translateX(-0.8em); } 60% { transform: translateX(0.15em); } }
+@keyframes tsBump { 0% { transform: scale(1.35); color: var(--gold); } }
+@keyframes tsJolt { 20% { transform: translate(0.5em, -0.3em); } 45% { transform: translate(-0.4em, 0.25em); } 70% { transform: translate(0.2em, 0.1em); } }
