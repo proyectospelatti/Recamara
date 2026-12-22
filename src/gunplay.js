@@ -6,7 +6,18 @@
 // (reload-el: 0,03 · 0,36 · 0,60 · 0,93 y pistol-el: 0 · 0,31 · 0,56 · 0,73 · 0,93), así lo que
 // se oye es lo que se ve.
 import * as T from 'three';
-import { familyOf } from './shared.js';
+import { familyOf, isShort } from './shared.js';
+
+// Dónde descansa la mano izquierda en el arma que se está usando y con qué guante.
+export const REST = { pos: new T.Vector3(0, 0.027, -0.307), glove: 'rail' };
+export function setRest(slot, grip) {
+  const post = slot === 6 ? POST.tube : grip && !isShort(slot) && slot !== 5 ? POST.kit : null;
+  REST.glove = isShort(slot) ? 'support' : post ? 'hold' : 'rail';
+  if (post) REST.pos.copy(post);
+  else if (isShort(slot)) REST.pos.copy(SUPPORT);
+  else (REST.pos.copy(RAIL).y += RISE[slot] ?? 0);
+  return REST;
+}
 
 const clamp01 = (x) => Math.max(0, Math.min(1, x));
 export const smooth = (x) => ((x = clamp01(x)), x * x * (3 - 2 * x));
@@ -38,6 +49,11 @@ export function track(keys, u, out) {
 const V = (x, y, z) => new T.Vector3(x, y, z),
   E = (x, y, z) => new T.Quaternion().setFromEuler(new T.Euler(x, y, z));
 const RAIL = V(0, 0.027, -0.307),
+  // Cuánto sube la mano de apoyo en cada arma: la palma tiene que tocar el guardamanos, y no
+  // todos bajan hasta la misma altura (antes quedaba entre 7 y 30 mm por debajo).
+  RISE = { 0: 0.02, 1: 0.014, 2: 0.015, 7: 0.006, 8: 0.009, 10: 0.013, 11: 0.017, 12: 0.013, 13: 0.02, 14: 0.014 },
+  // Con empuñadura vertical (la del LC-90 o la que se monta en el riel) la mano la toma en puño.
+  POST = { tube: V(-0.005, 0.03, -0.299), kit: V(-0.005, 0.012, -0.374) },
   SUPPORT = V(-0.025, -0.014, -0.024),
   LEVEL = new T.Quaternion(),
   POUCH = V(-0.2, -0.42, 0.04),
@@ -150,8 +166,8 @@ export function reloadPose(slot, u, dry) {
     wheel = g.end === 'wheel',
     t = g.time,
     short = t === SHORT,
-    rest = short ? SUPPORT : RAIL,
-    restGlove = short ? 'support' : 'rail';
+    rest = REST.pos,
+    restGlove = REST.glove;
   track(dry && g.dry ? g.dry : g.gun, u, P.gun);
   // Durante la recarga el arma sube y se aleja: la boca del cargador queda a la vista.
   const up = smoother(u / 0.17) * smoother((1 - u) / 0.2),
@@ -236,7 +252,7 @@ export function reloadPose(slot, u, dry) {
         pull = smooth((u - 0.095) / 0.065);
       reachTo(go, g.at, g.atQ, -0.03, -0.02, 0);
       P.hand.z += g.pull * pull;
-      P.glove = go > 0.45 ? 'mag' : 'rail';
+      P.glove = go > 0.45 ? 'mag' : restGlove;
     } else if (slot === 7 && u < 0.2) {
       // AL-100: levanta la tapa por atrás.
       const go = span(u, 0, 0.055),
@@ -245,7 +261,7 @@ export function reloadPose(slot, u, dry) {
       P.hand.y += 0.2 * up;
       P.hand.z -= 0.05 * up;
       P.hand.x -= 0.04 * up;
-      P.glove = go > 0.4 ? 'mag' : 'rail';
+      P.glove = go > 0.4 ? 'mag' : restGlove;
     } else {
       if (kind === 2 && dry) {
         P.hand.copy(g.at).z += g.pull;
@@ -298,7 +314,7 @@ export function reloadPose(slot, u, dry) {
       if (u > 0.82) {
         const k = span(u, 0.82, 0.93);
         reachTo(k, rest, LEVEL, -0.09, -0.03, 0);
-        if (k > 0.5) P.glove = 'rail';
+        if (k > 0.5) P.glove = restGlove;
       }
     } else if (dry && g.at) {
       const pullFrom = g.end === 'rack' ? 0.855 : 0.81,

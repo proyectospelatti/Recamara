@@ -89,7 +89,7 @@ function textile(team = 'own') {
 
 // Secciones elípticas en milímetros. Un único búfer por mano, compartido entre soldados.
 function build(pose,detail){
-  const pos=[],col=[],uv=[],idx=[],spot=[];
+  const pos=[],col=[],uv=[],idx=[],spot=[],fingers=[];
   function tube(color,rows,axis=[0,1,0],sides=detail?14:8){
     const points=rows.map(r=>V(...r)), curve=new T.CatmullRomCurve3(points);
     const n=(rows.length-1)*(detail?3:1),base=pos.length/3;
@@ -123,6 +123,8 @@ function build(pose,detail){
       }
     }
   }
+  // Dedo: además de dibujarse, su eje queda anotado para poder medir el agarre contra el arma.
+  const finger=(c,rows,axis)=>{fingers.push(rows);tube(c,rows,axis);};
   const pad=(c,x,y,z,w,h,d)=>tube(c,[-1,-.72,0,.72,1].map((t,i)=>{
     const r=[.15,.77,1,.77,.15][i];return [x,y,z+t*d,h*r,w*r];
   }));
@@ -133,7 +135,7 @@ function build(pose,detail){
   if(detail){
     const start=V(...wrist),end=support?V(-496,-138,338):V(s*220,-204,356),
       // La mano que recarga se aleja mucho: su manga sigue más allá para no mostrar el corte.
-      far=pose==='mag'?.034:pose==='rail'?.032:.015;
+      far=pose==='mag'||pose==='hold'?.034:pose==='rail'?.032:.015;
     const section=(t,r)=>[...start.clone().lerp(end,t).toArray(),r,r*.91];
     if(!reach&&pose!=='knife')tube(0x676947,Array.from({length:58},(_,i)=>section(.12+i*far,49+i*(far>.02?1.05:.69)+Math.sin(i*.9)*2)),[0,1,0],32);
     for(const [a,b,r,c] of [[0,.155,44,rubber],[.02,.13,46,suede],[.039,.109,48,grip],[.052,.093,48.6,0x514f40]]){
@@ -151,11 +153,11 @@ function build(pose,detail){
   if(support){
     // Muñeca en pronación, palma bajo el guardamanos, pulgar paralelo al cañón.
     tube(suede,[[-59,-21,66,31,34],[-42,-20,40,32,43],[-21,-21,18,24,49],[5,-20,2,18,48],[23,-17,-3,14,42]]);
-    tube(fabric,[[-57,-18,53,21],[-50,-1,30,20],[-46,20,12,17],[-44,39,-12,14],[-40,49,-41,12],[-39,49,-52,9],[-38,48,-56,3]],[1,0,0]);
+    finger(fabric,[[-57,-18,53,21],[-50,-1,30,20],[-46,20,12,17],[-44,39,-12,14],[-40,49,-41,12],[-39,49,-52,9],[-38,48,-56,3]],[1,0,0]);
     tube(grip,[[-57,9,22,7],[-56,28,4,6],[-53,46,-23,5],[-49,51,-44,3]],[1,0,0]);
     for(let k=0;k<4;k++){
       const z=-35+k*22,top=[34,42,37,24][k];
-      tube(k%2?suede:fabric,[[0,-22,z,12],[24,-15,z,11],[40,-3,z,10.5],[44,top*.55,z,10],[38,top,z,9],[33,top+4,z,4]],[0,0,1]);
+      finger(k%2?suede:fabric,[[0,-22,z,12],[24,-15,z,11],[40,-3,z,10.5],[44,top*.55,z,10],[38,top,z,9],[33,top+4,z,4]],[0,0,1]);
       pad(grip,45,top*.46,z,4,9,8);
     }
     pad(fabric,-49,-13,10,16,24,41);
@@ -169,28 +171,33 @@ function build(pose,detail){
     for(let k=0;k<4;k++)pad(grip,-61,-17,34-k*16,6,13,7);
     if(detail)for(const h of [-29,1])tube(seam,[[-62,h,33,.65],[-65,h,13,.65],[-61,h,-11,.65]], [0,1,0],5);
   }else{
-    const mag=pose==='mag',knife=pose==='knife';
+    const mag=pose==='mag',knife=pose==='knife',
+      // Las empuñaduras van inclinadas hacia atrás: cada dedo de más abajo se corre lo mismo que
+      // el mango, si no el meñique quedaba en el aire y el mango asomaba por detrás de la mano.
+      lean=pose==='trigger'?.3:pose==='support'?.33:0;
     tube(fabric,[[s*34,-20,72,31,28],[s*33,-12,53,42,29],[s*35,-6,30,47,25],[s*39,-5,6,44,21],[s*37,-6,-14,38,16]]);
     pad(suede,s*49,-5,20,15,39,39);
-    tube(suede,[[s*34,7,46,22],[s*15,23,47,19],[-s*9,32,35,16],[-s*29,33,12,14],[-s*32,34,-13,11],[-s*31,33,-21,4]]);
+    finger(suede,[[s*34,7,46,22],[s*15,23,47,19],[-s*9,32,35,16],[-s*29,33,12,14],[-s*32,34,-13,11],[-s*31,33,-21,4]]);
     for(let i=0;i<4;i++){
       const y=22-i*21, z=(mag?-40:knife?-33:-30)+i*2,r=[10,10.7,10,9][i];
       const row=right&&!i&&!knife?
         [[37,23,2,12],[34,23,-21,10],[21,23,-44,9],[5,19,-49,9],[-6,20,-42,7],[-9,21,-39,3]]:
         [[s*41,y,3,r+2],[s*40,y,z*.56,r],[s*25,y-1,z,r],[s*2,y-2,z-4,r*.92],[-s*18,y-2,z+1,r*.84],[-s*24,y,z+7,4]];
-      tube(i===0?fabric:suede,row);
-      pad(rubber,s*54,y,-4,9,r*.93,15);
-      pad(grip,s*60,y,-5,4,r*.72,10);
+      const back=lean*21*(right?Math.max(0,i-.5):i)+(lean&&i?5:0);
+      for(const q of row)q[2]+=back;
+      finger(i===0?fabric:suede,row);
+      pad(rubber,s*54,y,-4+back,9,r*.93,15);
+      pad(grip,s*60,y,-5+back,4,r*.72,10);
       if(detail){
-        tube(0x81785b,[[s*58,y,5,3],[s*60,y,18,4],[s*55,y,39,3],[s*48,y,52,1]]);
-        for(let j=0;j<3;j++)pad(0x444339,s*63,y,-10+j*5,2,6,1.2);
-        tube(seam,[[s*53,y+7,-6,.55],[s*47,y+7,z*.65,.55],[s*29,y+7,z-4,.55]],[0,1,0],5);
+        tube(0x81785b,[[s*58,y,5+back,3],[s*60,y,18+back*.6,4],[s*55,y,39+back*.3,3],[s*48,y,52,1]]);
+        for(let j=0;j<3;j++)pad(0x444339,s*63,y,-10+j*5+back,2,6,1.2);
+        tube(seam,[[s*53,y+7,-6+back,.55],[s*47,y+7,z*.65+back,.55],[s*29,y+7,z-4+back,.55]],[0,1,0],5);
       }
     }
   }
   const geo=new T.BufferGeometry();
   for(const [key,values,size] of [['position',pos,3],['color',col,3],['uv',uv,2],['dye',spot,3]])geo.setAttribute(key,new T.Float32BufferAttribute(values,size));
-  geo.setIndex(idx);geo.computeVertexNormals();return geo;
+  geo.setIndex(idx);geo.computeVertexNormals();geo.userData.fingers=fingers;return geo;
 }
 
 export function glove(pose,detail=false,team='own'){

@@ -5,9 +5,9 @@ import * as T from 'three';
 import { parts, label, group, rad, V, applyEnv } from './parts.js';
 import { blenderModel } from './modelos.js';
 import { equip } from './variants.js';
-import { fitKit, scopeLensMaterial, SUPP, LASER, SCOPE } from './kit.js';
+import { fitKit, scopeLensMaterial, SUPP, LASER, SCOPE, GRIP as POST_GRIP } from './kit.js';
 import { rocketModel } from './rocket-model.js';
-import { track, reloadPose, reloadHits, hasReload, magName, carryPose, cutPose, KICK } from './gunplay.js';
+import { track, reloadPose, reloadHits, hasReload, magName, carryPose, cutPose, KICK, REST, setRest } from './gunplay.js';
 import { isShort, REVOLVER } from './shared.js';
 import { setBipod } from './kit.js';
 const k = 0x1a1d1c,
@@ -44,7 +44,6 @@ const smooth = (x) => {
   mixN = (p, q, t) => p + (q - p) * t;
 const MOUTH = new T.Vector3(0.02, -0.095, -0.5), // boca del tubo durante la carga
   TILT = new T.Quaternion().setFromEuler(new T.Euler(0.8, 0.42, 0.1, 'YXZ')),
-  GRIP = new T.Vector3(0, 0.027, -0.307),
   POUCH = new T.Vector3(-0.27, -0.47, -0.36), // cintura, fuera de cuadro (espacio de la cámara)
   POUCH_Q = new T.Quaternion().setFromEuler(new T.Euler(0.15, -0.75, 0.3, 'YXZ')),
   SHOULDER = new T.Vector3(-0.25, -0.27, 0.02),
@@ -111,7 +110,7 @@ function tubeHands(u, rig) {
     // Suelta la empuñadura y baja a buscar el cohete (sale de cuadro por abajo).
     handOn(pouch, pouchQ, grip, HOLD_Q, _b, _qa);
     const g = smoother((u - 0.03) / 0.15);
-    hp.copy(GRIP).lerp(_b, g);
+    hp.copy(REST.pos).lerp(_b, g);
     hq.slerpQuaternions(ALIGNED, _qa, g);
   } else if (u < 0.63) {
     handOn(rp, rq, grip, HOLD_Q, hp, hq);
@@ -129,7 +128,7 @@ function tubeHands(u, rig) {
     // Vuelve a la empuñadura delantera por el costado del tubo.
     const g = smoother((u - 0.78) / 0.13);
     handOn(_a.set(0, TUBE_Y, SEAT_Z), ALIGNED, PUSH_HAND, PUSH_Q, _b, _qb);
-    hp.copy(_b).lerp(GRIP, g);
+    hp.copy(_b).lerp(REST.pos, g);
     hp.x -= 0.075 * Math.sin(Math.PI * g);
     hp.y -= 0.05 * Math.sin(Math.PI * g);
     hq.slerpQuaternions(_qb, ALIGNED, g);
@@ -233,7 +232,7 @@ function buildThrow(material) {
     bomb = group(),
     ring = group(),
     m = blenderModel('nade');
-  hand.add(glove('support', true));
+  hand.add(glove('hold', true));
   bomb.add(m.body.clone(), m.lever.clone());
   ring.add(m.ring.clone());
   bomb.add(ring);
@@ -299,9 +298,9 @@ export function firstPerson() {
     rig = group(),
     gun = rifle(true),
     lh = group(), rh = group();
-  const rail=glove('rail',true),reach=glove('reach',true),support=glove('support',true),loading=glove('mag',true),
+  const rail=glove('rail',true),reach=glove('reach',true),support=glove('support',true),hold=glove('hold',true),loading=glove('mag',true),
     trigger=glove('trigger',true),blade=glove('knife',true);
-  lh.add(rail,reach,support,loading);
+  lh.add(rail,reach,support,hold,loading);
   rh.add(trigger,blade);
   rig.add(gun, lh, rh);
   // Brazo con codo para la recarga del lanzacohetes (en el espacio de la cámara).
@@ -644,6 +643,7 @@ export function firstPerson() {
     rig.rotation.z -= 0.09 * lurch * (1 - 0.6 * ads);
     const pistol=isShort(gun.userData.slot);
     const tube=gun.userData.slot===6;
+    setRest(gun.userData.slot,(gun.userData.kit||0)&POST_GRIP);
     if(pistol)rig.position.y+=.074*ads;
     else if(tube){
       // Lanzacohetes: siempre al hombro; desde la cadera queda más arriba y a la derecha.
@@ -776,11 +776,12 @@ export function firstPerson() {
       }
     }
     // Mano izquierda.
-    const handGlove = tubeHand ? 'reach' : pose ? pose.glove : pistol ? 'support' : 'rail';
+    const handGlove = tubeHand ? (reload < 0.07 || reload > 0.865 ? 'hold' : 'reach') : pose ? pose.glove : REST.glove;
     loading.visible = handGlove === 'mag';
     reach.visible = handGlove === 'reach';
     rail.visible = handGlove === 'rail';
     support.visible = handGlove === 'support';
+    hold.visible = handGlove === 'hold';
     blade.visible = isKnife;
     trigger.visible = !isKnife;
     rh.position.set(0, isKnife ? 0.086 : 0, isKnife ? 0.012 : 0);
@@ -803,8 +804,7 @@ export function firstPerson() {
       lh.position.copy(pose.hand);
       lh.quaternion.copy(pose.handQ);
     } else {
-      if (pistol) lh.position.set(-0.025, -0.014, -0.024);
-      else lh.position.set(0, 0.027, -0.307);
+      lh.position.copy(REST.pos);
       lh.quaternion.identity();
     }
     rig.rotation.z += kick;
@@ -879,8 +879,8 @@ export function firstPerson() {
       _a.copy(CUFF_R).applyQuaternion(_qa).add(_b.copy(rh.position).applyQuaternion(rig.quaternion)).add(rig.position);
       armR.userData.pose(_a,_b.copy(CUFF_R_OUT).applyQuaternion(_qa),SHOULDER_R,1);
     }
-    arm.visible=!!tubeHand;
-    if(tubeHand){
+    arm.visible=handGlove==='reach';
+    if(arm.visible){
       _qa.copy(rig.quaternion).multiply(lh.quaternion);
       _a.copy(CUFF).applyQuaternion(_qa).add(_b.copy(lh.position).applyQuaternion(rig.quaternion)).add(rig.position);
       arm.userData.pose(_a,_b.copy(CUFF_OUT).applyQuaternion(_qa),SHOULDER);
