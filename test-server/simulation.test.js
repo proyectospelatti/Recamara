@@ -8,7 +8,7 @@ import { WebSocket } from 'ws';
 import { Match, createGameServer, lanAddresses } from '../src/server.js';
 import { readMessage, encodeState, decodeState } from '../src/codec.js';
 import { bases, height, points, vehicles as garages, bounds, solids } from '../src/map.js';
-import { DT, RISE, HOLD, GOAL, stepPlayer, stepVehicle, clearVehicle, eyeHeight, inBase } from '../src/shared.js';
+import { DT, RISE, HOLD, GOAL, MEDIC, stepPlayer, stepVehicle, clearVehicle, eyeHeight, inBase } from '../src/shared.js';
 
 const setAt = (p, x, z) => Object.assign(p, { x, z, y: height(x, z), protect: 0, vy: 0, ground: true });
 const mock = () => ({
@@ -179,7 +179,9 @@ test('Disparos, bajas, reaparición, recarga y curación en base', () => {
   assert.equal(b.p.hp, 66);
   advance(m, 4);
   assert.equal(b.p.hp, 0);
-  assert.equal(b.p.respawn, 6);
+  // Queda caído y se desangra; sin médico reaparece en la base al terminar.
+  assert.equal(b.p.respawn, MEDIC.bleed);
+  assert.equal(b.p.down, true);
   assert.equal(a.p.ammo, 27);
   assert.deepEqual([a.p.kills, b.p.deaths, m.scores[0]], [1, 1, 2]);
   assert.ok(a.ws.events.some((e) => e.kind === 'hit' && e.kill));
@@ -189,7 +191,7 @@ test('Disparos, bajas, reaparición, recarga y curación en base', () => {
   assert.equal(a.p.reload, 2.4);
   advance(m, 72);
   assert.deepEqual([a.p.ammo, a.p.reserve], [30, 117]);
-  advance(m, 107);
+  advance(m, 107 + Math.round((MEDIC.bleed - 6) * 30));
   assert.equal(b.p.hp, 100);
   assert.equal(b.p.protect, 5);
   assert.ok(inBase(b.p, 1));

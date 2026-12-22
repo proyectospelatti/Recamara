@@ -1,7 +1,9 @@
 import { settings } from './settings.js';
 export const $ = (id) => document.getElementById(id),
   touch = matchMedia('(pointer:coarse)').matches;
-export const ctl = { yaw: 0, pitch: 0, ads: false, fire: false, coax: false, tank: false, crouch: false, look: 0, lift: 0, beam: true, zoomSens: 1, onLaser: null };
+// canRevive: el médico tiene un caído al lado (E o el botón REANIMAR se mantienen apretados).
+// downed: el propio jugador está caído (R o el botón REAPARECER lo hacen rendirse).
+export const ctl = { yaw: 0, pitch: 0, ads: false, fire: false, coax: false, tank: false, crouch: false, look: 0, lift: 0, beam: true, zoomSens: 1, onLaser: null, revive: false, canRevive: false, downed: false };
 let keys = {},
   stick = null,
   drag = new Map(),
@@ -99,6 +101,7 @@ export function controlPacket(seq) {
     prone: !!ctl.prone, crouch: ctl.crouch,
     fire: ctl.fire,
     beam: ctl.beam,
+    revive: !!(ctl.canRevive && (ctl.revive || keys.KeyE)),
     ...tap,
   };
   tap = {};
@@ -162,6 +165,9 @@ export function bind(pause) {
     if (!e.repeat) {
       if(/^Digit[1-4]$/.test(e.code))ctl.changeGun?.(+e.code.slice(-1)-1);
       let k = { KeyZ:'prone',KeyV:'viewTank',KeyC: 'crouch', Space: 'jump', KeyR: 'reload', KeyE: 'use', KeyG: 'toss', KeyL: 'laser' }[e.code];
+      // Caído: R es rendirse. Médico con un caído al lado: E se mantiene para reanimar.
+      if (ctl.downed) k = e.code === 'KeyR' ? 'giveup' : null;
+      else if (k === 'use' && ctl.canRevive) k = null;
       if (k) action(k);
     }
   });
@@ -200,6 +206,11 @@ export function bind(pause) {
     if (button === 'joystick') {
       stick = id;
       moveJoy(e);
+    } else if (button === 'reviveBtn') {
+      // REANIMAR se mantiene apretado.
+      ctl.revive = true;
+      drag.set(id, { x: e.clientX, y: e.clientY, revive: true });
+      $('reviveBtn').classList.add('active');
     } else if (button && button !== 'shoot' && button !== 'coax') {
       action(button);
     } else if (e.pointerType !== 'mouse') {
@@ -248,6 +259,10 @@ export function bind(pause) {
     if (p?.coax) {
       ctl.coax = false;
       $('coax').classList.remove('active');
+    }
+    if (p?.revive) {
+      ctl.revive = false;
+      $('reviveBtn')?.classList.remove('active');
     }
     if (e.pointerType === 'mouse') mouseButtons(e);
     drag.delete(id);

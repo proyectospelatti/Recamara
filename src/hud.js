@@ -2,7 +2,7 @@ import { WEAPONS } from './shared.js';
 import * as T from 'three';
 import { $, touch, ctl } from './controls.js';
 import { points, bases, height, bounds, objects, road, flank } from './map.js';
-import { CAPTURE_RADIUS, GOAL, USE_RADIUS, JEEP_HP, kindOf, isQuad, ROLES } from './shared.js';
+import { CAPTURE_RADIUS, GOAL, USE_RADIUS, JEEP_HP, kindOf, isQuad, ROLES, MEDIC } from './shared.js';
 // Rivales marcados por un tirador del equipo: id -> hasta cuándo (ms).
 const marks = new Map();
 export const spotted = (id, dur) => marks.set(id, performance.now() + dur * 1000);
@@ -550,8 +550,11 @@ export function hud(state, p, cam, ping, ads) {
     const left = end ? state.reset : p.respawn;
     respawnMax = Math.max(respawnMax, left || 0);
     const won = end && p.team === state.winner;
-    deathEl.className = end ? (won ? 'won' : 'lost') : 'down';
-    txt(deathEl.firstElementChild, end ? (won ? 'VICTORIA' : 'DERROTA') : 'FUERA DE COMBATE');
+    // Caído y desangrándose: pantalla abierta (se ve y se arrastra) en vez de la de muerte.
+    const bleed = !end && p.down && left > 0.3,
+      reviving = bleed && p.revive > 0;
+    deathEl.className = end ? (won ? 'won' : 'lost') : bleed ? (reviving ? 'bleed reviving' : 'bleed') : 'down';
+    txt(deathEl.firstElementChild, end ? (won ? 'VICTORIA' : 'DERROTA') : reviving ? 'TE ESTÁN REANIMANDO' : bleed ? 'HERIDO' : 'FUERA DE COMBATE');
     txt(
       deathEl.children[1],
       end
@@ -568,10 +571,22 @@ export function hud(state, p, cam, ping, ads) {
                 : 'TE ALCANZÓ TU PROPIA EXPLOSIÓN'
           : 'ESPERÁ AL PRÓXIMO DESPLIEGUE',
     );
-    const count = deathEl.lastElementChild;
-    txt(count.firstElementChild, Math.max(0, Math.ceil(left || 0)));
-    txt(count.lastElementChild, end ? 'NUEVA RONDA' : 'REAPARICIÓN');
-    prop(count, '--left', clamp((left || 0) / (respawnMax || 1)).toFixed(3));
+    const count = deathEl.querySelector('.count');
+    txt(count.firstElementChild, reviving ? Math.round(p.revive * 100) + '%' : Math.max(0, Math.ceil(left || 0)));
+    txt(count.lastElementChild, end ? 'NUEVA RONDA' : reviving ? 'REANIMANDO' : bleed ? 'TE DESANGRÁS' : 'REAPARICIÓN');
+    prop(count, '--left', (reviving ? clamp(p.revive) : clamp((left || 0) / (bleed ? MEDIC.bleed : respawnMax || 1))).toFixed(3));
+    if (bleed) {
+      // Médico más cerca de su equipo y botón para rendirse (no antes de minRespawn).
+      let medic = Infinity;
+      for (const q of state.players)
+        if (q.team === p.team && q.id !== p.id && q.hp > 0 && (q.role ?? 0) === 1) medic = Math.min(medic, dist(q, p));
+      txt($('medicNear'), reviving ? 'NO TE MUEVAS' : medic < 120 ? 'MÉDICO A ' + Math.round(medic) + ' m  ·  ARRASTRATE A CUBIERTO' : 'NINGÚN MÉDICO CERCA');
+      cls($('medicNear'), 'far', !reviving && medic >= 120);
+      const wait = Math.ceil(MEDIC.minRespawn - (MEDIC.bleed - left));
+      const gu = $('giveup');
+      gu.disabled = wait > 0 || reviving;
+      txt(gu, wait > 0 ? 'REAPARECER EN ' + wait : (touch ? '' : 'R  ·  ') + 'REAPARECER EN LA BASE');
+    }
   } else {
     respawnMax = 1;
     if (live) fallen = null;
@@ -630,7 +645,25 @@ export function hud(state, p, cam, ping, ads) {
   let near = state.vehicles.find(
     (v) => v.team === p.team && v.hp > 0 && v.seats.includes(null) && dist(v, p) < kindOf(v).use,
   );
-  show($('use'), live && (vehicle || near));
+  // Médico al lado de un compañero caído: REANIMAR se mantiene apretado (E en la PC).
+  let fallenMate = null;
+  if (live && !vehicle && (p.role ?? 0) === 1)
+    for (const q of state.players)
+      if (q.team === p.team && q.id !== p.id && q.hp <= 0 && q.down && q.respawn > 0.3 && dist(q, p) <= MEDIC.reach) {
+        fallenMate = q;
+        break;
+      }
+  ctl.canRevive = !!fallenMate;
+  const rb = $('reviveBtn');
+  if (rb) {
+    show(rb, !!fallenMate);
+    if (fallenMate) {
+      txt(rb.lastElementChild, (touch ? '' : 'MANTENÉ E  ·  ') + (fallenMate.revive > 0 ? 'REANIMANDO  ' + Math.round(fallenMate.revive * 100) + '%' : 'REANIMAR A ' + fallenMate.name.toUpperCase()));
+      prop(rb, '--r', clamp(fallenMate.revive || 0).toFixed(3));
+      cls(rb, 'busy', fallenMate.revive > 0);
+    }
+  }
+  show($('use'), live && (vehicle || near) && !fallenMate);
   txt(
     $('use'),
     (touch ? '' : 'E  ·  ') +

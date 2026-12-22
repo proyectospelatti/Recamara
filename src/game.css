@@ -2922,3 +2922,166 @@ article p {
   opacity: 0.6;
   animation: rise 0.4s ease both;
 }
+
+/* ---------- Caído, reanimación y aturdimiento ---------- */
+/* Caído: la pantalla no se tapa (se ve y se arrastra). Borde rojo que late y panel abajo. */
+#game #death.bleed {
+  background: radial-gradient(ellipse at center, transparent 48%, rgba(120, 10, 4, 0.34) 78%, rgba(60, 4, 2, 0.78) 100%);
+  justify-content: flex-end;
+  padding-bottom: 12dvh;
+  animation: bleedPulse 1.15s ease-in-out infinite;
+}
+#game #death.bleed.reviving {
+  background: radial-gradient(ellipse at center, transparent 52%, rgba(20, 70, 36, 0.3) 80%, rgba(6, 30, 14, 0.7) 100%);
+  animation: none;
+}
+#death.bleed h2 {
+  font-size: 2.6rem;
+  padding: 0.1rem 0.9rem;
+  border-width: 2px;
+}
+#death.bleed.reviving h2 {
+  color: #a8ee91;
+  animation: stampBig 0.45s cubic-bezier(0.2, 1.5, 0.4, 1) both;
+}
+#death.bleed p {
+  font-size: 0.95rem;
+}
+#death.bleed .count {
+  width: 4.4rem;
+  height: 4.4rem;
+  margin-top: 0.4rem;
+}
+#death.bleed .count:before {
+  background: conic-gradient(var(--danger) calc(var(--left, 1) * 360deg), rgba(238, 240, 228, 0.14) 0);
+}
+#death.bleed .count b {
+  color: var(--danger);
+  font-size: 1.7rem;
+}
+#death.bleed.reviving .count:before {
+  background: conic-gradient(#a8ee91 calc(var(--left, 1) * 360deg), rgba(238, 240, 228, 0.14) 0);
+}
+#death.bleed.reviving .count b {
+  color: #a8ee91;
+  font-size: 1.25rem;
+}
+#death .downInfo {
+  display: none;
+}
+#death.bleed .downInfo {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.55rem;
+  margin-top: 0.5rem;
+  animation: veil 0.5s 0.35s both;
+}
+#medicNear {
+  font: 700 0.8rem Narrow;
+  letter-spacing: 0.18em;
+  color: #a8ee91;
+}
+#medicNear.far {
+  color: var(--dim);
+}
+#game #giveup {
+  pointer-events: auto;
+  position: static;
+  padding: 0.55rem 1.3rem;
+  font: 800 0.95rem Narrow;
+  letter-spacing: 0.16em;
+  color: var(--ink);
+  background: rgba(16, 22, 20, 0.82);
+  border: 1.5px solid rgba(238, 240, 228, 0.55);
+  clip-path: polygon(0.6rem 0, 100% 0, 100% calc(100% - 0.6rem), calc(100% - 0.6rem) 100%, 0 100%, 0 0.6rem);
+  cursor: pointer;
+  transition: opacity 0.25s, transform 0.12s, border-color 0.25s;
+}
+#game #giveup:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+#game #giveup:not(:disabled):active {
+  transform: scale(0.95);
+}
+#death.bleed.reviving #giveup {
+  display: none;
+}
+@keyframes bleedPulse {
+  0%, 100% { opacity: 0.82; }
+  50% { opacity: 1; }
+}
+/* REANIMAR: se mantiene apretado; el anillo muestra el avance. */
+#game #reviveBtn {
+  right: calc(50% - 15.4rem);
+  bottom: 10.5rem;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.7rem 1.3rem 0.7rem 0.7rem;
+  background: #10201ae8;
+  color: #a8ee91;
+  border: 1.5px solid currentColor;
+  font: 700 1.2rem Narrow;
+  letter-spacing: 0.08em;
+  --r: 0;
+  animation: rise 0.3s ease both, reviveCall 1.4s 0.3s ease-in-out infinite;
+}
+#game #reviveBtn[hidden] {
+  display: none;
+}
+#reviveBtn svg {
+  position: absolute;
+  left: 0.55rem;
+  width: 2.6rem;
+  height: 2.6rem;
+  transform: rotate(-90deg);
+}
+#reviveBtn .ring {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+  stroke-dasharray: 106.8;
+  stroke-dashoffset: calc(106.8 * (1 - var(--r)));
+  transition: stroke-dashoffset 0.12s linear;
+}
+#reviveBtn b {
+  width: 2.6rem;
+  height: 2.6rem;
+  display: grid;
+  place-items: center;
+  font-size: 1.3rem;
+}
+#game #reviveBtn.active,
+#game #reviveBtn.busy {
+  animation: none;
+  background: #183a26ee;
+  transform: scale(0.97);
+}
+@keyframes reviveCall {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(168, 238, 145, 0.45); }
+  50% { box-shadow: 0 0 0 0.55rem rgba(168, 238, 145, 0); }
+}
+@media (max-width: 900px) {
+  #game #reviveBtn {
+    right: 24vw;
+  }
+}
+/* Recién reanimado: todo borroso y sin color un momento. */
+#game.stunned::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  backdrop-filter: blur(1.6px) saturate(0.55);
+  -webkit-backdrop-filter: blur(1.6px) saturate(0.55);
+  background: radial-gradient(ellipse at center, transparent 55%, rgba(10, 10, 10, 0.45));
+  animation: veil 0.35s both;
+}
+@media (prefers-reduced-motion: reduce) {
+  #game #death.bleed,
+  #game #reviveBtn {
+    animation: none;
+  }
+}
