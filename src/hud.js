@@ -2,7 +2,8 @@ import { countdownTick } from './sound.js';
 import { WEAPONS, isShort, weaponOf as built, WOUND, wrapTime } from './shared.js';
 import * as T from 'three';
 import { $, touch, ctl, handHeld } from './controls.js';
-import { desert, lanes, pointLabels, points, bases, height, bounds, objects, road, flank, outer } from './map.js';
+import { desert, pointLabels, points, bases, height } from './map.js';
+import { plate, SHEET } from './carto.js';
 import { CAPTURE_RADIUS, MATCH_TIME, USE_RADIUS, JEEP_HP, kindOf, isQuad, isTruck, GUNNER, ROLES, MEDIC, DRAG } from './shared.js';
 // Rivales marcados por un tirador del equipo: id -> hasta cuándo (ms).
 const marks = new Map();
@@ -26,68 +27,6 @@ for (let i = 0; i < 3; i++) {
   tags[i].innerHTML = flag(i) + '<span></span>';
   $('tags').append(tags[i]);
 }
-const plate = document.createElement('canvas');
-plate.width = 1640;
-plate.height = 1148;
-function cartography() {
-  let ctx = plate.getContext('2d');
-  ctx.setTransform(2, 0, 0, 2, 820, 574);
-  for (let z = -287; z < 287; z += 2)
-    for (let x = -410; x < 410; x += 2) {
-      let h = height(x, z),
-        shade = Math.round(5 + 4 * h + 35 * (height(x - 2, z - 1) - h));
-      if (h % 3 >= 0 && h % 3 < 0.25) shade += 20;
-      ctx.fillStyle = desert ? 'rgb(' + (92 + shade) + ',' + (76 + shade) + ',' + (54 + 0.8 * shade) + ')' : 'rgb(' + (47 + shade) + ',' + (58 + shade) + ',' + (48 + 0.85 * shade) + ')';
-      ctx.fillRect(x, z, 2, 2);
-    }
-  ctx.strokeStyle = '#a59e80';
-  for (let f of [2, -2, 1, -1, 0]) {
-    ctx.lineWidth = f ? (f % 2 ? 2.25 : 1.9) : 4;
-    ctx.beginPath();
-    for (let x = -bases[1].x; x <= bases[1].x; x++) ctx.lineTo(x, !f ? road(x) : f % 2 ? flank(x, f) : outer(x, f / 2));
-    ctx.stroke();
-  }
-  for (const l of lanes) {
-    ctx.lineWidth = 2.6;
-    ctx.beginPath();
-    ctx.moveTo(l, -74);
-    ctx.lineTo(l, 74);
-    ctx.stroke();
-  }
-  for (let b of objects) {
-    if (b.kind === 'adobe') {
-      // Planta de la casa: gris si es ruina, clara si tiene techo, con la escalera marcada.
-      ctx.fillStyle = b.variant === 9 ? '#2b2118' : b.variant === 0 ? '#8d7759' : b.variant === 2 ? '#f0dcb6' : '#dcc398';
-      ctx.fillRect(b.x - b.w / 2, b.z - b.d / 2, b.w, b.d);
-      if (b.variant === 1 || b.variant === 2) {
-        ctx.strokeStyle = '#5c4630';
-        ctx.lineWidth = 0.5;
-        ctx.strokeRect(b.x - b.w / 2, b.z - b.d / 2, b.w, b.d);
-      }
-      continue;
-    }
-    ctx.fillStyle = b.kind === 'villa' ? (b.floors > 1 ? '#efe6cb' : '#d8cfb4') : '#18251ec9';
-    ctx.fillRect(b.x - b.w * 0.5, b.z - b.d * 0.5, b.w, b.d);
-    if (b.kind === 'villa') {
-      ctx.strokeStyle = '#5a503f';
-      ctx.lineWidth = 0.5;
-      ctx.strokeRect(b.x - b.w * 0.5, b.z - b.d * 0.5, b.w, b.d);
-    }
-  }
-  ctx.strokeStyle = '#f7eed135';
-  ctx.lineWidth = 0.42;
-  ctx.beginPath();
-  for (let x = -400; x <= 400; x += 50) {
-    ctx.moveTo(x, -287);
-    ctx.lineTo(x, 287);
-  }
-  for (let z = -250; z <= 250; z += 50) {
-    ctx.moveTo(-410, z);
-    ctx.lineTo(410, z);
-  }
-  ctx.stroke();
-}
-cartography();
 function drawMap(state, p, big) {
   let c = big ? $('map') : $('mini'),
     x = c.getContext('2d'),
@@ -103,7 +42,7 @@ function drawMap(state, p, big) {
     x.rotate(p.yaw);
     x.translate(-p.x, -p.z);
   }
-  x.drawImage(plate, -410, -287, 820, 574);
+  x.drawImage(plate, -SHEET.x, -SHEET.z, 2 * SHEET.x, 2 * SHEET.z);
   function dot(pt, r, color) {
     x.beginPath();
     x.fillStyle = color;

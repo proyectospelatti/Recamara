@@ -11,6 +11,7 @@
 import * as T from 'three';
 import * as audio from './sound.js';
 import { height } from './map.js';
+import { obstacleDistance } from './collision.js';
 import { WRECK_POP, WRECK_COOK } from './penetration.js';
 import explosionJeep from './sonidos/explosion-jeep.mp3';
 import torretaVuela from './sonidos/torreta-vuela.mp3';
@@ -41,6 +42,15 @@ function seeded(seed) {
   };
 }
 
+// Copia de una pieza con su geometría completa. clone() pasa userData por JSON, y ahí está guardada
+// la geometría entera de cada nivel de detalle: hay que sacarla antes de copiar.
+function twin(o) {
+  const kept = [];
+  o.traverse((c) => (kept.push([c, c.userData, c.geometry]), c.userData.fullGeo && (c.geometry = c.userData.fullGeo), (c.userData = {})));
+  const copy = o.clone();
+  for (const [c, u, g] of kept) (c.userData = u), g && (c.geometry = g);
+  return copy;
+}
 export function makeWrecks(scene, fx) {
   const { glow, dust } = fx.debug,
     many = fx.many;
@@ -103,7 +113,7 @@ export function makeWrecks(scene, fx) {
         side = pos.clone().sub(obj.position).setY(0).normalize();
       w.visible = false;
       out.push(w);
-      const copy = w.clone();
+      const copy = twin(w);
       copy.traverse((m) => m.isMesh && (m.material = burnt));
       w.getWorldQuaternion(copy.quaternion);
       piece(copy, pos, side.multiplyScalar(power * (0.6 + rnd() * 0.7)).add(V(0, power * (0.9 + rnd() * 0.8), 0)), V(rnd() * 8 - 4, rnd() * 8 - 4, rnd() * 8 - 4), owner, 40, rnd() < 0.5 ? 3 : 0);
@@ -269,7 +279,104 @@ export function makeWrecks(scene, fx) {
     }
   }
 
+  // Cosa suelta de un vehículo liviano (bidón, rueda de auxilio, planchas...) arrancada por un tiro
+  // o una explosión: sale para donde iba la bala, girando, rebota y queda apoyada de plano.
+  function shed(obj, i, m, spec, speed = 0) {
+    const part = obj?.children.find((c) => c.name === 'loose' && c.userData.loose === i);
+    if (!part || !part.visible) return;
+    const rnd = seeded(m.seed || 1),
+      copy = twin(part),
+      pos = V(),
+      quat = new T.Quaternion();
+    obj.updateMatrixWorld(true);
+    part.getWorldPosition(pos);
+    part.getWorldQuaternion(quat);
+    part.visible = false;
+    copy.traverse((c) => {
+      if (m.burnt && c.isMesh) c.material = burnt;
+    });
+    copy.quaternion.copy(quat);
+    // Siempre se despega del vehículo: un poco para arriba y para afuera, además del empujón.
+    const out = pos.clone().sub(obj.position).setY(0).normalize(),
+      k = (m.power || 1) / spec.mass,
+      vel = V(m.dx, m.dy * 0.6, m.dz).multiplyScalar(4.6 * k).addScaledVector(out, 1.1 + rnd() * 1.3);
+    vel.y += 2.3 + rnd() * 1.9 * k;
+    vel.x -= Math.sin(obj.rotation.y) * speed;
+    vel.z -= Math.cos(obj.rotation.y) * speed;
+    const p = piece(copy, pos, vel, V(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).multiplyScalar(17 / Math.sqrt(spec.mass)), obj.id, 45, m.burnt && spec.fuel ? 5 : 0);
+    // Eje más corto: hacia ahí queda acostada al apoyarse.
+    const [a, b, c] = spec.half,
+      thin = Math.min(a, b, c);
+    Object.assign(p, { loose: true, low: thin, long: Math.max(a, b, c), flat: a === thin ? V(1, 0, 0) : b === thin ? V(0, 1, 0) : V(0, 0, 1), soft: /red|bolso|lona|funda/.test(spec.name), leak: spec.fuel && !m.burnt ? 1.6 : 0, clean: obj });
+    if (p.leak)
+      for (let n = 0; n < many(12); n++)
+        dust.add({ pos: pos.clone(), vel: V(m.dx, m.dy, m.dz).multiplyScalar(-1.5 - rnd() * 2).add(V(rnd() * 2 - 1, rnd() * 2, rnd() * 2 - 1)), life: 0.5 + rnd() * 0.4, size: [0.04, 0.02], stretch: 0.3, color: 0xb59a52, alpha: 0.8, frame: STREAK, grav: 9.8 });
+    return p;
+  }
+  // Tiro que todavía no la arranca: la cosa se sacude en sus correas.
+  const jolts = new Map();
+  function jar(obj, i) {
+    const part = obj?.children.find((c) => c.name === 'loose' && c.userData.loose === i);
+    if (part?.visible) jolts.set(part, { t: 0, from: jolts.get(part)?.from || part.rotation.clone(), s: Math.random() < 0.5 ? 1 : -1 });
+  }
+  const _turn = new T.Quaternion(),
+    _axis = V(),
+    _up = V(0, 1, 0);
+  function tumble(p, dt) {
+    const at = p.mesh.position,
+      w = p.spin.length();
+    if (p.leak > 0) {
+      p.leak -= dt;
+      if (Math.random() < dt * 40) dust.add({ pos: at.clone(), vel: V(Math.random() - 0.5, 0.3, Math.random() - 0.5), life: 0.6, size: [0.035, 0.02], stretch: 0.25, color: 0xb59a52, alpha: 0.75, frame: STREAK, grav: 9.8 });
+    }
+    // Paredes y objetos: rebota en vez de atravesarlos.
+    const fast = p.vel.length();
+    if (fast > 0.8) {
+      _axis.copy(p.vel).divideScalar(fast);
+      const go = fast * dt + 0.12;
+      if (obstacleDistance(at.x, at.y, at.z, _axis.x, _axis.y, _axis.z, go, 0, true) < go && at.y > height(at.x, at.z) + 0.2) {
+        p.vel.x *= -0.35;
+        p.vel.z *= -0.35;
+        if (!p.soft) audio.impact('metal', { x: at.x, y: at.y, z: at.z });
+      }
+    }
+    p.vel.y -= 9.81 * dt;
+    at.addScaledVector(p.vel, dt);
+    if (w > 0.01) p.mesh.quaternion.premultiply(_turn.setFromAxisAngle(_axis.copy(p.spin).divideScalar(w), w * dt));
+    // Cuánto sobresale para abajo según cómo está girada.
+    _axis.copy(p.flat).applyQuaternion(p.mesh.quaternion);
+    const lie = Math.abs(_axis.y),
+      floor = height(at.x, at.z) + p.low * lie + p.long * 0.55 * (1 - lie);
+    if (at.y > floor) return;
+    at.y = floor;
+    const hit = -p.vel.y;
+    if (hit > 1.6) {
+      const where = { x: at.x, y: at.y, z: at.z };
+      p.soft ? audio.grenadeDrop && audio.impact('dirt', where) : audio.bounce(where);
+      dust.add({ pos: at.clone(), vel: V(0, 0.5, 0), life: 0.9, size: [0.2, 0.9], color: 0x8c7658, alpha: 0.35, frame: SMOKE, drag: 2 });
+    }
+    p.vel.y = hit > 1 ? hit * (p.soft ? 0.12 : 0.34) : 0;
+    p.vel.x *= p.soft ? 0.4 : 0.66;
+    p.vel.z *= p.soft ? 0.4 : 0.66;
+    p.spin.multiplyScalar(0.55);
+    if (hit < 1.2) {
+      // Últimos bamboleos: cae sobre su cara más ancha.
+      if (_axis.y < 0) _axis.negate();
+      const left = _axis.angleTo(_up);
+      p.spin.set(0, 0, 0);
+      if (left > 0.02) p.mesh.quaternion.premultiply(_turn.setFromUnitVectors(_axis, _up).slerp(new T.Quaternion(), Math.exp(-dt * 9)));
+      else if (p.vel.lengthSq() < 0.05) p.rest = true;
+    }
+  }
   function update(dt) {
+    for (const [part, j] of jolts) {
+      j.t += dt;
+      const k = Math.max(0, 1 - j.t / 0.45);
+      part.rotation.copy(j.from);
+      part.rotation.z += j.s * 0.13 * k * k * Math.cos(j.t * 38);
+      part.rotation.x += 0.08 * k * k * Math.sin(j.t * 31);
+      if (!k) jolts.delete(part);
+    }
     for (const p of [...pieces]) {
       p.life -= dt;
       if (p.life <= 0) {
@@ -278,6 +385,10 @@ export function makeWrecks(scene, fx) {
       }
       if (p.life < 3) p.mesh.scale.copy(p.base).multiplyScalar(Math.max(0.01, p.life / 3));
       if (p.rest) continue;
+      if (p.loose) {
+        tumble(p, dt);
+        continue;
+      }
       p.vel.y -= 9.81 * dt;
       p.mesh.position.addScaledVector(p.vel, dt);
       p.mesh.rotation.x += p.spin.x * dt;
@@ -309,5 +420,5 @@ export function makeWrecks(scene, fx) {
     for (const p of [...pieces]) drop(p);
   }
 
-  return { destroy, vehicle, update, clear };
+  return { destroy, vehicle, update, clear, shed, jar };
 }

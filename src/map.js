@@ -90,13 +90,37 @@ const pads = (desert
   ? [[-196, -52, 34], [-198, 46, 34], [-40, -146, 38], [28, -150, 32]].flatMap(([x, z, r]) => [[x, z, r], [-x, -z, r]])
   : [[-238, -62, 30], [240, -58, 30], [4, 168, 34], [-6, -171, 24]]
 ).map(([x, z, r]) => ({ x, z, r, y: relief(x, z) }));
-export function height(x, z) {
+// Terreno exacto (curvo). Solo para sombrear la malla: para todo lo demás está height().
+export function smoothHeight(x, z) {
   let h = relief(x, z);
   for (const p of pads) {
     const d = Math.hypot(x - p.x, z - p.z) - p.r;
     if (d < 14) h += (p.y - h) * ease(1 - d / 14) * 0.86;
   }
   return h;
+}
+// El suelo se dibuja con triángulos de 3,5 m (world.js usa esta misma grilla). La altura que usan
+// los tiros, las pisadas, los vehículos y los bots sale de esos mismos triángulos, así nunca
+// queda una loma invisible por encima de la que se ve, ni se atraviesa la que se ve.
+export const CELL = 3.5;
+export const ground = { x: 420, z: 336 };
+const COLS = (2 * ground.x) / CELL + 1,
+  ROWS = (2 * ground.z) / CELL + 1,
+  grid = new Float32Array(COLS * ROWS);
+for (let j = 0, k = 0; j < ROWS; j++) for (let i = 0; i < COLS; i++) grid[k++] = smoothHeight(i * CELL - ground.x, j * CELL - ground.z);
+export function height(x, z) {
+  const u = (x + ground.x) / CELL,
+    v = (z + ground.z) / CELL,
+    i = Math.floor(u),
+    j = Math.floor(v);
+  if (!(i >= 0 && j >= 0 && i < COLS - 1 && j < ROWS - 1)) return smoothHeight(x, z);
+  const a = u - i,
+    b = v - j,
+    k = j * COLS + i,
+    d = grid[k + 1],
+    c = grid[k + COLS];
+  // Misma diagonal que PlaneGeometry: de (x, z+1) a (x+1, z).
+  return a + b <= 1 ? grid[k] + a * (d - grid[k]) + b * (c - grid[k]) : grid[k + COLS + 1] + (1 - a) * (c - grid[k + COLS + 1]) + (1 - b) * (d - grid[k + COLS + 1]);
 }
 
 // The main track clips the edge of each capture circle. Two rougher tracks

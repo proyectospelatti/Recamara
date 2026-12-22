@@ -2,7 +2,7 @@ import {stoneVertices} from './stone.js';
 import * as T from 'three';
 import { trunk, palm, broadCrown, pineCrown, cypressCrown, shrub, foliage, broadleaf, needles, scales } from './trees.js';
 import { life } from './vida.js';
-import { height, objects, solids, points, bases, vehicles, road, flank, outer, roadDistance, laneDistance, seeded, desert, bounds, inside, soil } from './map.js';
+import { height, smoothHeight, objects, solids, points, bases, vehicles, road, flank, outer, roadDistance, laneDistance, seeded, desert, bounds, inside, soil } from './map.js';
 import { furnish } from './props.js';
 import { surfaceArray, surfU, SURF_PARS, LAYERS } from './materials.js';
 
@@ -425,8 +425,8 @@ function ground(scene) {
         const x = p.getX(k),
           z = p.getZ(k);
         p.setY(k, height(x, z));
-        const a = height(x - 1, z) - height(x + 1, z),
-          b = height(x, z - 1) - height(x, z + 1);
+        const a = smoothHeight(x - 1, z) - smoothHeight(x + 1, z),
+          b = smoothHeight(x, z - 1) - smoothHeight(x, z + 1);
         const f = 1 / sqrt(4 + a * a + b * b);
         n.setXYZ(k, a * f, 2 * f, b * f);
         uv.setXY(k, (x + X) / (2 * X), (z + Z) / (2 * Z));

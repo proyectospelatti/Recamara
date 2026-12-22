@@ -1,10 +1,10 @@
 import * as T from 'three';
 import { parts, group, rad, shadow, label, camoFor, V } from './parts.js';
-import { rubber, weather, updateJeep, turn, bent, bar, sheet, cut, rounded, rib, pack, bedroll, lamp, shackle, flap, jerry, ammoBox, winch, solid } from './jeep.js';
+import { loose, rubber, weather, updateJeep, turn, bent, bar, sheet, cut, rounded, rib, pack, bedroll, lamp, shackle, flap, jerry, ammoBox, winch, solid } from './jeep.js';
 import { plate, loft, crown, wing } from './bodywork.js';
 import { sleeve } from './sleeve.js';
 import { cloth } from './gloves.js';
-import { HMG } from './shared.js';
+import { HMG, LOOSE } from './shared.js';
 // Camioneta 4×4 de cabina simple levantada, con una ametralladora pesada 12,7 sobre pedestal en
 // la caja. Frente hacia -Z; ejes a z = ±1,575. Diseño propio, con las proporciones de una pickup real.
 const AXLE = 1.575,
@@ -380,12 +380,14 @@ export function truck(team) {
   bent(add, steel, [[0.08, 1.96, pz], [0.15, 1.96, pz], [0.165, 1.9, pz]], 0.009, 7, 0.03, false, 3);
   // Carga: cajones de munición, bidones y lona atada contra la compuerta y la cabina
   const wood = 0x6f5a3c;
-  for (const s of [-1, 1]) {
-    ammoBox(add, 0x4d5237, 0x3f442d, [s * 0.66, 1.052, 2.38], [0.24, 0.2, 0.32]);
-  }
-  b(0xc9b468, [-0.66, 1.085, 2.216], [0.13, 0.03, 0.002]);
-  ammoBox(add, 0x4d5237, 0x3f442d, [0.65, 1.266, 2.4], [0.17, 0.17, 0.27], 0.18);
+  ammoBox(add, 0x4d5237, 0x3f442d, [0.66, 1.052, 2.38], [0.24, 0.2, 0.32]);
+  loose(v, team, LOOSE.truck, 4, ({ add, b }) => {
+    ammoBox(add, 0x4d5237, 0x3f442d, [-0.66, 1.052, 2.38], [0.24, 0.2, 0.32]);
+    b(0xc9b468, [-0.66, 1.085, 2.216], [0.13, 0.03, 0.002]);
+  });
+  loose(v, team, LOOSE.truck, 3, ({ add }) => ammoBox(add, 0x4d5237, 0x3f442d, [0.65, 1.266, 2.4], [0.17, 0.17, 0.27], 0.18));
   // Cajón de madera: tablas separadas, listones clavados y agarraderas de soga
+  loose(v, team, LOOSE.truck, 2, ({ add, b }) => {
   for (let i = 0; i < 3; i++) {
     for (const s of [-1, 1]) b(i % 2 ? wood : 0x675337, [-0.62 + s * 0.165, 0.99 + i * 0.075, 0.72], [0.018, 0.07, 0.4]);
     for (const s of [-1, 1]) b(i % 2 ? 0x675337 : wood, [-0.62, 0.99 + i * 0.075, 0.72 + s * 0.193], [0.31, 0.07, 0.016]);
@@ -397,9 +399,8 @@ export function truck(team) {
     for (const s of [-1, 1]) b(0x52422c, [-0.62 + s * 0.18, 1.07, z], [0.014, 0.23, 0.045]);
   }
   bent(add, 0xa08c62, [[-0.69, 1.1, 0.927], [-0.68, 1.055, 0.945], [-0.56, 1.055, 0.945], [-0.55, 1.1, 0.927]], 0.009, 6, 0.04, false, 3);
-  for (const x of [0.52, 0.7]) {
-    jerry(add, team ? 0x7d6b47 : 0x474e36, [x, 1.182, 0.67], 0.32, 0.46, 0.155, rad);
-  }
+  });
+  [0.52, 0.7].forEach((x, i) => loose(v, team, LOOSE.truck, i, ({ add }) => jerry(add, team ? 0x7d6b47 : 0x474e36, [x, 1.182, 0.67], 0.32, 0.46, 0.155, rad)));
   // Vainas servidas en el piso
   for (let i = 0; i < 22; i++) {
     const a = i * 2.4,
@@ -419,7 +420,7 @@ export function truck(team) {
   {
     const { add: ca, end: ce } = parts(1),
       net = team ? 0x85754f : 0x4b5238;
-    bedroll(ca, [net, team ? 0x6a5c40 : 0x363c2a, black, steel], [-0.6, 2.05, 0.12], [0.6, 2.052, 0.12], 0.076, [0.2, 0.8], 12);
+    loose(v, team, LOOSE.truck, 5, ({ add: ca }) => bedroll(ca, [net, team ? 0x6a5c40 : 0x363c2a, black, steel], [-0.6, 2.05, 0.12], [0.6, 2.052, 0.12], 0.076, [0.2, 0.8], 12), 'canvas');
     // Bolsas de arena sobre el piso, contra los costados
     for (let i = 0; i < 4; i++) pack(ca, team ? 0xa8956b : 0x7d7657, [(i % 2 ? 1 : -1) * 0.7, 1.198, 1.4 + (i > 1 ? 0.33 : 0)], [0.24, 0.125, 0.33], [0, i * 0.09, 0], i + 1, 12, 0.74);
     const tarp = ce('canvas');

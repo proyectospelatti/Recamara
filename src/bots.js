@@ -13,7 +13,7 @@
 //    costado de cerca, retrocede herido, recarga a cubierto y tira granadas a quien se esconde.
 //  - Puntería humana: tarda en reaccionar, gira con velocidad limitada, arranca con error que se
 //    va cerrando y se abre al moverse, al recibir un tiro y con el retroceso de cada ráfaga.
-import { DT, WEAPONS, weaponOf, ROLES, CAPTURE_RADIUS, GRENADE, ROCKET, LAUNCHER, SNIPER, LMG, CANNON, eyeHeight, inBase, stepGrenade, kindOf, cleanKit, isQuad, isTruck, mans, lightArmor, WOUND } from './shared.js';
+import { DT, WEAPONS, weaponOf, ROLES, CAPTURE_RADIUS, GRENADE, ROCKET, LAUNCHER, SNIPER, LMG, CANNON, eyeHeight, inBase, stepGrenade, kindOf, cleanKit, KIT, isQuad, isTruck, mans, lightArmor, WOUND } from './shared.js';
 import { points, bases, height, crops, vehicles as garages } from './map.js';
 import { obstacleDistance } from './collision.js';
 import { crewBrain } from './crew.js';
@@ -89,7 +89,9 @@ export class Bots {
       secondary = pick([4, 4, 15, 17]),
       kit = (random() < 0.4 ? 4 : 0) | (random() < 0.25 ? 32 : 0) | pick([0, 0, 64, 128]);
     const ws = { readyState: 3, bufferedAmount: 0, send() {}, close() {}, hear: null };
-    const c = this.m.join(ws, this.name(), cleanKit(kit), { role, primary, secondary, bot: true }, team);
+    // Los de apoyo llevan trazadora; de los demás, uno de cada cinco.
+    const trace = role === 2 || random() < 0.2 ? KIT.TRACER : 0;
+    const c = this.m.join(ws, this.name(), cleanKit(kit | trace), { role, primary, secondary, bot: true }, team);
     if (!c) return null;
     const b = this.brain(c);
     ws.hear = (msg) => this.hear(c, b, msg);

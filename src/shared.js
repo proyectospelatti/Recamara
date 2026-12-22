@@ -87,10 +87,10 @@ export const MEDIC = { radius: 6, heal: 7, calm: 1.5, reach: 2.6, revive: 2.5, r
 // segundos después del último golpe, así no acorta los tiroteos. Mientras sangra no se recupera vida. rate: vida por segundo; self y mate: segundos que lleva vendarse o
 // vendar a un compañero (el médico tarda medic veces eso); heal: vida que devuelve.
 export const WOUND = { light: 14, heavy: 46, rate: [0, 0.8, 2.4], floor: 12, clot: 20, wait: 1, self: 3, mate: 2.4, medic: 0.62, heal: 12, reach: 2.1, lose: 2.7, walk: 2.1, kits: [3, 6, 3, 3] };
-// Tiro en la cabeza: el casco puede salvarle la vida y dejarlo noqueado en el piso unos segundos.
-// Despierta tirado, con poca vida y mareado. hit: chance si el tiro no mataba; save: chance si
-// mataba (baja con lo que sobraba de daño, over); life: vida que le queda; again: segundos sin repetir.
-export const KO = { min: 2.6, max: 4, hit: 0.4, save: 0.42, floor: 0.1, over: 0.005, life: [8, 20], stun: 2.6, again: 12 };
+// Tiro en la cabeza: mata, salvo una de cada cinco veces (chance) que el casco lo salva y queda
+// noqueado en el piso entre min y max segundos; ahí lo pueden rematar. Despierta tirado, con poca
+// vida y mareado. life: vida que le queda; again: segundos sin repetir.
+export const KO = { min: 7, max: 10, chance: 0.2, life: [8, 20], stun: 2.6, again: 12 };
 export const wrapTime = (role, mate) => (mate ? WOUND.mate : WOUND.self) * (role === 1 ? WOUND.medic : 1);
 // Apoyo: los aliados cerca (y él mismo) recuperan munición, granadas y cohetes con el tiempo.
 export const SUPPORT = { radius: 8, every: 3.5, grenadeEvery: 3, rocketEvery: 3 };
@@ -128,10 +128,12 @@ export const velocity=(gun,quiet)=>WEAPONS[gun||0].speed*(quiet?.95:1);
 // Accesorios del fusil, como bits: silenciador, láser y mira 2×.
 //   32 compensador (va en la boca: excluye al silenciador), 64 empuñadura delantera, 256 bípode
 //   (los dos van en el riel de abajo: uno u otro) y 128 cargador ampliado.
-export const KIT = { SUPP: 1, LASER: 2, SCOPE: 4, COMP: 32, GRIP: 64, EXT: 128, BIPOD: 256 };
+export const KIT = { SUPP: 1, LASER: 2, SCOPE: 4, COMP: 32, GRIP: 64, EXT: 128, BIPOD: 256, TRACER: 512 };
+// Con munición trazadora, una de cada tantas balas deja la estela encendida.
+export const TRACER_EVERY = 3;
 export const cleanKit = (k) => {
   if (!Number.isInteger(k) || k < 0) return 0;
-  let out = (k & 3) | ([0,4,12,16,24].includes(k & 28) ? k & 28 : k & 4) | (k & KIT.EXT);
+  let out = (k & 3) | ([0,4,12,16,24].includes(k & 28) ? k & 28 : k & 4) | (k & (KIT.EXT | KIT.TRACER));
   if (k & KIT.COMP && !(k & KIT.SUPP)) out |= KIT.COMP;
   return out | (k & KIT.GRIP ? KIT.GRIP : k & KIT.BIPOD);
 };
@@ -140,12 +142,12 @@ export function gunKit(gun,selection){
   const k=cleanKit(selection);
   // El rifle del tirador lleva siempre su mira 4×.
   if (gun===5 || gun===6) return 0;
-  if (gun === REVOLVER) return k & KIT.COMP; // sin cargador ni rosca para silenciador
-  if (isShort(gun)) return k & (KIT.SUPP | KIT.COMP | KIT.EXT);
+  if (gun === REVOLVER) return k & (KIT.COMP | KIT.TRACER); // sin cargador ni rosca para silenciador
+  if (isShort(gun)) return k & (KIT.SUPP | KIT.COMP | KIT.EXT | KIT.TRACER);
   // La AL-100, la RP-60 y el TP-8 ya traen bípode; las cortas de hombro no lo admiten.
   const under = [LMG, RP60, SNIPER].includes(gun) ? 0 : [2, SB5, SHOTGUN].includes(gun) ? KIT.GRIP : KIT.GRIP | KIT.BIPOD;
   // La caja de 100 de la AL-100 ya es el cargador más grande.
-  const keep = k & (3 | KIT.COMP | (gun === LMG ? 0 : KIT.EXT) | under);
+  const keep = k & (3 | KIT.COMP | (gun === SHOTGUN ? 0 : KIT.TRACER) | (gun === LMG ? 0 : KIT.EXT) | under);
   return gun === SNIPER ? keep | 12 : keep | (k & 28);
 }
 // Arma con sus accesorios puestos: qué cambia cada uno. Es lo que usan el servidor, el tablero y
@@ -194,6 +196,33 @@ const TRUCK_SEAT = [
   [0, 2.0],
   [0.41, -0.16],
 ];
+// Cosas sueltas que llevan los vehículos livianos: con unos tiros se desprenden y salen volando.
+// at: centro respecto del vehículo; half: media caja; hp: cuánto aguanta; mass: qué tan pesada es.
+export const LOOSE = {
+  jeep: [
+    { name: 'bidon', at: [0.62, 1.466, 2.245], half: [0.18, 0.26, 0.1], hp: 45, mass: 1, fuel: true },
+    { name: 'rueda', at: [-0.18, 1.1, 2.36], half: [0.43, 0.43, 0.14], hp: 120, mass: 1.7 },
+    { name: 'pala', at: [-0.32, 1.24, -1.52], half: [0.1, 0.05, 0.55], hp: 25, mass: 0.6 },
+    { name: 'hacha', at: [0.34, 1.24, -1.5], half: [0.09, 0.05, 0.43], hp: 25, mass: 0.6 },
+    { name: 'plancha', at: [-0.957, 1.4, 1.42], half: [0.05, 0.17, 0.64], hp: 70, mass: 1.1 },
+    { name: 'red', at: [0.02, 2.087, 1.165], half: [0.56, 0.12, 0.12], hp: 60, mass: 0.9 },
+    { name: 'bolso', at: [-0.1, 2.09, 1.68], half: [0.4, 0.14, 0.24], hp: 60, mass: 0.9 },
+  ],
+  truck: [
+    { name: 'bidon', at: [0.52, 1.182, 0.67], half: [0.09, 0.26, 0.17], hp: 45, mass: 1, fuel: true },
+    { name: 'bidon', at: [0.7, 1.182, 0.67], half: [0.09, 0.26, 0.17], hp: 45, mass: 1, fuel: true },
+    { name: 'cajon', at: [-0.62, 1.09, 0.72], half: [0.2, 0.14, 0.23], hp: 80, mass: 1.2 },
+    { name: 'municion', at: [0.65, 1.266, 2.4], half: [0.11, 0.1, 0.16], hp: 45, mass: 0.9 },
+    { name: 'municion', at: [-0.66, 1.052, 2.38], half: [0.13, 0.11, 0.17], hp: 60, mass: 1 },
+    { name: 'red', at: [0, 2.05, 0.12], half: [0.62, 0.1, 0.1], hp: 60, mass: 0.9 },
+  ],
+  quad: [
+    { name: 'bidon', at: [0.42, 0.985, 0.78], half: [0.08, 0.2, 0.15], hp: 40, mass: 0.8, fuel: true },
+    { name: 'lona', at: [0, 0.986, -0.6], half: [0.34, 0.09, 0.09], hp: 45, mass: 0.7 },
+    { name: 'funda', at: [-0.03, 0.938, -0.772], half: [0.42, 0.06, 0.09], hp: 45, mass: 0.7 },
+  ],
+};
+export const looseOf = (v) => (v.kind ? [] : isQuad(v) ? LOOSE.quad : isTruck(v) ? LOOSE.truck : LOOSE.jeep);
 export const seatAt = (seat, v) => (isTruck(v) ? TRUCK_SEAT[seat] || TRUCK_SEAT[2] : SEAT_AT[seat] || SEAT_AT[1]);
 // Ametralladora pesada 12,7 de la camioneta. y, z: pivote respecto del vehículo; back y up: dónde
 // queda el ojo del artillero respecto del pivote (detrás y arriba, mirando por el alza); muzzle:
@@ -261,7 +290,28 @@ const RADIUS = 0.38,
   STEP = 0.33;
 const { min, max, abs, cos, sin, hypot } = Math;
 const clamp = (n, a, b) => min(b, max(a, n));
-export const eyeHeight = (p) => (p.vehicle >= 0 ? 1.63 : p.prone ? 0.42 : p.crouch ? 1.08 : 1.62);
+// Postura continua: 0 de pie, 1 agachado, 2 cuerpo a tierra. Cambiarla lleva tiempo (POSE, en
+// segundos por tramo): bajar o levantarse no es instantáneo y mientras tanto se apunta peor.
+export const POSE = { duck: 0.42, rise: 0.5, drop: 0.72, lift: 0.85 };
+export const poseOf = (p) => p.pose ?? (p.prone ? 2 : p.crouch ? 1 : 0);
+// Arranca y termina suave: el cuerpo tiene peso.
+const glide = (k) => k * k * (3 - 2 * k);
+export const eyeHeight = (p) => {
+  if (p.vehicle >= 0) return 1.63;
+  const q = poseOf(p);
+  return q <= 1 ? 1.62 - 0.54 * glide(q) : 1.08 - 0.66 * glide(q - 1);
+};
+// Cuánto pesa el paso en la puntería: 0 quieto, 1 al trote. Caminando despacio (la rueda del mouse o
+// el joystick a medias) el arma se mueve menos y agrupa mejor.
+export const strideOf = (p) => min(1.4, (hypot(p.vx || 0, p.vz || 0) / 4.4) ** 1.35);
+// Dispersión según la postura: agachado menos que de pie, y tirado todavía menos. En el medio del
+// movimiento se abre, así no conviene tirar mientras uno se está agachando.
+export const poseSpread = (p) => {
+  const q = poseOf(p),
+    still = q <= 1 ? 1 - 0.42 * q : 0.58 - 0.26 * (q - 1),
+    part = q % 1;
+  return still * (1 + (q > 1 ? 5.2 : 3) * part * (1 - part));
+};
 
 // Índice de obstáculos estáticos para el paso de física y la predicción del cliente.
 const cells = new Map(),
@@ -372,6 +422,7 @@ export function seatPlayer(p, v) {
   p.vy = 0;
   p.vx = p.vz = 0;
   p.prone = p.crouch = p.sprint = p.moving = false;
+  p.pose = 0;
   p.rise = p.calm = p.brake = 0;
   p.ground = true;
   return p;
@@ -407,6 +458,7 @@ export function stepPlayer(p, input, dt, vehicles = []) {
   if (p.ragdoll > 0) {
     p.ragdoll = max(0, p.ragdoll - dt);
     p.prone = p.crouch = true;
+    p.pose = 2;
     p.ads = p.sprint = p.moving = false;
     p.brake = 0;
     const damp = Math.exp(-dt * (p.ground ? 3.8 : 0.4));
@@ -441,18 +493,34 @@ export function stepPlayer(p, input, dt, vehicles = []) {
     }
     return p;
   }
-  const wasProne=p.prone; p.prone = !!input.prone;
-  if(!p.prone && wasProne) for(const b of nearby(p.x,p.z))
-    if(b.y>=p.y+0.54 && b.y<p.y+1.26 && overlaps(p.x-b.x,p.z-b.z,b.w/2,b.d/2))p.prone=true;
-  p.crouch = p.prone || !!input.crouch;
-  if (!p.crouch) {
+  const wasProne=p.prone; let low = !!input.prone;
+  if(!low && wasProne) for(const b of nearby(p.x,p.z))
+    if(b.y>=p.y+0.54 && b.y<p.y+1.26 && overlaps(p.x-b.x,p.z-b.z,b.w/2,b.d/2))low=true;
+  let bent = low || !!input.crouch;
+  if (!bent) {
     for (const b of nearby(p.x, p.z)) {
       if (b.y > p.y + 1.22 && b.y < p.y + 1.81 && overlaps(p.x - b.x, p.z - b.z, b.w / 2, b.d / 2)) {
-        p.crouch = true;
+        bent = true;
         break;
       }
     }
   }
+  // La postura va hacia la pedida a su ritmo; prone y crouch cambian a mitad de camino.
+  const goal = low ? 2 : bent ? 1 : 0;
+  let pose = poseOf(p);
+  if (down || p.ko > 0) pose = 2;
+  for (let left = dt; pose !== goal && left > 1e-9; ) {
+    const falling = goal > pose,
+      upper = falling ? pose < 1 : pose <= 1, // tramo entre de pie y agachado
+      pause = upper ? (falling ? POSE.duck : POSE.rise) : falling ? POSE.drop : POSE.lift,
+      stop = falling ? min(goal, upper ? 1 : 2) : max(goal, upper ? 0 : 1),
+      need = abs(stop - pose) * pause;
+    if (need <= left + 1e-9) (pose = stop), (left -= need);
+    else (pose += (falling ? left : -left) / pause), (left = 0);
+  }
+  p.pose = pose;
+  p.prone = pose >= 1.5;
+  p.crouch = pose >= 0.5;
   const f = input.f || 0,
     s = input.s || 0;
   const mag = hypot(f, s);
@@ -463,7 +531,7 @@ export function stepPlayer(p, input, dt, vehicles = []) {
     rise = p.rise || 0,
     calm = p.calm || 0,
     tick = (t) => (t > dt + 1e-8 ? t - dt : 0);
-  p.sprint = !!input.sprint && !p.ads && !p.crouch && !input.fire && !(rise > 0) && !(calm > 0) && !(p.stun > 0) && f > 0.1;
+  p.sprint = !!input.sprint && !p.ads && !(p.pose > 0.25) && !input.fire && !(rise > 0) && !(calm > 0) && !(p.stun > 0) && f > 0.1;
   p.rise = was && !p.sprint ? RISE : tick(rise);
   // Con el gatillo apretado se mantiene la posición de tiro; si el arma todavía sale del pique,
   // la espera cuenta desde que llega al frente y dispara.
@@ -481,7 +549,7 @@ export function stepPlayer(p, input, dt, vehicles = []) {
     const ex = inDx - p.vx,
       ez = inDz - p.vz,
       gap = hypot(ex, ez),
-      cap = (p.prone ? BRAKE.prone : BRAKE.decel) * dt;
+      cap = (goal === 2 ? BRAKE.prone : BRAKE.decel) * dt;
     if (gap > cap) {
       p.vx += (ex * cap) / gap;
       p.vz += (ez * cap) / gap;
@@ -499,7 +567,7 @@ export function stepPlayer(p, input, dt, vehicles = []) {
     dx = p.vx ?? inDx;
     dz = p.vz ?? inDz;
   }
-  if (input.jump && p.ground && !p.crouch) {
+  if (input.jump && p.ground && !(p.pose > 0.12)) {
     let top=0;
     const ax=p.x+dx*0.22, az=p.z+dz*0.22;
     if(f>0.15) for(const b of nearby(ax,az)){

@@ -14,6 +14,9 @@ import {
   JEEP_D,
   JEEP_HP,
   eyeHeight,
+  poseSpread,
+  strideOf,
+  TRACER_EVERY,
   inBase,
   seatPlayer,
   stepPlayer,
@@ -24,6 +27,7 @@ import {
   kindOf,
   isQuad,
   isTruck,
+  looseOf,
   GUNNER,
   HMG,
   aimHmg,
@@ -87,7 +91,7 @@ const newPoint = () => ({ owner: -1, progress: 0, contested: false });
 const avatar = (id, name, team) => ({ id, name, team, kills: 0, deaths: 0, seq: -1, kit: 0, beam: false });
 
 // Intersección rayo-caja, en el sistema de coordenadas de la caja.
-import {soldierHit,vehicleHit} from './targets.js';
+import {soldierHit,vehicleHit,looseHit} from './targets.js';
 import { armorHit, wreckFate, PLATES, RICOCHET, PIERCED } from './penetration.js';
 export {soldierHit,vehicleHit};
 const r2 = (v) => Math.round(v * 100) / 100;
@@ -175,7 +179,7 @@ export class Match {
     this.history.push({
       time: this.time,
       players: new Map(
-        [...this.clients.values()].map(({ p }) => [p.id, { x: p.x, y: p.y, z: p.z, yaw:p.yaw,prone:p.prone, crouch: p.crouch, vehicle: p.vehicle }]),
+        [...this.clients.values()].map(({ p }) => [p.id, { x: p.x, y: p.y, z: p.z, yaw:p.yaw,prone:p.prone,pose:p.pose, crouch: p.crouch, vehicle: p.vehicle }]),
       ),
       vehicles: this.vehicles.map((v) => ({ x: v.x, y: v.y, z: v.z, yaw: v.yaw,ty:v.ty })),
     });
@@ -254,7 +258,7 @@ export class Match {
       reload: 0,
       respawn: 0,
       protect: 5,
-      prone:false, crouch: false,
+      prone:false, crouch: false, pose: 0,
       sprint: false,
       rise: 0,
       calm: 0,
@@ -625,12 +629,13 @@ export class Match {
   // Balazo en el casco: puede noquear en vez de matar. Devuelve si quedó noqueado.
   knock(c, raw, before, by) {
     const p = c.p;
-    if (p.vehicle >= 0 || p.ko > 0 || p.ragdoll > 0 || this.time < (c.koNext || 0)) return false;
-    const lethal = p.hp <= 0,
-      chance = lethal ? max(KO.floor, KO.save - (raw - before) * KO.over) : KO.hit;
-    if (this.luck() >= chance) return false;
+    // Ocho de cada diez matan; en el suelo ya noqueado, o si hace poco zafó de otro, siempre.
+    if (p.vehicle >= 0 || p.ko > 0 || p.ragdoll > 0 || this.time < (c.koNext || 0) || this.luck() >= KO.chance) {
+      p.hp = 0;
+      return false;
+    }
     // Nunca queda con más vida de la que tenía: el tiro siempre lastima.
-    if (lethal) p.hp = max(1, min(before - 1, Math.round(KO.life[0] + this.luck() * (KO.life[1] - KO.life[0]))));
+    p.hp = max(1, min(before - 1, Math.round(KO.life[0] + this.luck() * (KO.life[1] - KO.life[0]))));
     p.ko = KO.min + this.luck() * (KO.max - KO.min);
     c.koNext = this.time + p.ko + KO.again;
     c.koSeed = this.luck();
@@ -639,6 +644,7 @@ export class Match {
     p.wrap = p.reload = p.rise = p.calm = p.brake = p.protect = 0;
     p.wrapMate = p.ads = p.sprint = p.moving = false;
     p.prone = p.crouch = true;
+    p.pose = 2;
     c.pending = false;
     // La granada que tenía en la mano no llega a soltarla.
     if (c.tossing) (c.tossing = null), p.grenades++, (p.throwing = 0);
@@ -709,12 +715,12 @@ export class Match {
     // El láser encendido cierra la dispersión sin apuntar.
     const spread =
       (p.ads ? 0.0012 * (WEAPON.ads ?? 1) : 0.0105 * (WEAPON.hip ?? 1) * (p.beam ? 0.65 : 1)) *
-        (p.crouch ? 0.62 : 1) * (p.moving ? 2 * (WEAPON.move ?? 1) : 1) *
+        poseSpread(p) * (p.moving ? 1 + (2 * (WEAPON.move ?? 1) - 1) * strideOf(p) : 1) *
         (WEAPON.brace && (p.crouch || p.prone) ? WEAPON.brace : 1) +
       (!p.ground ? 0.035 : 0);
     // Escopeta: cada posta es un rayo propio dentro del cono; el aviso de impacto llega junto.
     const n = WEAPON.pellets || 1,
-      volley = { left: n, damage: 0, kill: false, head: false, target: -1, bled: 0 };
+      volley = { tracer: !!(p.kit & KIT.TRACER) && (c.rounds = (c.rounds || 0) + 1) % TRACER_EVERY === 0, left: n, damage: 0, kill: false, head: false, target: -1, bled: 0 };
     const aim = Math.random() * 2 * Math.PI,
       off = Math.sqrt(Math.random()) * spread;
     for (let i = 0; i < n; i++) this.ray(c, WEAPON, speed, DROP, p.pitch + sin(aim) * off, p.yaw + cos(aim) * off, n > 1 ? WEAPON.cone * (i ? 1 : 0.2) : 0, volley, i);
@@ -736,6 +742,7 @@ export class Match {
     let range = obstacleDistance(x, y, z, dx, dy, dz, p.gun===5?2:WEAPON.pellets?140:520, DROP),
       target = null,
       car = null,
+      item = null, // bidón, rueda u otra cosa suelta que tocó
       head = false;
     // Compensación de lag: los demás se revisan donde estaban en la pantalla del tirador.
     const then = this.past(c.input.vt);
@@ -748,6 +755,9 @@ export class Match {
         range = t;
         car = now;
       }
+      const g = looseHit(v, x, y, z, dx, dy, dz, DROP);
+      if (g.i >= 0 && g.t <= range + (car === now ? 0.4 : 0)) (item = [now, g.i]), (range = min(range, g.t));
+      else if (car === now) item = null;
     }
     for (const other of this.clients.values()) {
       const q = then?.players.has(other.p.id) ? { ...other.p, ...then.players.get(other.p.id) } : other.p;
@@ -757,7 +767,7 @@ export class Match {
       if (min(body, face) < range) {
         range = min(body, face);
         target = other;
-        car = null;
+        car = item = null;
         head = face <= body;
       }
     }
@@ -770,11 +780,12 @@ export class Match {
       tx: x + dx * range,
       ty: y + dy * range - DROP * range * range,
       tz: z + dz * range,
-      gun:p.gun, quiet: !!(p.kit & KIT.SUPP), pellet: index > 0,
+      gun:p.gun, quiet: !!(p.kit & KIT.SUPP), pellet: index > 0, tracer: volley.tracer,
     });
     for (const { ws } of this.clients.values()) if (ws.readyState === 1 && ws.bufferedAmount < 256 * 1024) ws.send(shot);
     if (this.phase !== 'playing') return;
     const melee=p.gun===5,suppressed=!!(p.kit & KIT.SUPP);this.flight(range/speed,()=>{
+    if (item && !melee) this.jar(item[0], item[1], WEAPON.damage, dx, dy, dz);
     let damage = 0,
       kill = false;
     if (target && target.p.hp>0 && target.p.team !== p.team && target.p.protect <= 0) {
@@ -1011,12 +1022,40 @@ export class Match {
   }
   // Daña un vehículo. Devuelve el daño, negativo si además mató a alguien.
   // plate: placa del blindado perforada por el cañón (-1 si fue otra cosa); ammo: detonó la munición.
+  // Tiro en una cosa suelta de un vehículo liviano: aguanta un poco y después sale volando para
+  // donde iba la bala. v.lost guarda cuáles ya no están (un bit por cosa).
+  jar(v, i, damage, dx, dy, dz) {
+    const q = looseOf(v)[i];
+    if (!q || v.hp <= 0 || (v.lost || 0) >> i & 1) return;
+    v.worn ??= {};
+    v.worn[i] = (v.worn[i] || 0) + damage;
+    if (v.worn[i] < q.hp) return this.event('jar', { vehicle: v.id, part: i });
+    this.shed(v, i, dx, dy, dz, min(1.6, 0.7 + damage / 60));
+  }
+  shed(v, i, dx, dy, dz, power) {
+    v.lost = (v.lost || 0) | (1 << i);
+    this.event('shed', { vehicle: v.id, part: i, x: v.x, y: v.y, z: v.z, dx, dy, dz, power, seed: (Math.random() * 1e9) | 0 });
+  }
+  // Una explosión cerca arranca las cosas del lado que mira a la explosión.
+  shake(v, x, y, z, power) {
+    const a = cos(v.yaw),
+      b = sin(v.yaw);
+    looseOf(v).forEach((q, i) => {
+      if ((v.lost || 0) >> i & 1 || Math.random() > power) return;
+      const dx = v.x + q.at[0] * a + q.at[2] * b - x,
+        dy = v.y + q.at[1] - y,
+        dz = v.z - q.at[0] * b + q.at[2] * a - z,
+        l = Math.hypot(dx, dy, dz) || 1;
+      this.shed(v, i, dx / l, max(0.2, dy / l), dz / l, 1.1 + power);
+    });
+  }
   hurtVehicle(v, amount, attacker, plate = -1, ammo = false) {
     const damage = min(v.hp, Math.round(amount));
     v.hp -= damage;
     let killed = false;
     if (!v.hp) {
       v.speed = 0;
+      if (!v.kind) v.lost = 255; // lo que llevaba suelto vuela con la explosión
       v.respawn = v.kind === 1 ? 30 : 20;
       for (const id of [...v.seats]) {
         if (this.clients.has(id)) {
@@ -1207,12 +1246,16 @@ export class Match {
     let range = obstacleDistance(x, y, z, dx, dy, dz, 520, drop),
       target = null,
       car = null,
+      item = null,
       head = false;
     for (const now of this.vehicles) {
       if (now.id === v.id) continue;
       const w = then ? { ...now, ...then.vehicles[now.id] } : now;
       const t = vehicleHit(w, x, y, z, dx, dy, dz, drop).t;
       if (t < range) (range = t), (car = now);
+      const g = looseHit(w, x, y, z, dx, dy, dz, drop);
+      if (g.i >= 0 && g.t <= range + (car === now ? 0.4 : 0)) (item = [now, g.i]), (range = min(range, g.t));
+      else if (car === now) item = null;
     }
     for (const other of this.clients.values()) {
       const q = then?.players.has(other.p.id) ? { ...other.p, ...then.players.get(other.p.id) } : other.p;
@@ -1222,15 +1265,16 @@ export class Match {
       if (min(body, face) < range) {
         range = min(body, face);
         target = other;
-        car = null;
+        car = item = null;
         head = face <= body;
       }
     }
     this.shatter(crossed(x, y, z, dx, dy, dz, range, drop), x, y, z);
-    const shot = encodeShot({ id: p.id, x, y, z, tx: x + dx * range, ty: y + dy * range - drop * range * range, tz: z + dz * range, ...spec.shot });
+    const shot = encodeShot({ id: p.id, x, y, z, tx: x + dx * range, ty: y + dy * range - drop * range * range, tz: z + dz * range, ...spec.shot, tracer: (v.rounds = (v.rounds || 0) + 1) % TRACER_EVERY === 0 });
     for (const { ws } of this.clients.values()) if (ws.readyState === 1 && ws.bufferedAmount < 256 * 1024) ws.send(shot);
     if (this.phase !== 'playing') return;
     this.flight(range/spec.speed,()=>{
+    if (item) this.jar(item[0], item[1], spec.damage, dx, dy, dz);
     let damage = 0,
       ko = false,
       kill = false;
@@ -1327,6 +1371,7 @@ export class Match {
       const d = hypot(v.x - g.x, v.y + 0.8 - g.y, v.z - g.z);
       if (d >= carRadius) continue;
       const r = this.hurtVehicle(v, carPower * (1 - d / carRadius) * (v.kind === 1 ? 0.5 : 1), attacker);
+      if (v.hp > 0 && !v.kind) this.shake(v, g.x, g.y, g.z, 1 - d / carRadius);
       this.dent(v, g.x, g.z, (1 - d / carRadius) * (v.kind === 1 ? 0.15 : 0.45));
       hits++;
       if (r < 0) kills++;
@@ -1582,7 +1627,7 @@ export class Match {
     c.reviving = 0;
     c.helping = null;
     // Se levanta donde está, con poca vida, aturdido un momento y sin protección.
-    Object.assign(p, { hp: MEDIC.reviveHp, respawn: 0, protect: 0, ragdoll: 0, vy: 0, vehicle: -1, seat: -1, reload: 0, rise: 0, throwing: 0, down: false, revive: 0, stun: MEDIC.stun, prone: true, crouch: true });
+    Object.assign(p, { hp: MEDIC.reviveHp, respawn: 0, protect: 0, ragdoll: 0, vy: 0, vehicle: -1, seat: -1, reload: 0, rise: 0, throwing: 0, down: false, revive: 0, stun: MEDIC.stun, prone: true, crouch: true, pose: 2 });
     Object.assign(c, { queue: [], rest: 0, pending: false, shot: 0, input: idle(p) });
     this.scores[p.team] += 1;
     this.event('revive', { id: medic.p.id, to: p.id });

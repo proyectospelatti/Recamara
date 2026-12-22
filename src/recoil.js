@@ -51,7 +51,7 @@ export function makeRecoil() {
       const r = RECOIL[gun] || RECOIL[0];
       if (idle > 0.32) n = 0;
       idle = 0;
-      const steady = k * assist * (pose.ads ? 1 : 1.18) * (pose.prone ? 0.55 : pose.crouch ? 0.8 : 1) * (pose.moving ? 1.15 : 1) * (pose.braced ? 0.6 : 1),
+      const steady = k * assist * (pose.ads ? 1 : 1.18) * (pose.prone ? 0.55 : pose.crouch ? 0.8 : 1) * (pose.moving ? 1 + 0.32 * (pose.stride ?? 0.5) : 1) * (pose.braced ? 0.6 : 1),
         p = pattern(gun, n);
       const a = p.up * steady + (rnd() - 0.35) * r.rand * steady,
         b = p.side * steady + (rnd() - 0.5) * 2 * r.rand * steady;

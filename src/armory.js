@@ -2,7 +2,7 @@
 // Tiene su propio renderer chico para mostrar el arma desde el menú o desde la pausa.
 import * as T from 'three';
 import { rifle } from './rifle.js';
-import { SUPP, LASER, SCOPE, COMP, GRIP, EXT, BIPOD, fitKit } from './kit.js';
+import { SUPP, LASER, SCOPE, COMP, GRIP, EXT, BIPOD, TRACER, fitKit } from './kit.js';
 import { WEAPONS, weaponOf, gunKit, isShort, ROLES } from './shared.js';
 import { equip } from './variants.js';
 import { KICK } from './gunplay.js';
@@ -128,6 +128,16 @@ const SLOTS = [
   },
   {
     kind: 'kit',
+    bit: TRACER,
+    title: 'MUNICIÓN',
+    focus: [0, -0.03, -0.1],
+    options: [
+      { name: 'NORMAL', text: 'No delata de dónde tirás.' },
+      { name: 'TRAZADORA', text: 'Una de cada 3 balas brilla: corregís la puntería, pero te ven.' },
+    ],
+  },
+  {
+    kind: 'kit',
     bit: LASER,
     title: 'RIEL LATERAL',
     focus: [0.06, 0.09, -0.37],
@@ -147,7 +157,7 @@ const STATS = [
   ['ALCANCE', (g, k, w) => lim((w.pellets ? 1.6 : 3 + 7 * (1 - (w.falloff ?? 0.32))) * (k & SUPP ? 0.86 : 1) * (isShort(g) ? 0.62 : 1))],
   ['SIN APUNTAR', (g, k, w) => lim(9.4 - (w.hip ?? 1) * 3.6 * (k & LASER ? 0.65 : 1))],
   ['CARGADOR', (g, k, w) => lim(1 + Math.sqrt(w.mag) * 0.88)],
-  ['SIGILO', (g, k) => 3 + (k & SUPP ? 6 : 0) - (k & LASER ? 2 : 0)],
+  ['SIGILO', (g, k) => 3 + (k & SUPP ? 6 : 0) - (k & LASER ? 2 : 0) - (k & TRACER ? 1.5 : 0)],
 ];
 const NAMES = [
   [SCOPE, 'MIRA 2×'],
@@ -157,6 +167,7 @@ const NAMES = [
   [GRIP, 'EMPUÑADURA'],
   [BIPOD, 'BÍPODE'],
   [EXT, 'CARGADOR AMPLIADO'],
+  [TRACER, 'TRAZADORA'],
 ];
 // Qué opción de una ranura está puesta, y cómo queda el conjunto al elegir otra.
 const chosen = (slot, kit) => (slot.bit === SCOPE ? optics.indexOf(kit & 28) : slot.bits ? Math.max(0, slot.bits.findIndex((b) => b && kit & b)) : +!!(kit & slot.bit));
@@ -312,7 +323,7 @@ export function buildArmory(panel, deps) {
     if (chosen(slot, before) === on) return;
     const kit = withOption(slot, before, on);
     // Si la pistola no lleva ese accesorio, el banco pasa a mostrar la primaria.
-    const needPrimary = slot.bit !== SUPP && slot.bit !== EXT && isShort(previewGun);
+    const needPrimary = slot.bit !== SUPP && slot.bit !== EXT && slot.bit !== TRACER && isShort(previewGun);
     if (needPrimary) {
       previewGun = loadout.primary;
       anims = [];

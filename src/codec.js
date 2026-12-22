@@ -18,7 +18,7 @@ const PLAYER = 41,
 export function encodeState(s) {
   const grenades = s.grenades || [];
   const buf = new ArrayBuffer(
-      HEAD + s.players.length * (PLAYER+8) + s.vehicles.length * (VEHICLE + 6) + 2 + s.points.length * POINT + grenades.length * GRENADE,
+      HEAD + s.players.length * (PLAYER+9) + s.vehicles.length * (VEHICLE + 7) + 2 + s.points.length * POINT + grenades.length * GRENADE,
     ),
     d = new DataView(buf);
   let o = 0;
@@ -146,7 +146,11 @@ export function encodeState(s) {
   d.setUint16(o, Math.min(65535, Math.round((s.left ?? 0) * 10)));
   o += 2;
   // Segundos que le faltan a cada noqueado para despertar.
-  for (const p of s.players) d.setUint8(o++, p.ko > 0 ? Math.max(1, u8(p.ko, 50)) : 0);
+  for (const p of s.players) d.setUint8(o++, p.ko > 0 ? Math.max(1, u8(p.ko, 24)) : 0);
+  // Cosas sueltas que ya perdió cada vehículo liviano (un bit por cosa).
+  for (const v of s.vehicles) d.setUint8(o++, (v.lost || 0) & 255);
+  // Postura continua (0 de pie, 1 agachado, 2 cuerpo a tierra).
+  for (const p of s.players) d.setUint8(o++, Math.round((p.pose ?? (p.prone ? 2 : p.crouch ? 1 : 0)) * 120));
   return buf;
 }
 
@@ -256,7 +260,9 @@ export function decodeState(buf, roster) {
       v.hand = !!d.getUint8(o++);
     }
   const left = d.byteLength >= o + 2 ? d.getUint16(o) / 10 : 0;
-  if (d.byteLength >= o + 2 + np) for (const p of players) p.ko = d.getUint8(o + 2 + players.indexOf(p)) / 50;
+  if (d.byteLength >= o + 2 + np) for (const p of players) p.ko = d.getUint8(o + 2 + players.indexOf(p)) / 24;
+  if (d.byteLength >= o + 2 + np + nv) vehicles.forEach((v, i) => (v.lost = d.getUint8(o + 2 + np + i)));
+  if (d.byteLength >= o + 2 + 2 * np + nv) players.forEach((p, i) => (p.pose = d.getUint8(o + 2 + np + nv + i) / 120));
   return {
     t: 'state',
     left,
@@ -274,7 +280,8 @@ export function decodeState(buf, roster) {
 
 // Disparo: tirador, boca, punto final y si lleva silenciador. 16 bytes en lugar de ~150.
 export function encodeShot(m) {
-  const buf = new ArrayBuffer(16),
+  // Las trazadoras llevan un byte más: así el resto de los tiros no pesa nada extra.
+  const buf = new ArrayBuffer(m.tracer ? 17 : 16),
     d = new DataView(buf);
   d.setUint8(0, SHOT);
   d.setUint16(1, m.id);
@@ -287,7 +294,7 @@ export function decodeShot(buf) {
   const v = (i) => d.getInt16(3 + i * 2) / (i < 3 ? POS : 25);
   const flags = d.byteLength > 15 ? d.getUint8(15) : 0,
     quiet = !!(flags & 1);
-  return { t: 'event', kind: 'shot', gun:(flags>>2)&31, pellet: !!(flags & 128), weapon: flags & 2 ? 1 : 0, id: d.getUint16(1), x: v(0), y: v(1), z: v(2), tx: v(3), ty: v(4), tz: v(5), quiet };
+  return { t: 'event', kind: 'shot', gun:(flags>>2)&31, pellet: !!(flags & 128), weapon: flags & 2 ? 1 : 0, id: d.getUint16(1), x: v(0), y: v(1), z: v(2), tx: v(3), ty: v(4), tz: v(5), quiet, tracer: d.byteLength > 16 };
 }
 
 // Lee cualquier mensaje del servidor (texto o binario). roster se actualiza solo.

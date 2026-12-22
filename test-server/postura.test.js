@@ -1,0 +1,33 @@
+// Postura con inercia: agacharse, tirarse y pararse lleva tiempo, y cada una dispersa menos.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { stepPlayer, eyeHeight, poseSpread, DT } from '../src/shared.js';
+import { height } from '../src/map.js';
+const soldier = () => ({ x: 20, z: 60, y: height(20, 60), hp: 100, team: 0, vehicle: -1, ground: true, yaw: 0, pitch: 0, pose: 0 });
+const time = (p, input, done) => {
+  let t = 0;
+  while (!done(p) && t < 5) stepPlayer(p, input, DT), (t += DT);
+  return t;
+};
+test('Agacharse, tirarse y levantarse no es instantáneo', () => {
+  const p = soldier(),
+    duck = time(p, { crouch: true }, (q) => q.pose === 1),
+    drop = time(p, { prone: true }, (q) => q.pose === 2),
+    lift = time(p, {}, (q) => q.pose === 0);
+  assert.ok(duck > 0.35 && duck < 0.55, 'agacharse ' + duck);
+  assert.ok(drop > 0.6 && drop < 0.85, 'tirarse ' + drop);
+  assert.ok(lift > 1.2 && lift < 1.55, 'pararse del piso ' + lift);
+  assert.equal(eyeHeight(p), 1.62);
+});
+test('La altura de los ojos baja sin saltos', () => {
+  const p = soldier();
+  let last = eyeHeight(p), most = 0;
+  for (let i = 0; i < 60; i++) stepPlayer(p, { prone: true }, DT), (most = Math.max(most, last - eyeHeight(p))), (last = eyeHeight(p));
+  assert.ok(most < 0.12, 'salto de ' + most);
+  assert.ok(Math.abs(last - 0.42) < 1e-9);
+});
+test('Tirado dispersa menos que agachado, agachado menos que de pie, y cambiando de postura más', () => {
+  const at = (pose) => poseSpread({ pose });
+  assert.ok(at(2) < at(1) && at(1) < at(0));
+  assert.ok(at(0.5) > at(0) && at(1.5) > at(0));
+});

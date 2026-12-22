@@ -1,4 +1,4 @@
-import {kindOf,lightArmor,eyeHeight,isTruck,mans} from './shared.js';
+import {kindOf,lightArmor,eyeHeight,isTruck,mans,looseOf} from './shared.js';
 import {rayBox} from './collision.js';
 const {abs,sin,cos,max,min}=Math;
 const clamp=(v,a,b)=>max(a,min(b,v));
@@ -16,6 +16,18 @@ export function soldierHit(q,x,y,z,dx,dy,dz,drop){
     min(part(.37,.06,.25,.43,.39),part(1.01,.03,.205,.26,.37)):
     min(part(.02,hip-.16,.265,eyeHeight(q)-hip+.065,.2),part(.04,.015,.225,hip-.11,q.crouch?.255:.15));
   return {face,body};
+}
+// Cosa suelta (bidón, rueda de auxilio, planchas...) que toca una bala: la primera que todavía está.
+export function looseHit(v,x,y,z,dx,dy,dz,drop=0){
+  let t=Infinity,i=-1;
+  if(v.kind||v.hp<=0||Math.hypot(x+dx*Math.max(0,(v.x-x)*dx+(v.z-z)*dz)-v.x,z+dz*Math.max(0,(v.x-x)*dx+(v.z-z)*dz)-v.z)>4)return {t,i};
+  const a=cos(v.yaw),b=sin(v.yaw),u=(x-v.x)*a-(z-v.z)*b,w=(x-v.x)*b+(z-v.z)*a,h=y-v.y,du=dx*a-dz*b,dw=dx*b+dz*a;
+  looseOf(v).forEach((q,k)=>{
+    if((v.lost||0)>>k&1)return;
+    const d=rayBox(u-q.at[0],h-q.at[1]+q.half[1],w-q.at[2],du,dy,dw,q.half[0],q.half[1]*2,q.half[2],drop);
+    if(d<t){t=d;i=k}
+  });
+  return {t,i};
 }
 export function vehicleHit(v,x,y,z,dx,dy,dz,drop=0){
   const k=kindOf(v);

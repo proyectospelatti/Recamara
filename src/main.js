@@ -13,7 +13,7 @@ import { makeSoldier } from './soldier.js';
 import { fling, drop, updateRagdolls, ragdollOf } from './ragdoll.js';
 import { makeWorld, vehicleSurface } from './world.js';
 import { height, bases, vehicles as garages, roadDistance, mapId, MAPS, desert } from './map.js';
-import { stepVehicle, stepPlayer, braking, eyeHeight, DT, gunKit, loadoutOf, cleanLoadout, velocity, WEAPONS, weaponOf, familyOf, aimTurret, CANNON, AUTOCANNON, COAX, knockTrees, felled, isQuad, isTruck, GUNNER, HMG, HMG_UP, hmgFloor, lightArmor, kindOf, wrapTime, KNIFE } from './shared.js';
+import { stepVehicle, stepPlayer, braking, eyeHeight, strideOf, DT, gunKit, loadoutOf, cleanLoadout, velocity, WEAPONS, weaponOf, familyOf, aimTurret, CANNON, AUTOCANNON, COAX, knockTrees, felled, isQuad, isTruck, GUNNER, looseOf, HMG, HMG_UP, hmgFloor, lightArmor, kindOf, wrapTime, KNIFE } from './shared.js';
 import { V, shadow, applyEnv } from './parts.js';
 import { rifle, firstPerson } from './rifle.js';
 import { truck, updateTruck, kickTruck, gunnerHands } from './truck.js';
@@ -51,7 +51,8 @@ const renderTime = () => serverNow() - INTERP;
 // segundo, y dibujar ese valor tal cual hacía que la animación avanzara a saltos. Se guarda en
 // qué momento del reloj del servidor termina cada una y el avance se calcula en cada cuadro.
 const ends = new Map(),
-  furthest = new Map();
+  furthest = new Map(),
+  gunWas = new Map();
 function track(key, left, time) {
   // El dato viene redondeado: solo se corrige si la diferencia es real, así no tiembla.
   if (left > 0) {
@@ -134,7 +135,9 @@ let post = null;
 applyEnv(scene, renderer, false);
 const fx = makeFx(scene);
 const onPlate = armorEffects(fx, () => ({ id, car }));
-const wrecks = makeWrecks(scene, fx);
+const wrecks = makeWrecks(scene, fx),
+  shedAt = {}, // cuándo se desprendió cada cosa, hasta que llega el estado que lo confirma
+  wreckSoft = /red|bolso|lona|funda/;
 const rockets = makeRockets(scene, fx);
 const lasers = makeLasers(scene);
 // Granada de mano: cuerpo verde oliva con bandas, espoleta y palanca.
@@ -615,6 +618,8 @@ onChange((s, key) => {
   }
   document.documentElement.style.setProperty('--joy', s.joy);
   document.documentElement.style.setProperty('--btn', s.buttons);
+  document.documentElement.style.setProperty('--aimS', s.aimSize);
+  document.documentElement.style.setProperty('--hitS', s.hitSize);
   $('net').style.visibility = s.showNet ? '' : 'hidden';
   audio.volumes(s);
 });
@@ -897,7 +902,7 @@ let trigger = false,
 function kickBack(gun, quiet) {
   flash = 1;
   drawGun.gun.userData.lastRound = me.ammo - shotsOut.length <= 1;
-  recoil.shot(gun, weaponOf(gun, me.kit).kick ?? 1, { ads: me.ads, crouch: me.crouch, prone: me.prone, moving: me.moving, braced: !!(weaponOf(gun, me.kit).brace && (me.crouch || me.prone)) }, touch ? 0.72 : 1);
+  recoil.shot(gun, weaponOf(gun, me.kit).kick ?? 1, { ads: me.ads, crouch: me.crouch, prone: me.prone, moving: me.moving, stride: strideOf(me), braced: !!(weaponOf(gun, me.kit).brace && (me.crouch || me.prone)) }, touch ? 0.72 : 1);
   audio.shot(null, { suppressed: quiet, gun });
 }
 function ownTrigger(dt) {
@@ -1036,12 +1041,32 @@ function onEvent(m) {
       };
     }
     const seen = state ? state.vehicles.map((v) => (carState[v.id] ? { ...v, ...carState[v.id], hp: v.hp } : v)) : [];
+    m.team = state?.players.find((q) => q.id === m.id)?.team || 0;
     fx.shot(m, own, muzzle, cam, state ? state.players.filter((p) => p.id !== id) : [], seen, eject, m.quiet);
   }
   if (m.kind === 'destroy') {
     // Bola de fuego de siempre, sin el sonido sintetizado: el vehículo se desarma con sus grabaciones.
     fx.explode({ ...m, silent: true }, cam);
-    wrecks.destroy(m, vehicles[m.vehicle]);
+    const obj = vehicles[m.vehicle],
+      v = state?.vehicles[m.vehicle];
+    // Lo que llevaba suelto un vehículo liviano también vuela, chamuscado.
+    if (v && !v.kind)
+      looseOf(v).forEach((q, i) => {
+        const a = (m.seed % 97) + i * 2.4;
+        wrecks.shed(obj, i, { dx: Math.sin(a), dy: 1.4, dz: Math.cos(a), power: 1.5, seed: m.seed + i, burnt: true }, q);
+      });
+    wrecks.destroy(m, obj);
+  }
+  if (m.kind === 'shed' || m.kind === 'jar') {
+    const v = state?.vehicles[m.vehicle],
+      obj = vehicles[m.vehicle],
+      q = v && looseOf(v)[m.part];
+    if (q && m.kind === 'jar') wrecks.jar(obj, m.part);
+    else if (q) {
+      shedAt[m.vehicle * 8 + m.part] = performance.now();
+      wrecks.shed(obj, m.part, m, q, carState[m.vehicle]?.speed || 0);
+      if (!wreckSoft.test(q.name)) audio.impact('metal', { x: m.x, y: m.y + 1.2, z: m.z });
+    }
   }
   if (m.kind === 'cannon') {
     const obj = vehicles[m.vehicle],
@@ -1171,6 +1196,8 @@ function sync(s) {
   });
   while (snaps.length > 30) snaps.shift();
   for (const q of s.players) {
+    // Otra arma, otra recarga: la animación nunca sigue por donde iba la anterior.
+    if (gunWas.get(q.id) !== q.gun) gunWas.set(q.id, q.gun), ends.delete('r' + q.id), furthest.delete('r' + q.id);
     track('r' + q.id, q.reload, s.time);
     track('t' + q.id, q.throwing, s.time);
     track('w' + q.id, q.wrap || 0, s.time);
@@ -1294,28 +1321,40 @@ function ride() {
 // cuatriciclo se va a horcajadas en el centro del asiento: conductor adelante y acompañante
 // atrás, con las piernas siempre alineadas al cuatri (el acompañante gira solo el torso).
 // Devuelve cuánto gira el torso del acompañante del cuatri.
-function seatRider(root, v, seat, yaw) {
+const riderTurn = new T.Quaternion(),
+  riderAim = V(),
+  UP = V(0, 1, 0);
+let riderPitch = 0; // hacia dónde apunta en altura, medido desde el vehículo inclinado
+function seatRider(root, v, seat, yaw, pitch = 0) {
   const motor = vehicles[v.id];
+  root.rotation.order = 'YXZ';
+  // El cuerpo va pegado al asiento: toma la inclinación completa del vehículo, mire donde mire. Lo
+  // que gira para apuntar es el torso, así que la puntería se pasa al sistema del vehículo.
+  riderAim.set(-sin(yaw) * cos(pitch), sin(pitch), -cos(yaw) * cos(pitch)).applyQuaternion(riderTurn.copy(motor.quaternion).invert());
+  const side = Math.atan2(-riderAim.x, -riderAim.z);
+  riderPitch = Math.asin(max(-1, min(1, riderAim.y)));
   if (isQuad(v)) {
     root.position
       .set(0, 0, seat ? 0.56 : 0.08)
       .applyQuaternion(motor.quaternion)
       .add(motor.position);
-    root.rotation.copy(motor.rotation);
-    return seat ? Math.atan2(sin(yaw - motor.rotation.y), cos(yaw - motor.rotation.y)) : 0;
+    root.quaternion.copy(motor.quaternion);
+    return seat ? side : 0;
   }
   // 4×4: chofer, acompañante y dos atrás (seatAt da el lugar de cada asiento).
   if (isTruck(v) && seat === GUNNER) {
     // Artillero: parado detrás del arma, mirando para donde apunta el caño.
-    const gy = v.yaw + (v.ty || 0),
-      gp = v.tp || 0,
-      eye = V(0, HMG.y, HMG.z).applyQuaternion(motor.quaternion).add(motor.position);
-    root.position.set(
-      eye.x + sin(gy) * cos(gp) * HMG.back + sin(gy) * sin(gp) * HMG.up,
-      eye.y - sin(gp) * HMG.back + cos(gp) * HMG.up - 1.63,
-      eye.z + cos(gy) * cos(gp) * HMG.back + cos(gy) * sin(gp) * HMG.up,
-    );
-    root.rotation.set(0, gy, 0);
+    const gy = v.ty || 0,
+      gp = v.tp || 0;
+    root.position
+      .set(
+        sin(gy) * cos(gp) * HMG.back + sin(gy) * sin(gp) * HMG.up,
+        HMG.y - sin(gp) * HMG.back + cos(gp) * HMG.up - 1.63,
+        HMG.z + cos(gy) * cos(gp) * HMG.back + cos(gy) * sin(gp) * HMG.up,
+      )
+      .applyQuaternion(motor.quaternion)
+      .add(motor.position);
+    root.quaternion.copy(motor.quaternion).multiply(riderTurn.setFromAxisAngle(UP, gy));
     return 0;
   }
   const [sx, sb] = seatAt(seat, v);
@@ -1323,9 +1362,12 @@ function seatRider(root, v, seat, yaw) {
     .set(sx, 0, sb)
     .applyQuaternion(motor.quaternion)
     .add(motor.position);
-  root.rotation.copy(motor.rotation);
-  if (seat) root.rotation.y = yaw;
-  return 0;
+  root.quaternion.copy(motor.quaternion);
+  if (!seat) return 0;
+  // Las piernas quedan para adelante; mirando muy atrás, se acomoda también la cadera.
+  const twist = max(-1.25, min(1.25, side));
+  root.quaternion.multiply(riderTurn.setFromAxisAngle(UP, (side - twist) * 0.7));
+  return twist + (side - twist) * 0.3;
 }
 // Uno mismo en tercera persona (4×4 y cuatri): el soldado entero de su bando y su clase,
 // sentado como lo ven los demás. En primera persona no se dibuja (se ven las manos).
@@ -1348,14 +1390,14 @@ function ownRider(t, dt, show) {
     selfRig.userData.setRole?.(role);
   }
   selfRig.visible = me.hp > 0;
-  const twist = seatRider(selfRig, car, me.seat, ctl.yaw),
+  const twist = seatRider(selfRig, car, me.seat, ctl.yaw, ctl.pitch),
     gun = selfRig.userData.gun;
   fitKit(gun, me.kit);
   equip(gun, me.gun);
   selfRig.animate({
     t,
     dt,
-    pitch: ctl.pitch,
+    pitch: me.seat ? riderPitch : ctl.pitch,
     low: 0,
     steer: (carState[car.id] || car).steer || 0,
     reload: progress('r' + id, weaponOf(me.gun, me.kit).reload, serverNow()),
@@ -1471,6 +1513,13 @@ function animatePlayers(t, dt) {
       // Los restos quedan bien abollados; al reaparecer el 4×4 vuelve sano.
       if (s.dents) deformJeep(vObj, s.hp > 0 ? s.dents : s.dents.map((x, k) => Math.max(x, [0.45, 0.3, 0.35, 0.4][k])));
     }
+    // Bidones, rueda de auxilio y demás: se ven hasta que un tiro los arranca.
+    if (!s.kind)
+      for (const o of vObj.children)
+        if (o.name === 'loose') {
+          const i = o.userData.loose;
+          o.visible = !((s.lost || 0) >> i & 1) && !(performance.now() - (shedAt[s.id * 8 + i] || -1e9) < 1500);
+        }
     if (s.kind !== 1) trimDetail(vObj, cam.position.distanceTo(vObj.position), touch ? 38 : 85);
     // Detalle según la distancia y la calidad; con mira de aumento se acerca lo que se ve.
     vehicleDetail(vObj, cam.position.distanceTo(vObj.position) * (me?.ads && me.kit & 28 ? 0.4 : 1), [0.55, 0.85, 1.4, 2.2][tier] ?? 1);
@@ -1519,7 +1568,7 @@ function animatePlayers(t, dt) {
       back = null;
     let twist = 0;
     if (v) {
-      twist = seatRider(root, v, p.seat, ip.yaw);
+      twist = seatRider(root, v, p.seat, ip.yaw, ip.pitch);
     } else {
       // Posición interpolada: ya es suave, se dibuja tal cual.
       const ddx = ip.x - root.position.x,
@@ -1573,7 +1622,7 @@ function animatePlayers(t, dt) {
       dt,
       // Frenando con envión sigue con las piernas a la velocidad que de verdad lleva.
       speed: p.moving || p.brake > 0 ? min(p.sprint || p.brake > 0 ? 7.4 : p.prone?.92:p.crouch ? 2.15 : p.ads ? 2.4 : 4.4, (o.spd ?? 9) * 1.05) : 0,
-      pitch: v && isTruck(v) && p.seat === GUNNER ? v.tp || 0 : ip.pitch,
+      pitch: v && isTruck(v) && p.seat === GUNNER ? v.tp || 0 : v && p.seat ? riderPitch : ip.pitch,
       back,
       low: o.low,
       toss: progress('t' + p.id, 1.05, serverNow()),
@@ -2114,7 +2163,7 @@ function match(t, dt) {
       +run,
       +moving,
       flash,
-      progress('r' + id, weaponOf(shownGun >= 0 ? shownGun : me.gun, me.kit).reload, serverNow()),
+      shownGun === me.gun && swapT >= 0.5 ? progress('r' + id, weaponOf(me.gun, me.kit).reload, serverNow()) : 0,
       ctl.look,
       progress('t' + id, 1.05, serverNow()),
       ctl.lift,

@@ -15,6 +15,9 @@ export const defaults = {
   joy: 1,
   buttons: 0.85,
   showNet: true,
+  // Tamaño de la mira y del marcador de impacto (1 = normal).
+  aimSize: 1,
+  hitSize: 1,
   // Calidad gráfica: -1 automática; 0 BAJA, 1 MEDIA, 2 ALTA, 3 ULTRA.
   quality: -1,
 };
@@ -75,6 +78,14 @@ const groups = [
       { key: 'ui', label: 'Avisos', min: 0, max: 1, step: 0.05, fmt: (v) => Math.round(v * 100) + '%' },
     ],
   },
+  {
+    title: 'MIRA',
+    items: [
+      { type: 'preview' },
+      { key: 'aimSize', label: 'Tamaño de la mira', min: 0.5, max: 2, step: 0.05, fmt: (v) => Math.round(v * 100) + '%' },
+      { key: 'hitSize', label: 'Marcador de impacto', min: 0.5, max: 2, step: 0.05, fmt: (v) => Math.round(v * 100) + '%' },
+    ],
+  },
 ];
 
 export function buildPanel(panel, touch, onClose) {
@@ -83,12 +94,20 @@ export function buildPanel(panel, touch, onClose) {
   let delay = 0;
   for (const g of groups) {
     const box = document.createElement('div');
-    box.className = 'group';
+    box.className = 'group g-' + g.title.toLowerCase();
     box.innerHTML = '<h3>' + g.title + '</h3>';
     for (const it of g.items) {
       if ((it.touch && !touch) || (it.desk && touch)) continue;
       // Mover botones usa propiedades que los navegadores de antes de 2022 no tienen.
       if (it.key === 'layout' && !window.CSS?.supports?.('translate', '1px')) continue;
+      if (it.type === 'preview') {
+        const demo = document.createElement('div');
+        demo.className = 'aimBox';
+        demo.setAttribute('aria-hidden', 'true');
+        demo.innerHTML = '<div class="aimDemo"><i></i><i></i><i></i><i></i><u></u></div><div class="hitDemo"></div>';
+        box.append(demo);
+        continue;
+      }
       const row = document.createElement('label');
       row.className = 'setting';
       row.style.setProperty('--d', (delay += 0.025) + 's');

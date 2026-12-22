@@ -57,10 +57,16 @@ test('No se repite enseguida, no agrega vida, y con mala suerte el tiro mata', (
   const bad = scene(0.99);
   bad.b.p.hp = 0;
   assert.ok(!bad.m.knock(bad.b, 63, 40, bad.a.p));
-  // Cuanto más daño sobra, menos chance: el fusil de precisión casi siempre mata.
-  const sniper = scene(0.2);
-  sniper.b.p.hp = 0;
-  assert.ok(!sniper.m.knock(sniper.b, 170, 100, sniper.a.p));
+  // Aunque el tiro solo no alcanzara a matar, en la cabeza mata igual.
+  const hurt = scene(0.99);
+  hurt.b.p.hp = 60;
+  assert.ok(!hurt.m.knock(hurt.b, 40, 100, hurt.a.p));
+  assert.equal(hurt.b.p.hp, 0);
+  // Noqueado en el piso se lo puede rematar.
+  const down = scene();
+  down.b.p.hp = 30;
+  assert.ok(down.m.knock(down.b, 40, 70, down.a.p));
+  assert.ok(!down.m.knock(down.b, 40, 10, down.a.p) && down.b.p.hp === 0);
 });
 test('La granada rompe el vidrio de la ventana, sigue adentro y cae donde se dibuja', () => {
   const { m, a } = scene();

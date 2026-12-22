@@ -33,6 +33,7 @@ const site = clearing();
 function scene() {
   const m = new Match();
   m.practice = true;
+  m.luck = () => 1; // sin noqueos: esta prueba mira solo la puntería
   const gunner = m.join(mock(), 'Artillero', 0, {}, 0),
     driver = m.join(mock(), 'Chofer', 0, {}, 0),
     foe = m.join(mock(), 'Rival', 0, {}, 1);

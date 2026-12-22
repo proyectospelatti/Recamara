@@ -2,6 +2,7 @@ import * as T from 'three';
 import { parts, group, rad, V } from './parts.js';
 import { sleeve } from './sleeve.js';
 import { points, bases, bounds, mapId, MAPS } from './map.js';
+import { plate as sheet, SHEET } from './carto.js';
 // Interiores que se ven en primera persona. Van en un grupo aparte que solo se cuelga del vehículo
 // en el que va el jugador: los demás no lo dibujan. Los instrumentos funcionan de verdad.
 const black = 0x161817,
@@ -136,61 +137,69 @@ const grime = (seed) =>
     x.fill();
   });
 
-// Tableta de mapa: zonas, bases y la posición propia con el rumbo.
+// Tableta de mapa: el terreno real centrado en el vehículo, con zonas, bases y compañeros. El
+// norte queda arriba y la flecha marca el rumbo; las zonas que no entran se indican en el borde.
+const MPP = 0.95; // metros por punto de pantalla
 function drawMap({ x, w, h }, s) {
-  const sx = (v) => ((v + bounds.x) / (2 * bounds.x)) * w,
-    sz = (v) => 14 + ((v + bounds.z) / (2 * bounds.z)) * (h - 14);
+  const top = 26,
+    cx = w / 2,
+    cz = top + (h - top) / 2,
+    px = s?.x ?? bases[0].x,
+    pz = s?.z ?? bases[0].z,
+    sx = (v) => cx + (v - px) / MPP,
+    sz = (v) => cz + (v - pz) / MPP;
   x.setTransform(1, 0, 0, 1, 0, 0);
   x.fillStyle = mapId === 'quebrada' ? '#4a3a26' : '#22301f';
   x.fillRect(0, 0, w, h);
-  x.strokeStyle = 'rgba(255,255,255,.1)';
-  x.lineWidth = 1;
-  for (let i = 1; i < 8; i++) {
-    x.beginPath();
-    x.moveTo((i * w) / 8, 14);
-    x.lineTo((i * w) / 8, h);
-    x.moveTo(0, 14 + (i * (h - 14)) / 6);
-    x.lineTo(w, 14 + (i * (h - 14)) / 6);
-    x.stroke();
-  }
-  bases.forEach((b, i) => {
-    x.fillStyle = i ? '#ff842b' : '#3eb8d9';
-    x.fillRect(sx(b.x) - 4, sz(b.z) - 4, 8, 8);
-  });
+  x.drawImage(sheet, sx(-SHEET.x), sz(-SHEET.z), (2 * SHEET.x) / MPP, (2 * SHEET.z) / MPP);
+  const hold = (v, a, b) => Math.max(a, Math.min(b, v));
   x.textAlign = 'center';
   x.textBaseline = 'middle';
-  x.font = 'bold 15px Arial';
-  points.forEach((p, i) => {
-    x.strokeStyle = '#f3ecc8';
-    x.lineWidth = 2;
+  const mark = (p, text, color) => {
+    const u = hold(sx(p.x), 20, w - 20),
+      v = hold(sz(p.z), top + 20, h - 20);
+    x.save();
+    x.translate(u, v);
+    x.fillStyle = 'rgba(8,12,10,.86)';
+    x.strokeStyle = color;
+    x.lineWidth = 3;
     x.beginPath();
-    x.arc(sx(p.x), sz(p.z), 10, 0, 7);
+    x.arc(0, 0, 15, 0, 7);
+    x.fill();
     x.stroke();
-    x.fillStyle = '#f3ecc8';
-    x.fillText('ABC'[i], sx(p.x), sz(p.z) + 1);
-  });
+    x.fillStyle = color;
+    x.font = 'bold 20px Arial';
+    x.fillText(text, 0, 1);
+    x.restore();
+  };
+  bases.forEach((b, i) => mark(b, '■', i ? '#ff9a4a' : '#6fd3f0'));
+  points.forEach((p, i) => mark(p, 'ABC'[i], '#fff3c4'));
   if (s) {
     x.save();
-    x.translate(sx(s.x), sz(s.z));
+    x.translate(cx, cz);
     x.rotate(-s.yaw);
     x.fillStyle = '#8dff6a';
+    x.strokeStyle = '#0b120a';
+    x.lineWidth = 3;
     x.beginPath();
-    x.moveTo(0, -9);
-    x.lineTo(6, 7);
-    x.lineTo(0, 3);
-    x.lineTo(-6, 7);
+    x.moveTo(0, -17);
+    x.lineTo(12, 13);
+    x.lineTo(0, 6);
+    x.lineTo(-12, 13);
+    x.closePath();
+    x.stroke();
     x.fill();
     x.restore();
   }
   x.fillStyle = '#0b0e0c';
-  x.fillRect(0, 0, w, 14);
+  x.fillRect(0, 0, w, 26);
   x.fillStyle = '#9fd68a';
-  x.font = 'bold 10px monospace';
+  x.font = 'bold 18px monospace';
   x.textAlign = 'left';
-  x.fillText('GPS  ' + (MAPS?.[mapId]?.name || 'COTA 17').toUpperCase(), 5, 8);
+  x.fillText('GPS  ' + (MAPS?.[mapId]?.title || 'COTA 17').toUpperCase(), 9, 14);
   if (s) {
     x.textAlign = 'right';
-    x.fillText(Math.round(((((-s.yaw * 180) / Math.PI) % 360) + 360) % 360) + '°', w - 5, 8);
+    x.fillText(Math.round(((((-s.yaw * 180) / Math.PI) % 360) + 360) % 360) + '°', w - 9, 14);
   }
 }
 
@@ -335,7 +344,7 @@ function cab(kind) {
     const o = V(sx * 0.098, sy * 0.068, 0.002).applyEuler(new T.Euler(-0.32, -0.32, 0, 'YXZ'));
     P.b(0x30342f, [px + o.x, 1.372 + o.y, pz + o.z], [0.028, 0.028, 0.026], [-0.32, -0.32, 0], 0.009);
   }
-  live.map = canvas(240, 174, (x, w, h) => drawMap({ x, w, h }), true);
+  live.map = canvas(440, 300, (x, w, h) => drawMap({ x, w, h }), true);
   {
     const o = V(0, 0, 0.0098).applyEuler(new T.Euler(-0.32, -0.32, 0, 'YXZ'));
     g.add(card(live.map, 0.176, 0.12, [px + o.x, 1.372 + o.y, pz + o.z], [-0.32, -0.32, 0], 0.75));

@@ -1,7 +1,8 @@
 import * as T from 'three';
 import { parts, shadow, camoFor, label, rad } from './parts.js';
 import { height } from './map.js';
-import { char, weather, turn, bent, sheet, cut, rounded, rib, bedroll, lamp, jerry, solid, pack } from './jeep.js';
+import { LOOSE } from './shared.js';
+import { loose, footing, char, weather, turn, bent, sheet, cut, rounded, rib, bedroll, lamp, jerry, solid, pack } from './jeep.js';
 import { loft, wing } from './bodywork.js';
 
 // Cuatriciclo táctico (ATV militar) con texturas PBR compartidas (paint, tread, steel, polymer, rubber).
@@ -232,12 +233,12 @@ export function quad(team = 0) {
   // Lona enrollada adelante, con vueltas a la vista en las puntas y correas con hebilla
   const cloth = team ? 0x85724c : 0x4c523a,
     fold = team ? 0x6b5b3b : 0x3a402c;
-  bedroll(poly.add, [cloth, fold, black, steel], [-0.32, 0.985, -0.6], [0.32, 0.987, -0.6], 0.077, [0.22, 0.78], 16, [0, 1, 0]);
+  loose(root, team, LOOSE.quad, 1, ({ add }) => bedroll(add, [cloth, fold, black, steel], [-0.32, 0.985, -0.6], [0.32, 0.987, -0.6], 0.077, [0.22, 0.78], 16, [0, 1, 0]), 'canvas');
   // Bidón de combustible atrás y funda con el fusil atravesada en la parrilla de adelante
-  jerry(poly.add, team ? 0x7a6844 : 0x434a33, [0.42, 0.985, 0.78], 0.27, 0.33, 0.13, rad);
+  loose(root, team, LOOSE.quad, 0, ({ add }) => jerry(add, team ? 0x7a6844 : 0x434a33, [0.42, 0.985, 0.78], 0.27, 0.33, 0.13, rad));
   poly.b(black, [0.42, 0.95, 0.78], [0.14, 0.026, 0.28], null, 0.005);
   // Funda blanda que se afina hacia el caño, con la culata y la boca asomando
-  {
+  loose(root, team, LOOSE.quad, 2, (poly) => {
     const slot = (x, h, w, dz) => [0, 1, 2, 3, 4, 5, 6, 7].map((k) => {
       const a = (k + 0.5) * 0.7854;
       return [x, 0.938 + Math.sin(a) * h, -0.772 + dz + Math.cos(a) * w];
@@ -246,7 +247,7 @@ export function quad(team = 0) {
     solid(poly.add, fold, [slot(-0.3, 0.036, 0.051, -0.01), slot(-0.315, 0.039, 0.054, -0.01), slot(-0.34, 0.039, 0.054, -0.012), slot(-0.355, 0.034, 0.048, -0.012)], 1);
     turn(poly.add, black, [[0, 0.02], [0.05, 0.018], [0.055, 0.012], [0.11, 0.012], [0.112, 0.016], [0.15, 0.016], [0.152, 0.008], [0.14, 0]], [-0.35, 0.94, -0.784], [-1, 0, 0], 10);
     for (const x of [-0.12, 0.2]) solid(poly.add, black, [slot(x - 0.013, 0.05, 0.078, 0.004), slot(x + 0.013, 0.05, 0.078, 0.004)], 1);
-  }
+  }, 'canvas');
   root.add(...poly.split('polymer', 0.09));
 
   // 3) Chasis tubular, suspensión, escape, racks y paragolpes (steel PBR)
@@ -421,21 +422,24 @@ export function updateQuad(obj, d, dt, steer = 0) {
     hl = height(d.x - cy * wd, d.z + sy * wd),
     hr = height(d.x + cy * wd, d.z - sy * wd);
   const tPitch = Math.atan2(hf - hb, fd * 2),
-    tRoll = Math.atan2(hl - hr, wd * 2);
+    tRoll = Math.atan2(hr - hl, wd * 2);
   const lean = T.MathUtils.clamp(steer * speed * speed * 0.00055, -0.09, 0.09);
   const squat = T.MathUtils.clamp(accel * 0.0055, -0.06, 0.06);
+  // Apoyado en las cuatro ruedas: la altura sale de los ejes, no del punto del medio.
+  const rest = (hf + hb + hl + hr) / 4;
   if (u.y === undefined || Math.abs(d.y - u.y) > 4) {
     u.pitch = tPitch;
     u.roll = tRoll;
-    u.y = d.y;
+    u.y = rest;
   }
   const k = 1 - Math.exp(-dt * 8);
   u.pitch += (tPitch + squat - u.pitch) * k;
   u.roll += (tRoll + lean - u.roll) * k;
-  u.y += (d.y - u.y) * (1 - Math.exp(-dt * 18));
+  u.y += (rest - u.y) * (1 - Math.exp(-dt * 24));
   obj.position.set(d.x, u.y + 0.01 - (d.hp <= 0 ? 0.14 : 0), d.z);
   obj.rotation.set(u.pitch, d.yaw, u.roll + (d.hp <= 0 ? 0.08 : 0), 'YXZ');
   u.spinAngle = (u.spinAngle || 0) - (speed * dt) / 0.31;
+  footing(obj, [...u.frontWheels, ...u.rearWheels], 0.09);
   const ang = steer * 0.45;
   for (const w of u.frontWheels) {
     w.rotation.y = -ang;

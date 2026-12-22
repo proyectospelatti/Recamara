@@ -7,7 +7,7 @@ import { height, bounds, solids } from './map.js';
 
 import { KIT, cleanKit, cleanLoadout } from './shared.js';
 export { cleanKit, cleanLoadout };
-export const { SUPP, LASER, SCOPE, COMP, GRIP, EXT, BIPOD } = KIT;
+export const { SUPP, LASER, SCOPE, COMP, GRIP, EXT, BIPOD, TRACER } = KIT;
 import { blenderModel } from './modelos.js';
 // Accesorios hechos en Blender: compensador, empuñadura delantera y bípode (con patas que abren).
 function fromBlender(name, detail) {

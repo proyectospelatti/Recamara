@@ -634,6 +634,39 @@ export function makeFx(scene) {
       curve: 0.15,
     });
   }
+  // Bala trazadora: la base arde y deja un destello largo que se ve de lejos, de noche o de día.
+  // Verde la del bando ámbar y roja anaranjada la del azul, para distinguir de quién viene.
+  const TRACE = [
+    { core: 0xfff1d6, halo: 0xff5a24 },
+    { core: 0xf2ffd8, halo: 0x52f03c },
+  ];
+  function trace(a, b, speed, team, dist) {
+    const d = b.clone().sub(a),
+      len = d.length();
+    if (len < 4) return;
+    d.divideScalar(len);
+    // Se enciende a unos metros de la boca, como las de verdad: de cerca no encandila al tirador.
+    const lit = min(9, len * 0.2),
+      from = a.clone().addScaledVector(d, lit),
+      go = len - lit,
+      life = max(0.05, go / speed),
+      vel = d.clone().multiplyScalar(speed).add(V(0, (4.905 * go) / speed, 0)),
+      c = TRACE[team] || TRACE[0],
+      tail = min(7, go * 0.3),
+      wide = 1 + min(1.6, dist / 160); // de lejos se engorda un poco para que no desaparezca
+    glow.add({ pos: from, vel, grav: 9.81, dir: d, life, size: [0.2 * wide, 0.2 * wide], stretch: tail, color: c.halo, alpha: 0.5, frame: STREAK, curve: 0.1 });
+    glow.add({ pos: from, vel, grav: 9.81, dir: d, life, size: [0.055 * wide, 0.055 * wide], stretch: tail * 0.72, color: c.core, alpha: 1, frame: STREAK, curve: 0.1 });
+    glow.add({ pos: from.clone().addScaledVector(d, tail * 0.6), vel, grav: 9.81, life, size: [0.42 * wide, 0.42 * wide], color: c.halo, alpha: 0.85, frame: GLOW, curve: 0.1 });
+    // Al llegar, la base sigue ardiendo: a veces rebota y se va dando tumbos.
+    if (len < 510)
+      pending.push({ at: len / speed, run: () => {
+        glow.add({ pos: b.clone().addScaledVector(d, -0.05), life: 0.16, size: [0.3, 0.75], color: c.halo, alpha: 0.9, frame: STAR, curve: 0.7 });
+        if (random() < 0.42) {
+          const up = V(d.x, Math.abs(d.y) * 0.5 + rnd(0.12, 0.5), d.z).normalize();
+          glow.add({ pos: b.clone().addScaledVector(d, -0.15), vel: cone(up, 0.35).multiplyScalar(rnd(45, 110)), life: rnd(0.5, 1.1), size: [0.09, 0.03], stretch: 0.9, color: c.halo, frame: STREAK, grav: 9.8 });
+        }
+      } });
+  }
   // ¿Qué se golpeó en el punto final del disparo?
   function surface(p, dir, players, vehicles) {
     for (const q of players) {
@@ -1082,7 +1115,8 @@ export function makeFx(scene) {
           dust.add({ pos: a.clone().addScaledVector(dir, 0.05), vel: dir.clone().multiplyScalar(0.5).add(V(0, 0.25, 0)), life: rnd(0.6, 1.1), size: [0.04, 0.22], color: 0xc9c3b6, alpha: own ? 0.12 : 0.2, frame: SMOKE, drag: 1.6, fadeIn: 0.05 });
         }
       } else if (dist < 320) muzzle(a, dir, dist < 70, own);
-      tracer(a, b, shotCount % 4 === 0,m.speed);
+      if (m.tracer) trace(a, b, m.speed || 850, m.team || 0, dist);
+      else tracer(a, b, false, m.speed);
       // loud: vaina mía, suena en primera persona. Las ajenas suenan donde caen.
       if (own && eject) shells.add(eject.pos, eject.vel, eject.own ?? true);
       else if (!own && dist < 30) {

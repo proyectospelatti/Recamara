@@ -1742,6 +1742,12 @@ export function makeSoldier(team, rifle, role = 0) {
     if (toss > 0) chest.rotation.y += 0.35 * sin(pi * toss) - 0.25 * sat((toss - 0.45) / 0.3);
     if (seated) chest.rotation.set(driver ? -0.15 : -0.185, driver ? 0 : -0.16, 0, 'YXZ');
     let sideAim = 0;
+    if (seated && !quad && !driver) {
+      // Acompañante del 4×4: sentado para adelante, gira cintura y torso hacia donde apunta.
+      sideAim = twist;
+      hip.rotation.set(-0.02, twist * 0.12, 0, 'YXZ');
+      chest.rotation.set(-0.15, twist * 0.84 - 0.16 * Math.cos(twist), 0, 'YXZ');
+    }
     if (seated && quad) {
       twist = max(-1.35, min(1.35, twist));
       // El acompañante no puede tirar a través del conductor: mirando adelante saca el fusil
@@ -1763,7 +1769,7 @@ export function makeSoldier(team, rifle, role = 0) {
       .add(chest.position);
     face.rotation.set(
       (-0.066 + effPitch * 0.81 + 0.042 * sprint + 0.24 * prone + 0.42 * stalk) * (1 - fall) + (1.62 - (1.02 + 0.09 * sin(t * 1.3 + quirk)) * hurt) * fall,
-      -0.046 + 0.1 * fall + 0.074 * ready + 0.32 * hurt * sin(t * 0.47 + quirk),
+      -0.046 + 0.1 * fall + 0.074 * ready + 0.32 * hurt * sin(t * 0.47 + quirk) + sideAim * 0.94,
       -0.178 - 0.041 * drift - 0.51 * fall * (1 - 0.85 * hurt) + 0.151 * ready,
       'YXZ',
     );

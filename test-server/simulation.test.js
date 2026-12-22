@@ -210,6 +210,7 @@ test('Disparos, bajas, reaparición, recarga y curación en base', () => {
 
 test('Disparo a la cabeza, protección, cobertura, munición y fuego amigo', () => {
   const [m, a, b, c] = setup(3);
+  m.luck = () => 0.1; // el casco lo salva: queda noqueado en vez de morir
   setAt(a.p, -3, -30);
   setAt(b.p, 3, -30);
   b.p.protect = 4;
@@ -218,7 +219,9 @@ test('Disparo a la cabeza, protección, cobertura, munición y fuego amigo', () 
   assert.equal(b.p.hp, 100);
   b.p.protect = 0;
   advance(m, 3);
-  assert.equal(b.p.hp, 37);
+  assert.ok(b.p.hp > 0 && b.p.hp <= 20 && b.p.ko > 0);
+  b.p.ko = 0;
+  b.p.hp = 37;
   setAt(c.p, 0, -30);
   controls(m, a, aim(a.p, c.p));
   advance(m, 3);
@@ -305,8 +308,10 @@ test('Paridad de movimiento, salto, agacharse, colisión contra una pared y lím
     assert.equal(p.y, a.p.y);
     assert.equal(p.z, a.p.z);
     if (i === 13) assert.equal(p.ground, false);
-    if (i === 45) assert.equal(eyeHeight(p), 1.08);
-    if (i === 70) assert.equal(p.sprint, true);
+    // Agacharse lleva tiempo: a los pocos pasos va por la mitad y recién después llega abajo.
+    if (i === 34) assert.ok(eyeHeight(p) > 1.08 && eyeHeight(p) < 1.62);
+    if (i === 58) assert.equal(eyeHeight(p), 1.08);
+    if (i === 85) assert.equal(p.sprint, true);
   }
   setAt(p, 0, -30);
   for (let i = 0; i < 140; i++) stepPlayer(p, { f: 1, sprint: true, yaw: 0 }, DT);
@@ -854,7 +859,7 @@ test('Armas, cargadores individuales, cuchillo, postura y 4x viajan en estado',(
   advance(m,11);
   m.changeGun(a,0);
   assert.equal(a.p.ammo,12);
-  controls(m,a,{prone:true,sprint:true,f:1});m.tick();
+  for(let i=0;i<45;i++){controls(m,a,{prone:true,sprint:true,f:1});m.tick()}
   const q=decodeState(encodeState(m.state())).players[0];
   assert.equal(q.kit,15);assert.equal(q.prone,true);assert.equal(q.sprint,false);
   assert.ok(eyeHeight(q)<.5);

@@ -391,6 +391,22 @@ export function firstPerson() {
     }
     return o;
   };
+  function unload(slot) {
+    const root = gun.getObjectByName('variant' + slot);
+    const o = root?.getObjectByName(magName(slot));
+    if (o) {
+      if (o.userData.home) o.position.copy(o.userData.home);
+      o.quaternion.identity();
+      o.visible = slot !== REVOLVER;
+    }
+    const belt = root?.getObjectByName('belt');
+    if (belt) belt.visible = true;
+    root?.getObjectByName('cover')?.quaternion.identity();
+    if (gun.userData.lidMoved) {
+      gun.userData.lidMoved = false;
+      for (const k of [sightRear, ...gun.children.filter((c) => c.name.startsWith('kit-') && !/supp|laser/.test(c.name))]) k?.quaternion.identity(), k?.position.set(0, 0, 0);
+    }
+  }
   // Tapa de la AL-100: gira en su bisagra delantera y se lleva el alza y la mira montada.
   const HINGE = new T.Vector3(0, 0.1, -0.25),
     lidQ = new T.Quaternion();
@@ -699,6 +715,13 @@ export function firstPerson() {
       staged = reload > 0 && hasReload(slot),
       isKnife = slot === 5;
     let pose = null;
+    // Se cambió de arma con la recarga a medias: la que quedó atrás vuelve a estar cerrada y con su
+    // cargador puesto, así al sacarla de nuevo no aparece desarmada.
+    if (load.on && load.slot !== slot) {
+      unload(load.slot);
+      load.on = false;
+      load.u = 0;
+    }
     if (staged) {
       if (!load.on || load.slot !== slot || reload < load.u - 0.2) Object.assign(load, { on: true, dry: !!gun.userData.dry, u: 0, slot });
       pose = reloadPose(slot, reload, load.dry);

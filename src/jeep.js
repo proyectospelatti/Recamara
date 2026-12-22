@@ -3,6 +3,7 @@ import * as T from 'three';
 import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { parts, group, rad, shadow, label, camoFor } from './parts.js';
 import { height } from './map.js';
+import { LOOSE } from './shared.js';
 import { sleeve } from './sleeve.js';
 import { plate, loft, wing } from './bodywork.js';
 import { cloth } from './gloves.js';
@@ -568,6 +569,20 @@ export function weather(geo, base = 0) {
   }
   c.needsUpdate = true;
 }
+// Malla aparte para una cosa que se puede desprender (LOOSE en shared.js), con el origen en su centro.
+export function loose(v, team, list, i, build, style = 'paint') {
+  const P = parts(1);
+  build(P);
+  const m = P.end(style);
+  weather(m.geometry);
+  if (style === 'paint') m.material = camoFor('paint', team);
+  m.geometry.translate(...list[i].at.map((q) => -q));
+  m.position.set(...list[i].at);
+  m.name = 'loose';
+  m.userData.loose = i;
+  v.add(m);
+  return m;
+}
 // Utilitario militar 4×4 de chasis largo: guardabarros chatos con faros redondos embutidos,
 // parrilla de barras, parabrisas rebatible, puertas bajas, snorkel y capota de lona atrás.
 export function jeep(team) {
@@ -743,11 +758,15 @@ export function jeep(team) {
     b(shade, [s * 0.3, 1.213, -0.745], [0.1, 0.022, 0.05], null, 0.006);
   }
   // Pala y hacha con sus soportes y correas
+  loose(v, team, LOOSE.jeep, 2, ({ rod, add }) => {
   rod(0x6b5236, [-0.32, 1.232, -1.92], [-0.32, 1.232, -1.05], 0.017);
   loft(add, steel, [{ z: -2.05, p: [[-0.33, 1.226], [-0.32, 1.222], [-0.31, 1.226]] }, { z: -1.98, p: [[-0.4, 1.238], [-0.32, 1.222], [-0.24, 1.238]] }, { z: -1.85, p: [[-0.4, 1.242], [-0.32, 1.226], [-0.24, 1.242]] }, { z: -1.8, p: [[-0.34, 1.245], [-0.32, 1.246], [-0.3, 1.245]] }]);
+  }, 'metal');
+  loose(v, team, LOOSE.jeep, 3, ({ rod, b }) => {
   rod(0x6b5236, [0.32, 1.23, -1.85], [0.32, 1.23, -1.12], 0.015);
   b(0x8c2f22, [0.33, 1.23, -1.87], [0.09, 0.022, 0.07], null, 0.006);
   b(steel, [0.395, 1.23, -1.87], [0.05, 0.014, 0.12], null, 0.004);
+  }, 'metal');
   for (const x of [-0.32, 0.32]) for (const z of [-1.68, -1.25]) {
     b(black, [x, 1.225, z], [0.07, 0.05, 0.03], null, 0.012);
     b(steel, [x, 1.253, z], [0.026, 0.006, 0.034], null, 0.002);
@@ -808,17 +827,19 @@ export function jeep(team) {
   b(black, [0.62, 1.22, 2.24], [0.42, 0.03, 0.22], null, 0.006);
   bent(add, black, [[0.42, 1.38, 2.16], [0.42, 1.38, 2.34], [0.82, 1.38, 2.34], [0.82, 1.38, 2.16]], 0.009, 7, 0.03, false, 3);
   for (const x of [0.43, 0.81]) rod(black, [x, 1.22, 2.335], [x, 1.38, 2.335], 0.008, 0.008, 6);
-  jerry(add, team ? 0x7d6b47 : 0x474e36, [0.62, 1.466, 2.245], 0.34, 0.46, 0.155);
+  loose(v, team, LOOSE.jeep, 0, ({ add }) => jerry(add, team ? 0x7d6b47 : 0x474e36, [0.62, 1.466, 2.245], 0.34, 0.46, 0.155));
   b(black, [0.62, 1.44, 2.245], [0.35, 0.03, 0.166], null, 0.004);
   rod(black, [-0.86, 1.2, 2.0], [-0.86, 1.3, 2.0], 0.024, 0.018, 10);
   for (let i = 0; i < 6; i++) turn(add, steel, [[-0.006, 0.013], [0, 0.0185], [0.006, 0.013]], [-0.86, 1.31 + i * 0.013, 2.0], [0, 1, 0], 9);
   rod(black, [-0.86, 1.38, 2.0], [-0.89, 3.0, 2.1], 0.0075, 0.003, 6);
   // Planchas para arena del lado izquierdo, sujetas a la jaula
+  loose(v, team, LOOSE.jeep, 4, ({ b, rod, ring }) => {
   b(steel, [-0.945, 1.4, 1.42], [0.022, 0.29, 1.24], null, 0.008);
   for (let i = 0; i < 9; i++) for (const y of [1.335, 1.465]) {
     rod(black, [-0.955, y, 0.9 + i * 0.13], [-0.959, y, 0.9 + i * 0.13], 0.034, 0.034, 12);
     ring(0x8c8f88, [-0.957, y, 0.9 + i * 0.13], 0.036, 0.004, [0, rad, 0], 12);
   }
+  }, 'metal');
   for (const z of [1.02, 1.82]) {
     b(black, [-0.955, 1.4, z], [0.026, 0.33, 0.035], null, 0.006);
     b(steel, [-0.972, 1.4, z], [0.01, 0.045, 0.05], null, 0.003);
@@ -827,6 +848,8 @@ export function jeep(team) {
   let spare = rubber();
   spare.position.set(-0.18, 1.1, 2.36);
   spare.rotation.y = rad;
+  spare.name = 'loose';
+  spare.userData.loose = 1;
   v.add(spare);
   rod(black, [-0.18, 1.1, 2.2], [-0.18, 1.1, 2.54], 0.03, 0.03, 10);
   for (const a of [0.5, 2.6, 4.7]) rod(steel, [-0.18, 1.1, 2.545], [-0.18 + 0.1 * Math.cos(a), 1.1 + 0.1 * Math.sin(a), 2.545], 0.014, 0.014, 8);
@@ -885,11 +908,13 @@ export function jeep(team) {
       for (const s of [-1, 1]) cr(black, [s * 0.86, 1.2, z], [s * 0.86, 1.65, z], 0.015, 0.015, 8);
     }
     // Red enrollada y bolso atados al techo
-    bedroll(ca, [team ? 0x85754f : 0x4b5238, team ? 0x6a5c40 : 0x363c2a, black, steel], [-0.52, 2.085, 1.16], [0.56, 2.09, 1.17], 0.1, [0.2, 0.8], 16);
+    loose(v, team, LOOSE.jeep, 5, ({ add: ca }) => bedroll(ca, [team ? 0x85754f : 0x4b5238, team ? 0x6a5c40 : 0x363c2a, black, steel], [-0.52, 2.085, 1.16], [0.56, 2.09, 1.17], 0.1, [0.2, 0.8], 16), 'canvas');
     const duffel = team ? 0x7d6a48 : 0x4a4d38;
+    loose(v, team, LOOSE.jeep, 6, ({ add: ca }) => {
     pack(ca, duffel, [-0.1, 2.083, 1.72], [0.76, 0.2, 0.36], null, 1, 18, 0.5);
     pack(ca, team ? 0x6d5c3d : 0x3e4130, [-0.1, 2.075, 1.545], [0.36, 0.14, 0.09], null, 2, 12, 0.45);
     for (const x of [-0.32, 0.12]) bent(ca, black, [[x, 1.99, 1.53], [x, 2.17, 1.55], [x, 2.195, 1.72], [x, 2.17, 1.89], [x, 1.99, 1.91]], 0.012, 6, 0.08, false, 3);
+    }, 'canvas');
     const tarp = ce('canvas');
     weather(tarp.geometry);
     tarp.material = tarp.material.clone();
@@ -930,6 +955,17 @@ export function tilt(v, half = 1.4) {
     Math.atan((height(x + c, z - s) - height(x - c, z + s)) / 2),
   ];
 }
+// Suspensión independiente: cada rueda sube o baja lo que haga falta para tocar el piso que tiene
+// justo abajo, hasta el tope del recorrido.
+const sole = new T.Vector3();
+export function footing(obj, wheels, travel) {
+  obj.updateMatrix();
+  for (const w of wheels) {
+    const home = (w.userData.home ??= w.position.y);
+    sole.set(w.position.x, 0, w.position.z).applyMatrix4(obj.matrix);
+    w.position.y = home + T.MathUtils.clamp(height(sole.x, sole.z) - sole.y, -travel, travel);
+  }
+}
 export function updateJeep(obj, v, dt, steer = 0) {
   obj.visible = true;
   char(obj, v.hp <= 0);
@@ -949,6 +985,7 @@ export function updateJeep(obj, v, dt, steer = 0) {
   u.y += (v.y - u.y) * (1 - Math.exp(-dt * 16));
   obj.position.set(v.x, u.y + 0.018 - (v.hp <= 0 ? 0.22 : 0), v.z);
   obj.rotation.set(u.pitch, v.yaw, u.roll + (v.hp <= 0 ? 0.05 : 0), 'YXZ');
+  if (v.hp > 0) footing(obj, (u.wheels ??= obj.children.filter((m) => m.name === 'wheel')), 0.13);
   for (let m of obj.children) {
     if (m.name === 'wheel') {
       m.rotation.order = 'YXZ';
