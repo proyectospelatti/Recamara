@@ -1,7 +1,7 @@
 // Efectos de combate: fogonazos, trazadoras, impactos por material, humo, chispas,
 // casquillos, marcas de bala y la explosión del 4×4. Todo en pocas llamadas de dibujo.
 import * as T from 'three';
-import { height, solids, roadDistance, roofOf, roofTopAt, chimneyOf } from './map.js';
+import { height, ground as field, solids, roadDistance, roofOf, roofTopAt, chimneyOf } from './map.js';
 import { kindOf } from './shared.js';
 import { surfaceAt, rockTop } from './collision.js';
 import { touch } from './controls.js';
@@ -700,7 +700,7 @@ export function makeFx(scene) {
     if (s) {
       p.set(s.x, s.y, s.z);
       const k = s.of.kind,
-        roof = s.shape === 'gable' && (k === 'house' || k === 'houseroof');
+        roof = (s.shape === 'gable' || s.shape === 'sheet') && (k === 'house' || k === 'houseroof');
       const kind = k === 'tree' ? 'wood' : roof ? 'stone' : FLOOR[k] === 'soft' ? 'dirt' : ['metal', 'wood'].includes(FLOOR[k]) ? FLOOR[k] : 'stone';
       return { kind, y: p.y, n: V(...s.n) };
     }
@@ -940,6 +940,8 @@ export function makeFx(scene) {
   }
   // Proyectil de cañón o cohete: más fuego que una granada y un cono de tierra hacia donde venía.
   function shellHit(p, dir) {
+    // Se perdió más allá del terreno: no hay contra qué explotar.
+    if (abs(p.x) > field.x || abs(p.z) > field.z) return;
     const ground = height(p.x, p.z);
     p = V(p.x, max(p.y, ground), p.z);
     flashLight(p.clone().add(V(0, 1, 0)), 850, 0.32);
