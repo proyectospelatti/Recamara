@@ -18,9 +18,9 @@ const cache = [];
 
 // Ametralladora pesada: cajón de mecanismos, camisa perforada, caño largo con freno de boca, cinta
 // y cajón de munición. Origen en el muñón; el caño va hacia -Z.
-function heavyGun() {
+export function heavyGun(name = 'gun') {
   const g = group();
-  g.name = 'gun';
+  g.name = name;
   const { b, e, rod, ring, end } = parts(1);
   // Cajón con tapa de alimentación, bisagra y remaches
   b(gunmetal, [0, 0, 0.03], [0.105, 0.135, 0.56], null, 0.008);
@@ -512,6 +512,8 @@ export function updateTruck(obj, v, dt, steer = 0) {
 }
 export function kickTruck(obj) {
   if (!obj) return;
+  // En el tanque, kick es la sacudida del casco: la ametralladora de la escotilla va aparte.
+  if (obj.userData.belts) return void ((obj.userData.topKick = 1), (obj.userData.topShots = (obj.userData.topShots || 0) + 1));
   obj.userData.kick = 1;
   obj.userData.shots = (obj.userData.shots || 0) + 1;
 }
@@ -543,7 +545,7 @@ const wrist = V(0, 0, 0),
   bend = V(0, 0, 0);
 export function gunnerHands(obj, on) {
   if (!on) return void rig?.removeFromParent();
-  const gun = obj?.getObjectByName('gun');
+  const gun = obj?.getObjectByName('topgun') || obj?.getObjectByName('gun');
   if (!gun) return;
   if (!rig) {
     rig = group();

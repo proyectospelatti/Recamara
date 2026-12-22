@@ -251,7 +251,7 @@ export const HMG_UP = 0.85;
 // torreta; y: altura del muñón sobre el piso del tanque; reach: radio del afuste, que lleva el arma
 // alrededor de la escotilla; floor: cuánto baja el caño antes de tocar el techo. gy y gp: giro
 // respecto de la torreta y elevación (en el mundo). guard: escudo, en el marco del arma.
-export const TOP = { x: -0.45, y: 2.88, z: 0.5, reach: 0.66, floor: -0.42, guard: { z: -0.34, w: 0.47, side: 0.15, low: -0.3, mid: 0.07, high: 0.34 } };
+export const TOP = { x: -0.45, y: 2.88, z: 0.5, reach: 0.66, floor: -0.42, guard: { z: -0.34, w: 0.5, side: 0.19, low: -0.3, mid: 0.07, high: 0.34 } };
 export const gunFloor = (v, rel) => (v.kind ? TOP.floor : hmgFloor(rel));
 export const gunYaw = (v) => v.yaw + (v.ty || 0) + (v.kind ? v.gy || 0 : 0);
 export const gunPitch = (v) => (v.kind ? v.gp : v.tp) || 0;
