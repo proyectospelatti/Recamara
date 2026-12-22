@@ -4,7 +4,9 @@ import * as T from 'three';
 import { parts, label, group, rad, V, applyEnv } from './parts.js';
 import { fitKit, scopeLensMaterial, SUPP, LASER, SCOPE } from './kit.js';
 import { rocketModel } from './rocket-model.js';
-import { reloadPose, reloadHits, hasReload, carryPose, cutPose, KICK } from './gunplay.js';
+import { reloadPose, reloadHits, hasReload, magName, carryPose, cutPose, KICK } from './gunplay.js';
+import { isShort, REVOLVER } from './shared.js';
+import { setBipod } from './kit.js';
 const k = 0x1a1d1c,
   d = 0x303331,
   g = 0x51554e,
@@ -372,7 +374,7 @@ export function firstPerson() {
   };
   // Pieza móvil de cada arma: corredera de las pistolas, portacerrojo en la ventana de los
   // fusiles y cerrojo del TP-8. travel: cuánto retrocede (m); hold: se traba atrás sin balas.
-  const ACTION = { 0: [0.032, 1], 1: [0.036, 1], 2: [0.03, 0], 3: [0.03, 1], 4: [0.034, 1], 7: [0.036, 0], 8: [0.074, 1] };
+  const ACTION = { 0: [0.032, 1], 1: [0.036, 1], 2: [0.03, 0], 3: [0.03, 1], 4: [0.034, 1], 7: [0.036, 0], 8: [0.074, 1], 10: [0.036, 0], 11: [0.036, 1], 12: [0.03, 0], 13: [0.036, 1], 14: [0.036, 0], 15: [0.03, 1], 16: [0, 0], 17: [0.028, 1] };
   const act = { slot: -1, node: null, shotAt: -9, lastRound: false, held: false, releaseAt: -9 };
   const clamp01 = (x) => Math.max(0, Math.min(1, x));
   const smooth = (x) => ((x = clamp01(x)), x * x * (3 - 2 * x));
@@ -408,6 +410,22 @@ export function firstPerson() {
   const tmpA = new T.Vector3(),
     tmpQ = new T.Quaternion(),
     sightRear = gun.getObjectByName('rear');
+  // Revólver: en cada tiro cae el martillo y el tambor avanza un sexto de vuelta.
+  let spun = 0;
+  function wheelgun(t, man) {
+    const v = gun.getObjectByName('variant' + REVOLVER);
+    if (!v || !act.node) return 0;
+    const w = (v.userData.wheel ??= { crane: v.getObjectByName('crane'), drum: v.getObjectByName('cylinder'), rounds: v.getObjectByName('rounds') }),
+      u = t - act.shotAt;
+    if (act.count !== act.shotAt) (act.count = act.shotAt), u >= 0 && u < 1 && spun++;
+    const k = u >= 0 ? smooth((u - 0.06) / 0.14) : 1;
+    w.drum.rotation.z = ((spun - 1 + k) * Math.PI) / 3;
+    // El martillo pega, vuelve atrás mientras gira el tambor y descansa.
+    act.node.rotation.x = u >= 0 && u < 0.3 ? 0.55 * Math.sin(Math.PI * smooth((u - 0.03) / 0.25)) : 0;
+    w.crane.rotation.z = man ? 1.5 * man.crane : 0;
+    w.rounds.visible = man ? man.loaded : true;
+    return 0;
+  }
   function moveAction(t, man = null) {
     const slot = gun.userData.slot;
     if (act.slot !== slot || !act.node) {
@@ -416,6 +434,7 @@ export function firstPerson() {
       act.shotAt = act.releaseAt = -9;
       act.held = act.lastRound = false;
     }
+    if (slot === REVOLVER) return wheelgun(t, man);
     const cfg = ACTION[slot];
     if (!act.node || !cfg) return 0;
     const [travel, canHold] = cfg,
@@ -473,7 +492,7 @@ export function firstPerson() {
         rh.position.z += grab * (travel * back - 0.003);
       }
     } else {
-      const pistol = slot === 3 || slot === 4,
+      const pistol = isShort(slot),
         up = pistol ? 0.022 : 0.018,
         down = pistol ? 0.065 : 0.045;
       // Golpe atrás casi instantáneo y vuelta que acelera hasta cerrar de golpe.
@@ -485,9 +504,10 @@ export function firstPerson() {
       if (man && man.grab > 0) {
         // AL-100: la derecha deja la empuñadura y tira de la palanca de carga.
         const reachK = man.grab;
-        rh.position.x += reachK * 0.055;
-        rh.position.y += reachK * 0.075;
-        rh.position.z += reachK * (-0.2 + travel * back);
+        const [ax, ay, az] = man.reach ?? [0.055, 0.075, -0.2];
+        rh.position.x += reachK * ax;
+        rh.position.y += reachK * ay;
+        rh.position.z += reachK * (az + travel * back);
       }
     }
     act.node.position.z = (act.node.userData.pivot?.[2] ?? 0) + travel * back;
@@ -605,7 +625,7 @@ export function firstPerson() {
     rig.position.x += 0.012 * lurch * (1 - 0.6 * ads);
     rig.rotation.x -= 0.13 * heave;
     rig.rotation.z -= 0.09 * lurch * (1 - 0.6 * ads);
-    const pistol=gun.userData.slot===3 || gun.userData.slot===4;
+    const pistol=isShort(gun.userData.slot);
     const tube=gun.userData.slot===6;
     if(pistol)rig.position.y+=.074*ads;
     else if(tube){
@@ -699,9 +719,9 @@ export function firstPerson() {
     }
     // Cargador (o caja): lo lleva la mano, cae solo o está puesto.
     if (load.on) {
-      const o = piece(load.slot === slot ? (pose?.mag ?? (slot < 3 ? 'mag' : slot < 5 ? 'pmag' : slot === 7 ? 'ammoBox' : 'mag8')) : 'mag');
+      const o = piece(load.slot === slot ? magName(slot) : 'mag');
       if (o) {
-        const seat = o === mag ? tmpA.set(0, 0, 0) : o.userData.home;
+        const seat = o === mag || pose?.abs ? tmpA.set(0, 0, 0) : o.userData.home;
         if (pose) {
           o.position.copy(pose.magPos);
           if (o !== mag) o.position.add(seat);
@@ -719,7 +739,7 @@ export function firstPerson() {
           if (o === mag) o.position.set(0, 0.026, -0.1);
           else o.position.copy(seat);
           o.quaternion.identity();
-          o.visible = o !== mag || slot < 3;
+          o.visible = o === mag ? slot < 3 : slot !== REVOLVER;
         }
       }
       if (slot === 7) {
@@ -778,6 +798,7 @@ export function firstPerson() {
       rig.position.y += 0.045 * k;
       rig.position.z -= 0.06 * k;
     }
+    setBipod(gun, draw.braced ? 1 : 0, dt);
     // Granada: el fusil baja y se inclina mientras la otra mano lanza.
     if (toss > 0) {
       const dip = Math.sin(Math.PI * Math.min(1, toss * 1.15));

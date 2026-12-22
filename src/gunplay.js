@@ -6,6 +6,7 @@
 // (reload-el: 0,03 · 0,36 · 0,60 · 0,93 y pistol-el: 0 · 0,31 · 0,56 · 0,73 · 0,93), así lo que
 // se oye es lo que se ve.
 import * as T from 'three';
+import { familyOf } from './shared.js';
 
 const clamp01 = (x) => Math.max(0, Math.min(1, x));
 export const smooth = (x) => ((x = clamp01(x)), x * x * (3 - 2 * x));
@@ -95,6 +96,21 @@ const GUNS = {
     gun: [[0, 0, 0, 0, 0, 0, 0], [0.09, -0.04, 0.03, -0.05, 0.12, 0.14, 0.24], [0.17, -0.04, 0.03, -0.045, 0.14, 0.1, 0.16], [0.32, -0.05, 0.03, -0.03, 0.24, -0.1, -0.4], [0.39, -0.045, 0.01, -0.02, 0.18, -0.12, -0.46], [0.54, -0.05, 0.035, -0.02, 0.3, -0.14, -0.4], [0.63, -0.045, 0.03, -0.02, 0.22, -0.08, -0.28], [0.8, -0.04, 0.035, -0.05, 0.12, 0.14, 0.24], [0.91, -0.03, 0.025, -0.04, 0.09, 0.11, 0.2], [1, 0, 0, 0, 0, 0, 0]],
   },
 };
+// Armas nuevas: misma coreografía de su familia, con su cargador y su manera de cerrar.
+// abs: el cargador se ubica en coordenadas del arma. reach: hasta dónde va la mano derecha para
+// montarla (con el arma vacía); open: queda abierta sin balas.
+const BOX = { seat: V(0, 0.026, -0.1), hold: V(-0.018, -0.091, -0.007), abs: true };
+Object.assign(GUNS, {
+  10: { ...GUNS[1], ...BOX, mag: 'mag10', end: 'right', at: null, dry: null, reach: [0.05, 0.066, -0.12], pull: 0.036 },
+  11: { ...GUNS[1], ...BOX, mag: 'mag11', rock: false, axis: V(0, -1, 0.02).normalize(), tilt: E(0.16, 0, 0.06), end: 'right', at: null, dry: null, reach: [0.052, 0.064, -0.122], pull: 0.036, open: true },
+  12: { ...GUNS[2], ...BOX, mag: 'mag12', at: V(-0.055, 0.103, -0.303) },
+  13: { ...GUNS[1], ...BOX, mag: 'mag13', rock: false, axis: V(0, -1, 0.05).normalize(), tilt: E(0.18, 0, 0.05), at: V(-0.05, 0.083, -0.212) },
+  14: { ...GUNS[1], ...BOX, mag: 'mag14', hold: V(-0.052, -0.098, 0.01), end: 'right', at: null, dry: null, reach: [0.05, 0.066, -0.12], pull: 0.036 },
+  15: { ...GUNS[3], mag: 'mag15' },
+  16: { ...GUNS[3], mag: 'mag16', abs: true, seat: V(-0.04, 0.046, -0.0265), hold: V(-0.02, -0.012, 0.03), axis: V(-0.12, -0.1, 1).normalize(), tilt: E(0.12, -0.25, 0.5), end: 'wheel',
+    gun: [[0, 0, 0, 0, 0, 0, 0], [0.12, -0.03, 0.05, 0.02, 0.5, -0.1, 0.42], [0.24, -0.035, 0.08, 0.03, 1.0, -0.12, 0.5], [0.36, -0.05, 0.05, 0.04, 0.3, -0.18, 0.34], [0.5, -0.06, 0.03, 0.05, -0.12, -0.3, 0.2], [0.73, -0.055, 0.03, 0.045, -0.1, -0.28, 0.2], [0.86, -0.04, 0.03, 0.03, 0.16, -0.12, -0.24], [1, 0, 0, 0, 0, 0, 0]] },
+  17: { ...GUNS[3], mag: 'mag17', hold: V(-0.014, -0.094, 0.03) },
+});
 for (const g of Object.values(GUNS)) {
   g.quat = POUCH_Q;
   g.pouch = POUCH;
@@ -103,7 +119,7 @@ for (const g of Object.values(GUNS)) {
 
 const P = {
   gun: [0, 0, 0, 0, 0, 0], magPos: new T.Vector3(), magQ: new T.Quaternion(), magOn: true, falling: 0,
-  hand: new T.Vector3(), handQ: new T.Quaternion(), glove: 'mag', back: 0, lift: 0, grab: 0, travel: 0, cover: 0, belt: true, mag: 'mag',
+  hand: new T.Vector3(), handQ: new T.Quaternion(), glove: 'mag', back: 0, lift: 0, grab: 0, travel: 0, cover: 0, belt: true, mag: 'mag', abs: false, reach: null, crane: 0, loaded: true,
 };
 const _p = new T.Vector3(),
   _q = new T.Quaternion(),
@@ -124,10 +140,13 @@ function reachTo(k, p2, q2, dx = 0, dy = 0, dz = 0) {
 }
 
 const LIFT = { 0: [-0.035, 0.085, -0.07], 1: [-0.03, 0.09, -0.08], 2: [-0.035, 0.07, -0.07], 3: [-0.055, 0.085, -0.11], 4: [-0.055, 0.09, -0.11], 7: [-0.03, 0.1, -0.12], 8: [-0.03, 0.075, -0.06] };
+export const magName = (slot) => GUNS[slot]?.mag ?? 'mag';
 export const hasReload = (slot) => !!GUNS[slot];
 // Pose completa de la recarga en u (0 a 1). dry: con el arma vacía.
 export function reloadPose(slot, u, dry) {
   const g = GUNS[slot],
+    kind = familyOf(slot),
+    wheel = g.end === 'wheel',
     t = g.time,
     short = t === SHORT,
     rest = short ? SUPPORT : RAIL,
@@ -135,7 +154,7 @@ export function reloadPose(slot, u, dry) {
   track(dry && g.dry ? g.dry : g.gun, u, P.gun);
   // Durante la recarga el arma sube y se aleja: la boca del cargador queda a la vista.
   const up = smoother(u / 0.17) * smoother((1 - u) / 0.2),
-    lift = LIFT[slot];
+    lift = LIFT[slot] ?? LIFT[kind];
   P.gun[0] += lift[0] * up;
   P.gun[1] += lift[1] * up;
   P.gun[2] += lift[2] * up;
@@ -144,8 +163,14 @@ export function reloadPose(slot, u, dry) {
   P.travel = 0;
   P.falling = 0;
   P.belt = true;
+  P.abs = !!g.abs;
+  P.reach = null;
+  // Revólver: el tambor sale, el arma apunta arriba para que caigan las vainas y el cargador rápido
+  // mete los seis juntos; después se cierra con un golpe de muñeca.
+  P.crane = wheel ? smooth((u - 0.03) / 0.07) * (1 - clamp01((u - 0.83) / 0.055) ** 2) : 0;
+  P.loaded = !wheel || u < 0.2 || u > t.seat;
   // Vacía y con retén, el cargador cae por su peso y la mano ya va a buscar el otro.
-  const drops = dry && (slot === 0 || slot === 2 || short),
+  const drops = wheel || (dry && (kind === 0 || kind === 2 || short)),
     release = t.out - 0.05;
 
   // --- Cargador ---
@@ -191,14 +216,20 @@ export function reloadPose(slot, u, dry) {
     P.magQ.identity();
     P.magOn = true;
   }
+  // El cargador rápido solo existe en la mano: aparece en el bolsillo y cae cuando ya soltó.
+  if (wheel) {
+    P.falling = 0;
+    P.magOn = u > t.pouch && u < t.seat + 0.1;
+    if (u > t.seat + 0.02) P.falling = u - t.seat - 0.02;
+  }
 
   // --- Mano izquierda ---
-  const start = slot === 7 ? 0.17 : slot === 2 && dry ? 0.2 : 0.02;
+  const start = slot === 7 ? 0.17 : kind === 2 && dry ? 0.2 : 0.02;
   P.hand.copy(rest);
   P.handQ.identity();
   P.glove = restGlove;
   if (u < t.pouch) {
-    if (slot === 2 && dry && u < 0.2) {
+    if (kind === 2 && dry && u < 0.2) {
       // C-9 vacía: trae la palanca atrás y la calza en su muesca.
       const go = span(u, 0, 0.09),
         pull = smooth((u - 0.095) / 0.065);
@@ -215,7 +246,7 @@ export function reloadPose(slot, u, dry) {
       P.hand.x -= 0.04 * up;
       P.glove = go > 0.4 ? 'mag' : 'rail';
     } else {
-      if (slot === 2 && dry) {
+      if (kind === 2 && dry) {
         P.hand.copy(g.at).z += g.pull;
         P.handQ.copy(g.atQ);
         P.glove = 'mag';
@@ -315,8 +346,15 @@ export function reloadPose(slot, u, dry) {
       P.back = u < t.last ? smooth((u - 0.855) / 0.055) : close(0.012);
       P.travel = 0.06;
     }
-  } else if (dry) {
-    if (g.end === 'chop') {
+  } else if (dry && !wheel) {
+    if (g.end === 'right') {
+      // La mano derecha suelta la empuñadura, tira de la manija y la deja ir.
+      P.grab = smooth((u - 0.76) / 0.07) * (1 - smooth((u - 0.94) / 0.055));
+      P.reach = g.reach;
+      const from = g.open ? 0.9 : 0;
+      P.back = u < 0.84 ? from : u < t.last ? from + (1 - from) * smooth((u - 0.84) / 0.07) : close(0.014);
+      P.travel = g.pull;
+    } else if (g.end === 'chop') {
       P.back = u < 0.6 ? smooth((u - 0.095) / 0.065) : close(0.016);
       P.travel = g.pull;
     } else if (g.end === 'pull') {
@@ -336,8 +374,9 @@ const HITS = {
   7: { wet: [[0.13, 0, 0.6, 0, 0.3], [0.361, 0, 0.9, 0, 0.9], [0.604, 0, -0.9, 0, -1.1], [0.8, 0, -1.7, 0, 0.4]], dry: [[0.13, 0, 0.6, 0, 0.3], [0.361, 0, 0.9, 0, 0.9], [0.604, 0, -0.9, 0, -1.1], [0.8, 0, -1.7, 0, 0.4], [0.928, -0.8, -0.8, 0, 0.4]] },
   8: { wet: [[0.13, 0.35, 0.3, 0, 0.4], [0.361, 0, -0.5, 0, -0.5], [0.604, 0, 1.2, 0, 0.7], [0.875, -0.4, -0.5, 0, 0], [0.928, 0, 0, 0, 0.9]] },
 };
+HITS[16] = { wet: [[0.1, 0, 0.3, 0.4, 0.8], [0.22, 0, 1.6, 0, 0.3], [0.73, -0.1, -0.7, 0, -0.3], [0.885, 0, 0.4, -0.5, -1.7]] };
 export function reloadHits(slot, dry, from, to, apply) {
-  const h = HITS[slot];
+  const h = HITS[slot] ?? HITS[familyOf(slot)];
   if (h) for (const e of (dry && h.dry) || h.wet) if (e[0] > from && e[0] <= to) apply(e[1], e[2], e[3], e[4], e[0]);
 }
 
@@ -351,7 +390,7 @@ const CARRY = {
   tube: { off: [0.12, -0.36, 0.18, 0.35, 0.2, -0.5], on: [0.16, -0.34, 0.26, 0.5, 0.3, -0.55], over: 1.3 },
   knife: { off: [0.12, -0.3, 0.12, -0.6, -0.2, 0.4], on: [0.1, -0.28, 0.14, 0.9, -0.7, 1.1], over: 2.1 },
 };
-const CLASS = { 3: 'pistol', 4: 'pistol', 5: 'knife', 6: 'tube', 7: 'heavy', 8: 'scoped' };
+const CLASS = { 3: 'pistol', 4: 'pistol', 5: 'knife', 6: 'tube', 7: 'heavy', 8: 'scoped', 13: 'scoped', 14: 'heavy', 15: 'pistol', 16: 'pistol', 17: 'pistol' };
 const carried = [0, 0, 0, 0, 0, 0];
 // swap de 0 a 1: hasta la mitad guarda, después saca con un leve pasarse y asentarse.
 export function carryPose(slot, swap) {
@@ -390,4 +429,12 @@ export const KICK = {
   6: { z: 1.65, p: 3.2, y: 2.7, r: 1.2, k: 260, d: 22 },
   7: { z: 0.95, p: 1.15, y: 1.6, r: 1.3, k: 240, d: 21 },
   8: { z: 2.05, p: 4.6, y: 1, r: 1.8, k: 165, d: 17 },
+  10: { z: 1.0, p: 2.3, y: 1.7, r: 1.6, k: 215, d: 19 },
+  11: { z: 2.3, p: 5.2, y: 1.5, r: 2, k: 150, d: 16 },
+  12: { z: 0.42, p: 0.8, y: 0.8, r: 0.5, k: 350, d: 27 },
+  13: { z: 1.55, p: 3.2, y: 1.1, r: 1.4, k: 185, d: 18 },
+  14: { z: 0.9, p: 1.5, y: 1.7, r: 1.4, k: 230, d: 20 },
+  15: { z: 0.55, p: 2.5, y: 0.8, r: 0.8, k: 310, d: 22 },
+  16: { z: 1.3, p: 6.2, y: 1.3, r: 2.2, k: 150, d: 14.5 },
+  17: { z: 0.5, p: 1.7, y: 1.9, r: 1.1, k: 300, d: 22 },
 };

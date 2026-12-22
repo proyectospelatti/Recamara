@@ -10,7 +10,7 @@ import { makeSoldier } from './soldier.js';
 import { fling, drop, updateRagdolls, ragdollOf } from './ragdoll.js';
 import { makeWorld, vehicleSurface } from './world.js';
 import { height, bases, vehicles as garages, roadDistance, mapId, MAPS, desert } from './map.js';
-import { stepVehicle, stepPlayer, braking, eyeHeight, DT, gunKit, loadoutOf, cleanLoadout, velocity, WEAPONS, aimTurret, CANNON, AUTOCANNON, COAX, knockTrees, isQuad, isTruck, GUNNER, HMG, HMG_UP, hmgFloor, lightArmor, kindOf } from './shared.js';
+import { stepVehicle, stepPlayer, braking, eyeHeight, DT, gunKit, loadoutOf, cleanLoadout, velocity, WEAPONS, weaponOf, familyOf, aimTurret, CANNON, AUTOCANNON, COAX, knockTrees, isQuad, isTruck, GUNNER, HMG, HMG_UP, hmgFloor, lightArmor, kindOf } from './shared.js';
 import { V, shadow, applyEnv } from './parts.js';
 import { rifle, firstPerson } from './rifle.js';
 import { truck, updateTruck, kickTruck, gunnerHands } from './truck.js';
@@ -145,11 +145,14 @@ const crashSpeed = [],
 const surfaceAt = (x, y, z) => (y > height(x, z) + 0.2 ? 'hard' : desert || roadDistance(x, z) < 3.2 ? 'gravel' : 'grass');
 // Ruidos de piezas que la animación del arma dispara en su momento justo.
 function gunStage(slot, at, dry) {
-  if (slot === 7 && at === 0.13) audio.mech('lidUp');
+  if (slot === 16 && at === 0.1) audio.mech('boltBack');
+  else if (slot === 16 && at === 0.885) audio.mech('boltHome');
+  else if (slot === 7 && at === 0.13) audio.mech('lidUp');
   else if (slot === 7 && at === 0.8) audio.mech('lidDown');
   else if (slot === 8 && at === 0.13) audio.mech('boltBack');
   else if (slot === 8 && at === 0.875) audio.mech('boltHome');
-  else if (dry && at > 0.25 && at < 0.32 && slot !== 1 && slot < 5) setTimeout(() => audio.mech('magFall'), 420);
+  else if (slot === 16 && at === 0.22) for (let i = 0; i < 6; i++) setTimeout(() => audio.mech('casing'), 330 + i * 38 + 30 * Math.random());
+  else if (dry && at > 0.25 && at < 0.32 && familyOf(slot) !== 1 && familyOf(slot) < 5 && slot !== 16) setTimeout(() => audio.mech('magFall'), 420);
 }
 const drawGun = firstPerson(),
   vehicles = garages.map((g) => {
@@ -304,14 +307,16 @@ const armory = buildArmory($('armory'), {
   },
   note: () =>
     !state || !me
-      ? '1 PRIMARIA · 1 SECUNDARIA · P-9 / P-45 SOLO SILENCIADOR'
+      ? '1 PRIMARIA · 1 SECUNDARIA · ACCESORIOS PARA LAS DOS'
       : me.kit === gunKit(me.gun, kit) && mounted.primary === loadout.primary && mounted.secondary === loadout.secondary
         ? me.gun === 5
           ? 'CUCHILLO SIN ACCESORIOS'
           : me.gun === 8
             ? 'TP-8 · MIRA 4× FIJA'
           : isShort(me.gun)
-            ? 'P-9 / P-45 · SOLO SILENCIADOR'
+            ? me.gun === 16
+              ? 'R-357 · SOLO COMPENSADOR'
+              : 'PISTOLA · BOCA Y CARGADOR'
             : 'EQUIPADO'
         : 'SE MONTA AL REAPARECER O AL VOLVER A TU BASE',
   click: (on) => audio.attach(on),
@@ -773,6 +778,8 @@ function aid(m) {
     if (mine) audio.attach(true);
   }
 }
+// Cuánto sube la mira en cada tiro, respecto del AR-4.
+const CLIMB = { 1: 1.35, 7: 0.8, 8: 2.6, 10: 1.4, 11: 2.9, 12: 0.6, 13: 1.9, 14: 1, 15: 0.9, 16: 3.1, 17: 0.95 };
 function onEvent(m) {
   if(m.kind==='shot')m.speed=m.weapon===1?(m.gun===9?HMG.speed:850):velocity(m.gun,m.quiet);
   // Los disparos ajenos y las explosiones se muestran al ritmo en que se dibuja a los demás.
@@ -833,13 +840,19 @@ function onEvent(m) {
     return;
   }
   if (m.kind === 'shot' && m.weapon === 1) coaxShot(m);
-  else if (m.kind === 'shot') {
+  else if (m.kind === 'shot' && m.pellet) {
+    // Las demás postas de la escopeta: solo su estela y su impacto.
+    const at = m.id === id ? fpToWorld(drawGun.muzzle) : null;
+    fx.pellet(m, at, state ? state.players.filter((p) => p.id !== id) : [], state ? state.vehicles : []);
+  } else if (m.kind === 'shot') {
     if (m.id === id) {
       flash = 1;
       // Última bala del cargador: la corredera queda trabada atrás (llega antes que el estado).
       drawGun.gun.userData.lastRound = !!me && me.ammo <= 1;
-      raise = min(raise + 0.016, 0.055);
-      ctl.pitch = min(1.38, ctl.pitch + 0.0035);
+      // El compensador y la empuñadura bajan el salto de la mira.
+      const kick = (me ? weaponOf(m.gun, me.kit).kick ?? 1 : 1) * (CLIMB[m.gun] ?? 1);
+      raise = min(raise + 0.016 * kick, 0.055 * max(1, kick * 0.8));
+      ctl.pitch = min(1.38, ctl.pitch + 0.0035 * kick);
       audio.shot(null, { suppressed: m.quiet, gun:m.gun });
     } else {
       let other = others.get(m.id);
@@ -1060,7 +1073,7 @@ function sync(s) {
     history = [];
     rest();
   }
-  if (p.reload > 0 && !old?.reload) p.gun === 6 ? rockets.reload(null) : audio.reload(null, p.gun, !p.ammo);
+  if (p.reload > 0 && !old?.reload) p.gun === 6 ? rockets.reload(null) : audio.reload(null, p.gun, !p.ammo, weaponOf(p.gun, p.kit).reload);
   // Recarga cortada (cambió de arma, subió a un vehículo o cayó): el sonido se corta también.
   if (old?.reload > 0.2 && !p.reload) audio.stopReload();
   history = history.filter((m) => m.seq > p.seq).slice(-15);
@@ -1190,7 +1203,7 @@ function ownRider(t, dt, show) {
     pitch: ctl.pitch,
     low: 0,
     steer: (carState[car.id] || car).steer || 0,
-    reload: progress('r' + id, WEAPONS[me.gun].reload, serverNow()),
+    reload: progress('r' + id, weaponOf(me.gun, me.kit).reload, serverNow()),
     fire: max(0, flash),
     seated: true,
     driver: me.seat === 0,
@@ -1315,7 +1328,7 @@ function animatePlayers(t, dt) {
       audio.door({ x: ip.x, y: ip.y + 1, z: ip.z }, w?.kind === 1);
     }
     o.vehicle = p.vehicle;
-    if (p.reload > 0 && !o.reloading && near < 40) p.gun === 6 ? rockets.reload({ x: p.x, y: p.y + 1.2, z: p.z }) : audio.reload({ x: p.x, y: p.y + 1.2, z: p.z }, p.gun, !p.ammo);
+    if (p.reload > 0 && !o.reloading && near < 40) p.gun === 6 ? rockets.reload({ x: p.x, y: p.y + 1.2, z: p.z }) : audio.reload({ x: p.x, y: p.y + 1.2, z: p.z }, p.gun, !p.ammo, weaponOf(p.gun, p.kit).reload);
     o.reloading = p.reload > 0;
     if (p.hp <= 0 && !o.wasDead && near < 42) audio.combatShout('down', { x: p.x, y: p.y + 1.3, z: p.z });
     o.wasDead = p.hp <= 0;
@@ -1344,7 +1357,7 @@ function animatePlayers(t, dt) {
       toss: progress('t' + p.id, 1.05, serverNow()),
       steer: v ? v.steer || 0 : 0,
       prone:o.prone, crouch: o.crouch,
-      reload: progress('r' + p.id, WEAPONS[p.gun].reload, serverNow()),
+      reload: progress('r' + p.id, weaponOf(p.gun, p.kit).reload, serverNow()),
       fire: o.fire,
       dead: o.dead,
       tumble,
@@ -1846,7 +1859,8 @@ function match(t, dt) {
   // Lanzacohetes: la punta del cohete asoma en la boca solo si está cargado.
   drawGun.gun.userData.loaded = me.ammo > 0 || (me.reload > 0 && me.reload < 1.5);
   drawGun.gun.userData.dry = me.ammo === 0;
-  drawGun.reloadTime = WEAPONS[me.gun].reload;
+  drawGun.braced = !!(me.prone || (me.crouch && ctl.ads));
+  drawGun.reloadTime = weaponOf(me.gun, me.kit).reload;
   drawGun.stage = gunStage;
   if (shoot && !jeepThird)
     drawGun(
@@ -1857,7 +1871,7 @@ function match(t, dt) {
       +run,
       +moving,
       flash,
-      progress('r' + id, WEAPONS[shownGun >= 0 ? shownGun : me.gun].reload, serverNow()),
+      progress('r' + id, weaponOf(shownGun >= 0 ? shownGun : me.gun, me.kit).reload, serverNow()),
       ctl.look,
       progress('t' + id, 1.05, serverNow()),
       ctl.lift,

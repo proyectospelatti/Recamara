@@ -1,4 +1,4 @@
-import { WEAPONS } from './shared.js';
+import { WEAPONS, isShort, weaponOf as built } from './shared.js';
 import * as T from 'three';
 import { $, touch, ctl, handHeld } from './controls.js';
 import { desert, lanes, pointLabels, points, bases, height, bounds, objects, road, flank, outer } from './map.js';
@@ -319,7 +319,7 @@ function weaponOf(m, state) {
   if (m.weapon === -2) return ['crashIcon', 'CHOQUE'];
   if (m.weapon === -3) return ['crashIcon', 'ATROPELLO'];
   const g = state?.players.find((q) => q.id === m.killer)?.gun ?? 0;
-  return [g === 5 ? 'knifeIcon' : g === 4 ? 'pistolIcon' : 'rifleIcon', WEAPONS[g]?.name || ''];
+  return [g === 5 ? 'knifeIcon' : isShort(g) ? 'pistolIcon' : 'rifleIcon', WEAPONS[g]?.name || ''];
 }
 function icon(id) {
   const ns = 'http://www.w3.org/2000/svg',
@@ -649,7 +649,7 @@ export function hud(state, p, cam, ping, ads) {
     txt(cannon, ready ? 'CAÑÓN LISTO' : 'CARGANDO');
     cls(cannon, 'ready', ready);
   } else {
-    const w = WEAPONS[p.gun || 0],
+    const w = built(p.gun || 0, p.kit),
       knife = p.gun === 5;
     txt($('gunName'), w.name);
     txt($('mag'), knife ? '—' : p.ammo);

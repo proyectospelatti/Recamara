@@ -7,7 +7,32 @@ import { height, bounds, solids } from './map.js';
 
 import { KIT, cleanKit, cleanLoadout } from './shared.js';
 export { cleanKit, cleanLoadout };
-export const { SUPP, LASER, SCOPE } = KIT;
+export const { SUPP, LASER, SCOPE, COMP, GRIP, EXT, BIPOD } = KIT;
+import { blenderModel } from './modelos.js';
+// Accesorios hechos en Blender: compensador, empuñadura delantera y bípode (con patas que abren).
+function fromBlender(name, detail) {
+  const root = group(),
+    m = blenderModel(name, detail);
+  root.add(m.body.clone());
+  if (m.legs) {
+    const legs = group(),
+      inner = m.legs.clone();
+    legs.name = 'legs';
+    legs.position.set(0, 0.034, -0.392);
+    inner.position.set(0, -0.034, 0.392);
+    legs.add(inner);
+    root.add(legs);
+  }
+  return root;
+}
+// Abre o pliega el bípode de a poco. open: 0 a 1.
+export function setBipod(gun, open, dt) {
+  const legs = gun.userData.kit & KIT.BIPOD ? (gun.userData.legs ??= gun.getObjectByName('legs')) : null;
+  if (!legs) return;
+  const k = (gun.userData.legsOpen = (gun.userData.legsOpen ?? 0) + (open - (gun.userData.legsOpen ?? 0)) * (1 - Math.exp(-dt * 11)));
+  legs.rotation.x = 1.42 * k;
+  legs.scale.x = 1 + 1.1 * k;
+}
 // Campo visual de la cámara que dibuja el interior del ocular.
 export const scopeFov = (adsFov, power=2) => (Math.atan(Math.tan((adsFov * Math.PI) / 360) / power) * 360) / Math.PI;
 export function loadKit() {
@@ -278,7 +303,13 @@ function holographic(detail,tan){
   }
   return root;
 }
-const builders = { 'kit-supp': suppressor, 'kit-laser': laser };
+const builders = {
+  'kit-supp': suppressor,
+  'kit-laser': laser,
+  'kit-comp': (d) => fromBlender('comp', d),
+  'kit-grip': (d) => fromBlender('grip', d),
+  'kit-bipod': (d) => fromBlender('bipod', d),
+};
 const templates = {};
 function piece(name, detail) {
   const key = name + (detail ? 1 : 0);
@@ -295,7 +326,9 @@ export function fitKit(gun, kit) {
   for (const [bit, name] of [
     [SUPP, 'kit-supp'],
     [LASER, 'kit-laser'],
-
+    [COMP, 'kit-comp'],
+    [GRIP, 'kit-grip'],
+    [BIPOD, 'kit-bipod'],
   ]) {
     let node = gun.children.find((c) => c.name === name);
     if (!(kit & bit)) {
@@ -325,8 +358,8 @@ export function fitKit(gun, kit) {
   const flash = gun.getObjectByName('flash');
   if (flash) {
     flash.userData.z ??= flash.position.z;
-    flash.position.z = kit & SUPP ? -0.797 : flash.userData.z;
-    flash.scale.setScalar(kit & SUPP ? 0.34 : 1);
+    flash.position.z = kit & SUPP ? -0.797 : kit & COMP ? -0.672 : flash.userData.z;
+    flash.scale.setScalar(kit & SUPP ? 0.34 : kit & COMP ? 0.72 : 1);
   }
 }
 export function laserOn(gun, on) {

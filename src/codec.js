@@ -18,7 +18,7 @@ const PLAYER = 41,
 export function encodeState(s) {
   const grenades = s.grenades || [];
   const buf = new ArrayBuffer(
-      HEAD + s.players.length * (PLAYER+4) + s.vehicles.length * (VEHICLE + 6) + s.points.length * POINT + grenades.length * GRENADE,
+      HEAD + s.players.length * (PLAYER+5) + s.vehicles.length * (VEHICLE + 6) + s.points.length * POINT + grenades.length * GRENADE,
     ),
     d = new DataView(buf);
   let o = 0;
@@ -123,6 +123,8 @@ export function encodeState(s) {
   // Caído (bit 7) y avance de la reanimación (0 a 100); pasos de aturdimiento que le quedan.
   for (const p of s.players) d.setUint8(o++, (p.down ? 128 : 0) | Math.min(100, Math.round((p.revive || 0) * 100)));
   for (const p of s.players) d.setUint8(o++, Math.min(255, Math.round((p.stun || 0) * 30)));
+  // Resto de los accesorios (compensador, empuñadura, cargador ampliado y bípode).
+  for (const p of s.players) d.setUint8(o++, ((p.kit || 0) >> 5) & 255);
   // Asientos de atrás (el 4×4 lleva cuatro).
   for (const v of s.vehicles) {
     d.setUint16(o, v.seats[2] ?? 0);
@@ -220,6 +222,7 @@ export function decodeState(buf, roster) {
   if(d.byteLength>=o+np) for(const p of players){const b=d.getUint8(o++);p.role=b&15;p.drag=!!(b&16);p.hauled=!!(b&32);}
   if (d.byteLength >= o + np) for (const p of players) { const b = d.getUint8(o++); p.down = !!(b & 128); p.revive = (b & 127) / 100; }
   if (d.byteLength >= o + np) for (const p of players) p.stun = d.getUint8(o++) / 30;
+  if (d.byteLength >= o + np) for (const p of players) p.kit |= d.getUint8(o++) << 5;
   if (d.byteLength >= o + nv * 4)
     for (const v of vehicles) {
       const c = d.getUint16(o),
@@ -254,7 +257,7 @@ export function encodeShot(m) {
   d.setUint8(0, SHOT);
   d.setUint16(1, m.id);
   [m.x, m.y, m.z, m.tx, m.ty, m.tz].forEach((v, i) => d.setInt16(3 + i * 2, q16(v, i < 3 ? POS : 25)));
-  d.setUint8(15, ((m.gun||0)<<2) | (m.quiet ? 1 : 0) | (m.coax ? 2 : 0)); // bit 2: ametralladora coaxial del blindado
+  d.setUint8(15, ((m.gun||0)<<2) | (m.quiet ? 1 : 0) | (m.coax ? 2 : 0) | (m.pellet ? 128 : 0)); // bit 2: ametralladora coaxial del blindado
   return buf;
 }
 export function decodeShot(buf) {
@@ -262,7 +265,7 @@ export function decodeShot(buf) {
   const v = (i) => d.getInt16(3 + i * 2) / (i < 3 ? POS : 25);
   const flags = d.byteLength > 15 ? d.getUint8(15) : 0,
     quiet = !!(flags & 1);
-  return { t: 'event', kind: 'shot', gun:flags>>2, weapon: flags & 2 ? 1 : 0, id: d.getUint16(1), x: v(0), y: v(1), z: v(2), tx: v(3), ty: v(4), tz: v(5), quiet };
+  return { t: 'event', kind: 'shot', gun:(flags>>2)&31, pellet: !!(flags & 128), weapon: flags & 2 ? 1 : 0, id: d.getUint16(1), x: v(0), y: v(1), z: v(2), tx: v(3), ty: v(4), tz: v(5), quiet };
 }
 
 // Lee cualquier mensaje del servidor (texto o binario). roster se actualiza solo.

@@ -952,6 +952,22 @@ export function makeFx(scene) {
       const hit = surface(b, dir, players, vehicles);
       if (hit && hit.kind!=="flesh") pending.push({ at: range / (m.speed||850), p: b, dir, hit });
     },
+    // Posta de escopeta: estela corta y, al llegar, su propio impacto (más chico y sin sonido).
+    pellet(m, from, players, vehicles) {
+      const a = from || V(m.x, m.y, m.z),
+        b = V(m.tx, m.ty, m.tz),
+        dir = b.clone().sub(V(m.x, m.y, m.z)).normalize(),
+        range = V(m.x, m.y, m.z).distanceTo(b);
+      if (random() < 0.4) tracer(a, b, false, m.speed);
+      if (range > 138) return;
+      const hit = surface(b, dir, players, vehicles);
+      if (!hit || hit.kind === 'flesh') return;
+      pending.push({ at: range / (m.speed || 400), run: () => {
+        holes.add(b, hit.n, 0.09, 0.6);
+        dust.add({ pos: b, vel: hit.n.clone().multiplyScalar(1.1), life: rnd(0.5, 0.9), size: [0.08, 0.42], color: hit.kind === 'wood' ? 0xb08a5e : hit.kind === 'dirt' ? 0x8a7355 : 0xc8bfb0, alpha: 0.5, frame: SMOKE, drag: 2.6 });
+        if (hit.kind === 'metal') glow.add({ pos: b, vel: cone(hit.n, 0.8).multiplyScalar(rnd(4, 9)), life: 0.25, size: [0.022, 0.01], stretch: 0.25, color: 0xffcf80, frame: STREAK, grav: 9 });
+      } });
+    },
     // Fogonazo grande de la ametralladora pesada, con el polvo que levanta el estampido.
     blaze(pos, dir, own) {
       glow.add({ pos, life: 0.05, size: [0.5, 0.95], color: 0xffd489, alpha: 0.95, frame: STAR, curve: 0.6 });

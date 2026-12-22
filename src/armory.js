@@ -2,9 +2,10 @@
 // Tiene su propio renderer chico para mostrar el arma desde el menú o desde la pausa.
 import * as T from 'three';
 import { rifle } from './rifle.js';
-import { SUPP, LASER, SCOPE, fitKit } from './kit.js';
-import { WEAPONS, gunKit, isShort, ROLES } from './shared.js';
+import { SUPP, LASER, SCOPE, COMP, GRIP, EXT, BIPOD, fitKit } from './kit.js';
+import { WEAPONS, weaponOf, gunKit, isShort, ROLES } from './shared.js';
 import { equip } from './variants.js';
+import { KICK } from './gunplay.js';
 import { applyEnv } from './parts.js';
 
 const WEAPON_INFO = {
@@ -15,6 +16,14 @@ const WEAPON_INFO = {
   4: ['P-45', 'PISTOLA .45'],
   7: ['AL-100', 'AMETRALLADORA LIVIANA'],
   8: ['TP-8', 'RIFLE DE PRECISIÓN · 4×'],
+  10: ['KR-47', 'RIFLE DE ASALTO · 7,62'],
+  11: ['SG-12', 'ESCOPETA SEMIAUTOMÁTICA'],
+  12: ['SB-5', 'SUBFUSIL · 9 MM'],
+  13: ['RS-14', 'PRECISIÓN SEMIAUTOMÁTICO'],
+  14: ['RP-60', 'AMETRALLADORA DE TAMBOR'],
+  15: ['P-17', 'PISTOLA 9 MM'],
+  16: ['R-357', 'REVÓLVER .357'],
+  17: ['PM-9', 'PISTOLA AUTOMÁTICA'],
 };
 const optics = [0, 4, 12, 16, 24];
 const SLOTS = [
@@ -28,22 +37,34 @@ const SLOTS = [
         options: [
           { id: 0, name: 'AR-4', text: 'Asalto · 30 cart.' },
           { id: 1, name: 'FAL-7', text: 'Batalla · 20 cart.' },
+          { id: 10, name: 'KR-47', text: 'Pega fuerte, patea más · 30' },
         ],
       },
       {
         label: 'SUBFUSIL',
         options: [
           { id: 2, name: 'C-9', text: 'Subfusil · 32 cart.' },
+          { id: 12, name: 'SB-5', text: 'El más firme · 30 cart.' },
           { id: 3, name: 'P-9', text: 'Subfusil 9 mm · 17 cart.' },
         ],
       },
       {
+        label: 'ESCOPETA',
+        options: [{ id: 11, name: 'SG-12', text: '9 postas · letal a menos de 15 m' }],
+      },
+      {
         label: 'AMETRALLADORA',
-        options: [{ id: 7, name: 'AL-100', text: 'Caja de 100 · mejor apoyada' }],
+        options: [
+          { id: 7, name: 'AL-100', text: 'Caja de 100 · mejor apoyada' },
+          { id: 14, name: 'RP-60', text: 'Tambor de 60 · recarga rápido' },
+        ],
       },
       {
         label: 'PRECISIÓN',
-        options: [{ id: 8, name: 'TP-8', text: 'Cerrojo · 5 cart. · mira 4× fija' }],
+        options: [
+          { id: 8, name: 'TP-8', text: 'Cerrojo · 5 cart. · mira 4× fija' },
+          { id: 13, name: 'RS-14', text: 'Semiautomático · 20 cart.' },
+        ],
       },
     ],
   },
@@ -53,6 +74,9 @@ const SLOTS = [
     focus: [0, 0.08, -0.02],
     options: [
       { id: 4, name: 'P-45', text: '.45 · 10 cart.' },
+      { id: 15, name: 'P-17', text: '9 mm · 17 cart.' },
+      { id: 16, name: 'R-357', text: 'Revólver · 6 tiros que pesan' },
+      { id: 17, name: 'PM-9', text: 'Automática · 20 cart.' },
     ],
   },
   {
@@ -71,11 +95,35 @@ const SLOTS = [
   {
     kind: 'kit',
     bit: SUPP,
+    bits: [0, SUPP, COMP],
     title: 'BOCA DEL CAÑÓN',
     focus: [0, 0.09, -0.68],
     options: [
       { name: 'APAGALLAMAS', text: 'Daño pleno. Se oye en todo el valle.' },
       { name: 'SILENCIADOR', text: 'Casi sin ruido ni fogonazo. Menos daño lejos.' },
+      { name: 'COMPENSADOR', text: 'Patea menos y agrupa mejor en ráfaga.' },
+    ],
+  },
+  {
+    kind: 'kit',
+    bit: GRIP,
+    bits: [0, GRIP, BIPOD],
+    title: 'RIEL INFERIOR',
+    focus: [0, 0.03, -0.38],
+    options: [
+      { name: 'VACÍO', text: 'El arma como viene.' },
+      { name: 'EMPUÑADURA', text: 'Más firme desde la cadera y en movimiento.' },
+      { name: 'BÍPODE', text: 'Agachado o cuerpo a tierra casi no se mueve.' },
+    ],
+  },
+  {
+    kind: 'kit',
+    bit: EXT,
+    title: 'CARGADOR',
+    focus: [0, -0.03, -0.1],
+    options: [
+      { name: 'ESTÁNDAR', text: 'Recarga normal.' },
+      { name: 'AMPLIADO', text: 'Un tercio más de balas. Recarga más lenta.' },
     ],
   },
   {
@@ -89,20 +137,33 @@ const SLOTS = [
     ],
   },
 ];
+// Tablero: sale de los números reales de cada arma con sus accesorios puestos.
+const lim = (v) => Math.max(0.4, Math.min(10, v));
 const STATS = [
-  ['SIGILO', (k) => 3 + (k & SUPP ? 6 : 0) - (k & LASER ? 2 : 0)],
-  ['PRECISIÓN SIN APUNTAR', (k) => 4 + (k & LASER ? 3 : 0)],
-  ['ALCANCE', (k) => (k & SUPP ? 6 : 8)],
-  ['AUMENTO', (k) => (k & SCOPE ? (k & 8 ? 10 : 6) : 3)],
-  ['MANEJO', (k) => (k & SCOPE ? 6 : 9)],
+  ['DAÑO', (g, k, w) => lim(((w.damage * (w.pellets || 1)) / 100) * (w.pellets ? 7.4 : 10))],
+  ['CADENCIA', (g, k, w) => lim(w.rpm / 90)],
+  ['PRECISIÓN', (g, k, w) => lim(10 - (w.ads ?? 1) * 2.6 - (w.pellets ? 4 : 0))],
+  ['CONTROL', (g, k, w) => lim(9.6 - (KICK[g]?.p ?? 1.6) * 1.25 * (w.kick ?? 1))],
+  ['ALCANCE', (g, k, w) => lim((w.pellets ? 1.6 : 3 + 7 * (1 - (w.falloff ?? 0.32))) * (k & SUPP ? 0.86 : 1) * (isShort(g) ? 0.62 : 1))],
+  ['SIN APUNTAR', (g, k, w) => lim(9.4 - (w.hip ?? 1) * 3.6 * (k & LASER ? 0.65 : 1))],
+  ['CARGADOR', (g, k, w) => lim(1 + Math.sqrt(w.mag) * 0.88)],
+  ['SIGILO', (g, k) => 3 + (k & SUPP ? 6 : 0) - (k & LASER ? 2 : 0)],
 ];
 const NAMES = [
   [SCOPE, 'MIRA 2×'],
   [SUPP, 'SILENCIADOR'],
   [LASER, 'LÁSER'],
+  [COMP, 'COMPENSADOR'],
+  [GRIP, 'EMPUÑADURA'],
+  [BIPOD, 'BÍPODE'],
+  [EXT, 'CARGADOR AMPLIADO'],
 ];
+// Qué opción de una ranura está puesta, y cómo queda el conjunto al elegir otra.
+const chosen = (slot, kit) => (slot.bit === SCOPE ? optics.indexOf(kit & 28) : slot.bits ? Math.max(0, slot.bits.findIndex((b) => b && kit & b)) : +!!(kit & slot.bit));
+const withOption = (slot, kit, i) =>
+  slot.bit === SCOPE ? (kit & ~28) | optics[i] : slot.bits ? (kit & ~slot.bits.reduce((a, b) => a | b, 0)) | slot.bits[i] : i ? kit | slot.bit : kit & ~slot.bit;
 // Desde dónde entra cada accesorio al encastrar.
-const ENTRY = { 'kit-supp': [0, 0, -0.14], 'kit-laser': [0.09, 0, 0], 'kit-scope': [0, 0.09, 0], sight: [0, 0.08, 0] };
+const ENTRY = { 'kit-supp': [0, 0, -0.14], 'kit-laser': [0.09, 0, 0], 'kit-comp': [0, 0, -0.12], 'kit-grip': [0, -0.09, 0], 'kit-bipod': [0, -0.09, 0], 'kit-scope': [0, 0.09, 0], sight: [0, 0.08, 0] };
 const ease = (x) => 1 + 2.4 * (x - 1) ** 3 + 1.4 * (x - 1) ** 2; // sale y se pasa un poquito
 
 export function buildArmory(panel, deps) {
@@ -179,6 +240,8 @@ export function buildArmory(panel, deps) {
   });
 
   function syncGun() {
+    for (const a of anims) if (a.node) a.node.position.set(...a.base);
+    anims = [];
     if (benchTitle && benchSub && WEAPON_INFO[previewGun]) {
       benchTitle.textContent = WEAPON_INFO[previewGun][0];
       benchSub.textContent = WEAPON_INFO[previewGun][1];
@@ -205,12 +268,12 @@ export function buildArmory(panel, deps) {
           ? loadout.primary === o.id
           : slot.kind === 'secondary'
             ? loadout.secondary === o.id
-            : (slot.bit === SCOPE ? optics.indexOf(kit & 28) : +!!(kit & slot.bit)) === on;
+            : chosen(slot, kit) === on;
       b.classList.toggle('picked', picked);
     }
     STATS.forEach(([, f], i) => {
-      const v = f(shownKit),
-        before = f(prevKit),
+      const v = f(previewGun, shownKit, weaponOf(previewGun, shownKit)),
+        before = f(previewGun, prevKit, weaponOf(previewGun, prevKit)),
         row = bars[i];
       row.style.setProperty('--v', v / 10);
       if (v !== before) {
@@ -221,7 +284,7 @@ export function buildArmory(panel, deps) {
     });
     const list = NAMES.filter(([bit]) => kit & bit).map(([bit, n]) => (bit === SCOPE && kit & 8 ? 'MIRA 4×' : n));
     if (kit & 16) list.unshift(kit & 8 ? 'HOLO L' : 'HOLO C');
-    const summary = [WEAPONS[loadout.primary].name, WEAPONS[loadout.secondary].name, list.length ? list.join(' · ') : 'SIN ACCESORIOS'];
+    const summary = [WEAPONS[loadout.primary].name, WEAPONS[loadout.secondary].name, list.length ? (list.length > 3 ? list.length + ' ACCESORIOS' : list.join(' · ')) : 'SIN ACCESORIOS'];
     if (chips) chips.textContent = summary.join('  ·  ');
     note.textContent = deps.note();
   }
@@ -246,9 +309,10 @@ export function buildArmory(panel, deps) {
       paint();
       return;
     }
-    if ((slot.bit === SCOPE ? optics.indexOf(before & 28) : +!!(before & slot.bit)) === on) return;
-    const kit = slot.bit === SCOPE ? (before & 3) | optics[on] : on ? before | slot.bit : before & ~slot.bit;
-    const needPrimary = slot.bit !== SUPP && isShort(previewGun);
+    if (chosen(slot, before) === on) return;
+    const kit = withOption(slot, before, on);
+    // Si la pistola no lleva ese accesorio, el banco pasa a mostrar la primaria.
+    const needPrimary = slot.bit !== SUPP && slot.bit !== EXT && isShort(previewGun);
     if (needPrimary) {
       previewGun = loadout.primary;
       anims = [];
@@ -259,7 +323,7 @@ export function buildArmory(panel, deps) {
     want.set(...slot.focus);
     zoomIn = 1;
     idle = 0;
-    if (gun) swap(before, kit, slot.bit);
+    if (gun) swap(before, kit, slot);
     paint(before);
   }
 
@@ -310,9 +374,12 @@ export function buildArmory(panel, deps) {
     const base = [node.position.x, node.position.y, node.position.z];
     anims.push({ node, from, base, t, out, kit });
   }
-  function swap(before, kit, bit) {
+  function swap(before, kit, slot) {
+    const bit = slot.bits ? (kit | before) & slot.bits.reduce((a, b) => a | b, 0) & (slot.bits.some((b) => b && kit & b) ? kit : before) : slot.bit;
+    // El cargador cambia entero: no se desliza.
+    if (bit === EXT) return syncGun();
     const shownKit = gunKit(previewGun, kit);
-    const name = { [SUPP]: 'kit-supp', [LASER]: 'kit-laser', [SCOPE]: 'kit-scope' }[bit];
+    const name = { [SUPP]: 'kit-supp', [LASER]: 'kit-laser', [SCOPE]: 'kit-scope', [COMP]: 'kit-comp', [GRIP]: 'kit-grip', [BIPOD]: 'kit-bipod' }[bit];
     const adding = bit === SCOPE ? !!(shownKit & 28) : !!(shownKit & bit);
     if (adding) {
       syncGun();

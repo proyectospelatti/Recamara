@@ -7,7 +7,7 @@ import {
   GOAL,
   USE_RADIUS,
   CAPTURE_RADIUS,
-  gunKit, lightArmor, velocity, WEAPONS, SECONDARIES, allowedGun, cleanPrimary, cleanSecondary, cleanLoadout,
+  gunKit, weaponOf, lightArmor, velocity, WEAPONS, SECONDARIES, allowedGun, cleanPrimary, cleanSecondary, cleanLoadout,
   ROLES, cleanRole, MEDIC, DRAG, SUPPORT, SPOT,
   JEEP_W,
   JEEP_D,
@@ -201,7 +201,7 @@ export class Match {
     const p=c.p;
     if(!Number.isInteger(gun)||!WEAPONS[gun]||!allowedGun(gun,c.primary,c.secondary,c.role)||p.gun===gun||p.hp<=0||p.vehicle>=0||p.throwing||c.switchAt>this.time)return;
     c.inventory[p.gun]={ammo:p.ammo,reserve:p.reserve};
-    const w=WEAPONS[gun];
+    const w=weaponOf(gun,gunKit(gun,c.mounted));
     Object.assign(p,{gun,reload:0},c.inventory[gun]||{ammo:w.mag,reserve:w.reserve});
     p.kit=gunKit(gun,c.mounted);
     if(!(p.kit & KIT.LASER))p.beam=false;
@@ -216,7 +216,7 @@ export class Match {
     c.p.role=c.role;c.reviving=0;c.p.down=false;c.p.revive=0;c.p.stun=0;c.helping=null;c.p.blown=false;
     const { p } = c,
       gun = c.primary,
-      w = WEAPONS[gun],
+      w = weaponOf(gun, gunKit(gun, c.mounted)),
       base = bases[p.team];
     const occupied = [...this.clients.values()].map((o) => o.p).filter((o) => o !== p && o.hp > 0);
     let x = base.x,
@@ -353,12 +353,15 @@ export class Match {
     if (oldRole !== c.role) p.grenades = ROLES[c.role].grenades;
     if (!allowedGun(p.gun, c.primary, c.secondary, c.role)) {
       const nextGun = SECONDARIES.includes(p.gun) ? c.secondary : c.primary;
-      const w = WEAPONS[nextGun];
+      const w = weaponOf(nextGun, gunKit(nextGun, c.nextKit));
       Object.assign(p, { gun: nextGun, reload: 0, ammo: w.mag, reserve: w.reserve });
       c.pending = false;
     }
     c.mounted = c.nextKit;
     p.kit = gunKit(p.gun, c.nextKit);
+    // Al sacar el cargador ampliado, lo que sobra vuelve a la reserva.
+    const full = weaponOf(p.gun, p.kit).mag;
+    if (p.ammo > full) (p.reserve = min(255, p.reserve + p.ammo - full)), (p.ammo = full);
     if (!(p.kit & KIT.LASER)) p.beam = false;
     if (oldPrimary !== c.primary || oldSecondary !== c.secondary || oldRole !== c.role) {
       say(c.ws, { t: 'loadout', role: c.role, primary: c.primary, secondary: c.secondary });
@@ -580,7 +583,7 @@ export class Match {
     this.flights.splice(i,0,{at,apply});
   }
   fire(c) {
-    const WEAPON=WEAPONS[c.p.gun], speed=velocity(c.p.gun,c.p.kit & KIT.SUPP), DROP=9.81/(2*speed**2);
+    const WEAPON=weaponOf(c.p.gun,c.p.kit), speed=velocity(c.p.gun,c.p.kit & KIT.SUPP), DROP=9.81/(2*speed**2);
     const p = c.p,
       ride = this.vehicles[p.vehicle];
     if (p.ragdoll > 0 || p.drag) {
@@ -617,17 +620,28 @@ export class Match {
         (p.crouch ? 0.62 : 1) * (p.moving ? 2 * (WEAPON.move ?? 1) : 1) *
         (WEAPON.brace && (p.crouch || p.prone) ? WEAPON.brace : 1) +
       (!p.ground ? 0.035 : 0);
-    const angle = Math.random() * 2 * Math.PI,
-      radius = Math.sqrt(Math.random()) * spread;
-    const pitch = p.pitch + sin(angle) * radius,
-      yaw = p.yaw + cos(angle) * radius;
+    // Escopeta: cada posta es un rayo propio dentro del cono; el aviso de impacto llega junto.
+    const n = WEAPON.pellets || 1,
+      volley = { left: n, damage: 0, kill: false, head: false, target: -1, bled: 0 };
+    const aim = Math.random() * 2 * Math.PI,
+      off = Math.sqrt(Math.random()) * spread;
+    for (let i = 0; i < n; i++) this.ray(c, WEAPON, speed, DROP, p.pitch + sin(aim) * off, p.yaw + cos(aim) * off, n > 1 ? WEAPON.cone * (i ? 1 : 0.2) : 0, volley, i);
+  }
+  ray(c, WEAPON, speed, DROP, pitch, yaw, cone, volley, index) {
+    const p = c.p;
+    if (cone) {
+      const angle = Math.random() * 2 * Math.PI,
+        radius = Math.sqrt(Math.random()) * cone;
+      pitch += sin(angle) * radius;
+      yaw += cos(angle) * radius;
+    }
     const dx = -sin(yaw) * cos(pitch),
       dy = sin(pitch),
       dz = -cos(yaw) * cos(pitch);
     const x = p.x,
       y = p.y + eyeHeight(p),
       z = p.z;
-    let range = obstacleDistance(x, y, z, dx, dy, dz, p.gun===5?2:520, DROP),
+    let range = obstacleDistance(x, y, z, dx, dy, dz, p.gun===5?2:WEAPON.pellets?140:520, DROP),
       target = null,
       car = null,
       head = false;
@@ -664,7 +678,7 @@ export class Match {
       tx: x + dx * range,
       ty: y + dy * range - DROP * range * range,
       tz: z + dz * range,
-      gun:p.gun, quiet: !!(p.kit & KIT.SUPP),
+      gun:p.gun, quiet: !!(p.kit & KIT.SUPP), pellet: index > 0,
     });
     for (const { ws } of this.clients.values()) if (ws.readyState === 1 && ws.bufferedAmount < 256 * 1024) ws.send(shot);
     if (this.phase !== 'playing') return;
@@ -676,10 +690,10 @@ export class Match {
       // El silenciador baja un poco la velocidad de la bala: pierde daño antes.
       const scale = suppressed
         ? 1 - (WEAPON.falloff ? WEAPON.falloff + 0.06 : 0.38) * clamp((range - 45) / 125, 0, 1)
-        : 1 - (WEAPON.falloff ?? 0.32) * clamp((range - 65) / 135, 0, 1);
+        : 1 - (WEAPON.falloff ?? 0.32) * clamp((range - (WEAPON.from ?? 65)) / (WEAPON.span ?? 135), 0, 1);
       damage = min(q.hp, Math.round(WEAPON.damage * scale * (head ? 1.85 : 1)));
       q.hp -= damage;
-      this.event('blood',{x:x+dx*range,y:y+dy*range-DROP*range*range,z:z+dz*range,dx,dy:dy-2*DROP*range,dz,head});
+      if (volley.bled++ < 3) this.event('blood',{x:x+dx*range,y:y+dy*range-DROP*range*range,z:z+dz*range,dx,dy:dy-2*DROP*range,dz,head});
       target.rest = 0;
       say(target.ws, { t: 'event', kind: 'hurt', id: p.id, damage, x: p.x, z: p.z });
       // Tirador: el rival queda marcado para todo su equipo.
@@ -689,12 +703,16 @@ export class Match {
         this.kill(target, p, 0);
       }
     } else if (car && car.hp > 0 && car.team !== p.team && !inBase(car, car.team)) {
-      damage = melee?0:this.hurtVehicle(car, kindOf(car).bullet, p);
+      damage = melee?0:this.hurtVehicle(car, kindOf(car).bullet * (WEAPON.pellets ? 0.3 : 1), p);
       kill = damage < 0;
       damage = abs(damage);
     }
-    if (damage)
-      say(c.ws, { t: 'event', kind: 'hit', id: p.id, target: target?.p.id ?? -1, damage, head, kill });
+    volley.damage += damage;
+    volley.kill ||= kill;
+    volley.head ||= !!damage && head;
+    if (damage && target) volley.target = target.p.id;
+    if (!--volley.left && volley.damage)
+      say(c.ws, { t: 'event', kind: 'hit', id: p.id, target: volley.target, damage: volley.damage, head: volley.head, kill: volley.kill });
     });
   }
   // Lanzacohetes: el cohete sale lento, con poca caída, y se decide al disparar adónde llega
@@ -1354,7 +1372,7 @@ export class Match {
       c.boxes = (c.boxes || 0) + 1;
       let gave = false;
       const fill = (gun, slot) => {
-        const W = WEAPONS[gun];
+        const W = weaponOf(gun, gunKit(gun, c.mounted));
         if (slot.reserve < W.reserve) {
           slot.reserve = min(W.reserve, slot.reserve + Math.ceil(W.mag * (gun === LAUNCHER ? 1 : 0.5)));
           gave = true;
@@ -1517,7 +1535,7 @@ export class Match {
       if (input.revive && c.role === 1 && (c.helping || this.downNear(c))) Object.assign(input, { f: 0, s: 0, sprint: false, fire: false, ads: false, crouch: true, jump: false });
       stepPlayer(p, input, DT, this.vehicles);
       p.protect = countdown(p.protect);
-      const WEAPON=WEAPONS[p.gun]; const home = inBase(p, p.team);
+      const WEAPON=weaponOf(p.gun,p.kit); const home = inBase(p, p.team);
       if (home && this.time - c.lastFire > 6) p.protect = max(p.protect, 0.1);
       c.rest += DT;
       if (p.hp < 100 && c.rest >= (home ? 2 : c.role === 1 ? MEDIC.selfRest : 8)) {

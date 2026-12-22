@@ -1,6 +1,79 @@
 import * as T from 'three';
 import { parts, group } from './parts.js';
-const cache = [];
+import { blenderModel } from './modelos.js';
+import { isShort, KIT, REVOLVER } from './shared.js';
+const cache = {};
+// Dónde encastra el cargador de las armas largas (las cortas lo llevan en su propio origen).
+const SEAT = [0, 0.026, -0.1];
+// Armas nuevas: vienen de Blender. Se separan las piezas que se mueven para las animaciones.
+function imported(slot, detail) {
+  const out = group(),
+    m = blenderModel(String(slot), detail),
+    move = (name, pivot, ...parts) => {
+      const a = group(),
+        inner = group();
+      a.name = name;
+      a.position.set(...pivot);
+      a.userData.pivot = pivot;
+      inner.position.set(-pivot[0], -pivot[1], -pivot[2]);
+      for (const p of parts) if (p) inner.add(p.clone());
+      a.add(inner);
+      out.add(a);
+      return a;
+    };
+  out.add(m.body.clone());
+  if (slot === REVOLVER) {
+    // El tambor cuelga de un brazo (crane): sale a la izquierda para cargar y gira en cada tiro.
+    const crane = group(),
+      at = [-0.006, 0.044, 0];
+    crane.name = 'crane';
+    crane.position.set(...at);
+    const drum = group();
+    drum.name = 'cylinder';
+    drum.position.set(0 - at[0], 0.0775 - at[1], 0);
+    for (const k of ['cylinder', 'rounds']) {
+      const g = m[k].clone();
+      g.name = k === 'rounds' ? 'rounds' : '';
+      g.position.set(0, -0.0775, 0);
+      drum.add(g);
+    }
+    crane.add(drum);
+    out.add(crane);
+    move('action', [0, 0.066, 0.03], m.action);
+  } else move('action', [0, 0, 0], m.action);
+  const mag = group();
+  mag.name = 'mag' + slot;
+  for (const k of ['std', 'ext']) {
+    const g = m['mag/' + k]?.clone();
+    if (!g) continue;
+    g.name = k;
+    g.visible = k === 'std';
+    mag.add(g);
+  }
+  if (slot === REVOLVER) mag.visible = false;
+  else if (!isShort(slot)) mag.position.set(...SEAT);
+  out.add(mag);
+  return out;
+}
+// Cargador ampliado: cambia el cargador entero o, en las primeras armas, le agrega el suplemento.
+const EXT_OF = { 0: 'mag', 1: 'mag', 2: 'mag', 3: 'pmag', 4: 'pmag', 8: 'mag8' };
+function extended(gun, slot, on, detail) {
+  const old = EXT_OF[slot],
+    holder = old === 'mag' ? gun.children.find((o) => o.name === 'mag') : gun.children.find((o) => o.name === 'variant' + slot)?.getObjectByName(old ?? 'mag' + slot);
+  if (!holder) return;
+  if (!old) {
+    const ext = holder.children.find((o) => o.name === 'ext');
+    for (const o of holder.children) if (ext) o.visible = o.name === (on ? 'ext' : 'std');
+    return;
+  }
+  let more = holder.children.find((o) => o.name === 'ext');
+  if (on && !more) {
+    more = blenderModel('ext', detail)[old].clone();
+    more.name = 'ext';
+    holder.add(more);
+  }
+  if (more) more.visible = on;
+}
 
 function bore(z, r = 0.005) {
   const m = new T.Mesh(new T.CircleGeometry(r, 14), new T.MeshBasicMaterial({ color: 0x050606 }));
@@ -596,21 +669,24 @@ function model(slot) {
 }
 
 // Pistolas (y el cuchillo): se arman más atrás, con su propio cañón corto.
-const short = (slot) => slot === 3 || slot === 4 || slot === 5;
+const short = (slot) => isShort(slot) || slot === 5;
 export function equip(gun, slot = 0) {
   if (gun.userData.slot === slot && gun.userData.mounted === gun.userData.kit) return;
   gun.userData.slot = slot;
   gun.userData.mounted = gun.userData.kit;
+  const kit = gun.userData.kit || 0,
+    detail = !!gun.userData.detail,
+    tip = kit & KIT.SUPP ? -0.797 : kit & KIT.COMP ? -0.672 : -0.624;
   for (const obj of gun.children) {
     if (obj.name.startsWith('kit-')) {
-      obj.position.z = short(slot) ? (obj.name === 'kit-supp' ? 0.414 : obj.name === 'kit-laser' ? 0.22 : 0) : 0;
+      obj.position.z = short(slot) ? (obj.name === 'kit-supp' ? 0.414 : obj.name === 'kit-comp' ? (slot === REVOLVER ? 0.392 : 0.414) : obj.name === 'kit-laser' ? 0.22 : 0) : 0;
       if (slot === 6) obj.visible = false;
     } else if (obj.name === 'flash') {
       // El lanzacohetes tira desde la boca del tubo, más alta que el cañón del fusil.
-      obj.position.z = slot === 6 ? -0.62 : (gun.userData.kit & 1 ? -0.797 : -0.624) + (short(slot) ? 0.414 : 0);
+      obj.position.z = slot === 6 ? -0.62 : tip + (short(slot) ? 0.414 : 0);
       obj.position.y = slot === 6 ? 0.12 : 0.09;
     }
-    else if (obj.name === 'sight') obj.visible = (slot < 3 || slot === 7) && !(gun.userData.kit & 28);
+    else if (obj.name === 'sight') obj.visible = (slot < 3 || slot === 7 || (slot >= 10 && !isShort(slot))) && !(kit & 28);
     else if (obj.name === 'mag') obj.visible = slot < 3;
     else if (obj.name === 'reloadRocket') obj.visible = false;
     else obj.visible = slot === 0 && !obj.name.startsWith('variant');
@@ -619,10 +695,11 @@ export function equip(gun, slot = 0) {
     const name = 'variant' + slot;
     let item = gun.getObjectByName(name);
     if (!item) {
-      item = (cache[slot] ??= model(slot)).clone();
+      item = (cache[slot + (slot >= 10 && !detail ? '-' : '')] ??= slot >= 10 ? imported(slot, detail) : model(slot)).clone();
       item.name = name;
       gun.add(item);
     }
     item.visible = true;
   }
+  extended(gun, slot, !!(kit & KIT.EXT), detail);
 }

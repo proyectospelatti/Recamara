@@ -33,22 +33,44 @@ export const WEAPONS = [{ name: 'AR-4', mag: 30, reserve: 120, rpm: 600, reload:
  // Rifle de cerrojo del tirador: mira 4× fija, casi sin dispersión al apuntar y muy imprecisa
  // desde la cadera. A la cabeza mata de un tiro; al cuerpo deja al rival con muy poca vida.
  // falloff: daño que pierde lejos (el resto pierde 0,32).
- {name:'TP-8',mag:5,reserve:25,rpm:48,reload:3.6,damage:92,speed:900,hip:3.4,ads:0.18,move:2,falloff:0.08}];
-export const PRIMARIES = [0, 1, 2, 3, 7, 8];
-export const SECONDARIES = [4];
+ {name:'TP-8',mag:5,reserve:25,rpm:48,reload:3.6,damage:92,speed:900,hip:3.4,ads:0.18,move:2,falloff:0.08},
+ // 9: reservado (en los disparos es la ametralladora pesada de la camioneta).
+ {name:'—',mag:1,reserve:0,rpm:60,reload:1,damage:0,speed:850},
+ // like: arma cuya familia comparte (forma de empuñarla, de recargar y de sonar).
+ // KR-47: pega más que el AR-4 y se abre más en ráfaga.
+ {name:'KR-47',mag:30,reserve:120,rpm:560,reload:2.6,damage:41,speed:715,hip:1.15,ads:1.35,move:1.15,like:1},
+ // SG-12: escopeta semiautomática con cargador. Nueve postas que a más de 30 m ya casi no hacen
+ // nada. pellets: postas; from y span: dónde empieza a perder daño y en cuántos metros.
+ {name:'SG-12',mag:8,reserve:40,rpm:190,reload:2.8,damage:15,speed:400,pellets:9,cone:0.034,hip:1,ads:1,move:1,falloff:0.85,from:11,span:26,like:1},
+ // SB-5: subfusil muy estable, el más preciso de los cortos.
+ {name:'SB-5',mag:30,reserve:120,rpm:720,reload:2.2,damage:25,speed:400,hip:0.8,ads:0.8,move:0.75,falloff:0.42,like:2},
+ // RS-14: fusil de precisión semiautomático. Dos tiros al cuerpo, sin accionar cerrojo.
+ {name:'RS-14',mag:20,reserve:80,rpm:250,reload:2.9,damage:57,speed:855,hip:2.2,ads:0.42,move:1.6,falloff:0.14,like:1},
+ // RP-60: ametralladora ligera de tambor. Menos tiros que la AL-100, pero se recarga en la mitad.
+ {name:'RP-60',mag:60,reserve:180,rpm:620,reload:3.3,damage:33,speed:745,hip:1.25,ads:1.9,brace:0.5,move:1.3,like:1},
+ {name:'P-17',mag:17,reserve:68,rpm:420,reload:1.55,damage:27,speed:360,like:3},
+ // R-357: revólver. Seis tiros que pesan; se vacía y se carga entero.
+ {name:'R-357',mag:6,reserve:36,rpm:165,reload:2.5,damage:68,speed:440,hip:1.3,ads:0.85,falloff:0.4,like:4},
+ // PM-9: pistola ametralladora, para salir de un apuro.
+ {name:'PM-9',mag:20,reserve:80,rpm:900,reload:1.75,damage:20,speed:350,hip:1.45,ads:2.2,falloff:0.5,like:3}];
+export const KR47 = 10, SHOTGUN = 11, SB5 = 12, RS14 = 13, RP60 = 14, P17 = 15, REVOLVER = 16, PM9 = 17;
+// Arma de la que copia agarre, recarga y sonido (ella misma si es de las primeras).
+export const familyOf = (g) => WEAPONS[g]?.like ?? g;
+export const PRIMARIES = [0, 1, 2, 3, 7, 8, 10, 11, 12, 13, 14];
+export const SECONDARIES = [4, 15, 16, 17];
 export const KNIFE = 5;
 export const LAUNCHER = 6;
 export const LMG = 7;
 export const SNIPER = 8;
 // Armas cortas (pistolas): se montan más atrás y solo aceptan silenciador.
-export const isShort = (g) => g === 3 || g === 4;
+export const isShort = (g) => g === 3 || g === 4 || g === 15 || g === 16 || g === 17;
 // Clases. primaries: fusiles que puede elegir; launcher: lleva el LC-90; grenades: granadas por vida.
 // glyph: marca corta que se ve en las etiquetas, el mapa y la tabla.
 export const ROLES = [
-  { key: 'asalto', name: 'ASALTO', glyph: '▲', primaries: [0, 1], launcher: false, grenades: 2 },
-  { key: 'medico', name: 'MÉDICO', glyph: '✚', primaries: [2, 3], launcher: false, grenades: 1 },
-  { key: 'apoyo', name: 'APOYO', glyph: '■', primaries: [LMG], launcher: true, grenades: 2 },
-  { key: 'tirador', name: 'TIRADOR', glyph: '◎', primaries: [SNIPER], launcher: false, grenades: 1 },
+  { key: 'asalto', name: 'ASALTO', glyph: '▲', primaries: [0, 1, 10, 11], launcher: false, grenades: 2 },
+  { key: 'medico', name: 'MÉDICO', glyph: '✚', primaries: [2, 12, 3, 11], launcher: false, grenades: 1 },
+  { key: 'apoyo', name: 'APOYO', glyph: '■', primaries: [LMG, 14], launcher: true, grenades: 2 },
+  { key: 'tirador', name: 'TIRADOR', glyph: '◎', primaries: [SNIPER, 13], launcher: false, grenades: 1 },
 ];
 export const cleanRole = (r) => (Number.isInteger(r) && ROLES[r] ? r : 0);
 // Médico: cura a los aliados cercanos que no reciben daño hace un rato y reanima a los caídos.
@@ -93,13 +115,44 @@ export const loadoutOf = (primary = 0, secondary = 4, role = 0) => {
 export const allowedGun = (gun, primary = 0, secondary = 4, role = 0) => loadoutOf(primary, secondary, role).includes(gun);
 export const velocity=(gun,quiet)=>WEAPONS[gun||0].speed*(quiet?.95:1);
 // Accesorios del fusil, como bits: silenciador, láser y mira 2×.
-export const KIT = { SUPP: 1, LASER: 2, SCOPE: 4 };
-export const cleanKit = (k) => (Number.isInteger(k) ? (k & 3) | ([0,4,12,16,24].includes(k & 28) ? k & 28 : k & 4) : 0);
+//   32 compensador (va en la boca: excluye al silenciador), 64 empuñadura delantera, 256 bípode
+//   (los dos van en el riel de abajo: uno u otro) y 128 cargador ampliado.
+export const KIT = { SUPP: 1, LASER: 2, SCOPE: 4, COMP: 32, GRIP: 64, EXT: 128, BIPOD: 256 };
+export const cleanKit = (k) => {
+  if (!Number.isInteger(k) || k < 0) return 0;
+  let out = (k & 3) | ([0,4,12,16,24].includes(k & 28) ? k & 28 : k & 4) | (k & KIT.EXT);
+  if (k & KIT.COMP && !(k & KIT.SUPP)) out |= KIT.COMP;
+  return out | (k & KIT.GRIP ? KIT.GRIP : k & KIT.BIPOD);
+};
 // El fusil conserva la configuración al pasar a pistola o cuchillo.
 export function gunKit(gun,selection){
   const k=cleanKit(selection);
   // El rifle del tirador lleva siempre su mira 4×.
-  return gun===5 || gun===6 ? 0 : isShort(gun) ? k & KIT.SUPP : gun === SNIPER ? (k & 3) | 12 : k;
+  if (gun===5 || gun===6) return 0;
+  if (gun === REVOLVER) return k & KIT.COMP; // sin cargador ni rosca para silenciador
+  if (isShort(gun)) return k & (KIT.SUPP | KIT.COMP | KIT.EXT);
+  // La AL-100, la RP-60 y el TP-8 ya traen bípode; las cortas de hombro no lo admiten.
+  const under = [LMG, RP60, SNIPER].includes(gun) ? 0 : [2, SB5, SHOTGUN].includes(gun) ? KIT.GRIP : KIT.GRIP | KIT.BIPOD;
+  const keep = k & (3 | KIT.COMP | KIT.EXT | under);
+  return gun === SNIPER ? keep | 12 : keep | (k & 28);
+}
+// Arma con sus accesorios puestos: qué cambia cada uno. Es lo que usan el servidor, el tablero y
+// los bots, así lo que dice la armería es lo que pasa.
+const built = new Map();
+export function weaponOf(gun, kit = 0) {
+  const base = WEAPONS[gun || 0],
+    k = kit & (KIT.COMP | KIT.GRIP | KIT.EXT | KIT.BIPOD);
+  if (!k) return base;
+  const key = gun * 1024 + k;
+  if (!built.has(key)) {
+    const w = { ...base };
+    if (k & KIT.EXT) (w.mag = Math.round(base.mag * (base.mag >= 60 ? 1.3 : base.mag <= 8 ? 1.5 : 1.34))), (w.reload = Math.round(base.reload * 112) / 100);
+    if (k & KIT.COMP) (w.ads = (base.ads ?? 1) * 0.8), (w.kick = 0.7);
+    if (k & KIT.GRIP) (w.hip = (base.hip ?? 1) * 0.74), (w.move = (base.move ?? 1) * 0.82), (w.kick = (w.kick ?? 1) * 0.84);
+    if (k & KIT.BIPOD) (w.brace = (base.brace ?? 1) * 0.42), (w.hip = (base.hip ?? 1) * 1.08);
+    built.set(key, w);
+  }
+  return built.get(key);
 }
 export const JEEP_W = 1.01,
   JEEP_D = 2.25;

@@ -1,6 +1,9 @@
 import {glove} from './gloves.js';
+import { bodyGeometry, restInverses } from './cuerpo.js';
 import * as T from 'three';
 import { parts } from './parts.js';
+import { isShort, REVOLVER } from './shared.js';
+import { setBipod } from './kit.js';
 import { desert } from './map.js';
 
 // Infantry. Everything, including the fabric swatches, is authored here in metres.
@@ -1219,8 +1222,8 @@ function roleMold(team, role, far = 0) {
       c.b(col.strap, [s * 0.086, 0.29, 0.356], [0.019, 0.24, 0.092], null, 0.006);
       p.b(col.black, [s * 0.086, 0.33, 0.404], [0.027, 0.03, 0.008], null, 0.003);
       c.b(col.white, [s * 0.152, 0.27, 0.332], [0.052, 0.15, 0.078], null, 0.02);
-      // Brazaletes con cruz
-      cross(p, s * 0.305, 0.43, 0, 0.78, (s * Math.PI) / 2);
+      // Cruces a los costados de la mochila
+      cross(p, s * 0.149, 0.43, 0.225, 0.78, (s * Math.PI) / 2);
     }
     cross(p, 0, 0.29, 0.399, 1.25);
     c.rod(col.cloth, [-0.13, 0.155, 0.31], [0.13, 0.155, 0.31], 0.04, 0.042, 14);
@@ -1233,15 +1236,15 @@ function roleMold(team, role, far = 0) {
     }
     p.rod(0x9ea3a0, [-0.13, 0.36, -0.175], [-0.125, 0.43, -0.178], 0.006, 0.004, 6);
     for (const s of [-1, 1]) p.ring(0xc7452c, [-0.13 + s * 0.013, 0.345, -0.178], 0.012, 0.0036, [0, 0, 0], 10);
-    cross(h, 0, 0.115, -0.2, 0.62, Math.PI, 0.42);
-    cross(h, 0, 0.1, 0.148, 0.62);
+    cross(h, 0.062, 0.12, -0.132, 0.5, Math.PI - 0.42, 0.42);
+    cross(h, 0, 0.118, 0.142, 0.55, 0, -0.42);
   } else if (role === 2) {
     // APOYO: hombreras y cuello blindados, cinta cruzada, cajas de munición y el LC-90 en la espalda.
     for (const s of [-1, 1]) {
-      p.b(col.armor, [s * 0.292, 0.5, 0.0], [0.05, 0.15, 0.19], [0, 0, -s * 0.2], 0.022);
-      p.b(col.armor, [s * 0.302, 0.4, 0.0], [0.042, 0.075, 0.17], [0, 0, -s * 0.06], 0.018);
-      p.b(col.strap, [s * 0.305, 0.44, 0.0], [0.046, 0.014, 0.18], [0, 0, -s * 0.12], 0.004);
-      for (const z of [-0.06, 0.06]) p.rod(col.metal, [s * 0.31, 0.54, z], [s * 0.322, 0.538, z], 0.007, 0.007, 8);
+      p.b(col.armor, [s * 0.262, 0.492, 0.0], [0.05, 0.15, 0.19], [0, 0, -s * 0.2], 0.022);
+      p.b(col.armor, [s * 0.271, 0.394, 0.0], [0.042, 0.075, 0.17], [0, 0, -s * 0.06], 0.018);
+      p.b(col.strap, [s * 0.272, 0.434, 0.0], [0.046, 0.014, 0.18], [0, 0, -s * 0.12], 0.004);
+      for (const z of [-0.06, 0.06]) p.rod(col.metal, [s * 0.276, 0.53, z], [s * 0.288, 0.528, z], 0.007, 0.007, 8);
       // Cajas de munición a los costados del vientre
       p.b(col.dark, [s * 0.1, 0.235, -0.252], [0.105, 0.115, 0.066], null, 0.012);
       p.b(col.strap, [s * 0.1, 0.284, -0.254], [0.112, 0.022, 0.074], null, 0.006);
@@ -1296,7 +1299,7 @@ function roleMold(team, role, far = 0) {
       to.add(g, tint, [x, y, z], [rx, ry, rz]);
     };
     // Capa sobre los hombros y flecos que caen por la espalda y los brazos
-    for (const s of [-1, 1]) c.b(col.camo, [s * 0.18, 0.545, 0.03], [0.2, 0.05, 0.24], [0, 0, -s * 0.24], 0.024);
+    for (const s of [-1, 1]) c.b(col.camo, [s * 0.155, 0.535, 0.03], [0.2, 0.045, 0.21], [0, 0, -s * 0.2], 0.024);
     c.b(col.camo2, [0, 0.55, 0.13], [0.26, 0.07, 0.12], [0.2, 0, 0], 0.03);
     for (let i = 0; i < 90; i++) {
       const x = -0.27 + 0.54 * rnd(),
@@ -1305,7 +1308,7 @@ function roleMold(team, role, far = 0) {
       if (back) frond(c, x * 0.85, 0.57 - row * 0.26, 0.2 + 0.15 * smoothStep(row * 3.4) + rnd() * 0.012, 0.13 + rnd() * 0.1, 0.028 + rnd() * 0.02, -0.12 - rnd() * 0.25, (rnd() - 0.5) * 0.7, (rnd() - 0.5) * 0.7, i);
       else {
         const s = x < 0 ? -1 : 1;
-        frond(c, s * (0.285 + rnd() * 0.02), 0.56 - row * 0.09, -0.08 + rnd() * 0.18, 0.1 + rnd() * 0.08, 0.022 + rnd() * 0.014, 0, s * (1.2 + rnd() * 0.6), s * 0.2, i);
+        frond(c, s * (0.252 + rnd() * 0.02), 0.545 - row * 0.09, -0.08 + rnd() * 0.18, 0.1 + rnd() * 0.08, 0.022 + rnd() * 0.014, 0, s * (1.2 + rnd() * 0.6), s * 0.2, i);
       }
     }
     p.b(col.camo2, [0.07, 0.425, -0.2], [0.082, 0.062, 0.044], null, 0.012);
@@ -1359,7 +1362,7 @@ function buildRoleKits(team, chest, face) {
 // Tela con pliegues y desgaste, cordura con costuras, piel con barba o pintura, y vidrio que refleja.
 // El barro sube desde las botas y se junta en rodillas, codos y asiento.
 const HEAD = `
-attribute vec4 stuff;varying vec4 vStuff;varying vec3 vRest;varying float vBone;
+attribute vec4 stuff;attribute vec3 rest;varying vec4 vStuff;varying vec3 vRest;varying float vBone;
 `;
 const LOOK = `
 varying vec4 vStuff;varying vec3 vRest;varying float vBone;
@@ -1446,7 +1449,7 @@ function dress(base, team) {
     };
   mat.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, u);
-    s.vertexShader = HEAD + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvStuff=stuff;vRest=position;vBone=skinIndex.x;');
+    s.vertexShader = HEAD + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvStuff=stuff;vRest=rest;vBone=skinIndex.x;');
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', '#include <common>\n' + LOOK)
       .replace('#include <map_fragment>', 'diffuseColor.rgb*=mix(vec3(.92),texture2D(map,vMapUv+vec2(0.,uLook.w*vStuff.x)).rgb,vStuff.x);')
@@ -1495,7 +1498,7 @@ export function makeSoldier(team, rifle, role = 0) {
   root.name = team ? 'Escuadra · árido' : 'Escuadra · oliva';
   ripPBR ??= clothPBR();
   const art = (cached[team] ??= {
-    geometry: [0, 1, 2].map((level) => tailor(team, level)),
+    geometry: [0, 1, 2].map((level) => bodyGeometry(team, level)),
     mat: new T.MeshStandardMaterial({
       map: textile(team),
       bumpMap: ripPBR.bumpMap,
@@ -1512,7 +1515,7 @@ export function makeSoldier(team, rifle, role = 0) {
   skin.userData.vary(role * 3 + 1);
   const bones = Array.from({ length: 15 }, () => new T.Bone());
   root.add(...bones);
-  const skeleton = new T.Skeleton(bones),
+  const skeleton = new T.Skeleton(bones, restInverses()),
     lod = new T.LOD();
   art.geometry.forEach((geometry, k) => {
     const mesh = new T.SkinnedMesh(geometry, skin);
@@ -1614,7 +1617,7 @@ export function makeSoldier(team, rifle, role = 0) {
     lungs = 0;
   function loadPiece(slot) {
     if (pieces[slot]) return pieces[slot];
-    const o = slot < 3 ? rifle.getObjectByName('mag') : rifle.getObjectByName('variant' + slot)?.getObjectByName(PIECE[slot]);
+    const o = slot < 3 ? rifle.getObjectByName('mag') : rifle.getObjectByName('variant' + slot)?.getObjectByName(PIECE[slot] ?? 'mag' + slot);
     if (o) {
       o.userData.home ??= o.position.clone();
       pieces[slot] = o;
@@ -1669,7 +1672,7 @@ export function makeSoldier(team, rifle, role = 0) {
       tumble = 0;
     }
     const slot=rifle.userData.slot||0;
-    const open=(slot<3||slot>=6)&&!seated&&!mount&&reload<.1;
+    const open=!isShort(slot)&&slot!==5&&!seated&&!mount&&reload<.1;
     hands[0].visible=lod.levels[0].object.visible && open;
     hands[1].visible=lod.levels[0].object.visible && !open;
     hands[2].visible=lod.levels[0].object.visible && slot!==5;
@@ -1683,6 +1686,7 @@ export function makeSoldier(team, rifle, role = 0) {
         rifle.userData.knifeSet=true;
       }
     }
+    if (rifle.userData.kit) setBipod(rifle, prone || crouch ? 1 : 0, dt);
     dead = sat(dead);
     prone = seated ? 0 : prone * (1 - max(dead, sat(tumble))); crouch = sat(crouch)*(1-prone);
     pitch = max(-1.12, min(1.12, pitch));
@@ -1978,7 +1982,7 @@ export function makeSoldier(team, rifle, role = 0) {
         .applyQuaternion(chest.quaternion)
         .add(chest.position);
       arm.position
-        .set(i ? 0.019 : -0.006, i ? 0.002 : 0.029, i ? 0.006 : rifle.userData.slot>=3 && rifle.userData.slot<=5 ? -.045 : -0.324)
+        .set(i ? 0.019 : -0.006, i ? 0.002 : 0.029, i ? 0.006 : isShort(slot) || slot === 5 ? -.045 : -0.324)
         .applyQuaternion(rifle.quaternion)
         .add(rifle.position);
       if (i === 0 && slot !== 5) {
@@ -1986,7 +1990,7 @@ export function makeSoldier(team, rifle, role = 0) {
         if (carrying && (carrying !== load || !(reload > 0))) {
           // Terminó o cambió de arma: el cargador vuelve a su lugar.
           carrying.position.copy(carrying.userData.home);
-          carrying.visible = carrying.name !== 'mag' || slot < 3;
+          carrying.visible = carrying.name === 'mag' ? slot < 3 : carrying.name !== 'mag' + REVOLVER;
           carrying = null;
         }
         if (reload > 0 && slot !== 6) {
@@ -1997,11 +2001,11 @@ export function makeSoldier(team, rifle, role = 0) {
           target.set(-0.097, 0.296, -0.242).applyQuaternion(chest.quaternion).add(chest.position);
           hint.set(-0.053, -0.103, -0.138).applyQuaternion(rifle.quaternion).add(rifle.position);
           arm.position.lerp(hint, smoothStep(reload / 0.2) * (1 - smoothStep((reload - 0.66) / 0.1))).lerp(target, pouch);
-          hint.set(-0.07, 0.1, slot === 3 || slot === 4 ? 0 : -0.12 + 0.07 * smoothStep((reload - 0.82) / 0.08)).applyQuaternion(rifle.quaternion).add(rifle.position);
+          hint.set(-0.07, 0.1, isShort(slot) ? 0 : -0.12 + 0.07 * smoothStep((reload - 0.82) / 0.08)).applyQuaternion(rifle.quaternion).add(rifle.position);
           arm.position.lerp(hint, top);
           if (load) {
             const away = reload > 0.33 && reload < 0.585;
-            load.visible = !(reload > 0.42 && reload < 0.47);
+            load.visible = slot === REVOLVER ? reload > 0.45 && reload < 0.72 : !(reload > 0.42 && reload < 0.47);
             load.position.copy(load.userData.home);
             if (away) {
               inverse.copy(rifle.quaternion).invert();

@@ -40,6 +40,7 @@ const INFO = [
   },
 ];
 const STAT_NAMES = ['ATAQUE', 'ALCANCE', 'MOVILIDAD', 'EQUIPO'];
+const SIDEARM = { 4: 'Pistola .45', 15: 'Pistola 9 mm', 16: 'Revólver .357', 17: 'Automática 9 mm' };
 const WEAPON_LINE = {
   0: 'Asalto · 30 cart.',
   1: 'Batalla · 20 cart.',
@@ -47,6 +48,11 @@ const WEAPON_LINE = {
   3: 'Subfusil 9 mm · 17',
   7: 'Ametralladora · 100',
   8: 'Cerrojo · 5 cart.',
+  10: 'Pega fuerte · 30',
+  11: 'Escopeta · 8 cart.',
+  12: 'Subfusil firme · 30',
+  13: 'Semiautomático · 20',
+  14: 'Tambor · 60 cart.',
 };
 // Emblemas propios, dibujados con trazos (se animan al elegir la clase).
 const EMBLEM = [
@@ -273,7 +279,7 @@ export function buildDeploy(deps) {
     b.type = 'button';
     b.className = 'dpRole';
     b.style.setProperty('--i', i);
-    const guns = r.primaries.map((g) => WEAPONS[g].name).join(' / ');
+    const guns = r.primaries.slice(0, 2).map((g) => WEAPONS[g].name).join(' / ') + (r.primaries.length > 2 ? ' +' + (r.primaries.length - 2) : '');
     b.innerHTML =
       '<i class="stripe"></i><i class="sweep"></i><span class="num">0' + (i + 1) + '</span><span class="dpKey">' + (i + 1) + '</span>' +
       '<svg class="em" viewBox="0 0 64 64">' + EMBLEM[i] + '</svg><b>' + r.name + '</b><small>' + guns + (r.launcher ? ' · LC-90' : '') + '</small>' +
@@ -339,7 +345,7 @@ export function buildDeploy(deps) {
       '<div class="dpGuns anim" style="animation-delay:.08s">' +
       r.primaries.map((g) => '<button type="button" data-g="' + g + '"' + (g === l.primary ? ' class="on"' : '') + '><b>' + WEAPONS[g].name + '</b><span>' + WEAPON_LINE[g] + '</span></button>').join('') +
       '</div>' +
-      '<div class="dpGear anim" style="animation-delay:.12s"><span><b>P-45</b>Pistola .45</span>' +
+      '<div class="dpGear anim" style="animation-delay:.12s"><span><b>' + WEAPONS[l.secondary].name + '</b>' + (SIDEARM[l.secondary] || 'Pistola') + '</span>' +
       d.gear.map(([a, b]) => '<span><b>' + a + '</b>' + b + '</span>').join('') +
       '</div>' +
       '<div class="dpSkill anim" style="animation-delay:.16s"><svg viewBox="0 0 64 64">' + EMBLEM[role] + '</svg><b>' + d.skill[0] + '</b><span>' + d.skill[1] + '</span></div>';

@@ -909,6 +909,15 @@ export function shot(pos = null, o = {}) {
     // 7: AL-100 (ametralladora) y 8: TP-8 (rifle de cerrojo, el golpe más grande y con eco largo).
     7: { vol: 1.62, wet: 0.18, sub: 132, to: 32, subDur: 0.15, subVol: 0.7, crack: 2600, crackVol: 0.58, bolt: 3800, echo: 0.2 },
     8: { vol: 2.0, wet: 0.3, sub: 98, to: 24, subDur: 0.26, subVol: 1.0, crack: 2000, crackVol: 0.75, bolt: 2600, echo: 0.38 },
+    // KR-47: más grave y áspero. SG-12: un golpe ancho, casi sin chasquido. SB-5: seco y corto.
+    10: { vol: 1.75, wet: 0.19, sub: 128, to: 30, subDur: 0.16, subVol: 0.8, crack: 2150, crackVol: 0.7, bolt: 2700, echo: 0.22 },
+    11: { vol: 2.05, wet: 0.26, sub: 88, to: 22, subDur: 0.27, subVol: 1.15, crack: 1250, crackVol: 0.55, bolt: 2300, echo: 0.33 },
+    12: { vol: 1.28, wet: 0.1, sub: 188, to: 54, subDur: 0.075, subVol: 0.4, crack: 3100, crackVol: 0.36, bolt: 5200, echo: 0.1 },
+    13: { vol: 1.95, wet: 0.27, sub: 108, to: 26, subDur: 0.22, subVol: 0.95, crack: 2250, crackVol: 0.72, bolt: 3000, echo: 0.33 },
+    14: { vol: 1.66, wet: 0.19, sub: 126, to: 30, subDur: 0.15, subVol: 0.74, crack: 2300, crackVol: 0.62, bolt: 2900, echo: 0.21 },
+    15: { vol: 1.36, wet: 0.13, sub: 188, to: 55, subDur: 0.085, subVol: 0.44, crack: 3400, crackVol: 0.5, bolt: 4700, echo: 0.12 },
+    16: { vol: 1.92, wet: 0.24, sub: 116, to: 28, subDur: 0.2, subVol: 0.95, crack: 2000, crackVol: 0.75, bolt: 1900, echo: 0.3 },
+    17: { vol: 1.26, wet: 0.11, sub: 200, to: 60, subDur: 0.07, subVol: 0.36, crack: 3700, crackVol: 0.44, bolt: 5400, echo: 0.1 },
   }[gun] || { vol: 1.55, wet: 0.16, sub: 145, to: 36, subDur: 0.13, subVol: 0.62, crack: 2900, crackVol: 0.55, bolt: 4200, echo: 0.18 };
   const s = {
     vol: own ? prof.vol : prof.vol * 1.18,
@@ -922,9 +931,10 @@ export function shot(pos = null, o = {}) {
   // La C-9, la P-9 y la P-45 usan la grabación del fusil afinada (pitchBase): las tomas
   // propias que tenían eran casi silencio.
   // El TP-8 usa la toma del FAL-7 más grave; la AL-100, la del fusil un poco más baja.
-  const big = gun === 8 && kitClips.gun1;
+  const heavy = { 8: 0.8, 10: 0.93, 11: 0.7, 13: 0.88, 14: 0.96, 16: 0.86 }[gun],
+    big = heavy && kitClips.gun1;
   const gunClip = big || (gun > 0 && kitClips['gun' + gun]) || rifleShot;
-  const pitchBase = big ? 0.8 : gun > 0 && kitClips['gun' + gun] ? 1 : [1, 0.88, 1.14, 1.24, 1.06, 1, 1, 0.95, 0.82][gun] || 1;
+  const pitchBase = big ? heavy : gun > 9 ? { 12: 1.2, 15: 1.26, 17: 1.34 }[gun] || 1 : gun > 0 && kitClips['gun' + gun] ? 1 : [1, 0.88, 1.14, 1.24, 1.06, 1, 1, 0.95, 0.82][gun] || 1;
   const k = rnd(0.95, 1.05);
   const played = sample(gunClip, pos, s.vol * rnd(0.94, 1.06), k * pitchBase, 20, s);
   if (played === null) return synthShot(pos, false);
@@ -954,7 +964,7 @@ export function shot(pos = null, o = {}) {
     voice({ pos, dur: 0.026 + rnd(0, 0.012), freq: prof.crack * k, filter: 'highpass', q: 0.6, vol: prof.crackVol * punchScale, wet: own ? 0.08 : 0.18, ref: 18 });
   }
   if (own) {
-    voice({ at: gun === 3 || gun === 4 ? 0.018 : 0.015, dur: 0.028, freq: prof.bolt * k, q: 2.6, vol: 0.34, wet: 0.03 });
+    voice({ at: isShort(gun) ? 0.018 : 0.015, dur: 0.028, freq: prof.bolt * k, q: 2.6, vol: 0.34, wet: 0.03 });
   }
   // Lejos solo llega el "pop" grave.
   if (!own && d > 120) voice({ pos, dur: 0.36, freq: 520 * k, filter: 'lowpass', vol: 1.05, wet: 0.55, ref: 28 });
@@ -1239,7 +1249,12 @@ export function stopReload() {
 // Piezas que se oyen aparte de la grabación, en el momento en que la animación las mueve.
 export function mech(kind) {
   const o = { wet: 0.03 };
-  if (kind === 'lidUp') {
+  if (kind === 'casing') {
+    // Vaina que cae al piso al vaciar el revólver.
+    const k = rnd(0.85, 1.2);
+    voice({ ...o, tone: true, type: 'triangle', dur: 0.09, freq: 4300 * k, to: 3900 * k, vol: 0.1 });
+    voice({ ...o, dur: 0.02, freq: 5200 * k, q: 4, vol: 0.22 });
+  } else if (kind === 'lidUp') {
     voice({ ...o, dur: 0.03, freq: 3100, q: 3, vol: 0.3 });
     voice({ ...o, at: 0.05, dur: 0.16, freq: 1500, sweep: 2300, q: 1.6, vol: 0.16 });
   } else if (kind === 'lidDown') {
@@ -1261,12 +1276,12 @@ export function mech(kind) {
     voice({ ...o, at: 0.11, dur: 0.04, freq: 1700, q: 2, vol: 0.09 });
   }
 }
-export function reload(pos = null, gun = 0, dry = true) {
+export function reload(pos = null, gun = 0, dry = true, secs = WEAPONS[gun]?.reload) {
   if (!pos ? random() < 0.78 : random() < 0.32) combatShout('reload', pos);
-  const s=gun===3||gun===4 ? kitClips.pistol : kitClips.reload;
-  const cut = dry || gun === 8 ? 1 : gun === 3 || gun === 4 ? 0.88 : 0.86;
+  const s=isShort(gun) ? kitClips.pistol : kitClips.reload;
+  const cut = dry || gun === 8 ? 1 : isShort(gun) ? 0.88 : 0.86;
   if (!pos) stopReload();
-  const played = s && clip(s, pos, 0.72, s.dur / ([2.4, 2.7, 2.1, 1.6, 1.85, 1, 3.4, 5.2, 3.6][gun] || 2.4), 3, 40, 0.12, { cut, choke: !pos });
+  const played = s && clip(s, pos, 0.72, s.dur / (secs || 2.4), 3, 40, 0.12, { cut, choke: !pos });
   if (played) {
     if (!pos && played.choke) ownReload = played;
     return;
@@ -1684,7 +1699,7 @@ import sil4v2Mp3 from './sonidos/silenciador/p45-sil-2.mp3';
 import sil4v3Mp3 from './sonidos/silenciador/p45-sil-3.mp3';
 // Silenciador: tres tomas por arma [AR-4, FAL-7, C-9, P-9, P-45].
 const SIL_MP3 = [[sil0v1Mp3, sil0v2Mp3, sil0v3Mp3], [sil1v1Mp3, sil1v2Mp3, sil1v3Mp3], [sil2v1Mp3, sil2v2Mp3, sil2v3Mp3], [sil3v1Mp3, sil3v2Mp3, sil3v3Mp3], [sil4v1Mp3, sil4v2Mp3, sil4v3Mp3]];
-import { CANNON } from './shared.js';
+import { CANNON, WEAPONS, isShort, familyOf } from './shared.js';
 const kitClips = {};
 const silClips = [];
 const lastSil = [];
@@ -1812,6 +1827,7 @@ function silTake(gun) {
   return silClips[gun][i];
 }
 export function shotQuiet(pos = null, gun = 0) {
+  gun = familyOf(gun);
   const own = !pos;
   lastCombat = a ? a.currentTime : 0;
   const p = SIL[gun] || SIL[0];

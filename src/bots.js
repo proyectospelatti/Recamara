@@ -13,7 +13,7 @@
 //    costado de cerca, retrocede herido, recarga a cubierto y tira granadas a quien se esconde.
 //  - Puntería humana: tarda en reaccionar, gira con velocidad limitada, arranca con error que se
 //    va cerrando y se abre al moverse, al recibir un tiro y con el retroceso de cada ráfaga.
-import { DT, WEAPONS, ROLES, CAPTURE_RADIUS, GRENADE, ROCKET, LAUNCHER, SNIPER, LMG, CANNON, eyeHeight, inBase, stepGrenade, kindOf, cleanKit, isQuad, isTruck, mans, lightArmor } from './shared.js';
+import { DT, WEAPONS, weaponOf, ROLES, CAPTURE_RADIUS, GRENADE, ROCKET, LAUNCHER, SNIPER, LMG, CANNON, eyeHeight, inBase, stepGrenade, kindOf, cleanKit, isQuad, isTruck, mans, lightArmor } from './shared.js';
 import { points, bases, height, vehicles as garages } from './map.js';
 import { obstacleDistance } from './collision.js';
 import { crewBrain } from './crew.js';
@@ -45,8 +45,8 @@ const NAMES = [
 const RANKS = ['Sdo.', 'Sdo.', 'Cbo.', 'Cbo.', 'Sgto.'];
 // Clases que va sumando cada bando: asaltos, médicos, apoyos y algún tirador.
 const ROLE_ORDER = [0, 1, 2, 0, 3, 1, 0, 2, 0, 1, 3, 0, 2, 1, 0, 2];
-const RECOIL = { 0: 0.006, 1: 0.009, 2: 0.004, 3: 0.012, 4: 0.03, 7: 0.004, 8: 0.05 };
-const AUTO = new Set([0, 1, 2, 7]);
+const RECOIL = { 0: 0.006, 1: 0.009, 2: 0.004, 3: 0.012, 4: 0.03, 7: 0.004, 8: 0.05, 10: 0.009, 11: 0.04, 12: 0.003, 13: 0.02, 14: 0.006, 15: 0.012, 16: 0.05, 17: 0.009 };
+const AUTO = new Set([0, 1, 2, 7, 10, 12, 14, 17]);
 // Alto del pecho y de la cabeza respecto de los pies (como el cuerpo en targets.js).
 const chest = (q) => (q.prone ? 0.24 : q.crouch ? 0.82 : 1.26);
 const stance = (p) => (p.prone ? 2 : p.crouch ? 1 : 0);
@@ -82,9 +82,12 @@ export class Bots {
       for (let i = 0; i < count; i++) {
         if (match.clients.size >= 32) break;
         const role = ROLE_ORDER[roleAt[team]++ % ROLE_ORDER.length];
-        const primary = role === 0 ? (random() < 0.35 ? 1 : 0) : role === 1 ? (random() < 0.8 ? 2 : 3) : undefined;
+        const pick = (list) => list[(random() * list.length) | 0],
+          primary = pick([[0, 0, 0, 1, 1, 10, 10], [2, 2, 12, 12, 3], [LMG, LMG, 14], [SNIPER, SNIPER, 13]][role]),
+          secondary = pick([4, 4, 15, 17]),
+          kit = (random() < 0.4 ? 4 : 0) | (random() < 0.25 ? 32 : 0) | pick([0, 0, 64, 128]);
         const ws = { readyState: 3, bufferedAmount: 0, send() {}, close() {}, hear: null };
-        const c = match.join(ws, name(), cleanKit(random() < 0.4 ? 4 : 0), { role, primary }, team);
+        const c = match.join(ws, name(), cleanKit(kit), { role, primary, secondary }, team);
         if (!c) break;
         const b = this.brain(c);
         ws.hear = (msg) => this.hear(c, b, msg);
@@ -525,7 +528,7 @@ export class Bots {
         dx = aimPoint.x - p.x,
         dz = aimPoint.z - p.z,
         flat = hypot(dx, dz);
-      const W = WEAPONS[p.gun];
+      const W = weaponOf(p.gun, p.kit);
       // Caída de la bala (o del cohete): apuntar un poco más arriba a distancia.
       const drop = p.gun === LAUNCHER ? ROCKET.gravity / (2 * ROCKET.speed ** 2) : 9.81 / (2 * W.speed ** 2);
       desYaw = yawTo(dx, dz);
@@ -564,7 +567,7 @@ export class Bots {
     // Gatillo.
     if (aimPoint && !danger) this.trigger(c, b, out, aimPoint, desYaw, desPitch);
     // Recargar sin rivales a la vista.
-    if (!t && !aimPoint && p.reload <= 0 && p.gun !== LAUNCHER && p.ammo < WEAPONS[p.gun].mag * 0.55 && p.reserve > 0 && time - (b.seenAt ?? -9) > 1.2) out.reload = true;
+    if (!t && !aimPoint && p.reload <= 0 && p.gun !== LAUNCHER && p.ammo < weaponOf(p.gun, p.kit).mag * 0.55 && p.reserve > 0 && time - (b.seenAt ?? -9) > 1.2) out.reload = true;
     // Moverse: dirección del mundo a adelante/costado según hacia dónde mira.
     if (move) {
       const l = hypot(move.x, move.z);
@@ -635,7 +638,7 @@ export class Bots {
     const p = c.p,
       lvl = this.lvl,
       time = this.m.time,
-      W = WEAPONS[p.gun],
+      W = weaponOf(p.gun, p.kit),
       d = hypot(at.x - p.x, at.z - p.z);
     if (time < b.fireAfter || p.reload > 0 || p.throwing > 0 || !p.ammo) return;
     // Solo si desde esta postura lo ve (si se acaba de agachar, espera a mirar de nuevo).
