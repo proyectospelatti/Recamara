@@ -8,6 +8,8 @@ import { doorNear } from './openings.js';
 import { CAPTURE_RADIUS, MATCH_TIME, USE_RADIUS, JEEP_HP, kindOf, isQuad, isTruck, GUNNER, ROLES, MEDIC, DRAG, gunSeat, heavyArmor } from './shared.js';
 // Rivales marcados por un tirador del equipo: id -> hasta cuándo (ms).
 const marks = new Map();
+let tipSaid = '',
+  tipAt = 0;
 export const spotted = (id, dur) => marks.set(id, performance.now() + dur * 1000);
 const glyph = (q) => ROLES[q.role ?? 0]?.glyph || '';
 const isMarked = (q, t) => (marks.get(q.id) || 0) > t && q.hp > 0;
@@ -751,6 +753,11 @@ export function hud(state, p, cam, ping, ads) {
   else if (p.reload > 0) tip = '';
   else if (!p.ammo && p.gun !== 5) tip = p.reserve ? 'SIN BALAS  ·  RECARGÁ' : 'SIN MUNICIÓN  ·  VOLVÉ A TU BASE';
   else if (p.protect > 0) tip = 'PROTECCIÓN DE BASE';
+  // Arriba de un vehículo la ayuda se lee una vez y se va: no queda tapando la mira.
+  if (inCar && document.pointerLockElement ? true : inCar && touch) {
+    if (tip !== tipSaid) (tipSaid = tip), (tipAt = t);
+    if (t - tipAt > 6000) tip = '';
+  } else tipSaid = '';
   txt($('tip'), live ? tip : '');
   cls($('tip'), 'warn', !p.ammo && p.gun !== 5 && !inCar);
   // Zonas: rombo en el mundo, rombo en el marcador y cartel de captura.

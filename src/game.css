@@ -4299,3 +4299,6 @@ article p {
 @keyframes tsReady { 0% { transform: translateX(-0.8em); } 60% { transform: translateX(0.15em); } }
 @keyframes tsBump { 0% { transform: scale(1.35); color: var(--gold); } }
 @keyframes tsJolt { 20% { transform: translate(0.5em, -0.3em); } 45% { transform: translate(-0.4em, 0.25em); } 70% { transform: translate(0.2em, 0.1em); } }
+
+/* Con el visor del blindado el centro queda para la retícula y el telémetro: sin la ayuda de teclas. */
+#game.gunner #tip { display: none; }

@@ -946,7 +946,7 @@ export function makeFx(scene) {
       h = r.y1 - r.y0,
       // Lejos de las paredes: así el manchón no asoma del otro lado.
       size = min(1.5, 0.36 * min(w, d, h * 1.3)),
-      place = (gap) => V(rnd(r.x0 + min(gap, w * 0.4), r.x1 - min(gap, w * 0.4)), rnd(r.y0 + 0.35, r.y1 - 0.4), rnd(r.z0 + min(gap, d * 0.4), r.z1 - min(gap, d * 0.4)));
+      place = (gap) => V(rnd(r.x0 + min(gap, w * 0.4), r.x1 - min(gap, w * 0.4)), rnd(r.y0 + (gap > 0.3 ? min(gap * 1.15, h * 0.45) : 0.3), r.y1 - (gap > 0.3 ? min(gap, h * 0.35) : 0.3)), rnd(r.z0 + min(gap, d * 0.4), r.z1 - min(gap, d * 0.4)));
     for (let i = 0; i < many(min(20, 6 + w * d * 0.45) * k); i++) {
       const at = place(size * 0.8);
       dust.add({ pos: at, vel: V(rnd(-0.05, 0.05), rnd(-0.025, 0.02), rnd(-0.05, 0.05)), delay: rnd(0, 0.5), life: rnd(13, 25), size: [size * 0.6, size * rnd(0.9, 1.25)], color: random() < 0.6 ? 0xc6b79d : 0xa99a83, alpha: rnd(0.15, 0.24), frame: SMOKE, fadeIn: 1.3, spin: rnd(-0.06, 0.06), curve: 0.9 });

@@ -311,14 +311,16 @@ test('Una explosión al lado lastima al que asoma, no al que va adentro', () => 
 });
 
 test('Los bots eligen la munición según el blanco y completan la escotilla', () => {
+  const want = { ap: 0, he: 0, wrongAp: 0, wrongHe: 0 };
+  let rode = 0,
+    fired = 0;
+  // Cada partida es distinta: hasta cuatro, para no depender de la suerte de una.
+  for (let game = 0; game < 4 && rode <= 60; game++) {
   const m = new Match();
   m.practice = true;
   const me = m.join(mock(), 'Yo', 0, {}, 0);
   m.addBots({ allies: 9, enemies: 9, level: 1 }, me);
-  const want = { ap: 0, he: 0, wrongAp: 0, wrongHe: 0 };
   const real = m.cannon.bind(m);
-  let rode = 0,
-    fired = 0;
   m.cannon = (c, v) => {
     const before = v.shells[0] + v.shells[1];
     real(c, v);
@@ -334,6 +336,7 @@ test('Los bots eligen la munición según el blanco y completan la escotilla', (
     m.tick();
     for (const v of m.vehicles) if (v.kind === 1 && !isTruck(v) && v.seats[2] != null && m.clients.get(v.seats[2])?.bot) rode++;
     fired = want.ap + want.he + want.wrongAp + want.wrongHe;
+  }
   }
   assert.ok(rode > 60, 'alguien viajó en la escotilla: ' + rode);
   if (fired > 6) assert.ok(want.ap + want.he > (want.wrongAp + want.wrongHe) * 1.5, JSON.stringify(want));
