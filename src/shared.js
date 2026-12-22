@@ -47,7 +47,10 @@ export const ROLES = [
 ];
 export const cleanRole = (r) => (Number.isInteger(r) && ROLES[r] ? r : 0);
 // Médico: cura a los aliados cercanos que no reciben daño hace un rato y reanima a los caídos.
-export const MEDIC = { radius: 6, heal: 7, calm: 1.5, reach: 2.6, revive: 1.5, reviveHp: 50, selfRest: 4 };
+// Reanimar: el médico mantiene apretado REANIMAR agachado al lado (revive s). El caído se
+// arrastra despacio (crawl m/s) y se desangra en bleed s; puede rendirse y reaparecer, pero no
+// antes de minRespawn s desde que cayó. Se levanta aturdido (stun s) y sin protección.
+export const MEDIC = { radius: 6, heal: 7, calm: 1.5, reach: 2.6, revive: 2.5, reviveHp: 35, selfRest: 4, bleed: 20, minRespawn: 6, crawl: 0.5, stun: 2.5 };
 // Apoyo: los aliados cerca (y él mismo) recuperan munición, granadas y cohetes con el tiempo.
 export const SUPPORT = { radius: 8, every: 3.5, grenadeEvery: 3, rocketEvery: 3 };
 // Tirador: el rival que recibe un tiro suyo queda marcado en el mapa del equipo.
@@ -99,6 +102,16 @@ export const KINDS = [
 ];
 export const lightArmor=v=>v?.kind===1 && (v.light || v.id===6 || v.id===7);
 export const isQuad = (v) => v?.kind === 0 && (v.quad || v.id === 8 || v.id === 9);
+// Asientos: el 4×4 lleva cuatro (chofer, acompañante y dos atrás, sobre los cajones de las
+// ruedas); el cuatriciclo y los blindados, dos. Posición de cada uno: [costado, hacia atrás].
+export const seatCount = (v) => (v && !v.kind && !isQuad(v) ? 4 : 2);
+const SEAT_AT = [
+  [-0.46, 0.1],
+  [0.46, 0.1],
+  [-0.6, 1.35],
+  [0.6, 1.35],
+];
+export const seatAt = (seat) => SEAT_AT[seat] || SEAT_AT[1];
 const lightKind={...KINDS[1],name:'ifv',w:1.36,d:2.75,hp:900};
 const quadKind = { name: 'quad', w: 0.62, d: 1.05, h: 1.18, hp: 220, use: 3.8, bullet: 26 };
 export const kindOf = (v) => (lightArmor(v) ? lightKind : isQuad(v) ? quadKind : KINDS[v?.kind || 0]);
@@ -199,9 +212,9 @@ export function inBase(p, team, radius = BASE_RADIUS) {
 }
 
 export function seatPlayer(p, v) {
-  const x = p.seat === 0 ? -0.46 : 0.46;
-  p.x = v.x + x * cos(v.yaw) + 0.1 * sin(v.yaw);
-  p.z = v.z - x * sin(v.yaw) + 0.1 * cos(v.yaw);
+  const [x, back] = seatAt(p.seat);
+  p.x = v.x + x * cos(v.yaw) + back * sin(v.yaw);
+  p.z = v.z - x * sin(v.yaw) + back * cos(v.yaw);
   p.y = v.y;
   p.vy = 0;
   p.vx = p.vz = 0;
@@ -213,7 +226,15 @@ export function seatPlayer(p, v) {
 
 // A pie, y se refiere al piso bajo los pies. Al subir al jeep se refiere a su chasis.
 export function stepPlayer(p, input, dt, vehicles = []) {
-  if (p.hp <= 0 || dt <= 0) return p;
+  if (dt <= 0) return p;
+  // Caído: solo se arrastra (cuerpo a tierra, despacio, sin saltar ni apuntar).
+  const down = p.hp <= 0;
+  if (down) {
+    if (!p.down || p.vehicle >= 0) return p;
+    input = { f: input.f, s: input.s, yaw: input.yaw, pitch: input.pitch, prone: true };
+    if (p.revive > 0) input.f = input.s = 0;
+  }
+  p.stun = p.stun > dt + 1e-8 ? p.stun - dt : 0;
   p.yaw = input.yaw ?? p.yaw;
   p.pitch = input.pitch ?? p.pitch;
   p.ads = !!input.ads && p.seat !== 0;
@@ -279,12 +300,12 @@ export function stepPlayer(p, input, dt, vehicles = []) {
     rise = p.rise || 0,
     calm = p.calm || 0,
     tick = (t) => (t > dt + 1e-8 ? t - dt : 0);
-  p.sprint = !!input.sprint && !p.ads && !p.crouch && !input.fire && !(rise > 0) && !(calm > 0) && f > 0.1;
+  p.sprint = !!input.sprint && !p.ads && !p.crouch && !input.fire && !(rise > 0) && !(calm > 0) && !(p.stun > 0) && f > 0.1;
   p.rise = was && !p.sprint ? RISE : tick(rise);
   // Con el gatillo apretado se mantiene la posición de tiro; si el arma todavía sale del pique,
   // la espera cuenta desde que llega al frente y dispara.
   p.calm = input.fire ? max(tick(calm), p.rise + HOLD) : tick(calm);
-  const speed = (p.prone ? 0.92 : p.crouch ? 2.15 : p.sprint ? 7.4 : p.ads ? 2.4 : 4.4) / max(1, mag);
+  const speed = (down ? MEDIC.crawl : (p.prone ? 0.92 : p.crouch ? 2.15 : p.sprint ? 7.4 : p.ads ? 2.4 : 4.4) * (p.stun > 0 ? 0.6 : 1)) / max(1, mag);
   const inDx = (-sin(p.yaw) * f + cos(p.yaw) * s) * speed;
   const inDz = (-cos(p.yaw) * f - sin(p.yaw) * s) * speed;
   let dx, dz;

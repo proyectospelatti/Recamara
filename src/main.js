@@ -16,7 +16,7 @@ import { $, ctl, touch, bind, controlPacket, rest, lock } from './controls.js';
 import { hud, events, wipe, note, dist, spotted } from './hud.js';
 import { buildDeploy } from './deploy.js';
 import { openPracticeSetup } from './practice-setup.js';
-import { ROLES, isShort } from './shared.js';
+import { ROLES, isShort, MEDIC, seatAt } from './shared.js';
 import * as audio from './sound.js';
 import { makeFx } from './fx.js';
 import { armorEffects } from './armorfx.js';
@@ -762,7 +762,8 @@ function fpToWorld(g, out = V()) {
     .add(cam.position);
 }
 function predict(m) {
-  if (!me || me.hp <= 0 || state.phase === 'ended') return;
+  // Caído también se predice: se arrastra.
+  if (!me || (me.hp <= 0 && !me.down) || state.phase === 'ended') return;
   if (car && me.seat === 0) {
     stepVehicle(car, m, DT, state.vehicles);
     if (car.kind === 1) aimTurret(car, m.yaw, m.pitch, DT);
@@ -968,17 +969,20 @@ function animatePlayers(t, dt) {
     const ip = sample('p', p.id, rt) || p;
     let root = o.root,
       v = carState[p.vehicle];
-    o.dead = p.hp === 0 ? min(1, o.dead + dt * 1.65) : 0;
+    // Caído: primero se desploma y, al rato, queda cuerpo a tierra arrastrándose.
+    o.downT = p.hp === 0 && p.down ? (o.downT || 0) + dt : 0;
+    o.dead = p.hp === 0 ? (o.downT > 1.3 && p.respawn > 0.3 ? max(0, o.dead - dt * 1.4) : min(1, o.dead + dt * 1.65)) : 0;
     o.fire = max(0, o.fire - dt * 10);
-    o.prone=mix(o.prone||0,+!!p.prone,f); o.crouch = mix(o.crouch, +p.crouch, f);
+    o.prone=mix(o.prone||0,+!!(p.prone || o.downT > 1.3),f); o.crouch = mix(o.crouch, +p.crouch, f);
     root.visible = dist(me, p) < 465 && (!o.dead || p.respawn > 2) && !(v && v.kind === 1);
     if (!root.visible) continue;
     let strafe = 0,
       back = null;
     if (v) {
       let motor = vehicles[v.id];
+      const [sx, sb] = seatAt(p.seat);
       root.position
-        .set(p.seat ? 0.46 : -0.46, 0, 0.1)
+        .set(sx, 0, sb)
         .applyQuaternion(motor.quaternion)
         .add(motor.position);
       root.rotation.copy(motor.rotation);
@@ -1033,7 +1037,7 @@ function animatePlayers(t, dt) {
     root.animate({
       t,
       dt,
-      speed: p.moving ? min(p.sprint ? 7.4 : p.prone?.92:p.crouch ? 2.15 : p.ads ? 2.4 : 4.4, (o.spd ?? 9) * 1.05) : 0,
+      speed: p.moving ? min(p.hp === 0 ? MEDIC.crawl : p.sprint ? 7.4 : p.prone?.92:p.crouch ? 2.15 : p.ads ? 2.4 : 4.4, (o.spd ?? 9) * 1.05) : 0,
       pitch: ip.pitch,
       back,
       low: o.low,
@@ -1196,7 +1200,9 @@ function match(t, dt) {
   // Sonido del arma que sube a la cara al empezar a apuntar.
   if (ctl.ads && shoot && !me.reload && !aimWas) audio.aim();
   aimWas = ctl.ads && shoot && !me.reload;
-  fall = mix(fall, me.hp > 0 ? 0 : 1, 1 - Math.exp(-dt * 5));
+  // Caído: la cámara queda baja y apenas ladeada, para poder arrastrarse; muerto del todo, al piso.
+  fall = mix(fall, me.hp > 0 ? 0 : me.down && me.respawn > 0.3 ? 0.14 : 1, 1 - Math.exp(-dt * 5));
+  ctl.downed = me.hp <= 0 && !!me.down;
   // Pasos propios: misma cadencia que la animación de los soldados. La cámara baja en cada
   // pisada y el sonido sale justo en ese momento.
   // El ritmo sale de la velocidad real (lo que se movió en este cuadro), no de la máxima:
@@ -1246,8 +1252,9 @@ function match(t, dt) {
         .applyQuaternion(carObj.quaternion)
         .add(carObj.position);
     } else {
+      const [sx, sb] = seatAt(me.seat);
       cam.position
-        .set(me.seat ? 0.46 : -0.46, 1.63, 0.1)
+        .set(sx, 1.63, sb)
         .applyQuaternion(carObj.quaternion)
         .add(carObj.position);
     }
@@ -1269,12 +1276,16 @@ function match(t, dt) {
   cam.rotation.set(
     ctl.pitch + raise + (carObj && !armored && !jeepThird ? carObj.rotation.x : armored || jeepThird ? -0.11 : 0) - fall * 0.18 - ragdollK * 0.35,
     ctl.yaw,
-    (carObj && !armored && !jeepThird ? carObj.rotation.z : armored || jeepThird ? 0 : sway * 0.35) + fall * 1.12 + ragdollSpin * 0.65,
+    (carObj && !armored && !jeepThird ? carObj.rotation.z : armored || jeepThird ? 0 : sway * 0.35) + fall * 1.12 + ragdollSpin * 0.65 +
+      // Recién reanimado: la vista se bambolea mientras dura el aturdimiento.
+      (me.stun > 0 && me.hp > 0 ? Math.sin(performance.now() / 260) * 0.05 * min(1, me.stun / MEDIC.stun) : 0),
     'YXZ',
   );
   // Marca donde apunta de verdad el cañón (la torreta llega con retraso).
   const mark = $('barrel');
   $('game').classList.toggle('gunner',!!optic);
+  $('game').classList.toggle('stunned', me.hp > 0 && me.stun > 0.15);
+  $('game').classList.toggle('bleeding', me.hp <= 0 && !!me.down && me.respawn > 0.3 && state.phase === 'playing');
   if(optic){
     const d=carState[car.id]||car;
     cam.rotation.set(d.tp||0,d.yaw+(d.ty||0),0,'YXZ');

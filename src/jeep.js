@@ -237,6 +237,10 @@ export function jeep(team) {
     b(0x8fa9b2, [s * 1.08, 1.42, -0.535], [0.04, 0.13, 0.008], [0, -s * 0.25, 0]);
     // Cajones de las ruedas traseras dentro de la caja
     b(olive, [s * 0.6, 0.95, 1.4], [0.42, 0.3, 0.98], null, 0.02);
+    // Asientos de atrás sobre los cajones, con respaldo y agarradera al arco antivuelco
+    b(dark, [s * 0.6, 1.14, 1.36], [0.4, 0.09, 0.62], null, 0.04);
+    b(dark, [s * 0.6, 1.42, 1.72], [0.4, 0.46, 0.1], [0.12, 0, 0], 0.05);
+    rod(black, [s * 0.86, 1.62, 0.95], [s * 0.86, 1.62, 1.85], 0.016);
     // Luces traseras verticales con marco negro (evita z-fighting)
     b(black, [s * 0.79, 0.97, 2.169], [0.095, 0.27, 0.024]);
     b(0xa43a26, [s * 0.79, 1.01, 2.18], [0.07, 0.15, 0.024]);

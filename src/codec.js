@@ -1,3 +1,4 @@
+import { seatCount } from './shared.js';
 // Formato binario de la red. El estado completo con 32 jugadores ocupa ~1,5 kB
 // (antes ~3,6 kB en JSON). Posiciones con 2 cm de resolución.
 const POS = 50,
@@ -17,7 +18,7 @@ const PLAYER = 36,
 export function encodeState(s) {
   const grenades = s.grenades || [];
   const buf = new ArrayBuffer(
-      HEAD + s.players.length * (PLAYER+2) + s.vehicles.length * VEHICLE + s.points.length * POINT + grenades.length * GRENADE,
+      HEAD + s.players.length * (PLAYER+4) + s.vehicles.length * (VEHICLE + 4) + s.points.length * POINT + grenades.length * GRENADE,
     ),
     d = new DataView(buf);
   let o = 0;
@@ -61,7 +62,8 @@ export function encodeState(s) {
     d.setUint8(o + 17, u8(p.ammo));
     d.setUint8(o + 18, u8(p.reserve));
     d.setUint8(o + 19, u8(p.reload, 100));
-    d.setUint8(o + 20, u8(p.respawn, 40));
+    // Hasta 31 s (el caído se desangra en 20 s), de a 1/8 s.
+    d.setUint8(o + 20, u8(p.respawn, 8));
     d.setUint8(o + 21, u8(p.protect, 40));
     d.setInt8(o + 22, p.vehicle);
     d.setInt8(o + 23, p.seat);
@@ -112,6 +114,15 @@ export function encodeState(s) {
   for(const p of s.players) d.setUint8(o++,p.squad??0);
   // Clase de cada jugador (0 asalto, 1 médico, 2 apoyo, 3 tirador).
   for(const p of s.players) d.setUint8(o++,p.role??0);
+  // Caído (bit 7) y avance de la reanimación (0 a 100); pasos de aturdimiento que le quedan.
+  for (const p of s.players) d.setUint8(o++, (p.down ? 128 : 0) | Math.min(100, Math.round((p.revive || 0) * 100)));
+  for (const p of s.players) d.setUint8(o++, Math.min(255, Math.round((p.stun || 0) * 30)));
+  // Asientos de atrás (el 4×4 lleva cuatro).
+  for (const v of s.vehicles) {
+    d.setUint16(o, v.seats[2] ?? 0);
+    d.setUint16(o + 2, v.seats[3] ?? 0);
+    o += 4;
+  }
   return buf;
 }
 
@@ -150,7 +161,7 @@ export function decodeState(buf, roster) {
       ammo: d.getUint8(o + 17),
       reserve: d.getUint8(o + 18),
       reload: d.getUint8(o + 19) / 100,
-      respawn: d.getUint8(o + 20) / 40,
+      respawn: d.getUint8(o + 20) / 8,
       protect: d.getUint8(o + 21) / 40,
       vehicle: d.getInt8(o + 22),
       seat: d.getInt8(o + 23),
@@ -192,6 +203,15 @@ export function decodeState(buf, roster) {
     grenades.push({ id: d.getUint16(o), x: d.getInt16(o + 2) / POS, y: d.getInt16(o + 4) / POS, z: d.getInt16(o + 6) / POS, fuse: d.getUint8(o + 8) / 40 });
   if(d.byteLength>=o+np) for(const p of players) p.squad=d.getUint8(o++);
   if(d.byteLength>=o+np) for(const p of players) p.role=d.getUint8(o++);
+  if (d.byteLength >= o + np) for (const p of players) { const b = d.getUint8(o++); p.down = !!(b & 128); p.revive = (b & 127) / 100; }
+  if (d.byteLength >= o + np) for (const p of players) p.stun = d.getUint8(o++) / 30;
+  if (d.byteLength >= o + nv * 4)
+    for (const v of vehicles) {
+      const c = d.getUint16(o),
+        e = d.getUint16(o + 2);
+      o += 4;
+      if (seatCount(v) > 2) v.seats.push(c || null, e || null);
+    }
   return {
     t: 'state',
     time: d.getFloat64(1),
