@@ -121,16 +121,16 @@ function build(pose,detail){
   const pad=(c,x,y,z,w,h,d)=>tube(c,[-1,-.72,0,.72,1].map((t,i)=>{
     const r=[.15,.77,1,.77,.15][i];return [x,y,z+t*d,h*r,w*r];
   }));
-  // 'reach': la misma mano de apoyo con la manga más larga, para cuando el brazo se estira lejos
-  // de la cámara (recarga del lanzacohetes) y la manga corta terminaría a la vista.
+  // 'reach': la misma mano de apoyo sin manga; el brazo con codo lo pone sleeve.js (recarga del
+  // lanzacohetes, donde la mano se aleja y se ve el brazo entero).
   const reach=pose==='reach',support=pose==='rail'||reach,right=pose==='trigger'||pose==='knife',s=right?1:-1;
   const wrist=support?[-58,-22,57]:[s*34,-21,61];
   if(detail){
     const start=V(...wrist),end=support?V(-496,-138,338):V(s*220,-204,356),
       // La mano que recarga se aleja mucho: su manga sigue más allá para no mostrar el corte.
-      far=pose==='mag'?.034:pose==='rail'?.032:reach?.05:.015;
+      far=pose==='mag'?.034:pose==='rail'?.032:.015;
     const section=(t,r)=>[...start.clone().lerp(end,t).toArray(),r,r*.91];
-    tube(0x676947,Array.from({length:58},(_,i)=>section(.12+i*far,49+i*(far>.02?1.05:.69)+Math.sin(i*.9)*2)),[0,1,0],32);
+    if(!reach)tube(0x676947,Array.from({length:58},(_,i)=>section(.12+i*far,49+i*(far>.02?1.05:.69)+Math.sin(i*.9)*2)),[0,1,0],32);
     for(const [a,b,r,c] of [[0,.155,44,rubber],[.02,.13,46,suede],[.039,.109,48,grip],[.052,.093,48.6,0x514f40]]){
       tube(c,[section(a,r-2),section(a+.006,r),section(b-.006,r+1),section(b,r-1)],[0,1,0],22);
     }
@@ -193,3 +193,6 @@ export function glove(pose,detail=false){
   if(!cache.has(key))cache.set(key,build(pose,detail));
   return new T.Mesh(cache.get(key),textile());
 }
+
+// Dónde termina el puño de la mano de apoyo y hacia dónde sale el antebrazo (en el espacio de la mano).
+export const CUFF=V(-.1015,-.0336,.085), CUFF_OUT=V(-.822,-.217,.527).normalize();
