@@ -198,7 +198,13 @@ export function firstPerson() {
     // Fase del balanceo al caminar. Se acumula para que cambiar de ritmo (trotar ↔ correr)
     // no haga saltar el arma: multiplicar el tiempo total por una frecuencia que cambia
     // la hacía sacudirse varias veces en el medio segundo de la transición.
-    stride = 0;
+    stride = 0,
+    // Envión al frenar después de correr: el arma sigue de largo hacia adelante y abajo, y un
+    // resorte apenas sub-amortiguado la trae de vuelta (draw.surge y draw.sway, 0 a 1).
+    lunge = 0,
+    lungeV = 0,
+    lurch = 0,
+    lurchV = 0;
   // Retroceso con resorte amortiguado: empuje atrás, cabeceo arriba y un desvío lateral al azar.
   const recoil = { z: 0, vz: 0, p: 0, vp: 0, y: 0, vy: 0 };
   const spring = (k, d, dt) => {
@@ -265,6 +271,12 @@ export function firstPerson() {
       adsVel += (-150 * (adsLag - ads) - 17 * adsVel) * (dt / 2);
       adsLag += adsVel * (dt / 2);
     }
+    for (let i = 0; i < 2; i++) {
+      lungeV += (170 * ((draw.surge || 0) - lunge) - 16 * lungeV) * (dt / 2);
+      lunge += lungeV * (dt / 2);
+      lurchV += (170 * ((draw.sway || 0) - lurch) - 16 * lurchV) * (dt / 2);
+      lurch += lurchV * (dt / 2);
+    }
     lagY = Math.max(-0.06, Math.min(0.06, lagY));
     lagP = Math.max(-0.05, Math.min(0.05, lagP));
     const settle = adsLag - ads,
@@ -309,6 +321,13 @@ export function firstPerson() {
     );
     rig.rotation.x += lagP - 0.05 * settle;
     rig.rotation.y += lagY;
+    // Al frenar: menos al apuntar (los brazos lo sostienen), pero se nota igual.
+    const heave = lunge * (1 - 0.6 * ads);
+    rig.position.y -= 0.026 * heave;
+    rig.position.z -= 0.04 * heave;
+    rig.position.x += 0.012 * lurch * (1 - 0.6 * ads);
+    rig.rotation.x -= 0.13 * heave;
+    rig.rotation.z -= 0.09 * lurch * (1 - 0.6 * ads);
     const pistol=gun.userData.slot===3 || gun.userData.slot===4;
     const tube=gun.userData.slot===6;
     if(pistol)rig.position.y+=.074*ads;

@@ -6,7 +6,7 @@ import * as T from 'three';
 import { makeSoldier } from './soldier.js';
 import { makeWorld, vehicleSurface } from './world.js';
 import { height, bases, vehicles as garages, roadDistance } from './map.js';
-import { stepVehicle, stepPlayer, eyeHeight, DT, gunKit, loadoutOf, cleanLoadout, velocity, WEAPONS, aimTurret, CANNON, AUTOCANNON, COAX, knockTrees, isQuad, lightArmor, kindOf } from './shared.js';
+import { stepVehicle, stepPlayer, braking, eyeHeight, DT, gunKit, loadoutOf, cleanLoadout, velocity, WEAPONS, aimTurret, CANNON, AUTOCANNON, COAX, knockTrees, isQuad, lightArmor, kindOf } from './shared.js';
 import { V, shadow, applyEnv } from './parts.js';
 import { rifle, firstPerson } from './rifle.js';
 import { jeep, drivingHands, hideHands, updateJeep, deformJeep } from './jeep.js';
@@ -217,6 +217,10 @@ let car = null,
   stepSpd = 0,
   bob = 0,
   dash = 0,
+  lunge = 0,
+  lungeV = 0,
+  lurch = 0,
+  lurchV = 0,
   shake = 0,
   wasThrowing = 0,
   nextPing = 0,
@@ -1020,6 +1024,7 @@ function animatePlayers(t, dt) {
     // Arma baja salvo al apuntar, disparar hace poco o ir en el 4×4.
     const aiming = p.ads || t - o.shotAt < 1.8 || !!v;
     o.low = mix(o.low, aiming ? 0 : 1, 1 - Math.exp(-dt * (aiming ? 12 : 3)));
+    const push = braking(ip);
     let tumble = 0;
     if (o.ragdoll > 0) {
       o.ragdoll = max(0, o.ragdoll - dt);
@@ -1033,7 +1038,8 @@ function animatePlayers(t, dt) {
     root.animate({
       t,
       dt,
-      speed: p.moving ? min(p.sprint ? 7.4 : p.prone?.92:p.crouch ? 2.15 : p.ads ? 2.4 : 4.4, (o.spd ?? 9) * 1.05) : 0,
+      // Frenando con envión sigue con las piernas a la velocidad que de verdad lleva.
+      speed: p.moving || p.brake > 0 ? min(p.sprint || p.brake > 0 ? 7.4 : p.prone?.92:p.crouch ? 2.15 : p.ads ? 2.4 : 4.4, (o.spd ?? 9) * 1.05) : 0,
       pitch: ip.pitch,
       back,
       low: o.low,
@@ -1047,6 +1053,8 @@ function animatePlayers(t, dt) {
       strafe,
       seated: !!v,
       driver: p.seat === 0,
+      surge: v ? 0 : push.f,
+      sway: v ? 0 : push.s,
     });
     if (root.userData.footfall) {
       if (p.ground && near < 45) {
@@ -1062,7 +1070,7 @@ function animatePlayers(t, dt) {
     if (!p.crouch && o.wasCrouch === true && !v && p.hp > 0 && near < 25) audio.stand({ x: ip.x, y: ip.y + 1, z: ip.z });
     o.wasCrouch = !!p.crouch;
     // Equipo que golpetea al trotar (1) o al correr (2).
-    const free = p.moving && p.ground && !v && p.hp > 0 && near < 40;
+    const free = (p.moving || p.brake > 0) && p.ground && !v && p.hp > 0 && near < 40;
     audio.gear(p.id, ip, !free ? 0 : p.sprint ? 2 : p.crouch || p.ads ? 0 : 1);
     let flashNode = root.getObjectByName('flash');
     if (flashNode) flashNode.visible = o.fire > 0.62;
@@ -1135,7 +1143,9 @@ function match(t, dt) {
     lag -= DT;
   }
   animatePlayers(t, dt);
-  const moving = me.moving && me.ground && me.hp > 0 && !car,
+  // Mientras frena con envión sigue dando pasos aunque ya no apriete nada.
+  const coast = me.brake > 0 && Math.hypot(me.vx || 0, me.vz || 0) > 0.6;
+  const moving = (me.moving || coast) && me.ground && me.hp > 0 && !car,
     run = me.sprint && moving,
     armored = car?.kind === 1,
     shoot = me.hp > 0 && me.seat !== 0 && !armored && !(me.ragdoll > 0);
@@ -1222,6 +1232,16 @@ function match(t, dt) {
   dash = mix(dash, +run, 1 - Math.exp(-dt * 9));
   const walk = (Math.abs(sin(PI * stride)) - 0.5) * amp * 2 * bob,
     sway = sin(PI * stride) * amp * bob;
+  // Envión al frenar: la cabeza se va un poco adelante y abajo y se asienta con un resorte.
+  const push = !car && me.ground ? braking(me) : { f: 0, s: 0 };
+  for (let i = 0, h = min(0.05, dt) / 2; i < 2; i++) {
+    lungeV += (130 * (push.f - lunge) - 14 * lungeV) * h;
+    lunge += lungeV * h;
+    lurchV += (130 * (push.s - lurch) - 14 * lurchV) * h;
+    lurch += lurchV * h;
+  }
+  drawGun.surge = push.f;
+  drawGun.sway = push.s;
   const carObj = car ? vehicles[car.id] : null;
   if (armored && carObj) {
     // Cámara detrás de la torreta: el mouse apunta y la torreta lo sigue a su ritmo.
@@ -1261,15 +1281,16 @@ function match(t, dt) {
     const ragdollK = me.ragdoll > 0 ? Math.min(1, (me.ragdoll / Math.max(0.01, me.ragdollMax || 1)) * 2.2) : 0;
     actual.lerp(V(me.x, me.y + eyeHeight(me), me.z), 1 - Math.exp(-dt * 23));
     cam.position.copy(actual);
-    cam.position.y += walk - 1.25 * fall - 0.16 * ragdollK;
+    cam.position.y += walk - 1.25 * fall - 0.16 * ragdollK - 0.05 * lunge * (1 - zoom * 0.6);
     cam.position.addScaledVector(V(cos(ctl.yaw), 0, -sin(ctl.yaw)), sway * 0.6);
+    cam.position.addScaledVector(V(-sin(ctl.yaw), 0, -cos(ctl.yaw)), 0.07 * lunge);
   }
   const ragdollK = me.ragdoll > 0 ? Math.min(1, (me.ragdoll / Math.max(0.01, me.ragdollMax || 1)) * 2.2) : 0;
   const ragdollSpin = me.ragdoll > 0 ? Math.sin(me.ragdoll * 7.5) * ragdollK : 0;
   cam.rotation.set(
-    ctl.pitch + raise + (carObj && !armored && !jeepThird ? carObj.rotation.x : armored || jeepThird ? -0.11 : 0) - fall * 0.18 - ragdollK * 0.35,
+    ctl.pitch + raise + (carObj && !armored && !jeepThird ? carObj.rotation.x : armored || jeepThird ? -0.11 : 0) - fall * 0.18 - ragdollK * 0.35 - 0.035 * lunge * (1 - zoom * 0.7),
     ctl.yaw,
-    (carObj && !armored && !jeepThird ? carObj.rotation.z : armored || jeepThird ? 0 : sway * 0.35) + fall * 1.12 + ragdollSpin * 0.65,
+    (carObj && !armored && !jeepThird ? carObj.rotation.z : armored || jeepThird ? 0 : sway * 0.35 - 0.025 * lurch) + fall * 1.12 + ragdollSpin * 0.65,
     'YXZ',
   );
   // Marca donde apunta de verdad el cañón (la torreta llega con retraso).

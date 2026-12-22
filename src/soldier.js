@@ -1420,7 +1420,13 @@ export function makeSoldier(team, rifle, role = 0) {
   let phase = 0,
     cycle = 0,
     move = 0,
-    roam = 0;
+    roam = 0,
+    // Envión al frenar: resorte apenas sub-amortiguado, el torso se va adelante, se pasa un
+    // poquito para atrás y se asienta.
+    lunge = 0,
+    lungeV = 0,
+    lurch = 0,
+    lurchV = 0;
   root.animate = ({
     t = 0,
     dt = 0.016,
@@ -1439,6 +1445,8 @@ export function makeSoldier(team, rifle, role = 0) {
     driver = false,
     steer = 0,
     tumble = 0,
+    surge = 0,
+    sway = 0,
   } = {}) => {
     if (seated) {
       speed = 0;
@@ -1459,6 +1467,14 @@ export function makeSoldier(team, rifle, role = 0) {
     strafe = max(-1, min(1, strafe));
     low = sat(low);
     move += (sat(speed / 1.48) - move) * (1 - Math.exp(-dt * 10));
+    if (seated || dead > 0) surge = sway = 0;
+    for (let i = 0, h = Math.min(0.05, dt) / 2; i < 2; i++) {
+      lungeV += (150 * (surge - lunge) - 15 * lungeV) * h;
+      lunge += lungeV * h;
+      lurchV += (150 * (sway - lurch) - 15 * lurchV) * h;
+      lurch += lurchV * h;
+    }
+    const brace = lunge * (1 - prone);
     const gait = move * (1 - dead),
       sprint = sat((speed - 5) * 0.45) * gait * (1 - crouch);
     // Ciclo de marcha en vueltas (0 a 1). Más cadencia y menos apoyo cuanto más rápido.
@@ -1482,9 +1498,10 @@ export function makeSoldier(team, rifle, role = 0) {
     const bob = 0.022 + 0.034 * sprint;
     const waist = seated
       ? 1.1
-      : 0.936 - 0.463 * crouch - (0.04 + 0.05 * sprint) * gait - bob * (0.5 + 0.5 * step) + breath;
+      : 0.936 - 0.463 * crouch - (0.04 + 0.05 * sprint) * gait - bob * (0.5 + 0.5 * step) + breath - 0.05 * brace;
     const hipY = (waist*(1-prone)+0.19*prone) * (1 - fall) + 0.157 * fall;
-    hip.position.set(0.028 * drift, hipY, 0.57*prone + 0.087 * crouch + 0.156 * fall);
+    // Al frenar los pies se clavan adelante y la cadera queda un poco atrás.
+    hip.position.set(0.028 * drift, hipY, 0.57*prone + 0.087 * crouch + 0.156 * fall + 0.06 * brace);
     hip.rotation.set(
       0.08 - 0.16 * crouch + fall * 1.42,
       -0.09 + 0.15 * cos(phase) * gait,
@@ -1493,13 +1510,13 @@ export function makeSoldier(team, rifle, role = 0) {
     );
     chest.position.copy(hip.position);
     chest.position.y += 0.021 + fall * 0.061 - (seated ? 0.038 : 0);
-    const tilt = -0.135 - 0.113 * sprint + 0.43 * pitch - 0.192 * crouch - 0.07 * fire + 0.079 * ready;
+    const tilt = -0.135 - 0.113 * sprint + 0.43 * pitch - 0.192 * crouch - 0.07 * fire + 0.079 * ready - 0.24 * brace;
     const pronePitch = max(-0.42, min(0.75, pitch));
     const effPitch = pitch * (1 - prone) + pronePitch * prone;
     chest.rotation.set(
       (tilt * (1 - prone) + (-1.27 + 0.22 * max(0, pronePitch)) * prone) * (1 - fall) + 1.56 * fall,
       -0.29 + 0.085 * drift,
-      -0.029 - 0.052 * drift - 0.22 * fall,
+      -0.029 - 0.052 * drift - 0.22 * fall - 0.16 * lurch * (1 - prone),
       'YXZ',
     );
     if (toss > 0) chest.rotation.y += 0.35 * sin(pi * toss) - 0.25 * sat((toss - 0.45) / 0.3);
@@ -1528,7 +1545,7 @@ export function makeSoldier(team, rifle, role = 0) {
       .applyQuaternion(chest.quaternion)
       .add(chest.position);
     rifle.rotation.set(
-      (effPitch * (1 - 0.6 * rest) + 0.1 * fire - 0.435 * sprint + 0.182 * exchange - 0.368 * ready - 0.72 * rest) *
+      (effPitch * (1 - 0.6 * rest) + 0.1 * fire - 0.435 * sprint + 0.182 * exchange - 0.368 * ready - 0.72 * rest - 0.16 * brace) *
         (1 - fall) -
         0.087 * fall,
       0.054 + 0.365 * sprint + 0.223 * exchange + 0.251 * fall + 0.814 * ready + 0.34 * rest,
