@@ -1016,7 +1016,7 @@ function fpToWorld(g, out = V()) {
     .add(cam.position);
 }
 function predict(m) {
-  // Caído también se predice: se arrastra.
+  // Caído también se predice (por si queda en el aire).
   if (!me || (me.hp <= 0 && !me.down) || state.phase === 'ended') return;
   if (car && me.seat === 0) {
     stepVehicle(car, m, DT, state.vehicles);
@@ -1254,6 +1254,53 @@ function ownRider(t, dt, show) {
     twist,
   });
 }
+// Uno mismo caído y herido, en primera persona: se ve el cuerpo tendido, con las piernas adelante
+// y la mano apretando la herida, desde los ojos. Devuelve dónde quedan los ojos, o nada.
+let downRig = null,
+  downFor = 0,
+  downPose = 0,
+  downHaul = 0;
+const downEye = V();
+function ownDown(t, dt) {
+  const on = me.hp <= 0 && me.down && !me.blown && me.respawn > 0.3 && state.phase === 'playing' && !(selfBody?.parent && ragdollOf(selfBody));
+  if (!on) {
+    if (downRig) downRig.visible = false;
+    downFor = downPose = downHaul = 0;
+    return null;
+  }
+  const role = me.role || 0;
+  if (!downRig || downRig.userData.team !== me.team) {
+    if (downRig) scene.remove(downRig);
+    const gun = rifle();
+    downRig = makeSoldier(me.team, gun, role);
+    Object.assign(downRig.userData, { gun, team: me.team, role });
+    scene.add(downRig);
+  }
+  if (downRig.userData.role !== role) (downRig.userData.role = role), downRig.userData.setRole?.(role);
+  const { gun, face } = downRig.userData;
+  fitKit(gun, me.kit);
+  equip(gun, me.gun);
+  downFor += dt;
+  downPose = mix(downPose, 1, 1 - Math.exp(-dt * 5));
+  downHaul = mix(downHaul, me.hauled ? 1 : 0, 1 - Math.exp(-dt * 5));
+  downRig.visible = true;
+  downRig.position.set(me.x, me.y, me.z);
+  downRig.rotation.set(0, me.yaw, 0);
+  downRig.animate({ t, dt, prone: 1 - downHaul, dead: downHaul > 0.01 ? downHaul : 0, wounded: downPose * (1 - downHaul) });
+  face.scale.setScalar(1);
+  downRig.updateWorldMatrix(true, true);
+  face.getWorldPosition(downEye);
+  downEye.y = max(downEye.y + 0.17, height(downEye.x, downEye.z) + 0.3);
+  face.scale.setScalar(0.001);
+  face.updateMatrixWorld(true);
+  // Al caer, la vista baja sola hacia el cuerpo; después se mira libremente.
+  if (downFor < 0.9) {
+    const k = 1 - Math.exp(-dt * 6);
+    ctl.yaw += Math.atan2(sin(me.yaw - ctl.yaw), cos(me.yaw - ctl.yaw)) * k;
+    ctl.pitch = mix(ctl.pitch, -0.42, k);
+  }
+  return downEye;
+}
 // Sangre que gotea del herido, y el sonido de cada vuelta de la venda.
 const seeps = new Map(),
   turns = new Map();
@@ -1413,7 +1460,7 @@ function animatePlayers(t, dt) {
       t,
       dt,
       // Frenando con envión sigue con las piernas a la velocidad que de verdad lleva.
-      speed: p.moving || p.brake > 0 ? min(p.hp === 0 ? MEDIC.crawl : p.sprint || p.brake > 0 ? 7.4 : p.prone?.92:p.crouch ? 2.15 : p.ads ? 2.4 : 4.4, (o.spd ?? 9) * 1.05) : 0,
+      speed: p.moving || p.brake > 0 ? min(p.sprint || p.brake > 0 ? 7.4 : p.prone?.92:p.crouch ? 2.15 : p.ads ? 2.4 : 4.4, (o.spd ?? 9) * 1.05) : 0,
       pitch: v && isTruck(v) && p.seat === GUNNER ? v.tp || 0 : ip.pitch,
       back,
       low: o.low,
@@ -1648,7 +1695,7 @@ function match(t, dt) {
   // Sonido del arma que sube a la cara al empezar a apuntar.
   if (ctl.ads && shoot && !me.reload && !aimWas) audio.aim();
   aimWas = ctl.ads && shoot && !me.reload;
-  // Caído: la cámara queda baja y apenas ladeada, para poder arrastrarse; muerto del todo, al piso.
+  // Caído: la cámara queda baja y apenas ladeada; muerto del todo, al piso.
   fall = mix(fall, me.hp > 0 ? 0 : me.down && me.respawn > 0.3 ? 0.14 : 1, 1 - Math.exp(-dt * 5));
   ctl.downed = me.hp <= 0 && !!me.down;
   // Pasos propios: misma cadencia que la animación de los soldados. La cámara baja en cada
@@ -1733,13 +1780,16 @@ function match(t, dt) {
     }
   } else {
     const ragdollK = me.ragdoll > 0 ? Math.min(1, (me.ragdoll / Math.max(0.01, me.ragdollMax || 1)) * 2.2) : 0;
-    actual.lerp(V(me.x, me.y + eyeHeight(me), me.z), 1 - Math.exp(-dt * 23));
+    const lying = ownDown(t, dt);
+    actual.lerp(lying ?? V(me.x, me.y + eyeHeight(me), me.z), 1 - Math.exp(-dt * (lying ? 9 : 23)));
     cam.position.copy(actual);
-    cam.position.y += walk - 1.25 * fall - 0.16 * ragdollK - 0.05 * lunge * (1 - zoom * 0.6);
+    // Contra una pared, los ojos no quedan del otro lado.
+    if (lying) guardCam(V(me.x, me.y + 0.45, me.z), cam.position, dt);
+    cam.position.y += walk - (lying ? 0 : 1.25 * fall) - 0.16 * ragdollK - 0.05 * lunge * (1 - zoom * 0.6);
     cam.position.addScaledVector(V(cos(ctl.yaw), 0, -sin(ctl.yaw)), sway * 0.6);
     cam.position.addScaledVector(V(-sin(ctl.yaw), 0, -cos(ctl.yaw)), 0.07 * lunge);
   }
-  if (!(armored || jeepThird) || !carObj) camReach = null;
+  if ((!(armored || jeepThird) || !carObj) && !downFor) camReach = null;
   // En tercera persona: el soldado propio entero y sin las manos de primera persona.
   handsShown(!jeepThird);
   // Interior con instrumentos: solo el del vehículo propio y en primera persona.

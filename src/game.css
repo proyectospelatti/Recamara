@@ -3077,7 +3077,7 @@ article p {
 }
 
 /* ---------- Caído, reanimación y aturdimiento ---------- */
-/* Caído: la pantalla no se tapa (se ve y se arrastra). Borde rojo que late y panel abajo. */
+/* Caído: la pantalla no se tapa (se ve alrededor). Borde rojo que late y panel abajo. */
 #game #death.bleed {
   background: radial-gradient(ellipse at center, transparent 48%, rgba(120, 10, 4, 0.34) 78%, rgba(60, 4, 2, 0.78) 100%);
   justify-content: flex-end;

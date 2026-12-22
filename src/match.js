@@ -550,7 +550,7 @@ export class Match {
     p.wound = p.wrap = c.gash = 0;
     p.hauled = false;
     p.deaths++;
-    // Queda caído: se arrastra y se desangra hasta que un médico lo levante o se rinda.
+    // Queda caído en el lugar y se desangra hasta que un médico lo levante o se rinda.
     p.respawn = MEDIC.bleed;
     p.down = true;
     p.revive = 0;
@@ -1619,7 +1619,7 @@ export class Match {
       const { p, input } = c;
       if (c.spawned === this.time) continue;
       if (p.hp <= 0) {
-        // Caído: se arrastra (y deja de arrastrarse mientras lo reanima un médico).
+        // Caído: no se mueve; el paso solo lo deja apoyado en el piso.
         if (p.down && p.respawn > 0 && !p.hauled) stepPlayer(p, input, DT, this.vehicles);
         continue;
       }

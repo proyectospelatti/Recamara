@@ -71,7 +71,7 @@ VENDAS    Los golpes te hacen sangrar. SANGRANDO es leve: perdés vida despacio 
           Llevás 3 vendas (el médico 6, y las pone más rápido). Se reponen en la base o cerca
           de un APOYO.
 
-CAÍDO     Al caer quedás herido 20 s: te arrastrás despacio para buscar cubierto y ves a qué
+CAÍDO     Al caer quedás herido 20 s: quedás tendido en el lugar, podés mirar alrededor y ves a qué
           distancia está el médico. Si nadie te levanta, te desangrás y reaparecés en la base.
           Después de 6 s podés rendirte con REAPARECER (R en la PC). Al levantarte volvés con
           35 de vida, aturdido 2,5 s (sin correr y con la vista borrosa) y sin protección.

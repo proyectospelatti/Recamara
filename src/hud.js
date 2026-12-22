@@ -620,7 +620,7 @@ export function hud(state, p, cam, ping, ads) {
     const left = end ? state.reset : p.respawn;
     respawnMax = Math.max(respawnMax, left || 0);
     const won = end && p.team === state.winner;
-    // Caído y desangrándose: pantalla abierta (se ve y se arrastra) en vez de la de muerte.
+    // Caído y desangrándose: pantalla abierta (se ve alrededor) en vez de la de muerte.
     const bleed = !end && p.down && left > 0.3,
       reviving = bleed && p.revive > 0;
     deathEl.className = end ? (won ? 'won' : 'lost') : bleed ? (reviving ? 'bleed reviving' : 'bleed') : 'down';
@@ -652,7 +652,7 @@ export function hud(state, p, cam, ping, ads) {
       let medic = Infinity;
       for (const q of state.players)
         if (q.team === p.team && q.id !== p.id && q.hp > 0 && (q.role ?? 0) === 1) medic = Math.min(medic, dist(q, p));
-      txt($('medicNear'), p.hauled ? 'TE LLEVAN A CUBIERTO' : reviving ? 'NO TE MUEVAS' : medic < 120 ? 'MÉDICO A ' + Math.round(medic) + ' m  ·  ARRASTRATE A CUBIERTO' : 'NINGÚN MÉDICO CERCA');
+      txt($('medicNear'), p.hauled ? 'TE LLEVAN A CUBIERTO' : reviving ? 'NO TE MUEVAS' : medic < 120 ? 'MÉDICO A ' + Math.round(medic) + ' m  ·  AGUANTÁ' : 'NINGÚN MÉDICO CERCA');
       cls($('medicNear'), 'far', !reviving && medic >= 120);
       const wait = Math.ceil(MEDIC.minRespawn - (MEDIC.bleed - left));
       const gu = $('giveup');

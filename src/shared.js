@@ -76,12 +76,12 @@ export const ROLES = [
 export const cleanRole = (r) => (Number.isInteger(r) && ROLES[r] ? r : 0);
 // Médico: cura a los aliados cercanos que no reciben daño hace un rato y reanima a los caídos.
 // Reanimar: el médico mantiene apretado REANIMAR agachado al lado (revive s). El caído se
-// arrastra despacio (crawl m/s) y se desangra en bleed s; puede rendirse y reaparecer, pero no
+// queda tendido sin moverse y se desangra en bleed s; puede rendirse y reaparecer, pero no
 // antes de minRespawn s desde que cayó. Se levanta aturdido (stun s) y sin protección.
 // Arrastrar a un compañero caído: quien lo agarra camina despacio y no dispara; el cuerpo lo
 // sigue a length metros y se desangra a mitad de ritmo mientras tanto.
 export const DRAG = { reach: 1.9, speed: 1.95, length: 1.2, lose: 2.7, bleed: 0.5 };
-export const MEDIC = { radius: 6, heal: 7, calm: 1.5, reach: 2.6, revive: 2.5, reviveHp: 35, selfRest: 4, bleed: 20, minRespawn: 6, crawl: 0.5, stun: 2.5 };
+export const MEDIC = { radius: 6, heal: 7, calm: 1.5, reach: 2.6, revive: 2.5, reviveHp: 35, selfRest: 4, bleed: 20, minRespawn: 6, stun: 2.5 };
 // Heridas y vendas. Cada golpe suma: desde light sangra (se pierde vida hasta floor y a los clot
 // segundos se corta sola) y desde heavy es una hemorragia, que mata si nadie la venda. Empieza wait
 // segundos después del último golpe, así no acorta los tiroteos. Mientras sangra no se recupera vida. rate: vida por segundo; self y mate: segundos que lleva vendarse o
@@ -376,12 +376,11 @@ export function seatPlayer(p, v) {
 // A pie, y se refiere al piso bajo los pies. Al subir al jeep se refiere a su chasis.
 export function stepPlayer(p, input, dt, vehicles = []) {
   if (dt <= 0) return p;
-  // Caído: solo se arrastra (cuerpo a tierra, despacio, sin saltar ni apuntar).
+  // Caído: queda tendido donde cayó, sin moverse ni girar; solo puede mirar alrededor.
   const down = p.hp <= 0;
   if (down) {
     if (!p.down || p.vehicle >= 0) return p;
-    input = { f: input.f, s: input.s, yaw: input.yaw, pitch: input.pitch, prone: true };
-    if (p.revive > 0) input.f = input.s = 0;
+    input = { f: 0, s: 0, yaw: p.yaw, pitch: input.pitch, prone: true };
   }
   p.stun = p.stun > dt + 1e-8 ? p.stun - dt : 0;
   p.yaw = input.yaw ?? p.yaw;
@@ -462,7 +461,7 @@ export function stepPlayer(p, input, dt, vehicles = []) {
   // Al soltar la carrera (por frenar, apuntar, disparar, agacharse o tirarse) se abre la ventana
   // de inercia; volver a correr la cierra.
   p.brake = p.sprint ? 0 : was ? BRAKE.time : tick(p.brake || 0);
-  const speed = (down ? MEDIC.crawl : p.drag ? DRAG.speed : (p.prone ? 0.92 : p.crouch ? 2.15 : p.sprint ? 7.4 : p.wrap > 0 ? WOUND.walk : p.ads ? 2.4 : 4.4) * (p.stun > 0 ? 0.6 : 1)) / max(1, mag);
+  const speed = (p.drag ? DRAG.speed : (p.prone ? 0.92 : p.crouch ? 2.15 : p.sprint ? 7.4 : p.wrap > 0 ? WOUND.walk : p.ads ? 2.4 : 4.4) * (p.stun > 0 ? 0.6 : 1)) / max(1, mag);
   const inDx = (-sin(p.yaw) * f + cos(p.yaw) * s) * speed;
   const inDz = (-cos(p.yaw) * f - sin(p.yaw) * s) * speed;
   let dx, dz;

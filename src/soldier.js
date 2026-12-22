@@ -1539,6 +1539,8 @@ export function makeSoldier(team, rifle, role = 0) {
   const hip = bones[pelvis],
     chest = bones[torso],
     face = bones[head];
+  // La cabeza propia no se dibuja en primera persona: la cámara va ahí.
+  root.userData.face = face;
   const setRole = buildRoleKits(team, chest, face);
   setRole(role);
   root.userData.setRole = setRole;

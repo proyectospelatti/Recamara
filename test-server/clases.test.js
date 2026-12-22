@@ -136,13 +136,13 @@ test('Médico: cura a los aliados cerca y reanima a los caídos', () => {
   assert.equal(medic.p.crouch, true);
   assert.ok(Math.abs(medic.p.x - mx) < 0.05, 'el médico no se mueve mientras reanima');
   hold(m, medic, 2, {});
-  // El caído se arrastra despacio.
+  // El caído queda tendido: ni se mueve ni gira, por más que lo intente.
   put(medic, 80, -60);
   run(m, 2);
   const ax = ally.p.x, az = ally.p.z;
   hold(m, ally, 60, { f: 1, yaw: 0 });
   const crawl = Math.hypot(ally.p.x - ax, ally.p.z - az);
-  assert.ok(crawl > 0.6 && crawl < MEDIC.crawl * 2 + 0.2, 'se arrastra unos centímetros por segundo: ' + crawl);
+  assert.ok(crawl < 0.02, 'no se mueve: ' + crawl);
   assert.equal(ally.p.prone, true);
   // Rendirse: no antes de minRespawn desde que cayó; después reaparece en la base.
   put(ally, 70, -60);
