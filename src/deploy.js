@@ -190,12 +190,18 @@ const CSS = `
  background:linear-gradient(90deg,#0d1415c8,#0d141500);font:700 .8rem Narrow;letter-spacing:.06em;color:#eef0e6;animation:dpSlide .35s ease-out both}
 #squadPanel .m .g{color:${SQUAD_GREEN};text-align:center}
 #squadPanel .m .n{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#squadPanel .m .hp{height:.3rem;background:#ffffff1a;position:relative;overflow:hidden}
-#squadPanel .m .hp i{position:absolute;inset:0 auto 0 0;background:${SQUAD_GREEN};transition:width .3s}
+#squadPanel .m .hp{height:.3rem;background:#ffffff1a;position:relative;overflow:hidden;transition:background .25s}
+#squadPanel .m .hp i,#squadPanel .m .hp s{position:absolute;inset:0;transform-origin:left center;transform:scaleX(var(--v,1))}
+#squadPanel .m .hp i{background:${SQUAD_GREEN};transition:transform .35s cubic-bezier(.2,.8,.3,1),background-color .3s}
+#squadPanel .m .hp s{background:#f6f2e0b0;transition:transform .55s ease-in .3s}
+#squadPanel .m .hp b{display:none;font:inherit}
 #squadPanel .m.low .hp i{background:#ff9e71}
+#squadPanel .m.heal .hp i{box-shadow:0 0 .45rem ${SQUAD_GREEN}}
 #squadPanel .m.dead{color:#9aa39d}
 #squadPanel .m.dead .g{color:#ff8a6a}
 #squadPanel .m.dead .hp{background:none;height:auto;font:700 .62rem Narrow;letter-spacing:.12em;color:#ff8a6a}
+#squadPanel .m.dead .hp i,#squadPanel .m.dead .hp s{display:none}
+#squadPanel .m.dead .hp b{display:inline}
 #squadPanel .m.me .n{color:var(--gold)}
 #aidToasts{position:absolute;left:50%;top:60%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:.25rem;pointer-events:none;z-index:3}
 #aidToasts div{font:800 1rem Narrow;letter-spacing:.16em;padding:.15rem .7rem;background:#0d1415b8;border-bottom:2px solid currentColor;animation:dpToast 1.9s ease-out forwards}
@@ -442,31 +448,80 @@ export function buildDeploy(deps) {
   }
 
   // Panel del escuadrón: compañeros con su clase y su vida, a la izquierda.
-  let lastPanel = '';
+  // Cada fila se crea una sola vez y después solo se actualiza lo que cambió: así la
+  // vida sube o baja suave y el panel no se redibuja (antes parpadeaba al curarse).
+  const rows = new Map();
+  let head = null,
+    order = '';
+  const setText = (el, v) => el.textContent !== v && (el.textContent = v);
+  const toggle = (el, c, on) => el.classList.contains(c) !== !!on && el.classList.toggle(c, !!on);
+  function resetPanel() {
+    panel.replaceChildren();
+    rows.clear();
+    head = null;
+    order = '';
+  }
   function squadPanel(state, me) {
     if (!state || !me || me.squad == null) {
-      if (lastPanel) panel.replaceChildren(), (lastPanel = '');
+      if (head) resetPanel();
       return;
+    }
+    if (!head) {
+      head = document.createElement('div');
+      head.className = 'h';
+      head.append(document.createTextNode(''), document.createElement('small'));
+      panel.append(head);
     }
     const list = state.players
       .filter((p) => p.team === me.team && p.squad === me.squad)
       .sort((a, b) => (a.id === me.id ? -1 : b.id === me.id ? 1 : a.id - b.id));
-    const key = me.squad + '|' + list.map((p) => [p.id, p.role ?? 0, Math.ceil(p.hp / 10), p.hp > 0 ? 0 : Math.ceil(p.respawn)].join(':')).join(',');
-    if (key === lastPanel) return;
-    lastPanel = key;
-    panel.innerHTML =
-      '<div class="h">' + SQUADS[me.squad] + ' <small>' + list.length + '/4 · ' + ROLES[me.role ?? 0].name + '</small></div>' +
-      list
-        .map((p) => {
-          const dead = p.hp <= 0,
-            cls = 'm' + (dead ? ' dead' : p.hp < 40 ? ' low' : '') + (p.id === me.id ? ' me' : '');
-          return (
-            '<div class="' + cls + '"><span class="g">' + ROLES[p.role ?? 0].glyph + '</span><span class="n">' + esc(p.name) + '</span>' +
-            (dead ? '<span class="hp">CAÍDO</span>' : '<span class="hp"><i style="width:' + Math.max(0, Math.min(100, p.hp)) + '%"></i></span>') +
-            '</div>'
-          );
-        })
-        .join('');
+    setText(head.firstChild, SQUADS[me.squad] + ' ');
+    setText(head.lastChild, list.length + '/4 · ' + ROLES[me.role ?? 0].name);
+    const seen = new Set();
+    for (const p of list) {
+      seen.add(p.id);
+      let r = rows.get(p.id);
+      if (!r) {
+        const el = document.createElement('div');
+        el.className = 'm';
+        el.innerHTML = '<span class="g"></span><span class="n"></span><span class="hp"><s></s><i></i><b>CAÍDO</b></span>';
+        r = { el, g: el.children[0], n: el.children[1], bar: el.querySelector('i'), ghost: el.querySelector('s'), hp: -1, until: 0 };
+        rows.set(p.id, r);
+      }
+      const dead = p.hp <= 0,
+        hp = Math.max(0, Math.min(100, Math.round(p.hp))),
+        now = performance.now();
+      setText(r.g, ROLES[p.role ?? 0].glyph);
+      setText(r.n, p.name);
+      if (r.hp !== hp) {
+        // Brillo corto al curarse (vuelve de caído o recupera vida), sin reiniciar la fila.
+        if (r.hp >= 0 && hp > r.hp && !dead) r.until = now + 450;
+        const v = (hp / 100).toFixed(3);
+        r.bar.style.setProperty('--v', v);
+        r.ghost.style.setProperty('--v', v);
+        r.hp = hp;
+      }
+      toggle(r.el, 'dead', dead);
+      toggle(r.el, 'low', !dead && p.hp < 40);
+      toggle(r.el, 'me', p.id === me.id);
+      toggle(r.el, 'heal', now < r.until);
+    }
+    for (const [id, r] of rows)
+      if (!seen.has(id)) {
+        r.el.remove();
+        rows.delete(id);
+      }
+    // Solo se reacomoda el DOM si entró, salió o cambió de lugar alguien.
+    const want = list.map((p) => p.id).join(',');
+    if (want !== order) {
+      order = want;
+      let prev = head;
+      for (const p of list) {
+        const el = rows.get(p.id).el;
+        if (prev.nextSibling !== el) prev.after(el);
+        prev = el;
+      }
+    }
   }
   function toast(text, kind) {
     const el = document.createElement('div');
@@ -494,9 +549,8 @@ export function buildDeploy(deps) {
       savedUntil = performance.now() + 2500;
     },
     clearPanel() {
-      panel.replaceChildren();
+      resetPanel();
       toasts.replaceChildren();
-      lastPanel = '';
     },
   };
 }
