@@ -7,6 +7,14 @@ const { min, max, abs, sin, cos, floor, hypot, PI } = Math;
 // Hasta dónde se ve cada cosa (metros, en calidad alta). Lo que frena balas se ve de más lejos.
 const FAR = { auto: 260, tambor: 170, cajon: 190, tanque: 210, puesto: 190, carro: 190, farol: 190, aljibe: 260, fuente: 260, escombros: 130, aire: 120, tendedero: 120, cantero: 85, saco: 85, banco: 110, lena: 95, barril: 95, bici: 80, frutas: 70, maceta: 65, bolsas: 80, volcada: 80, sillon: 75, ropero: 75, cama: 75, catre: 75, estante: 70, aparador: 70, cocina: 70, mesa: 70, horno: 75 };
 const NEAR = { auto: 34, cajon: 13, puesto: 24, aljibe: 26, cantero: 9, saco: 14, maceta: 9, tanque: 26, carro: 22 };
+Object.assign(FAR, { tractor: 260, acoplado: 230, pila_fardos: 200, arado: 150, molino_agua: 420, aspas: 420, cerco: 130, tranquera: 170, cartel: 130, espantapajaros: 120, colmenas: 120, bebedero: 140, maiz: 125, trigo: 105, girasol: 110, vid: 130, ruina: 380, crater: 170, tanque_quemado: 340, camion_quemado: 320, helicoptero: 380, carpa: 320, toldo: 300, red_camuflaje: 230, erizo: 190, concertina: 110, garita: 260, cardon: 260, arbusto_seco: 95, neumaticos: 160, chatarra: 170, huesos: 90, palos: 150, apacheta: 200, catre: 90 });
+Object.assign(NEAR, { tractor: 26, acoplado: 24, pila_fardos: 24, arado: 18, molino_agua: 40, aspas: 60, cerco: 16, tranquera: 22, cartel: 24, espantapajaros: 20, colmenas: 18, bebedero: 26, maiz: 13, trigo: 11, girasol: 14, vid: 13, ruina: 55, crater: 26, tanque_quemado: 42, camion_quemado: 36, helicoptero: 48, carpa: 40, toldo: 40, red_camuflaje: 26, erizo: 30, concertina: 12, garita: 30, cardon: 34, arbusto_seco: 12, neumaticos: 18, chatarra: 18, huesos: 16, palos: 18, apacheta: 24 });
+// Sembrados: muchas matas livianas. Los tumba el paso de un vehículo.
+const CROPS = new Set(['maiz', 'trigo', 'girasol']);
+// Apoyan inclinados según la pendiente: distancia a la que se mide.
+const LEAN = { auto: 1.5, escombros: 0.7, tractor: 1.1, acoplado: 1.3, arado: 1, pila_fardos: 1, crater: 2, tanque_quemado: 2, camion_quemado: 1.8, helicoptero: 2.4, carpa: 2.4, erizo: 0.6, chatarra: 1, neumaticos: 0.7, huesos: 0.6, bebedero: 1, toldo: 2.4, apacheta: 0.6, colmenas: 0.8, red_camuflaje: 2.4 };
+// Tramos de 3 m que siguen la bajada del terreno de punta a punta.
+const RUN = { cerco: 1.5, palos: 1.5, concertina: 1.5, vid: 1.5, tranquera: 1.75 };
 const REACH = [0.5, 0.68, 0.85, 1];
 export function noiseTexture() {
   const n = 256,
@@ -87,9 +95,16 @@ export function surface(noise) {
               sR=mix(.62,.95,r);sM=mix(.35,.12,r);}
             else if(k<5.5){float f=texture2D(grain,o.xz*3.+o.y*2.).g;diffuseColor.rgb*=.72+.42*big;sR=.34+.34*f;sM=.75;}
             else if(k<6.5){diffuseColor.rgb*=.75+.5*big;sR=.8;}
-            else{sE=1.;sR=.5;}
+            else if(k<7.5){sE=1.;sR=.5;}
+            else{
+              // Chapa quemada: tizne parejo, óxido fino hacia los bordes de abajo y restos de pintura.
+              float f=texture2D(grain,o.xy*3.4+o.z*2.3).g,m=texture2D(grain,o.zy*1.15+o.x*.6).b,s=texture2D(grain,vec2((o.x+o.z)*5.,o.y*.4)).r;
+              vec3 rust=mix(vec3(.12,.062,.036),vec3(.27,.14,.075),f);
+              float r=smoothstep(.36,.68,m*.6+f*.25+s*.2)*.8;
+              diffuseColor.rgb=mix(diffuseColor.rgb*(.55+.5*f),rust,r)*(.8+.35*s);
+              sR=mix(.7,.95,r);sM=.2;}
             // Colores gastados por el sol: menos saturados y un punto más bajos.
-            if(k<6.5){float l=dot(diffuseColor.rgb,vec3(.3,.59,.11));diffuseColor.rgb=mix(vec3(l),diffuseColor.rgb,k>1.5&&k<2.5?.7:.78)*.66;}
+            if(k<6.5||k>7.5){float l=dot(diffuseColor.rgb,vec3(.3,.59,.11));diffuseColor.rgb=mix(vec3(l),diffuseColor.rgb,k>1.5&&k<2.5?.7:.78)*.66;}
             // Mugre y sombra propia contra el piso.
             diffuseColor.rgb*=mix(.62,1.,smoothstep(-.02,.22,vObj.y+(vObj.y<-.03?1.:0.)))*vDim;
           }`,
@@ -108,6 +123,8 @@ const _m = new T.Matrix4(),
   _e = new T.Euler(),
   _c = new T.Color(),
   _v = new T.Vector3();
+const _s2 = new T.Matrix4(),
+  _fall = new T.Matrix4();
 const within = (x, y, z) => rooms.some((r) => x > r.x0 - 0.1 && x < r.x1 + 0.1 && z > r.z0 - 0.1 && z < r.z1 + 0.1 && y > r.y0 - 0.2 && y < r.y1 + 0.2);
 
 // Filas de bolsas de arena alrededor del cuerpo macizo de cada trinchera.
@@ -244,16 +261,23 @@ export function furnish(scene, light, mobile) {
       flat = p.k === 'lampara' || p.k === 'aire' || p.k === 'tanque' || p.k === 'cantero' || p.k === 'saco';
     // Lo que apoya afuera acompaña la pendiente.
     const m = new T.Matrix4().compose(_p.set(p.x, p.y, p.z), _q.setFromEuler(_e.set(0, p.yaw, 0)), _s.set(...s));
-    if (p.k === 'auto' || p.k === 'escombros') {
-      const e = p.k === 'auto' ? 1.5 : 0.7,
+    if (LEAN[p.k]) {
+      const e = LEAN[p.k],
         n = _v.set(height(p.x - e, p.z) - height(p.x + e, p.z), 2 * e, height(p.x, p.z - e) - height(p.x, p.z + e)).normalize();
       if (abs(p.y - height(p.x, p.z)) < 0.6) {
         m.premultiply(new T.Matrix4().makeTranslation(-p.x, -p.y, -p.z)).premultiply(new T.Matrix4().makeRotationFromQuaternion(new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 1, 0), n.clone())));
         m.premultiply(new T.Matrix4().makeTranslation(p.x, height(p.x, p.z) - 0.03, p.z));
       }
+    } else if (RUN[p.k]) {
+      const e = RUN[p.k],
+        c = cos(p.yaw),
+        n = sin(p.yaw);
+      // Se cizalla: los postes quedan a plomo y los hilos acompañan la bajada.
+      _s2.identity().elements[1] = (height(p.x + c * e, p.z - n * e) - height(p.x - c * e, p.z + n * e)) / (2 * e);
+      m.multiply(_s2);
     }
     const dim = p.k !== 'saco' && within(p.x, p.y + (p.k === 'lampara' ? -0.3 : 0.1), p.z) ? 0.74 : 1;
-    kinds.get(p.k).push({ x: p.x, y: p.y, z: p.z, m, c: p.c === undefined || p.k === 'cuadro' ? 0xffffff : p.k === 'cama' || p.k === 'catre' ? [0x7d3a34, 0x3f6480, 0x5d6b3a, 0xb8862f][p.c % 4] : p.c, dim });
+    kinds.get(p.k).push({ x: p.x, y: p.y, z: p.z, m, c: p.c === undefined || p.k === 'cuadro' ? 0xffffff : p.k === 'cama' || p.k === 'catre' ? [0x7d3a34, 0x3f6480, 0x5d6b3a, 0xb8862f][p.c % 4] : p.c, dim, solid: p.solid });
   }
   const sets = [];
   const make = (name, count, lo, cast) => {
@@ -272,8 +296,8 @@ export function furnish(scene, light, mobile) {
   };
   const thin = new Set(['alfombra', 'cuadro', 'tapiz', 'lampara', 'almohadon']);
   for (const [k, list] of kinds) {
-    const cap = min(list.length, k === 'saco' ? (mobile ? 700 : 2200) : 260);
-    sets.push({ k, list, cap, hi: make(k, min(list.length, k === 'saco' ? 400 : 60), false, !thin.has(k)), lo: make(k, cap, true, !thin.has(k)), far: FAR[k] ?? 60, near: NEAR[k] ?? 11 });
+    const cap = min(list.length, k === 'saco' ? (mobile ? 700 : 2200) : CROPS.has(k) ? (mobile ? 700 : 1700) : 260);
+    sets.push({ k, list, cap, hi: make(k, min(list.length, k === 'saco' ? 400 : CROPS.has(k) ? 320 : 60), false, !thin.has(k)), lo: make(k, cap, true, !thin.has(k) && !CROPS.has(k)), far: FAR[k] ?? 60, near: NEAR[k] ?? 11 });
   }
   // Puertas: dos hojas por vano. a: apertura actual (0 a 1).
   const leaves = [make('hoja', doors.length * 2 || 1, false, true), make('hoja', doors.length * 2 || 1, true, true)],
@@ -293,7 +317,42 @@ export function furnish(scene, light, mobile) {
     lz = 1e9,
     lyaw = 9,
     last = 0;
+  // Matas por celdas de 4 m, para aplastarlas donde pasa un vehículo.
+  const rows = new Map(),
+    ck = (x, z) => floor(x / 4) * 1000 + floor(z / 4);
+  for (const k of CROPS)
+    for (const o of kinds.get(k) || []) {
+      const q = ck(o.x, o.z);
+      if (!rows.has(q)) rows.set(q, []);
+      rows.get(q).push(o);
+    }
+  // Acostado hacia donde empujó el vehículo (yaw), al ras del suelo.
+  const flat = (o, yaw, ang) => {
+    _fall.makeRotationFromQuaternion(_q.setFromAxisAngle(_v.set(cos(yaw), 0, -sin(yaw)), ang));
+    _fall.setPosition(o.x, height(o.x, o.z) + 0.05, o.z);
+    o.m.premultiply(_s2.makeTranslation(-o.x, -height(o.x, o.z), -o.z)).premultiply(_fall);
+  };
+  let stale = false;
+  function crush(x, z, yaw, hw, hd) {
+    const c = cos(yaw),
+      n = sin(yaw);
+    let hits = 0;
+    for (let i = -1; i <= 1; i++)
+      for (let j = -1; j <= 1; j++)
+        for (const o of rows.get(ck(x + i * 4, z + j * 4)) || []) {
+          if (o.down) continue;
+          const dx = o.x - x,
+            dz = o.z - z;
+          if (abs(dx * c - dz * n) > hw + 0.15 || abs(dx * n + dz * c) > hd) continue;
+          o.down = true;
+          flat(o, yaw + PI + ((o.x * 7.3) % 1) * 0.7, 1.38);
+          hits++;
+        }
+    if (hits) stale = true;
+    return hits;
+  }
   const put = (mesh, i, o) => {
+    if (o.solid?.fallen && !o.down) (o.down = true), flat(o, o.solid.fallYaw || 0, 1.45);
     mesh.setMatrixAt(i, o.m);
     mesh.setColorAt(i, _c.set(o.c));
     mesh.geometry.attributes.aDim.array[i] = o.dim;
@@ -311,7 +370,8 @@ export function furnish(scene, light, mobile) {
     const yaw = Math.atan2(_v.x, _v.z),
       turn = abs(Math.atan2(sin(yaw - lyaw), cos(yaw - lyaw))),
       zoom = min(3, 60 / max(12, cam.fov)); // con mira telescópica se ve más lejos
-    const moved = hypot(p.x - lx, p.z - lz) > 1.6 || turn > 0.2 || t - last > 0.5;
+    const moved = hypot(p.x - lx, p.z - lz) > 1.6 || turn > 0.2 || t - last > 0.5 || stale;
+    stale = false;
     if (moved) {
       (lx = p.x), (lz = p.z), (lyaw = yaw), (last = t);
       const k = REACH[tier] * zoom,
@@ -375,5 +435,5 @@ export function furnish(scene, light, mobile) {
       whole.instanceMatrix.needsUpdate = shard.instanceMatrix.needsUpdate = true;
     }
   }
-  return { update, setTier: (q) => ((tier = q), (lx = 1e9)), glass: () => (glassDirty = true) };
+  return { update, crush, mat, setTier: (q) => ((tier = q), (lx = 1e9)), glass: () => (glassDirty = true) };
 }

@@ -1927,6 +1927,12 @@ export function treeFall(pos) {
   voice({ pos, tone: true, dur: 0.6, freq: 140, to: 42, vol: 0.7, ref: 9, range: 160, wet: 0.25 });
   voice({ pos, dur: 0.45, freq: 950, sweep: 280, filter: 'lowpass', vol: 0.55, ref: 9, range: 160, wet: 0.2 });
 }
+// Alambrado que se lleva puesto un vehículo: postes que se quiebran e hilos que sueltan.
+export function fence(pos) {
+  if (kitClips.wood) clip(kitClips.wood, pos, 0.7, rnd(0.7, 0.85), 6, 90, 0.12);
+  else voice({ pos, dur: 0.16, freq: 700, sweep: 240, filter: 'lowpass', vol: 0.5, ref: 6, range: 90, wet: 0.12 });
+  for (let i = 0; i < 3; i++) voice({ pos, tone: true, type: 'triangle', at: 0.03 + i * 0.07, dur: 0.32, freq: rnd(320, 620) * (1 + i * 0.35), to: rnd(170, 260), vol: 0.09, ref: 6, range: 80, wet: 0.2 });
+}
 // Interfaz táctil moderna: clic seco y apertura de paneles.
 export function uiClick() {
   if (clip(kitClips.uiClick, null, 0.35, rnd(0.96, 1.04), 1, 10, 0.01, { priority: true })) return;

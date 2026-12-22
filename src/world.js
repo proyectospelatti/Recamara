@@ -1,7 +1,8 @@
 import {stoneVertices} from './stone.js';
 import * as T from 'three';
 import { trunk, palm, broadCrown, pineCrown, cypressCrown, shrub, foliage, broadleaf, needles, scales } from './trees.js';
-import { height, objects, solids, points, bases, vehicles, road, flank, outer, roadDistance, laneDistance, seeded, desert, bounds, inside } from './map.js';
+import { life } from './vida.js';
+import { height, objects, solids, points, bases, vehicles, road, flank, outer, roadDistance, laneDistance, seeded, desert, bounds, inside, soil } from './map.js';
 import { furnish } from './props.js';
 import { surfaceArray, SURF_PARS, LAYERS } from './materials.js';
 
@@ -321,6 +322,28 @@ function landTexture() {
       data[k + 3] = 255 * dirt;
     }
   }
+  // Tierra arada con sus surcos, barro de corral y manchas quemadas de los cráteres.
+  const TONE = { tilled: [92, 80, 48], straw: [168, 140, 74], mud: desert ? [150, 112, 76] : [104, 84, 58], burnt: desert ? [112, 84, 62] : [70, 60, 46] };
+  for (const s of soil) {
+    const [cr, cg, cb] = TONE[s.tone],
+      hw = s.w / 2,
+      hd = s.d / 2;
+    for (let i = max(0, floor((s.x - hw - 2 + X) * 2)); i < min(w, (s.x + hw + 2 + X) * 2); i++)
+      for (let j = max(0, floor((s.z - hd - 2 + Z) * 2)); j < min(h, (s.z + hd + 2 + Z) * 2); j++) {
+        const x = (i + 0.5) * 0.5 - X,
+          z = (j + 0.5) * 0.5 - Z,
+          n = noise(x * 0.31, z * 0.31),
+          out = s.round ? Math.hypot(x - s.x, z - s.z) - hw : max(abs(x - s.x) - hw, abs(z - s.z) - hd),
+          k = smooth(0.5 - (out + (n - 0.5) * (s.round ? 1.8 : 2.4)) * (s.round ? 0.75 : 0.6)) * 0.9;
+        if (k <= 0) continue;
+        const q = (4 * (j * w + i)) | 0,
+          f = (0.86 + 0.3 * n) * (s.row ? 0.93 + 0.09 * sin(((z - s.z) / s.row) * 6.2832) : 1);
+        data[q] = mix(data[q], cr * f, k);
+        data[q + 1] = mix(data[q + 1], cg * f, k);
+        data[q + 2] = mix(data[q + 2], cb * f, k);
+        data[q + 3] = max(data[q + 3], 215 * k);
+      }
+  }
   // Baked contact shadows help preserve depth past the sun's shadow frustum.
   for (const o of objects) {
     const tree = o.kind === 'tree',
@@ -593,6 +616,7 @@ export function makeWorld(scene, renderer, quality = 2) {
   ground(scene);
   const structures = buildVillage(scene);
   const furniture = furnish(scene, lightDir, mobile);
+  const alive = life(scene, furniture.mat, mobile, scene.fog?.color ?? (desert ? 0xd9b48c : 0xa9bcc6));
   const grass = vegetation(scene, mobile);
   const look = vec(0, 0, 0);
   const sx = vec(0, 1, 0).cross(lightDir).normalize(),
@@ -637,12 +661,14 @@ export function makeWorld(scene, renderer, quality = 2) {
     sun,
     lightDir,
     glass: furniture.glass,
+    crush: furniture.crush,
     update(t, dt, camera, owners) {
       follow(camera);
       horizon(t, camera.position);
       wind(t, owners);
       structures(t);
       furniture.update(t, dt, camera);
+      alive(t, dt, camera);
       grass(t, camera.position);
     },
   };

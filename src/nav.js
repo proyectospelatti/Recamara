@@ -85,7 +85,7 @@ function carGrid(mode) {
   const g = new Uint8Array(N),
     r = mode === 2 ? 2.1 : 1.55;
   for (const b of solids) {
-    if (OVERHEAD.has(b.kind) || (mode === 2 && b.kind === 'tree')) continue;
+    if (OVERHEAD.has(b.kind) || b.kind === 'fence' || (mode === 2 && b.kind === 'tree')) continue;
     const ground = height(b.x, b.z);
     if (b.y - ground > 2.6 || b.y + b.h - ground <= 0.25) continue;
     const x0 = max(0, floor((b.x - b.w / 2 - r + bounds.x) / CELL)),
@@ -144,7 +144,7 @@ export function coversNear(x, z, r) {
     for (let j = floor((z - r) / BUCKET); j <= floor((z + r) / BUCKET); j++)
       for (const b of buckets.get(key(i, j)) || []) {
         // Los troncos y postes son finos: no tapan a un soldado agachado.
-        if (seen.has(b) || b.fallen || b.navTop < 0.95 || b.kind === 'tree' || b.kind === 'pole' || b.kind === 'mast' || min(b.w, b.d) < 0.6) continue;
+        if (seen.has(b) || b.fallen || b.navTop < 0.95 || b.kind === 'tree' || b.kind === 'pole' || b.kind === 'mast' || b.kind === 'lona' || b.kind === 'fence' || min(b.w, b.d) < 0.6) continue;
         seen.add(b);
         if (abs(b.x - x) - b.w / 2 < r && abs(b.z - z) - b.d / 2 < r) out.push(b);
       }

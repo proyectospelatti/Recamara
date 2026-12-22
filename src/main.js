@@ -11,7 +11,7 @@ import { makeSoldier } from './soldier.js';
 import { fling, drop, updateRagdolls, ragdollOf } from './ragdoll.js';
 import { makeWorld, vehicleSurface } from './world.js';
 import { height, bases, vehicles as garages, roadDistance, mapId, MAPS, desert } from './map.js';
-import { stepVehicle, stepPlayer, braking, eyeHeight, DT, gunKit, loadoutOf, cleanLoadout, velocity, WEAPONS, weaponOf, familyOf, aimTurret, CANNON, AUTOCANNON, COAX, knockTrees, isQuad, isTruck, GUNNER, HMG, HMG_UP, hmgFloor, lightArmor, kindOf } from './shared.js';
+import { stepVehicle, stepPlayer, braking, eyeHeight, DT, gunKit, loadoutOf, cleanLoadout, velocity, WEAPONS, weaponOf, familyOf, aimTurret, CANNON, AUTOCANNON, COAX, knockTrees, felled, isQuad, isTruck, GUNNER, HMG, HMG_UP, hmgFloor, lightArmor, kindOf } from './shared.js';
 import { V, shadow, applyEnv } from './parts.js';
 import { rifle, firstPerson } from './rifle.js';
 import { truck, updateTruck, kickTruck, gunnerHands } from './truck.js';
@@ -1982,12 +1982,19 @@ function match(t, dt) {
       fx.crash(at, power);
       if (car?.id === s.id) shake = max(shake, 0.6 + power);
     }
-    if (s.kind === 1 && s.hp > 0) {
-      const knocked = knockTrees({ ...d, kind: s.kind, speed: d.speed });
-      for (const tr of knocked) {
-        audio.treeFall({ x: tr.x, y: tr.y + 1.5, z: tr.z });
+    if (s.hp > 0) {
+      knockTrees({ ...d, kind: s.kind, speed: d.speed });
+      // Alambrados y troncos al piso, y sembrados aplastados bajo las ruedas.
+      const down = felled.splice(0),
+        trunks = down.filter((b) => b.kind === 'tree');
+      for (const b of trunks) audio.treeFall({ x: b.x, y: b.y + 1.5, z: b.z });
+      if (down.length > trunks.length) {
+        const b = down.find((q) => q.kind === 'fence');
+        audio.fence({ x: b.x, y: b.y + 0.5, z: b.z });
+        if (car?.id === s.id) shake = max(shake, 0.16);
       }
-      if (knocked.length && car?.id === s.id) shake = max(shake, 0.48 + 0.14 * min(3, knocked.length));
+      if (Math.abs(d.speed) > 0.6) world.crush(d.x, d.z, d.yaw, s.kind === 1 ? 1.65 : 1.05, s.kind === 1 ? 3 : 2);
+      if (trunks.length && car?.id === s.id) shake = max(shake, 0.48 + 0.14 * min(3, trunks.length));
     }
     crashSpeed[s.id] = d.speed;
   }

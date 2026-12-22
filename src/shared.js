@@ -653,7 +653,7 @@ export function clearVehicle(v, x, z, yaw, vehicles = []) {
   const y = height(x, z);
   for (const b of nearby(x, z)) {
     if (b.fallen) continue;
-    if (v.kind === 1 && b.kind === 'tree') continue;
+    if (b.kind === 'fence' || (v.kind === 1 && b.kind === 'tree')) continue;
     if (b.y + b.h > y + 0.21 && b.y < y + k.h + 0.67 && boxOverlap(x - b.x, z - b.z, c, s, b.w / 2, b.d / 2, 1, 0, k.w, k.d))
       if (b.kind !== 'rock' || rockBlocks(b, x, z, c, s, k, y)) return false;
   }
@@ -666,20 +666,26 @@ export function clearVehicle(v, x, z, yaw, vehicles = []) {
 }
 // Tumba árboles que toca un vehículo pesado en movimiento; devuelve los recién caídos.
 // Aplica resistencia real según el grosor del tronco y el peso del vehículo.
+// Lo recién tumbado, para que la página le ponga sonido una sola vez.
+export const felled = [];
+// Los alambrados y cercos los tumba cualquier vehículo, casi sin frenar.
 export function knockTrees(v, applyResistance = false) {
-  if (v.kind !== 1 || (abs(v.speed || 0) < 0.5 && abs(v.steer || 0) < 0.05)) return [];
+  if (abs(v.speed || 0) < 0.5 && abs(v.steer || 0) < 0.05) return [];
   const c = cos(v.yaw),
     s = sin(v.yaw),
     k = kindOf(v),
     light = lightArmor(v),
     out = [];
   for (const b of nearby(v.x, v.z)) {
-    if (b.kind !== 'tree' || b.fallen) continue;
+    if (b.fallen || !(b.kind === 'fence' || (b.kind === 'tree' && v.kind === 1))) continue;
     if (boxOverlap(v.x - b.x, v.z - b.z, c, s, b.w / 2 + 0.25, b.d / 2 + 0.25, 1, 0, k.w, k.d)) {
       b.fallen = true;
       b.fallYaw = Math.atan2(b.x - v.x, b.z - v.z);
       out.push(b);
-      if (applyResistance) {
+      if (felled.length < 40) felled.push(b);
+      if (b.kind === 'fence') {
+        if (applyResistance) v.speed = (v.speed || 0) * (v.kind === 1 ? 0.985 : 0.93);
+      } else if (applyResistance) {
         const thick = clamp(((b.w + b.d) * 0.5) / 0.8, 0.7, 1.6);
         const keep = light ? clamp(0.64 - 0.1 * (thick - 1), 0.5, 0.72) : clamp(0.76 - 0.08 * (thick - 1), 0.62, 0.8);
         const cut = (light ? 0.85 : 0.55) * thick;
@@ -766,6 +772,7 @@ export function stepVehicle(v, input, dt, vehicles = []) {
     v.x = x;
     v.z = z;
     v.y = height(x, z);
+    knockTrees(v, true);
   }
   return v;
 }
@@ -895,7 +902,7 @@ export function stepGrenade(g, dt, vehicles = []) {
     g.y += g.vy * h;
     g.z += g.vz * h;
     for (const b of nearby(g.x, g.z)) {
-      if (b.fallen) continue;
+      if (b.fallen || b.kind === 'fence') continue;
       // Formas curvas o caladas: rebote contra lo que se ve, no contra la caja.
       if (EXACT.has(b.kind)) {
         const hit = segmentHit(b, ox, oy, oz, g.x, g.y, g.z);

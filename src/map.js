@@ -1,3 +1,4 @@
+import { scenery } from './entorno.js';
 // Shared, deterministic landscape. Coordinates and dimensions are in metres.
 // Qué mapa se arma: en la página lo elige el jugador (o el servidor al entrar) y queda guardado;
 // en Node, con --mapa=quebrada o la variable C17_MAPA. Cambiar de mapa recarga la página.
@@ -161,6 +162,9 @@ export const panes = [],
   props = [],
   rooms = [],
   inside = [];
+// Sembrados altos (tapan la vista) y manchas de tierra arada, barro o quemada (world.js las pinta).
+export const crops = [],
+  soil = [];
 const TURN = Math.PI / 2;
 // Mueble u objeto: k es el molde (props.js), yaw hacia dónde mira y s la escala.
 const prop = (k, x, y, z, yaw = 0, s = 1, c) => props.push({ k, x, y, z, yaw, s, ...(c === undefined ? {} : { c }) });
@@ -949,6 +953,8 @@ function town() {
     for (let j = 0; j < 6; j++) palm(x + (rand() - 0.5) * 20, z + (rand() - 0.5) * 20, 0.75 + rand() * 0.55);
   }
 }
+
+scenery({ desert, height, road, flank, outer, roadDistance, solids, props, inside, crops, soil, points, base: site.base, seeded, add, prop, both: (f) => (f(1), f(-1)) });
 
 // Techos reales de casas, graneros, hangares, silos, molino, campanario y torre (coinciden con world.js).
 export function roofOf(b) {

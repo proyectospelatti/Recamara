@@ -14,7 +14,7 @@
 //  - Puntería humana: tarda en reaccionar, gira con velocidad limitada, arranca con error que se
 //    va cerrando y se abre al moverse, al recibir un tiro y con el retroceso de cada ráfaga.
 import { DT, WEAPONS, weaponOf, ROLES, CAPTURE_RADIUS, GRENADE, ROCKET, LAUNCHER, SNIPER, LMG, CANNON, eyeHeight, inBase, stepGrenade, kindOf, cleanKit, isQuad, isTruck, mans, lightArmor } from './shared.js';
-import { points, bases, height, vehicles as garages } from './map.js';
+import { points, bases, height, crops, vehicles as garages } from './map.js';
 import { obstacleDistance } from './collision.js';
 import { crewBrain } from './crew.js';
 import { findPath, lineClear, blockedAt, coversNear, nearestFree, carFree } from './nav.js';
@@ -407,9 +407,36 @@ export class Bots {
   // Qué parte del rival ve: el pecho ('c'), solo la cabeza ('h') o nada.
   sees(p, eye, q) {
     const d = dist(p, q);
+    // Agachado o parado entre el maíz, a más de unos metros no se lo ve.
+    if (crops.length && this.hiddenBy(p.x, eye, p.z, q.x, q.y + eyeHeight(q) - 0.1, q.z) > 3.5) return null;
     if (this.visible(p.x, eye, p.z, q.x, q.y + chest(q), q.z, d)) return 'c';
     if (this.visible(p.x, eye, p.z, q.x, q.y + eyeHeight(q) - 0.02, q.z, d, 0.12)) return 'h';
     return null;
+  }
+  // Metros de sembrado que cruza la mirada por debajo de la altura de las plantas.
+  hiddenBy(x, y, z, tx, ty, tz) {
+    let sum = 0;
+    const len = hypot(tx - x, tz - z);
+    for (const c of crops) {
+      let a = 0,
+        b = 1;
+      for (const [p, q, m, r] of [[x, tx, c.x, c.w / 2], [z, tz, c.z, c.d / 2]]) {
+        const v = q - p;
+        if (abs(v) < 1e-6) {
+          if (abs(p - m) > r) a = 2;
+          continue;
+        }
+        const u0 = (m - r - p) / v,
+          u1 = (m + r - p) / v;
+        (a = max(a, min(u0, u1))), (b = min(b, max(u0, u1)));
+      }
+      if (b <= a) continue;
+      for (let i = 0.5; i < 6; i++) {
+        const t = a + ((b - a) * i) / 6;
+        if (y + (ty - y) * t < height(x + (tx - x) * t, z + (tz - z) * t) + c.h) sum += ((b - a) * len) / 6;
+      }
+    }
+    return sum;
   }
   visible(x, y, z, tx, ty, tz, d, slack = 0.35) {
     const dx = (tx - x) / d,

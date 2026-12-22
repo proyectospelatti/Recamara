@@ -3,6 +3,7 @@ import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometr
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { plate, loft, crown, wing } from './bodywork.js';
 import { seeded } from './map.js';
+import { isField, fieldMold } from './campo.js';
 // Muebles y objetos del mapa, esculpidos con superficies curvas (nada de cajas peladas).
 // El origen de cada molde está en el piso, al centro; el frente mira a +z.
 const { PI, sin, cos, abs, sign, max, min } = Math,
@@ -817,6 +818,7 @@ export const MOLDS = {
   },
 };
 export function mold(name, lo = false) {
+  if (!MOLDS[name] && isField(name)) return fieldMold(name, lo);
   const o = builder(lo);
   MOLDS[name](o);
   return o.end();

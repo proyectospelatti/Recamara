@@ -296,6 +296,7 @@ const FLOOR = {
   radio: 'metal',
   mast: 'metal',
   bags: 'soft',
+  fardo: 'soft',
   hay: 'soft',
   tree: 'soft',
 };
@@ -352,7 +353,7 @@ class Shells {
         // material dice cómo suena.
         if (c.floor === undefined)
           for (const b of solids) {
-            if (b.fallen || b.kind === 'tree') continue;
+            if (b.fallen || b.kind === 'tree' || b.kind === 'fence' || b.kind === 'lona') continue;
             if (abs(c.p.x - b.x) > b.w / 2 || abs(c.p.z - b.z) > b.d / 2 || c.p.y >= b.y + b.h + 0.5) continue;
             // Sobre una roca cae en su superficie real, no en la tapa de la caja.
             const top = b.kind === 'rock' ? rockTop(b, c.p.x, c.p.z) : b.y + b.h;

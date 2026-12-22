@@ -350,6 +350,7 @@ function group(of, list) {
   return { kind: 'group', of, list, x: (x0 + x1) / 2, z: (z0 + z1) / 2, y: y0, h: y1 - y0, w: x1 - x0, d: z1 - z0 };
 }
 for (const b of solids) {
+  if (b.kind === 'fence') continue; // entre los hilos pasan la vista y las balas
   const { kind, w, h, d, x, y, z } = b,
     H = y + h,
     list = [];
@@ -487,7 +488,7 @@ function along(x, z, dx, dz, range) {
 export function obstacleDistance(x, y, z, dx, dy, dz, range, drop = 0, doors = false) {
   lastHit.shape = null;
   for (const b of along(x, z, dx, dz, range)) {
-    if (b.of?.fallen || (!doors && b.of?.kind === 'door')) continue;
+    if (b.of?.fallen || (!doors && (b.of?.kind === 'door' || b.of?.kind === 'lona'))) continue;
     const t = castShape(b, x, y, z, dx, dy, dz, range, drop);
     if (t < range) {
       range = t;
@@ -564,7 +565,7 @@ export function surfaceAt(px, py, pz, dx, dy, dz) {
     hit = null,
     which = 0;
   for (const b of shapes) {
-    if (b.of?.fallen || b.of?.kind === 'door') continue;
+    if (b.of?.fallen || b.of?.kind === 'door' || b.of?.kind === 'lona') continue;
     if (abs(px - b.x) > b.w / 2 + 1.5 || abs(pz - b.z) > b.d / 2 + 1.5) continue;
     const t = castShape(b, ox, oy, oz, dx, dy, dz, best, 0);
     if (t < best) {

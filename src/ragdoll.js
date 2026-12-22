@@ -43,6 +43,7 @@ const B = { pelvis: 0, torso: 1, head: 2, thigh: 3, shin: 5, boot: 7, arm: 9, sl
 const cells = new Map(),
   cell = (v) => Math.floor(v / 8);
 for (const b of solids) {
+  if (b.kind === 'fence' || b.kind === 'lona') continue;
   for (let x = cell(b.x - b.w / 2 - 2); x <= cell(b.x + b.w / 2 + 2); x++)
     for (let z = cell(b.z - b.d / 2 - 2); z <= cell(b.z + b.d / 2 + 2); z++) {
       const key = x * 4096 + z;

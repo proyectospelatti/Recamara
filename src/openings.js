@@ -1,7 +1,7 @@
 // Puertas y vidrios del mapa. El servidor decide qué se abre y qué se rompe y avisa solo ese
 // cambio; el que entra tarde recibe la lista completa. Las puertas se abren solas al acercarse
 // (no frenan a nadie), tapan la vista cuando están cerradas y una bala las atraviesa.
-import { panes, doors } from './map.js';
+import { panes, doors, solids } from './map.js';
 const { abs, floor, hypot } = Math;
 const SIZE = 8,
   grid = new Map(),
@@ -21,11 +21,14 @@ export function restore() {
   for (const p of panes) p.broken = false;
   for (const d of doors) (d.solid.fallen = false), (d.left = 0);
 }
-export const snapshot = () => ({ broken: panes.filter((p) => p.broken).map((p) => p.i), open: doors.filter((d) => d.solid.fallen).map((d) => d.i) });
-export function load({ broken = [], open = [] } = {}) {
+export const snapshot = () => ({ broken: panes.filter((p) => p.broken).map((p) => p.i), open: doors.filter((d) => d.solid.fallen).map((d) => d.i),
+  // Árboles y alambrados que ya tumbó un vehículo.
+  down: solids.flatMap((b, i) => (b.fallen && b.kind !== 'door' ? [i] : [])) });
+export function load({ broken = [], open = [], down = [] } = {}) {
   restore();
   for (const i of broken) if (panes[i]) panes[i].broken = true;
   for (const i of open) if (doors[i]) doors[i].solid.fallen = true;
+  for (const i of down) if (solids[i]) solids[i].fallen = true;
 }
 // Vidrios que atraviesa un disparo, en orden no garantizado. drop: caída por metro².
 export function crossed(x, y, z, dx, dy, dz, range, drop = 0) {
