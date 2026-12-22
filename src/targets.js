@@ -1,4 +1,4 @@
-import {kindOf,lightArmor,eyeHeight} from './shared.js';
+import {kindOf,lightArmor,eyeHeight,isTruck,mans} from './shared.js';
 import {rayBox} from './collision.js';
 const {abs,sin,cos,max,min}=Math;
 const clamp=(v,a,b)=>max(a,min(b,v));
@@ -11,7 +11,8 @@ export function soldierHit(q,x,y,z,dx,dy,dz,drop){
   const face=proj>0 && r2>=0?max(0,proj-Math.sqrt(r2)):Infinity;
   const part=(offset,base,width,h,depth)=>rayBox(u,y-q.y-base,w-offset,du,dy,dw,width,h,depth,drop);
   const hip=q.crouch?.49:.93;
-  const body=q.vehicle>=0?Infinity:q.prone?
+  // Sentados asoma la cabeza; el artillero de la camioneta va parado y se le pega en todo el cuerpo.
+  const body=q.vehicle>=0 && !mans(q)?Infinity:q.prone?
     min(part(.37,.06,.25,.43,.39),part(1.01,.03,.205,.26,.37)):
     min(part(.02,hip-.16,.265,eyeHeight(q)-hip+.065,.2),part(.04,.015,.225,hip-.11,q.crouch?.255:.15));
   return {face,body};
@@ -19,8 +20,8 @@ export function soldierHit(q,x,y,z,dx,dy,dz,drop){
 export function vehicleHit(v,x,y,z,dx,dy,dz,drop=0){
   const k=kindOf(v);
   let hit={t:Infinity};
-  function part(yaw,base,w,h,d,turret=false){
-    const a=cos(yaw),b=sin(yaw),u=(x-v.x)*a-(z-v.z)*b,r=(x-v.x)*b+(z-v.z)*a,
+  function part(yaw,base,w,h,d,turret=false,shift=0){
+    const a=cos(yaw),b=sin(yaw),u=(x-v.x)*a-(z-v.z)*b,r=(x-v.x)*b+(z-v.z)*a-shift,
       du=dx*a-dz*b,dr=dx*b+dz*a;
     const t=rayBox(u,y-v.y-base,r,du,dy,dr,w,h,d,drop);
     if(t>=hit.t)return;
@@ -37,6 +38,10 @@ export function vehicleHit(v,x,y,z,dx,dy,dz,drop=0){
   if(v.kind===1){
     part(v.yaw,.16,k.w,1.48,k.d);
     part(v.yaw+(v.ty||0),1.64,k.w*.73,.94,k.d*.46,true);
+  }else if(isTruck(v)){
+    // Carrocería, y arriba solo el techo: por las ventanillas abiertas se le puede pegar a los de adelante.
+    part(v.yaw,.3,k.w,.95,k.d);
+    part(v.yaw,1.9,.76,.12,.5,false,-.12);
   }else{
     part(v.yaw,.25,k.w,1.01,k.d);
     part(v.yaw,1.26,k.w*.9,.12,k.d*.54);

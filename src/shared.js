@@ -109,17 +109,75 @@ export const lightArmor=v=>v?.kind===1 && (v.light || v.id===6 || v.id===7);
 export const isQuad = (v) => v?.kind === 0 && (v.quad || v.id === 8 || v.id === 9);
 // Asientos: el 4×4 lleva cuatro (chofer, acompañante y dos atrás, sobre los cajones de las
 // ruedas); el cuatriciclo y los blindados, dos. Posición de cada uno: [costado, hacia atrás].
-export const seatCount = (v) => (v && !v.kind && !isQuad(v) ? 4 : 2);
+// Camioneta con ametralladora: chofer, artillero parado en la caja y acompañante.
+export const isTruck = (v) => v?.kind === 0 && (v.truck || v.id === 10 || v.id === 11);
+export const GUNNER = 1;
+// ¿Este jugador está parado en la ametralladora? (asoma entero: le pueden pegar en el cuerpo)
+export const mans = (p) => (p.vehicle === 10 || p.vehicle === 11) && p.seat === GUNNER;
+export const seatCount = (v) => (!v || v.kind || isQuad(v) ? 2 : isTruck(v) ? 3 : 4);
 const SEAT_AT = [
   [-0.46, 0.1],
   [0.46, 0.1],
   [-0.6, 1.35],
   [0.6, 1.35],
 ];
-export const seatAt = (seat) => SEAT_AT[seat] || SEAT_AT[1];
+const TRUCK_SEAT = [
+  [-0.41, -0.16],
+  [0, 2.0],
+  [0.41, -0.16],
+];
+export const seatAt = (seat, v) => (isTruck(v) ? TRUCK_SEAT[seat] || TRUCK_SEAT[2] : SEAT_AT[seat] || SEAT_AT[1]);
+// Ametralladora pesada 12,7 de la camioneta. y, z: pivote respecto del vehículo; back y up: dónde
+// queda el ojo del artillero respecto del pivote (detrás y arriba, mirando por el alza); muzzle:
+// largo hasta la boca. rpm, damage: cadencia y daño; car multiplica el daño que una bala de fusil
+// le hace a cada vehículo y light al blindado liviano. heat, cool y resume: como la coaxial.
+export const HMG = { y: 2.42, z: 1.22, back: 0.78, up: 0.17, muzzle: 1.52, floor: 0.96, rpm: 480, speed: 890, damage: 52, car: 2.5, light: 12, spread: 0.0042, heat: 0.044, cool: 0.2, resume: 0.35, turn: 6.5 };
+// Cuánto se puede bajar el caño: sobre la cabina choca con el techo; a los costados y atrás, libre.
+export const hmgFloor = (ty) => {
+  const a = abs(Math.atan2(sin(ty), cos(ty)));
+  return a < 0.62 ? -0.1 : a > 1 ? -0.5 : -0.1 - (0.4 * (a - 0.62)) / 0.38;
+};
+export const HMG_UP = 0.85;
+export function aimHmg(v, yaw, pitch, dt) {
+  const ty = v.ty || 0,
+    d = Math.atan2(sin(yaw - v.yaw - ty), cos(yaw - v.yaw - ty)),
+    r = HMG.turn * dt;
+  v.ty = Math.atan2(sin(ty + clamp(d, -r, r)), cos(ty + clamp(d, -r, r)));
+  const p = clamp(pitch, hmgFloor(v.ty), HMG_UP);
+  v.tp = (v.tp || 0) + clamp(p - (v.tp || 0), -r, r);
+  return v;
+}
+// Inclinación del vehículo por el terreno (cabeceo y rolido), la misma que se dibuja.
+export function slope(v, half = 1.4) {
+  const c = cos(v.yaw),
+    s = sin(v.yaw);
+  return [
+    Math.atan((height(v.x - s * half, v.z - c * half) - height(v.x + s * half, v.z + c * half)) / (half * 2)),
+    Math.atan((height(v.x + c, v.z - s) - height(v.x - c, v.z + s)) / 2),
+  ];
+}
+// Un punto del vehículo (marco propio, frente hacia -Z) llevado al mundo con su inclinación.
+export function onCar(v, lx, ly, lz) {
+  const [a, b] = slope(v),
+    x1 = lx * cos(b) - ly * sin(b),
+    y1 = lx * sin(b) + ly * cos(b),
+    y2 = y1 * cos(a) - lz * sin(a),
+    z2 = y1 * sin(a) + lz * cos(a);
+  return { x: v.x + x1 * cos(v.yaw) + z2 * sin(v.yaw), y: v.y + y2, z: v.z - x1 * sin(v.yaw) + z2 * cos(v.yaw) };
+}
+// Ojo del artillero y dirección a la que mira el caño.
+export function hmgSight(v) {
+  const o = onCar(v, 0, HMG.y, HMG.z),
+    yaw = v.yaw + (v.ty || 0),
+    tp = v.tp || 0,
+    d = { x: -sin(yaw) * cos(tp), y: sin(tp), z: -cos(yaw) * cos(tp) },
+    u = { x: sin(yaw) * sin(tp), y: cos(tp), z: cos(yaw) * sin(tp) };
+  return { x: o.x - d.x * HMG.back + u.x * HMG.up, y: o.y - d.y * HMG.back + u.y * HMG.up, z: o.z - d.z * HMG.back + u.z * HMG.up, d, pivot: o };
+}
 const lightKind={...KINDS[1],name:'ifv',w:1.36,d:2.75,hp:900};
 const quadKind = { name: 'quad', w: 0.62, d: 1.05, h: 1.18, hp: 220, use: 3.8, bullet: 26 };
-export const kindOf = (v) => (lightArmor(v) ? lightKind : isQuad(v) ? quadKind : KINDS[v?.kind || 0]);
+const truckKind = { name: 'truck', w: 0.98, d: 2.7, h: 1.5, hp: 420, use: 4.9, bullet: 19 };
+export const kindOf = (v) => (lightArmor(v) ? lightKind : isQuad(v) ? quadKind : isTruck(v) ? truckKind : KINDS[v?.kind || 0]);
 // Ametralladora coaxial del blindado (7,62): cadencia, daño por bala y dispersión.
 // x, y, z: boca respecto del pivote del cañón (derecha, arriba, adelante). car multiplica el
 // daño que una bala de fusil le hace a cada vehículo.
@@ -229,10 +287,19 @@ export function braking(p) {
 }
 
 export function seatPlayer(p, v) {
-  const [x, back] = seatAt(p.seat);
-  p.x = v.x + x * cos(v.yaw) + back * sin(v.yaw);
-  p.z = v.z - x * sin(v.yaw) + back * cos(v.yaw);
-  p.y = v.y;
+  if (isTruck(v) && p.seat === GUNNER) {
+    // Parado detrás de la ametralladora: camina alrededor del pedestal al girarla.
+    const o = onCar(v, 0, HMG.y, HMG.z),
+      yaw = v.yaw + (v.ty || 0);
+    p.x = o.x + sin(yaw) * HMG.back;
+    p.z = o.z + cos(yaw) * HMG.back;
+    p.y = o.y + HMG.up - 1.63;
+  } else {
+    const [x, back] = seatAt(p.seat, v);
+    p.x = v.x + x * cos(v.yaw) + back * sin(v.yaw);
+    p.z = v.z - x * sin(v.yaw) + back * cos(v.yaw);
+    p.y = v.y;
+  }
   p.vy = 0;
   p.vx = p.vz = 0;
   p.prone = p.crouch = p.sprint = p.moving = false;
@@ -584,6 +651,7 @@ export function stepVehicle(v, input, dt, vehicles = []) {
       rate = (want && want * steer >= 0 ? 3.2 : 5.5) * slice;
     v.steer = abs(want - steer) <= rate ? want : steer + Math.sign(want - steer) * rate;
     const qd = isQuad(v),
+      tk = isTruck(v),
       hb = qd ? HAND.quad : HAND.jeep;
     const s = abs(v.speed),
       slip = v.slip || 0,
@@ -595,7 +663,7 @@ export function stepVehicle(v, input, dt, vehicles = []) {
       const pedal = f && f * v.speed < 0 ? abs(f) * (qd ? 18 : 14) * 0.6 : 0;
       v.speed = Math.sign(v.speed) * max(0, s - slice * (hb.drag + pedal + scrub));
     } else if (f && f * v.speed < 0) v.speed += f * slice * (qd ? 18 : 14); // freno
-    else if (f > 0) v.speed = min(qd ? 32 : 25, v.speed + f * slice * ((qd ? 13.5 : 9) - 0.2 * s)); // empuje
+    else if (f > 0) v.speed = min(qd ? 32 : tk ? 27.5 : 25, v.speed + f * slice * ((qd ? 13.5 : tk ? 9.4 : 9) - 0.2 * s)); // empuje
     else if (f < 0) v.speed = max(qd ? -9 : -7.5, v.speed + f * slice * (qd ? 6 : 4.5));
     else v.speed = Math.sign(v.speed) * max(0, s - slice * ((qd ? 2.2 : 1.6) + 0.05 * s)); // freno motor y rodadura
     if (scrub && !hand) v.speed = Math.sign(v.speed) * max(0, abs(v.speed) - slice * scrub);
@@ -609,7 +677,7 @@ export function stepVehicle(v, input, dt, vehicles = []) {
     const angle = hand
       ? (v.steer * (qd ? 0.68 : 0.6)) / (1 + (qd ? 0.07 : 0.04) * s)
       : (v.steer * (qd ? 0.68 : 0.6)) / (1 + 0.06 * s + 0.006 * s * s);
-    const turn = ((v.speed * Math.tan(angle)) / (qd ? 1.65 : 2.8)) * slice * (hand ? hb.turn : 1);
+    const turn = ((v.speed * Math.tan(angle)) / (qd ? 1.65 : tk ? 3.15 : 2.8)) * slice * (hand ? hb.turn : 1);
     let moved = 0;
     if (turn && clearVehicle(v, v.x, v.z, v.yaw - turn, vehicles)) {
       v.yaw -= turn;

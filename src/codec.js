@@ -225,7 +225,8 @@ export function decodeState(buf, roster) {
       const c = d.getUint16(o),
         e = d.getUint16(o + 2);
       o += 4;
-      if (seatCount(v) > 2) v.seats.push(c || null, e || null);
+      const extra = seatCount(v) - 2;
+      if (extra > 0) v.seats.push(...[c || null, e || null].slice(0, extra));
     }
   if (d.byteLength >= o + nv * 2)
     for (const v of vehicles) {

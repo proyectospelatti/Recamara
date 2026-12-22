@@ -21,6 +21,11 @@ import {
   stepGrenade,
   kindOf,
   isQuad,
+  isTruck,
+  GUNNER,
+  HMG,
+  aimHmg,
+  hmgSight,
   seatCount,
   CANNON,
   AUTOCANNON,
@@ -73,7 +78,7 @@ const newVehicle = (g, id) => ({
   tp: 0,
   cool: 0,
   dents: [0, 0, 0, 0], // abolladuras: frente, cola, izquierda, derecha (0 a 1)
-  seats: Array(seatCount({ kind: g.kind || 0, id, quad: g.quad })).fill(null),
+  seats: Array(seatCount({ kind: g.kind || 0, id, quad: g.quad, truck: g.truck })).fill(null),
   respawn: 0,
 });
 const newPoint = () => ({ owner: -1, progress: 0, contested: false });
@@ -392,6 +397,7 @@ export class Match {
       jump: m.jump === true,
       reload: m.reload === true,
       use: m.use === true,
+      swap: m.swap === true,
       // Mantener apretado REANIMAR (médico) y rendirse estando caído.
       revive: m.revive === true,
       giveup: m.giveup === true,
@@ -406,7 +412,7 @@ export class Match {
     while (c.queue.length > 3) {
       const old = c.queue.shift(),
         next = c.queue[0];
-      for (const k of ['jump', 'reload', 'use', 'fire', 'toss', 'giveup']) next[k] ||= old[k];
+      for (const k of ['jump', 'reload', 'use', 'swap', 'fire', 'toss', 'giveup']) next[k] ||= old[k];
     }
   }
   unseat(p) {
@@ -483,6 +489,27 @@ export class Match {
     near.seats[p.seat] = p.id;
     seatPlayer(p, near);
   }
+  // Pasa al asiento libre siguiente del mismo vehículo, sin bajarse. El volante solo se suelta
+  // despacio, para no dejar un vehículo lanzado sin nadie que lo maneje.
+  swapSeat(c) {
+    const p = c.p,
+      v = this.vehicles[p.vehicle];
+    if (!v || v.hp <= 0 || c.use > 0 || p.hp <= 0) return;
+    if (p.seat === 0 && abs(v.speed) > 4) return;
+    for (let i = 1; i < v.seats.length; i++) {
+      const to = (p.seat + i) % v.seats.length;
+      if (v.seats[to] !== null) continue;
+      v.seats[p.seat] = null;
+      v.seats[to] = p.id;
+      p.seat = to;
+      p.reload = 0;
+      p.ads = false;
+      c.pending = false;
+      c.use = 0.35;
+      seatPlayer(p, v);
+      return;
+    }
+  }
   kill(c, attacker, weapon) {
     const p = c.p;
     this.unseat(p);
@@ -540,6 +567,10 @@ export class Match {
     if (ride?.kind === 1) {
       if (p.seat === 0) this.cannon(c, ride);
       return;
+    }
+    if (isTruck(ride) && p.seat === GUNNER) {
+      c.pending = false;
+      return this.heavy(c, ride);
     }
     if (!p.ammo || p.reload > 0 || p.seat === 0 || (WEAPON.rocket && p.vehicle >= 0)) {
       c.pending = false;
@@ -958,6 +989,23 @@ export class Match {
     if (hits) say(c.ws, { t: 'event', kind: 'hit', id: p.id, target: -1, damage: 0, head: false, kill: kills > 0 });
     });
   }
+  // Ametralladora pesada de la camioneta: sale por la línea de mira del artillero, así pega donde
+  // marca el alza a cualquier distancia (la caída se compensa como en un arma puesta en cero a 150 m).
+  heavy(c, v) {
+    const p = c.p;
+    if (v.hp <= 0 || v.hot || this.time < (v.mgAt || 0)) return;
+    // La cadencia no cae en pasos exactos del servidor: el resto se arrastra al tiro siguiente.
+    v.mgAt = max(v.mgAt || 0, this.time - DT) + 60 / HMG.rpm - 1e-6;
+    v.heat = min(1, (v.heat || 0) + HMG.heat);
+    if (v.heat >= 1) v.hot = true;
+    p.protect = 0;
+    c.lastFire = this.time;
+    const s = hmgSight(v),
+      yaw = Math.atan2(-s.d.x, -s.d.z),
+      zero = (9.81 / (2 * HMG.speed ** 2)) * 150,
+      out = HMG.back + 0.35;
+    this.mounted(c, v, s.x + s.d.x * out, s.y + s.d.y * out, s.z + s.d.z * out, yaw, Math.asin(clamp(s.d.y, -1, 1)) + zero, { ...HMG, kill: 5, shot: { coax: true, gun: 9 } });
+  }
   // Ametralladora coaxial: la dispara el comandante desde la boca montada a la derecha del
   // mantelete. Balas comunes, sin munición limitada, pero se recalienta (COAX.heat/cool).
   coax(c) {
@@ -1004,28 +1052,35 @@ export class Match {
       gz = oz + az * aim - z,
       flat = Math.hypot(gx, gz),
       gy = oy + ay * aim - cdrop * aim * aim - y + DROP * flat * flat;
+    this.mounted(c, v, x, y, z, Math.atan2(-gx, -gz), Math.atan2(gy, flat), { ...COAX, speed: 850, kill: 3, shot: { coax: true } });
+  }
+  // Bala de un arma montada (coaxial o pesada) desde un punto y con una dirección ya resueltos.
+  mounted(c, v, x, y, z, aimYaw, aimPitch, spec) {
+    const p = c.p,
+      then = this.past(c.input.vt),
+      drop = 9.81 / (2 * spec.speed ** 2);
     const angle = Math.random() * 2 * Math.PI,
-      radius = Math.sqrt(Math.random()) * COAX.spread;
-    const yaw = Math.atan2(-gx, -gz) + cos(angle) * radius,
-      pitch = Math.atan2(gy, flat) + sin(angle) * radius;
+      radius = Math.sqrt(Math.random()) * spec.spread;
+    const yaw = aimYaw + cos(angle) * radius,
+      pitch = aimPitch + sin(angle) * radius;
     const dx = -sin(yaw) * cos(pitch),
       dy = sin(pitch),
       dz = -cos(yaw) * cos(pitch);
-    let range = obstacleDistance(x, y, z, dx, dy, dz, 520, DROP),
+    let range = obstacleDistance(x, y, z, dx, dy, dz, 520, drop),
       target = null,
       car = null,
       head = false;
     for (const now of this.vehicles) {
       if (now.id === v.id) continue;
       const w = then ? { ...now, ...then.vehicles[now.id] } : now;
-      const t = vehicleHit(w, x, y, z, dx, dy, dz, DROP).t;
+      const t = vehicleHit(w, x, y, z, dx, dy, dz, drop).t;
       if (t < range) (range = t), (car = now);
     }
     for (const other of this.clients.values()) {
       const q = then?.players.has(other.p.id) ? { ...other.p, ...then.players.get(other.p.id) } : other.p;
       if (q.hp <= 0 || other.p === p || q.vehicle === v.id) continue;
       if (this.vehicles[q.vehicle]?.kind === 1) continue; // dentro del blindado
-      const {body,face}=soldierHit(q,x,y,z,dx,dy,dz,DROP);
+      const {body,face}=soldierHit(q,x,y,z,dx,dy,dz,drop);
       if (min(body, face) < range) {
         range = min(body, face);
         target = other;
@@ -1033,25 +1088,25 @@ export class Match {
         head = face <= body;
       }
     }
-    const shot = encodeShot({ id: p.id, x, y, z, tx: x + dx * range, ty: y + dy * range - DROP * range * range, tz: z + dz * range, coax: true });
+    const shot = encodeShot({ id: p.id, x, y, z, tx: x + dx * range, ty: y + dy * range - drop * range * range, tz: z + dz * range, ...spec.shot });
     for (const { ws } of this.clients.values()) if (ws.readyState === 1 && ws.bufferedAmount < 256 * 1024) ws.send(shot);
     if (this.phase !== 'playing') return;
-    this.flight(range/850,()=>{
+    this.flight(range/spec.speed,()=>{
     let damage = 0,
       kill = false;
     if (target && target.p.hp>0 && target.p.team !== p.team && target.p.protect <= 0) {
       const q = target.p;
-      damage = min(q.hp, Math.round(COAX.damage * (1 - 0.3 * clamp((range - 80) / 150, 0, 1)) * (head ? 1.85 : 1)));
+      damage = min(q.hp, Math.round(spec.damage * (1 - 0.3 * clamp((range - 80) / 150, 0, 1)) * (head ? 1.85 : 1)));
       q.hp -= damage;
-      this.event('blood',{x:x+dx*range,y:y+dy*range-DROP*range*range,z:z+dz*range,dx,dy:dy-2*DROP*range,dz,head});
+      this.event('blood',{x:x+dx*range,y:y+dy*range-drop*range*range,z:z+dz*range,dx,dy:dy-2*drop*range,dz,head});
       target.rest = 0;
       say(target.ws, { t: 'event', kind: 'hurt', id: p.id, damage, x: v.x, z: v.z });
       if (q.hp <= 0) {
         kill = true;
-        this.kill(target, p, 3);
+        this.kill(target, p, spec.kill);
       }
     } else if (car && car.hp > 0 && car.team !== p.team && !inBase(car, car.team)) {
-      damage = this.hurtVehicle(car, kindOf(car).bullet * COAX.car, p);
+      damage = this.hurtVehicle(car, lightArmor(car) && spec.light ? spec.light : kindOf(car).bullet * spec.car, p);
       kill = damage < 0;
       damage = abs(damage);
     }
@@ -1262,16 +1317,20 @@ export class Match {
   }
   updateVehicle(v) {
     if (v.respawn > 0) v.respawn = countdown(v.respawn);
-    const driver = this.clients.get(v.seats[0]);
+    const driver = this.clients.get(v.seats[0]),
+      truck = isTruck(v),
+      shooter = truck ? this.clients.get(v.seats[GUNNER]) : driver,
+      gun = truck ? HMG : COAX;
     v.cool = countdown(v.cool || 0);
     if (v.heat > 0) {
-      v.heat = max(0, v.heat - COAX.cool * DT);
-      if (v.hot && v.heat <= COAX.resume) v.hot = false;
+      v.heat = max(0, v.heat - gun.cool * DT);
+      if (v.hot && v.heat <= gun.resume) v.hot = false;
       // El tirador ve el calor de la coaxial en la mira (unas 8 veces por segundo).
-      if (driver && (v.hot !== v.sentHot || (this.tickCount || 0) % 4 === 0))
-        say(driver.ws, { t: 'event', kind: 'coaxHeat', heat: Math.round(v.heat * 100) / 100, hot: !!v.hot });
+      if (shooter && (v.hot !== v.sentHot || (this.tickCount || 0) % 4 === 0))
+        say(shooter.ws, { t: 'event', kind: 'coaxHeat', heat: Math.round(v.heat * 100) / 100, hot: !!v.hot });
       v.sentHot = !!v.hot;
     }
+    if (truck && shooter && v.hp > 0) aimHmg(v, shooter.input.yaw, shooter.input.pitch, DT);
     if (v.kind === 1 && driver && v.hp > 0) aimTurret(v, driver.input.yaw, driver.input.pitch, DT);
     if (driver || v.seats.some((id, i) => i > 0 && id !== null) || (v.hp === kindOf(v).hp && dist(v, garages[v.id]) < 0.2))
       this.parked[v.id] = 0;
@@ -1335,6 +1394,7 @@ export class Match {
       c.shot = countdown(c.shot);
       c.use = countdown(c.use);
       if (c.input.use) this.useJeep(c);
+      else if (c.input.swap) this.swapSeat(c);
     }
     for (const v of this.vehicles) this.updateVehicle(v);
     for (const c of this.clients.values()) {
@@ -1379,10 +1439,10 @@ export class Match {
           p.ammo += add;
           p.reserve -= add;
         }
-      } else if ((input.reload || p.ammo === 0) && p.ammo < WEAPON.mag && p.reserve > 0 && p.seat !== 0) {
+      } else if ((input.reload || p.ammo === 0) && p.ammo < WEAPON.mag && p.reserve > 0 && p.seat !== 0 && !(p.seat === GUNNER && isTruck(this.vehicles[p.vehicle]))) {
         p.reload = WEAPON.reload;
       }
-      input.jump = input.use = input.reload = input.toss = false;
+      input.jump = input.use = input.swap = input.reload = input.toss = false;
     }
     this.roles();
     for (const c of this.clients.values()) if (c.p.hp > 0 && (c.input.fire || c.pending)) this.fire(c);

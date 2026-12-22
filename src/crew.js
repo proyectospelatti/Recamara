@@ -8,9 +8,11 @@
 //  - Tocados, buscan reparo contra el que los tocó; muy dañados se van para atrás a emboscar.
 //  - El liviano no va de frente contra el pesado: le busca el costado.
 //  - Apuntan a la parte débil, a los pies de la infantería, y primero al que lleva el lanzacohetes.
+// Camioneta: frena a media distancia de la zona, tapada si puede, y el artillero la cubre; cambia
+// de lugar cada tanto y cuando le pegan.
 // Transportes: dejan a la gente en un lugar tapado y hacen zigzag si les están tirando.
 // Todo sale de lo que ven, de por dónde les pegan y de lo que avisa el equipo por radio.
-import { DT, CANNON, LAUNCHER, inBase, kindOf, isQuad, lightArmor } from './shared.js';
+import { DT, CANNON, HMG, GUNNER, LAUNCHER, hmgFloor, HMG_UP, inBase, kindOf, isQuad, isTruck, lightArmor } from './shared.js';
 import { points, bases, height } from './map.js';
 import { nearestFree, carFree } from './nav.js';
 
@@ -29,7 +31,7 @@ export const crewBrain = {
   // ---------- Qué lo amenaza ----------
   senseHull(c, b, v) {
     const time = this.m.time;
-    if (b.hull !== v.id) Object.assign(b, { hull: v.id, hullHp: v.hp, threat: null, nest: null, search: null, hitAt: -99, peekOut: false, peekAt: 0, hideUntil: 0, post: null });
+    if (b.hull !== v.id) Object.assign(b, { hull: v.id, hullHp: v.hp, threat: null, nest: null, search: null, hitAt: -99, peekOut: false, peekAt: 0, hideUntil: 0, post: null, postHeld: 0 });
     if (v.hp < b.hullHp - 12) {
       b.hitAt = time;
       if (b.nest) b.nest.hits = (b.nest.hits || 0) + 1;
@@ -198,10 +200,13 @@ export const crewBrain = {
     }
     const at = points[plan],
       own = bases[p.team],
-      foe = bases[1 - p.team];
+      foe = bases[1 - p.team],
+      // Con artillero arriba es una posición de fuego: se queda a tiro de la zona.
+      armed = isTruck(v) && v.seats[GUNNER] !== null;
+    if (armed && b.post && (b.postHeld || 0) > 0 && (time - b.postHeld > 28 || (time - b.hitAt < 0.3 && time - b.postHeld > 3))) (b.post = null), (b.postHeld = 0), (b.nest = null);
     if (!b.post || b.post.point !== plan) {
-      const a = atan2(own.z - at.z, own.x - at.x) + rand(-0.5, 0.5),
-        r = rand(12, 18);
+      const a = atan2(own.z - at.z, own.x - at.x) + rand(-0.6, 0.6) * (armed ? 1.6 : 1),
+        r = armed ? rand(20, 34) : rand(12, 18);
       const f = nearestFree(at.x + cos(a) * r, at.z + sin(a) * r, 6, 1) || at;
       b.post = { x: f.x, z: f.z, point: plan };
       // Y mientras viaja, busca ahí cerca un lugar tapado del lado del que viene el rival.
@@ -212,13 +217,13 @@ export const crewBrain = {
     if (threat && time - threat.t < 1 && dist(v, b.post) > 45 && !b.search && b.nest?.key !== 'now' && dist(v, threat) < 130)
       this.seekNest(b, v, { key: 'now', x: v.x, z: v.z, r: 32, from: threat });
     this.stepSearch(b, v, 1);
-    if (b.nest && !b.nest.open && b.nest !== b.post && (b.nest.key === 'now' || b.nest.key === 'drop' + plan)) b.post = Object.assign(b.nest, { point: plan });
+    if (b.nest && !b.nest.open && b.nest !== b.post && !(armed && b.nest.key !== 'now') && (b.nest.key === 'now' || b.nest.key === 'drop' + plan)) b.post = Object.assign(b.nest, { point: plan });
     const goal = b.post,
       remain = dist(v, goal);
     // Un rival a pie justo adelante: acelerar y llevárselo puesto.
     const prey = !human && b.target && b.vis ? b.target.p : null,
       pd = prey ? dist(v, prey) : 99;
-    if (prey && prey.vehicle < 0 && prey.gun !== LAUNCHER && pd < 32 && life(v) > 0.45 && abs(wrap(yawTo(prey.x - v.x, prey.z - v.z) - v.yaw)) < 0.5 && this.carLine(v.x, v.z, prey.x, prey.z, 1)) {
+    if (!armed && prey && prey.vehicle < 0 && prey.gun !== LAUNCHER && pd < 32 && life(v) > 0.45 && abs(wrap(yawTo(prey.x - v.x, prey.z - v.z) - v.yaw)) < 0.5 && this.carLine(v.x, v.z, prey.x, prey.z, 1)) {
       this.steerCar(c, b, v, out, prey, 40, 1, isQuad(v) ? 20 : 17);
     } else if (remain > 5) {
       const danger = time - b.hitAt < 3 || (threat && time - threat.t < 4);
@@ -227,7 +232,11 @@ export const crewBrain = {
       if (danger && v.speed > 7 && remain > 18) out.s = clamp(out.s + 0.5 * sin(time * 2.7 + b.phase * 20), -1, 1);
     } else {
       this.brakeCar(v, out);
-      if (abs(v.speed) < 1.2 && !human) out.use = true;
+      if (armed) {
+        if (!b.postHeld) b.postHeld = time;
+        b.carStuckAt = time;
+        (b.carX = v.x), (b.carZ = v.z), (b.carStuck = 0);
+      } else if (abs(v.speed) < 1.2 && !human) out.use = true;
     }
     if (b.target) out.yaw = yawTo(b.target.p.x - p.x, b.target.p.z - p.z);
     return out;
@@ -330,6 +339,63 @@ export const crewBrain = {
       if (abs(a) > 0.14 && abs(v.speed) < 1) out.s = clamp(-a * 2.2, -1, 1);
     } else this.brakeCar(v, out);
     this.gunnery(c, b, v, out, plan, from);
+    return out;
+  },
+
+  // Artillero de la camioneta: ráfagas con pausas para que no se recaliente, primero al del
+  // lanzacohetes, después a la infantería y a los vehículos que la bala puede lastimar.
+  manGun(c, b, out) {
+    const p = c.p,
+      v = this.m.vehicles[p.vehicle],
+      lvl = this.lvl,
+      time = this.m.time;
+    this.senseHull(c, b, v);
+    const man = b.target && b.vis ? b.target.p : null,
+      car = b.vehicle && b.vehicle.hp > 0 && (b.vehicle.kind !== 1 || lightArmor(b.vehicle)) ? b.vehicle : null;
+    let at = null,
+      vel = null;
+    if (man && (!car || man.gun === LAUNCHER || dist(p, man) < dist(p, car) + 25)) (at = { x: man.x, y: man.y + (man.prone ? 0.3 : man.crouch ? 0.75 : 1.15), z: man.z }), (vel = { x: man.vx || 0, z: man.vz || 0 });
+    else if (car) (at = { x: car.x, y: car.y + 0.95, z: car.z }), (vel = b.vehicleVel);
+    if (!at) {
+      const a = (b.alert && time - b.alert.t < 3 && b.alert) || b.threat;
+      const plan = this.plans[p.team].get(p.squad ?? 0),
+        z = a || points[plan >= 0 ? plan : 1],
+        near = !a && dist(v, z) < 14;
+      const want = near ? v.yaw : yawTo(z.x - p.x, z.z - p.z);
+      b.yaw = wrap(b.yaw + clamp(wrap(want + 0.55 * sin(time * 0.5 + b.phase * 9) - b.yaw), -lvl.turn * 0.5 * DT, lvl.turn * 0.5 * DT));
+      b.pitch *= 0.9;
+      out.yaw = b.yaw;
+      out.pitch = b.pitch;
+      return out;
+    }
+    const eye = p.y + 1.63,
+      d = max(1, hypot(at.x - p.x, at.z - p.z)),
+      fly = d / HMG.speed,
+      lead = lvl.recoil < 1 ? 1 : lvl.recoil < 1.2 ? 0.75 : 0.4,
+      x = at.x + (vel?.x || 0) * fly * lead,
+      z = at.z + (vel?.z || 0) * fly * lead,
+      yaw = yawTo(x - p.x, z - p.z),
+      pitch = atan2(at.y - eye, d) + (9.81 / (2 * HMG.speed ** 2)) * (d - 150),
+      lim = lvl.turn * 0.8 * DT;
+    // Arma pesada sobre un vehículo que se mueve: gira algo más lento y tiembla más que un fusil.
+    b.yaw = wrap(b.yaw + clamp(wrap(yaw - b.yaw) * min(1, lvl.snap * DT * 1.6), -lim, lim));
+    b.pitch += clamp((pitch - b.pitch) * min(1, lvl.snap * DT * 1.6), -lim, lim);
+    b.eY *= exp(-DT / lvl.settle);
+    b.eP *= exp(-DT / lvl.settle);
+    const wob = lvl.floor * (1.1 + abs(v.speed) * 0.16) * (1 + (v.heat || 0)),
+      ph = b.phase * 20;
+    out.yaw = wrap(b.yaw + b.eY * 0.7 + wob * sin(time * 2.3 + ph));
+    out.pitch = b.pitch + b.eP * 0.5 + wob * 0.8 * sin(time * 3.1 + ph);
+    // Si el caño no baja lo suficiente (la cabina en el medio) no gasta balas en el techo.
+    const rel = wrap(yaw - v.yaw);
+    if (time < b.fireAfter || pitch < hmgFloor(rel) - 0.02 || pitch > HMG_UP || v.hot) return out;
+    const off = hypot(wrap(v.yaw + (v.ty || 0) - yaw), (v.tp || 0) - pitch);
+    if (off > max(0.012, (car && at.y === car.y + 0.95 ? 1.5 : 0.7) / d) * lvl.loose || this.allyInLine(c, at, d)) return out;
+    if (time > b.coaxUntil && time > b.coaxRest) {
+      b.coaxUntil = time + rand(0.6, 1.4);
+      b.coaxRest = b.coaxUntil + rand(0.45, 1.1) * (lvl.recoil > 1.2 ? 1.5 : 1) * ((v.heat || 0) > 0.55 ? 2.2 : 1);
+    }
+    if (time < b.coaxUntil) out.fire = true;
     return out;
   },
 

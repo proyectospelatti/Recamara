@@ -13,7 +13,7 @@
 //    costado de cerca, retrocede herido, recarga a cubierto y tira granadas a quien se esconde.
 //  - Puntería humana: tarda en reaccionar, gira con velocidad limitada, arranca con error que se
 //    va cerrando y se abre al moverse, al recibir un tiro y con el retroceso de cada ráfaga.
-import { DT, WEAPONS, ROLES, CAPTURE_RADIUS, GRENADE, ROCKET, LAUNCHER, SNIPER, LMG, CANNON, eyeHeight, inBase, stepGrenade, kindOf, cleanKit, isQuad, lightArmor } from './shared.js';
+import { DT, WEAPONS, ROLES, CAPTURE_RADIUS, GRENADE, ROCKET, LAUNCHER, SNIPER, LMG, CANNON, eyeHeight, inBase, stepGrenade, kindOf, cleanKit, isQuad, isTruck, mans, lightArmor } from './shared.js';
 import { points, bases, height, vehicles as garages } from './map.js';
 import { obstacleDistance } from './collision.js';
 import { crewBrain } from './crew.js';
@@ -257,9 +257,9 @@ export class Bots {
     const m = this.m,
       time = m.time,
       mine = this.list.filter((c) => c.p.team === team && m.clients.has(c.p.id));
-    const rank = (v) => (v.kind === 1 ? (lightArmor(v) ? 1 : 0) : isQuad(v) ? 3 : 2);
+    const rank = (v) => (v.kind === 1 ? (lightArmor(v) ? 1 : 0) : isQuad(v) ? 4 : isTruck(v) ? 2 : 3);
     const order = m.vehicles.filter((v) => v.team === team && v.hp > 0).sort((a, b) => rank(a) - rank(b) || a.id - b.id);
-    const need = [3, 5, 6, 9, 11, 13];
+    const need = [3, 5, 7, 10, 12, 14];
     const free = (c, v, r) => c.p.hp > 0 && c.p.vehicle < 0 && !c.bot.ride && !(c.bot.target && dist(c.p, c.bot.target.p) < 45) && dist(c.p, v) < r;
     order.forEach((v, i) => {
       const seated = v.seats.map((id) => m.clients.get(id)).filter(Boolean),
@@ -452,6 +452,7 @@ export class Bots {
       out.use = true;
       return out;
     }
+    if (mans(p)) return this.manGun(c, b, out);
     let move = null; // { x, z } dirección en el mundo
     let look = null; // { yaw, pitch } adónde quiere mirar
     let aimPoint = null;
@@ -1133,6 +1134,13 @@ export class Bots {
       v = m.vehicles[p.vehicle];
     if (!v) return false;
     const slow = abs(v.speed) < 1;
+    // El artillero se queda en su puesto mientras la camioneta aguante o tenga a quién tirarle.
+    if (mans(p)) {
+      if (v.hp < kindOf(v).hp * 0.25) return abs(v.speed) < 5;
+      if (v.seats[0] !== null || !slow || b.target || b.vehicle) return (b.stopAt = 0), false;
+      b.stopAt ||= time;
+      return time - b.stopAt > 9;
+    }
     if (!slow) {
       b.stopAt = 0;
       return abs(v.speed) < 5 && v.hp < kindOf(v).hp * 0.3;

@@ -43,6 +43,8 @@ export const vehicles = [
   ...parked(0, -9, { kind: 1, light: true }),
   // Un cuatriciclo táctico (ATV) por bando.
   ...parked(6, 5.5, { kind: 0, quad: true }),
+  // Una camioneta con ametralladora pesada por bando, estacionada al costado, con la salida libre.
+  ...parked(2, -24.5, { kind: 0, truck: true }),
 ];
 
 export function seeded(seed) {
