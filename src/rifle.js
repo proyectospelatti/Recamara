@@ -14,6 +14,7 @@ export function rifle(detail = false) {
   if (!detail && small) return small.clone();
   let root = group(),
     { b, e, ring, rod, end } = parts(),
+    act = parts(),
     round = detail ? 0.005 : 0;
   // Culata telescópica, carrillera y tubo
   rod(k, [0, 0.08, 0.04], [0, 0.08, 0.277], 0.019);
@@ -52,10 +53,19 @@ export function rifle(detail = false) {
         rod(k, [x, y, z], [x + side * 0.0026, y, z], 0.002, 0.002, 6);
       }
       b(k, [0.028 * side, 0.09, -0.069], [0.005, 0.018, 0.078], null, 0.002);
-      b(l, [side * 0.031, 0.09, -0.073], [0.003, 0.011, 0.061]);
+      // Portacerrojo visible en la ventana: pieza aparte que corre atrás en cada disparo.
+      act.b(s, [side * 0.031, 0.09, -0.088], [0.003, 0.012, 0.036], null, 0.0008);
+      act.b(k, [side * 0.0322, 0.09, -0.098], [0.0012, 0.004, 0.012]);
+      act.b(l, [side * 0.0315, 0.0965, -0.088], [0.0024, 0.0016, 0.034]);
       b(k, [side * 0.022, 0.118, 0.052], [0.054, 0.012, 0.02], [0, 0.1 * side, 0], 0.003);
       b(g, [side * 0.026, 0.139, -0.022], [0.01, 0.021, 0.07], null, 0.002);
     }
+  }
+  if (detail) {
+    const action = group();
+    action.name = 'action';
+    action.add(act.end('steel'));
+    root.add(action);
   }
   b(d, [0, 0.046, -0.1], [0.056, 0.04, 0.067], [0.07, 0, 0], round);
   b(k, [0, 0.03, -0.307], [0.035, 0.082, 0.041], [-0.22, 0, 0], round);
@@ -217,6 +227,82 @@ export function firstPerson() {
       j = (v + w * d) * dt;
     return [target + (d + j) * e, (v - w * j) * e];
   };
+  // Pieza móvil de cada arma: corredera de las pistolas, portacerrojo en la ventana de los
+  // fusiles y cerrojo del TP-8. travel: cuánto retrocede (m); hold: se traba atrás sin balas.
+  const ACTION = { 0: [0.032, 1], 1: [0.036, 1], 2: [0.03, 0], 3: [0.03, 1], 4: [0.034, 1], 7: [0.036, 0], 8: [0.074, 1] };
+  const act = { slot: -1, node: null, shotAt: -9, lastRound: false, held: false, releaseAt: -9 };
+  const clamp01 = (x) => Math.max(0, Math.min(1, x));
+  const smooth = (x) => ((x = clamp01(x)), x * x * (3 - 2 * x));
+  function moveAction(t) {
+    const slot = gun.userData.slot;
+    if (act.slot !== slot || !act.node) {
+      act.slot = slot;
+      act.node = slot === 0 ? gun.children.find((o) => o.name === 'action') : gun.getObjectByName('variant' + slot)?.getObjectByName('action');
+      act.shotAt = act.releaseAt = -9;
+      act.held = act.lastRound = false;
+    }
+    const cfg = ACTION[slot];
+    if (!act.node || !cfg) return 0;
+    const [travel, canHold] = cfg,
+      u = t - act.shotAt,
+      bolt = slot === 8;
+    // Sin balas queda abierta. lastRound cubre el instante hasta que llega del servidor que el
+    // cargador quedó vacío, así no vuelve adelante para después irse atrás de nuevo.
+    const wantHold = !!canHold && (gun.userData.dry || (act.lastRound && u >= 0 && u < 0.7));
+    if (act.held && !wantHold) act.releaseAt = t;
+    act.held = wantHold;
+    const r = t - act.releaseAt;
+    let back = 0,
+      lift = 0;
+    if (bolt) {
+      // Cerrojo: levantar la manija, atrás, adelante y bajarla, después del culatazo.
+      lift = smooth((u - 0.3) / 0.1);
+      back = smooth((u - 0.4) / 0.15);
+      if (!wantHold) {
+        back *= 1 - smooth((u - 0.62) / 0.14);
+        lift *= 1 - smooth((u - 0.76) / 0.1);
+      }
+      if (wantHold && u > 1) lift = back = 1;
+      if (r >= 0 && r < 0.26) {
+        back = Math.max(back, 1 - smooth(r / 0.14));
+        lift = Math.max(lift, 1 - smooth((r - 0.14) / 0.1));
+      }
+      act.node.rotation.z = 1.05 * lift;
+      // La mano derecha suelta la empuñadura, toma la bola de la manija y la acompaña.
+      let grab = smooth((u - 0.2) / 0.09) * (wantHold && u > 0.5 ? 1 : 1 - smooth((u - 0.86) / 0.12));
+      if (wantHold && u > 1) grab = 1;
+      if (r >= 0 && r < 0.4) grab = Math.max(grab, 1 - smooth((r - 0.24) / 0.12));
+      if (grab > 0) {
+        const c = Math.cos(1.05 * lift),
+          sn = Math.sin(1.05 * lift),
+          kx = 0.053 * c + 0.027 * sn,
+          ky = 0.053 * sn - 0.027 * c;
+        rh.position.x += grab * kx;
+        rh.position.y += grab * (ky + 0.094 - 0.035);
+        rh.position.z += grab * (travel * back - 0.003);
+      }
+    } else {
+      const pistol = slot === 3 || slot === 4,
+        up = pistol ? 0.022 : 0.018,
+        down = pistol ? 0.065 : 0.045;
+      // Golpe atrás casi instantáneo y vuelta que acelera hasta cerrar de golpe.
+      if (u >= 0 && u < up) back = 1 - (1 - u / up) ** 2;
+      else if (u >= up && u < up + down) back = 1 - ((u - up) / down) ** 2;
+      if (wantHold && (u >= up || u < 0 || gun.userData.dry)) back = 1;
+      if (r >= 0 && r < down) back = Math.max(back, 1 - (r / down) ** 2);
+    }
+    act.node.position.z = (act.node.userData.pivot?.[2] ?? 0) + travel * back;
+    if (slot === 7) {
+      // Cinta de la ametralladora: arranca un eslabón más abajo y sube mientras el cerrojo vuelve.
+      const belt = (act.belt ??= gun.getObjectByName('variant7')?.getObjectByName('belt'));
+      if (belt) {
+        const k = u >= 0 && u < 0.075 ? 1 - smooth(u / 0.075) : 0,
+          [sx, sy, sz] = belt.userData.step;
+        belt.position.set(sx * k, sy * k, sz * k);
+      }
+    }
+    return bolt ? Math.max(lift, back) : 0;
+  }
   const draw = function (renderer, aspect, t, ads, run, moving, fire, reload, dy, toss = 0, lift = 0, swap = 1) {
     if (fire > last + 0.3) {
       // Disparo nuevo: forma distinta cada vez y un pequeño golpe lateral.
@@ -227,6 +313,8 @@ export function firstPerson() {
       side.rotation.x = Math.random() * Math.PI;
       flash.rotation.z = Math.random() * Math.PI * 2;
       kick = (Math.random() - 0.5) * 0.02;
+      act.shotAt = t;
+      act.lastRound = !!gun.userData.lastRound;
       recoil.vz += 0.75;
       recoil.vp += 1.4 + Math.random() * 0.5;
       recoil.vy += (Math.random() - 0.5) * 1.1;
@@ -388,6 +476,19 @@ export function firstPerson() {
     else lh.position.set(-.018*grab,.027-.25*a-.092*grab,-.307+.2*grab+.03*a);
     lh.rotation.z = 0.24 * r;
     rig.rotation.z += kick;
+    // Cerrojo del TP-8 abierto: el arma se inclina un poco hacia la mano que lo trabaja.
+    const open = moveAction(t);
+    if (open) {
+      // Para trabajar el cerrojo el arma se inclina, sube y se aleja un poco: así el cerrojo
+      // queda a la vista desde la cadera. Apuntando apenas se mueve y la mira sigue en el ojo.
+      const k = open * (1 - 0.75 * ads);
+      rig.rotation.z += 0.34 * k;
+      rig.rotation.x += 0.1 * k;
+      rig.rotation.y += 0.12 * k;
+      rig.position.x -= 0.035 * k;
+      rig.position.y += 0.045 * k;
+      rig.position.z -= 0.06 * k;
+    }
     // Granada: el fusil baja y se inclina mientras la otra mano lanza.
     if (toss > 0) {
       const dip = Math.sin(Math.PI * Math.min(1, toss * 1.15));
