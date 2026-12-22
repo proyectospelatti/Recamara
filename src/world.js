@@ -1,5 +1,6 @@
 import {stoneVertices} from './stone.js';
 import * as T from 'three';
+import { trunk, palm, broadCrown, pineCrown, cypressCrown, shrub, foliage, broadleaf, needles, scales } from './trees.js';
 import { height, objects, solids, points, bases, vehicles, road, flank, roadDistance, laneDistance, seeded, desert } from './map.js';
 import { surfaceArray, SURF_PARS, LAYERS } from './materials.js';
 
@@ -1948,6 +1949,7 @@ function triplanar(mat, name, layer, scale, gain) {
           `
         vec3 gn=normalize(vWn),bw=pow(abs(gn),vec3(5.));bw/=bw.x+bw.y+bw.z;
         vec3 tp=vWp/${scale.toFixed(2)};
+        ${name === 'tronco' && !desert ? 'tp.y*=.3;' : ''}
         vec4 tc=tri(tp,bw);vec4 tw=tri(tp*.27+.3,bw);
         diffuseColor.rgb*=surfLin(tc.rgb)*mix(.6,1.5,tw.r)*mix(.6,1.12,tc.a)*${gain.toFixed(2)};
         ${name === 'roca' ? 'diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*' + (desert ? 'vec3(1.12,1.02,.9)' : 'vec3(.82,.95,.62)') + ',smoothstep(.55,.95,gn.y));' : ''}
@@ -1959,43 +1961,6 @@ function triplanar(mat, name, layer, scale, gain) {
         )
         .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + BUMP);
   });
-}
-// Copa de palmera: hojas largas que salen del centro, se arquean y caen. Medidas de 0 a 1 de ancho.
-function palmCrown() {
-  const p = [],
-    uv = [],
-    ind = [],
-    col = [],
-    rnd = seeded(4127);
-  for (let i = 0; i < 19; i++) {
-    const a = i * 2.39996,
-      up = 0.95 - (i / 19) * 1.25,
-      len = 0.44 + rnd() * 0.08,
-      side = [cos(a + PI / 2), sin(a + PI / 2)];
-    for (let k = 0; k <= 5; k++) {
-      const t = k / 5,
-        r = len * sin(min(1, t * 1.02) * 1.45),
-        y = 0.1 + up * t * 1.5 - 2.6 * t * t * (0.62 + 0.25 * (i / 19)),
-        w = 0.085 * (0.45 + sin(PI * min(1, t * 0.9 + 0.12)));
-      for (const s of [-1, 1]) {
-        p.push(cos(a) * r + side[0] * w * s, y - 0.12 * abs(s) * t, sin(a) * r + side[1] * w * s);
-        uv.push(s < 0 ? 0 : 1, t);
-        const l = 0.72 + 0.4 * t + (up > 0.4 ? 0.12 : -0.08);
-        col.push(l, l, l * 0.94);
-      }
-      if (k < 5) {
-        const b = p.length / 3 - 2;
-        ind.push(b, b + 1, b + 3, b, b + 3, b + 2);
-      }
-    }
-  }
-  const g = new T.BufferGeometry();
-  g.setAttribute('position', new T.Float32BufferAttribute(p, 3));
-  g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
-  g.setAttribute('color', new T.Float32BufferAttribute(col, 3));
-  g.setIndex(ind);
-  g.computeVertexNormals();
-  return g;
 }
 function frondTexture() {
   const c = paint(256, 512),
@@ -2035,12 +2000,7 @@ function vegetation(scene, mobile) {
     dummy.updateMatrix();
     inst.setMatrixAt(i, dummy.matrix);
   }
-  const geoTrunk = new T.CylinderGeometry(desert ? 0.4 : 0.31, 0.57, 1, 9, desert ? 1 : 3).translate(0, 0.5, 0);
-  // Raíces: la base del tronco se ensancha contra el suelo.
-  if (!desert) {
-    const q = geoTrunk.attributes.position;
-    for (let i = 0; i < q.count; i++) if (q.getY(i) < 0.01) q.setXYZ(i, q.getX(i) * 1.32, q.getY(i), q.getZ(i) * 1.32);
-  }
+  const geoTrunk = trunk(desert, mobile ? 9 : 13);
   const TRUNK = desert ? 0.9 : 0.59;
   const trees = objects.filter((o) => o.kind === 'tree');
   const trunks = new T.InstancedMesh(
@@ -2092,18 +2052,38 @@ function vegetation(scene, mobile) {
     }
   }
   const time = { value: 0 };
-  const green = cards(3, true),
-    low = cards(2),
-    pine = leaves(1),
-    slim = cards(3);
+  const low = cards(2),
+    dense = mobile ? 0.6 : 1,
+    bark = triplanar(new T.MeshLambertMaterial(), 'tronco', 9, 1.5, 1.7);
+  // Copas: dos de hoja ancha (roble y uno más claro), pino, ciprés y arbusto; el cinturón lejano
+  // de bosque sigue siendo dos tarjetas cruzadas.
+  const crowns = [];
+  const kinds = {
+    0: () => (desert ? [palm(4127, dense), frondTexture()] : [broadCrown(31, dense), broadleaf(92, 5)]),
+    1: () => [pineCrown(12, dense), needles()],
+    2: () => [cypressCrown(44, dense), scales()],
+    3: () => [shrub(7, mobile ? 0.55 : 0.9), broadleaf(desert ? 66 : 84, 18)],
+    5: () => [broadCrown(87, dense), broadleaf(78, 61)],
+  };
   for (const [k, group] of groups.entries()) {
     if (!group.length) continue;
     const palms = desert && k === 0;
-    const shape = palms ? palmCrown() : k === 0 || k === 5 ? green : k >= 3 ? low : slim;
-    const tex = palms ? frondTexture() : k === 1 || k === 4 ? pine : k === 5 ? leaves(0, 832) : leaves(k);
+    const [shape, tex] = kinds[k]?.() || [{ leaves: low }, leaves(1)];
     // Árboles y arbustos cercanos se mecen; el cinturón lejano de bosque queda quieto (más barato).
-    const stand = new T.InstancedMesh(shape, plants(tex, time, palms ? 0.02 : [0.05, 0.03, 0.045, 0.07, 0, 0.05][k]), group.length);
+    const stand = new T.InstancedMesh(
+      shape.leaves,
+      k === 4 ? plants(tex, time) : skin(foliage(tex, time, palms ? 0.02 : [0.035, 0.022, 0.035, 0.05, 0, 0.035][k]), 'copa'),
+      group.length,
+    );
     if (k < 3 || k === 5) stand.instanceMatrix.setUsage(T.DynamicDrawUsage);
+    if (shape.wood || k === 3) crowns.push(shape.leaves);
+    if (shape.wood) {
+      // Las ramas comparten la matriz de la copa: caen y se hunden con ella.
+      const limbs = new T.InstancedMesh(shape.wood, bark, group.length);
+      limbs.instanceMatrix = stand.instanceMatrix;
+      limbs.castShadow = limbs.receiveShadow = limbs.userData.fixed = true;
+      scene.add(limbs);
+    }
     group.forEach((tree, i) => {
       const { x, z, y, h } = tree;
       const w =
@@ -2276,6 +2256,7 @@ function vegetation(scene, mobile) {
     if (tufts.instanceColor) tufts.instanceColor.needsUpdate = true;
   };
   update.setTier = (q) => {
+    for (const g of crowns) g.setDrawRange(0, 6 * Math.floor((g.index.count * [0.6, 0.85, 1, 1][q]) / 6));
     N = min(MAXN, [18, 26, 32, 46][q]);
     reach = N * step + 1.4;
     span.value = N * step - 1;
