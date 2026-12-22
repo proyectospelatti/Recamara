@@ -622,12 +622,13 @@ export function firstPerson() {
       kick = (Math.random() - 0.5) * 0.02;
       act.shotAt = t;
       act.lastRound = !!gun.userData.lastRound;
-      // Cada arma patea distinto desde la cadera; apuntando el golpe es parejo, para que la
-      // mira se comporte siempre igual.
+      // Cada arma patea distinto, también apuntando: el golpe va más hacia atrás, al hombro, y
+      // la mira se queda en el ojo.
       const kc = KICK[gun.userData.slot] || KICK[0],
         at = Math.min(1, ads);
       recoil.vz += kc.z;
-      recoil.vp += (kc.p * (1 - at) + Math.min(kc.p, 2.4) * at) * (0.85 + Math.random() * 0.3);
+      recoil.vz += kc.z * 0.35 * at;
+      recoil.vp += (kc.p * (1 - at) + (1.1 + kc.p * 0.55) * at) * (0.85 + Math.random() * 0.3);
       recoil.vy += (Math.random() - 0.5) * kc.y;
       recoil.vr += (Math.random() * 0.7 + 0.3) * (Math.random() < 0.7 ? -1 : 1) * kc.r * (1 - 0.7 * at);
     }

@@ -1,3 +1,4 @@
+import { makeRecoil } from './recoil.js';
 import {practice} from './practice.js';
 import {obstacleDistance} from './collision.js';
 import { load } from './openings.js';
@@ -11,7 +12,7 @@ import { makeSoldier } from './soldier.js';
 import { fling, drop, updateRagdolls, ragdollOf } from './ragdoll.js';
 import { makeWorld, vehicleSurface } from './world.js';
 import { height, bases, vehicles as garages, roadDistance, mapId, MAPS, desert } from './map.js';
-import { stepVehicle, stepPlayer, braking, eyeHeight, DT, gunKit, loadoutOf, cleanLoadout, velocity, WEAPONS, weaponOf, familyOf, aimTurret, CANNON, AUTOCANNON, COAX, knockTrees, felled, isQuad, isTruck, GUNNER, HMG, HMG_UP, hmgFloor, lightArmor, kindOf, wrapTime } from './shared.js';
+import { stepVehicle, stepPlayer, braking, eyeHeight, DT, gunKit, loadoutOf, cleanLoadout, velocity, WEAPONS, weaponOf, familyOf, aimTurret, CANNON, AUTOCANNON, COAX, knockTrees, felled, isQuad, isTruck, GUNNER, HMG, HMG_UP, hmgFloor, lightArmor, kindOf, wrapTime, KNIFE } from './shared.js';
 import { V, shadow, applyEnv } from './parts.js';
 import { rifle, firstPerson } from './rifle.js';
 import { truck, updateTruck, kickTruck, gunnerHands } from './truck.js';
@@ -814,8 +815,40 @@ function aid(m) {
     if (mine) audio.attach(true);
   }
 }
-// Cuánto sube la mira en cada tiro, respecto del AR-4.
-const CLIMB = { 1: 1.35, 7: 0.8, 8: 2.6, 10: 1.4, 11: 2.9, 12: 0.6, 13: 1.9, 14: 1, 15: 0.9, 16: 3.1, 17: 0.95 };
+// ---------- Disparo propio al instante ----------
+// El fogonazo, el sonido y el golpe del arma salen al apretar el gatillo, sin esperar al servidor
+// (que decide igual a quién le pegó). shotsOut: tiros mostrados que todavía no confirmó.
+const recoil = makeRecoil(),
+  shotsOut = [];
+let trigger = false,
+  cocked = 0,
+  held = false,
+  lastGun = -1;
+function kickBack(gun, quiet) {
+  flash = 1;
+  drawGun.gun.userData.lastRound = me.ammo - shotsOut.length <= 1;
+  recoil.shot(gun, weaponOf(gun, me.kit).kick ?? 1, { ads: me.ads, crouch: me.crouch, prone: me.prone, moving: me.moving, braced: !!(weaponOf(gun, me.kit).brace && (me.crouch || me.prone)) }, touch ? 0.72 : 1);
+  audio.shot(null, { suppressed: quiet, gun });
+}
+function ownTrigger(dt) {
+  const gun = me.gun,
+    now = performance.now();
+  cocked = max(-0.05, cocked - dt);
+  while (shotsOut.length && now - shotsOut[0] > 450 + ping * 2) shotsOut.shift();
+  if (gun !== lastGun) (lastGun = gun), (cocked = 0.33), (shotsOut.length = 0), (held = false);
+  const w = weaponOf(gun, me.kit),
+    can = me.hp > 0 && gun !== KNIFE && !w.rocket && !me.drag && !(me.ragdoll > 0) && !(me.reload > 0) && !(me.wrap > 0) && me.seat !== 0 && !(car && (car.kind === 1 || (isTruck(car) && me.seat === GUNNER))) && me.ammo > shotsOut.length && swapT >= 0.5;
+  if (!can) held = false;
+  else if (trigger && me.rise > 0) held = true;
+  if (can && (trigger || held) && !(me.rise > 0) && cocked <= 0) {
+    held = false;
+    cocked = 60 / w.rpm + (cocked > -0.049 ? min(0, cocked) : 0);
+    kickBack(gun, !!(me.kit & SUPP));
+    shotsOut.push(now);
+  }
+  if (me.hp > 0 && !(car && me.seat === 0)) recoil.update(ctl, dt, 60 / w.rpm);
+  else recoil.clear();
+}
 function onEvent(m) {
   if(m.kind==='shot')m.speed=m.weapon===1?(m.gun===9?HMG.speed:850):velocity(m.gun,m.quiet);
   // Los disparos ajenos y las explosiones se muestran al ritmo en que se dibuja a los demás.
@@ -889,15 +922,14 @@ function onEvent(m) {
     const at = m.id === id ? fpToWorld(drawGun.muzzle) : null;
     fx.pellet(m, at, state ? state.players.filter((p) => p.id !== id) : [], state ? state.vehicles : []);
   } else if (m.kind === 'shot') {
+    const echo = m.id === id && shotsOut.length > 0;
     if (m.id === id) {
-      flash = 1;
+      if (!echo) flash = 1;
       // Última bala del cargador: la corredera queda trabada atrás (llega antes que el estado).
       drawGun.gun.userData.lastRound = !!me && me.ammo <= 1;
-      // El compensador y la empuñadura bajan el salto de la mira.
-      const kick = (me ? weaponOf(m.gun, me.kit).kick ?? 1 : 1) * (CLIMB[m.gun] ?? 1);
-      raise = min(raise + 0.016 * kick, 0.055 * max(1, kick * 0.8));
-      ctl.pitch = min(1.38, ctl.pitch + 0.0035 * kick);
-      audio.shot(null, { suppressed: m.quiet, gun:m.gun });
+      // Si ya se mostró al apretar el gatillo, acá solo llega la confirmación.
+      if (echo) shotsOut.shift();
+      else kickBack(m.gun, m.quiet);
     } else {
       let other = others.get(m.id);
       if (other) {
@@ -1165,6 +1197,7 @@ function tick() {
     m.fire = car?.kind === 1 && me.seat === 0 ? m.fire : false;
     m.prone = m.ads = m.crouch = false;
   }
+  trigger = m.fire;
   ws.send(JSON.stringify(m));
   history.push(m);
   if (history.length > 30) history.shift();
@@ -1625,6 +1658,7 @@ function match(t, dt) {
     tick();
     lag -= DT;
   }
+  ownTrigger(dt);
   animatePlayers(t, dt);
   // Al reaparecer (o reanimado) se suelta el cuerpo propio.
   if (selfBody?.parent && me.hp > 0) clearSelfBody();
@@ -1818,7 +1852,7 @@ function match(t, dt) {
   cam.rotation.set(
     ctl.pitch + raise + (mg ? 0 : carObj && !armored && !jeepThird ? carObj.rotation.x : armored || jeepThird ? -0.11 : 0) - fall * 0.18 - ragdollK * 0.35 - 0.035 * lunge * (1 - zoom * 0.7),
     ctl.yaw,
-    (mg ? carObj.rotation.z * 0.35 : carObj && !armored && !jeepThird ? carObj.rotation.z : armored || jeepThird ? 0 : sway * 0.35 - 0.025 * lurch) + fall * 1.12 + ragdollSpin * 0.65 +
+    (mg ? carObj.rotation.z * 0.35 : carObj && !armored && !jeepThird ? carObj.rotation.z : armored || jeepThird ? 0 : sway * 0.35 - 0.025 * lurch) + fall * 1.12 + ragdollSpin * 0.65 + recoil.roll +
       // Recién reanimado: la vista se bambolea mientras dura el aturdimiento.
       (me.stun > 0 && me.hp > 0 ? Math.sin(performance.now() / 260) * 0.05 * min(1, me.stun / MEDIC.stun) : 0),
     'YXZ',
@@ -1895,7 +1929,7 @@ function match(t, dt) {
   }
   const adsFov = settings.fov;
   // Con la mira 2× la vista de alrededor acerca poco: el aumento está dentro de la lente.
-  cam.fov = optic?24:mg?mix(settings.fov, settings.fov * 0.55, zoom):mix(settings.fov + 3 * dash, scoped ? settings.fov * 0.66 : adsFov, zoom);
+  cam.fov = optic?24:mg?mix(settings.fov, settings.fov * 0.55, zoom):mix(settings.fov + 3 * dash, scoped ? settings.fov * 0.66 : adsFov, zoom) - recoil.zoom;
   cam.updateProjectionMatrix();
   world.update(
     t,

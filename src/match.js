@@ -616,9 +616,11 @@ export class Match {
       c.pending = true;
       return;
     }
-    if (c.shot > 0) return;
+    if (c.shot > 1e-6) return;
     c.pending = false;
-    c.shot = 60 / WEAPON.rpm;
+    // La cadencia no cae en pasos exactos del servidor: el resto pasa al tiro siguiente. Sin esto,
+    // todas las automáticas terminaban tirando igual.
+    c.shot = 60 / WEAPON.rpm + (c.shot > -DT + 1e-6 ? min(0, c.shot) : 0);
     if (WEAPON.rocket) return this.rocket(c);
     if(p.gun!==5)p.ammo--;
     p.protect = 0;
@@ -1607,7 +1609,7 @@ export class Match {
         if (!p.respawn) this.spawn(c);
         continue;
       }
-      c.shot = countdown(c.shot);
+      c.shot = max(-DT, (c.shot || 0) - DT);
       c.use = countdown(c.use);
       if (c.input.drag) this.grab(c);
       if (c.input.bandage) this.bandage(c);
