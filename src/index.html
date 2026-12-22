@@ -32,6 +32,7 @@
  <symbol id="dropIcon" viewBox="0 0 24 24"><path d="M12 3c3.4 4.4 6 7.6 6 11a6 6 0 0 1-12 0c0-3.4 2.6-6.600 6-11zM9 14.500a3 3 0 0 0 2.500 2.900"/></symbol>
  <symbol id="knifeIcon" viewBox="0 0 24 24"><path d="M3 20l5-5M8 15l2 2 11-13-4 1z"/></symbol>
  <symbol id="pistolIcon" viewBox="0 0 24 24"><path d="M3 7h17v4H11l-1 2H8l-1 6H3l1-8H3z"/></symbol>
+ <symbol id="lockIcon" viewBox="0 0 24 24"><path d="M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3M12 14.500v2.500"/></symbol>
  <symbol id="pin" viewBox="0 0 24 24"><path d="M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16m6-14v16"/></symbol>
 </svg>
 <canvas id="scene"></canvas>
@@ -188,17 +189,20 @@
   <div class="row"><button id="settingsDone" class="cta">LISTO</button><button id="settingsReset">RESTABLECER</button><span id="audioMode"></span></div>
  </article>
 </section>
-<section id="armory" hidden>
- <article class="armoryCard">
-  <header><svg><use href="#rifleIcon"/></svg> COTA 17 <i></i> ARMERÍA</header>
-  <div class="armoryBody">
-   <div class="bench"><canvas id="armoryView"></canvas><div class="scan"></div>
-    <div class="benchName"><b>AR-4</b><span>FUSIL DE ASALTO</span></div>
-    <div class="benchHint">ARRASTRÁ PARA GIRAR</div><div class="stats"></div></div>
-   <div class="loadout"><div class="slots"></div></div>
-  </div>
-  <div class="row"><button id="armoryDone" class="cta">LISTO</button><span id="armoryNote"></span></div>
- </article>
+<section id="armory" hidden aria-label="Armería">
+ <canvas id="armoryMap"></canvas>
+ <canvas id="armoryView"></canvas>
+ <svg class="amLines" aria-hidden="true"></svg>
+ <div class="amHots"></div>
+ <header class="amTop">
+  <button type="button" id="armoryBack" aria-label="Volver"><svg viewBox="0 0 24 24"><path d="M15 4l-8 8 8 8"/></svg></button>
+  <div class="amName"><b></b><span></span></div>
+  <div class="amStats"></div>
+  <button type="button" id="armoryDone" class="cta">LISTO</button>
+ </header>
+ <aside class="amPanel"><div class="amHead"><h3></h3><p></p></div><div class="amList" role="radiogroup"></div><div class="amFoot"></div></aside>
+ <nav class="amZones" aria-label="Zonas del arma"></nav>
+ <footer class="amRack"><div class="amInfo"><span class="amHint"></span><span id="armoryNote"></span></div><div class="amGuns"></div></footer>
 </section>
 <div id="rotate">Girá el teléfono para jugar en horizontal.</div>
 <div id="boot">COTA <strong>17</strong><small>PREPARANDO EL VALLE</small></div>
