@@ -255,7 +255,7 @@ export function bind(pause) {
       $('hand').classList.add('active');
       navigator.vibrate?.(12);
     } else if (button && button !== 'shoot' && button !== 'coax') {
-      action({ dragBtn: 'drag', wrapBtn: 'bandage' }[button] || button);
+      action({ dragBtn: 'drag', wrapBtn: 'bandage', doorBtn: 'swap' }[button] || button);
     } else if (e.pointerType !== 'mouse') {
       // Disparo y coaxial: se mantienen apretados y se arrastran para corregir la mira.
       drag.set(id, { x: e.clientX, y: e.clientY, shoot: button === 'shoot', coax: button === 'coax' });

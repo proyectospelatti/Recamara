@@ -222,6 +222,14 @@ export const LOOSE = {
     { name: 'funda', at: [-0.03, 0.938, -0.772], half: [0.42, 0.06, 0.09], hp: 45, mass: 0.7 },
   ],
 };
+// Reaparición de vehículos, en segundos por tipo. Los blindados tardan mucho más: perderlos pesa.
+export const GARAGE = { quad: 35, jeep: 45, truck: 60, ifv: 100, tank: 120 };
+export const garageKind = (v) => (v.kind === 1 ? (lightArmor(v) ? 'ifv' : 'tank') : isQuad(v) ? 'quad' : isTruck(v) ? 'truck' : 'jeep');
+export const cleanGarage = (r) =>
+  Object.fromEntries(Object.entries(GARAGE).map(([k, d]) => {
+    const n = r?.[k];
+    return [k, n === undefined || n === null || !Number.isFinite(Number(n)) ? d : Number(n) <= 0 ? 0 : clamp(Math.round(Number(n)), 5, 250)];
+  }));
 export const looseOf = (v) => (v.kind ? [] : isQuad(v) ? LOOSE.quad : isTruck(v) ? LOOSE.truck : LOOSE.jeep);
 export const seatAt = (seat, v) => (isTruck(v) ? TRUCK_SEAT[seat] || TRUCK_SEAT[2] : SEAT_AT[seat] || SEAT_AT[1]);
 // Ametralladora pesada 12,7 de la camioneta. y, z: pivote respecto del vehículo; back y up: dónde
@@ -317,7 +325,6 @@ export const poseSpread = (p) => {
 const cells = new Map(),
   cell = (v) => Math.floor(v / 12);
 for (const b of solids) {
-  if (b.kind === 'door') continue; // las puertas se abren solas: no frenan a nadie
   for (let x = cell(b.x - b.w / 2 - 4); x <= cell(b.x + b.w / 2 + 4); x++) {
     for (let z = cell(b.z - b.d / 2 - 4); z <= cell(b.z + b.d / 2 + 4); z++) {
       const key = x * 1024 + z;

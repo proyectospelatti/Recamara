@@ -1,6 +1,7 @@
 // Puertas y vidrios del mapa. El servidor decide qué se abre y qué se rompe y avisa solo ese
-// cambio; el que entra tarde recibe la lista completa. Las puertas se abren solas al acercarse
-// (no frenan a nadie), tapan la vista cuando están cerradas y una bala las atraviesa.
+// cambio; el que entra tarde recibe la lista completa. Las puertas las abre y las cierra cada uno
+// (F, o el botón en el celular): cerradas frenan el paso y tapan la vista; una bala las atraviesa.
+// Los bots las abren al pasar y las cierran detrás.
 import { panes, doors, solids } from './map.js';
 const { abs, floor, hypot } = Math;
 const SIZE = 8,
@@ -15,12 +16,12 @@ for (const [list, name] of [[panes, 'panes'], [doors, 'doors']])
         grid.get(k)[name].push(o);
       }
 const around = (x, z) => grid.get(key(floor(x / SIZE), floor(z / SIZE)));
-export const REACH = 1.75, // a qué distancia se abre una puerta
-  HOLD = 1.6; // segundos que sigue abierta cuando no queda nadie
+export const REACH = 1.9, // a qué distancia se puede abrir una puerta
+  HOLD = 1.6; // segundos que sigue abierta la que abrió un bot cuando no queda nadie
 export function restore() {
   for (const p of panes) p.broken = false;
   for (const b of solids) if (b.fallen) b.fallen = false;
-  for (const d of doors) (d.solid.fallen = false), (d.left = 0);
+  for (const d of doors) (d.solid.fallen = d.auto = false), (d.left = 0);
 }
 export const snapshot = () => ({ broken: panes.filter((p) => p.broken).map((p) => p.i), open: doors.filter((d) => d.solid.fallen).map((d) => d.i),
   // Árboles y alambrados que ya tumbó un vehículo.
@@ -63,19 +64,43 @@ export function smashed(ox, oy, oz, p, skip = null) {
   return null;
 }
 export const GLASS_DRAG = 0.78; // velocidad que conserva la granada al romper un vidrio
-// Avance de las puertas: list, posiciones de quienes están a pie (y granadas). change(d, abierta).
-export function tickDoors(list, dt, change) {
+// Puerta que tiene a mano: cerca y más o menos adelante de donde mira.
+export function doorNear(p) {
+  let best = null,
+    least = REACH;
+  for (const d of around(p.x, p.z)?.doors || []) {
+    if (d.gone || abs(p.y - d.y) > 1.6) continue;
+    const dx = d.x - p.x,
+      dz = d.z - p.z,
+      l = hypot(dx, dz);
+    if (l >= least || (l > 0.7 && (-Math.sin(p.yaw) * dx - Math.cos(p.yaw) * dz) / l < 0.35)) continue;
+    least = l;
+    best = d;
+  }
+  return best;
+}
+// ¿Hay alguien parado en el vano? Con alguien ahí no se cierra.
+const inWay = (d, list) => list.some((p) => abs(p.y - d.y) < 1.6 && abs(d.along ? p.z - d.z : p.x - d.x) < 0.5 && abs(d.along ? p.x - d.x : p.z - d.z) < d.w / 2 + 0.35);
+// Abre o cierra. people: todos los que están a pie. Devuelve si cambió.
+export function turnDoor(d, people) {
+  if (d.gone || (d.solid.fallen && inWay(d, people))) return false;
+  d.solid.fallen = !d.solid.fallen;
+  d.auto = false;
+  return true;
+}
+// Bots: abren la puerta que tienen por delante; people son todos. change(d, abierta).
+export function tickDoors(bots, people, dt, change) {
   const busy = new Set();
-  for (const p of list)
-    for (const d of around(p.x, p.z)?.doors || []) if (hypot(d.x - p.x, d.z - p.z) < REACH && abs(p.y - d.y) < 1.6) busy.add(d);
+  for (const p of bots)
+    for (const d of around(p.x, p.z)?.doors || []) if (hypot(d.x - p.x, d.z - p.z) < 1.35 && abs(p.y - d.y) < 1.6) busy.add(d);
   for (const d of busy) {
     d.left = HOLD;
-    if (!d.solid.fallen) (d.solid.fallen = true), change(d, true);
+    if (!d.solid.fallen) (d.solid.fallen = d.auto = true), change(d, true);
   }
   for (const d of doors)
-    if (d.solid.fallen && !busy.has(d) && !d.gone) {
+    if (d.auto && d.solid.fallen && !busy.has(d) && !d.gone) {
       d.left = (d.left || 0) - dt;
-      if (d.left <= 0) (d.solid.fallen = false), change(d, false);
+      if (d.left <= 0 && !inWay(d, people)) (d.solid.fallen = d.auto = false), change(d, false);
     }
 }
 // Cuerpos que pasan por una ventana: la rompen.

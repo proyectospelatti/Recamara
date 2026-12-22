@@ -94,7 +94,7 @@ export function encodeState(s) {
     d.setInt16(o + 10, q16(v.speed, 100));
     d.setInt8(o + 12, Math.round((v.steer || 0) * 100));
     d.setUint16(o + 13, Math.max(0, Math.round(v.hp)));
-    d.setUint8(o + 15, u8(v.respawn, 10));
+    d.setUint8(o + 15, v.absent ? 255 : Math.min(250, Math.ceil(v.respawn || 0)));
     d.setUint16(o + 16, v.seats[0] ?? 0);
     d.setUint16(o + 18, v.seats[1] ?? 0);
     d.setUint8(o + 20, v.kind || 0);
@@ -219,7 +219,8 @@ export function decodeState(buf, roster) {
       speed: d.getInt16(o + 10) / 100,
       steer: d.getInt8(o + 12) / 100,
       hp: d.getUint16(o + 13),
-      respawn: d.getUint8(o + 15) / 10,
+      respawn: d.getUint8(o + 15),
+      absent: d.getUint8(o + 15) === 255,
       seats: [a || null, b || null],
       kind: d.getUint8(o + 20),
       ty: Math.atan2(Math.sin((d.getUint16(o + 21) * TAU) / 65535), Math.cos((d.getUint16(o + 21) * TAU) / 65535)),

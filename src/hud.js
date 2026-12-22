@@ -4,6 +4,7 @@ import * as T from 'three';
 import { $, touch, ctl, handHeld } from './controls.js';
 import { desert, pointLabels, points, bases, height } from './map.js';
 import { plate, SHEET } from './carto.js';
+import { doorNear } from './openings.js';
 import { CAPTURE_RADIUS, MATCH_TIME, USE_RADIUS, JEEP_HP, kindOf, isQuad, isTruck, GUNNER, ROLES, MEDIC, DRAG } from './shared.js';
 // Rivales marcados por un tirador del equipo: id -> hasta cuándo (ms).
 const marks = new Map();
@@ -683,6 +684,10 @@ export function hud(state, p, cam, ping, ads) {
     cls(db, 'active', !!p.drag);
     txt(db.lastElementChild, (touch ? '' : 'X  ·  ') + (p.drag ? 'SOLTAR' : 'ARRASTRAR'));
   }
+  // Puerta a mano: se abre o se cierra con F o con el botón.
+  const gate = live && !vehicle && !p.drag && !fallenMate ? doorNear({ x: p.x, y: p.y, z: p.z, yaw }) : null;
+  show($('doorBtn'), !!gate);
+  if (gate) txt($('doorBtn').lastElementChild, (touch ? '' : 'F  ·  ') + (gate.solid.fallen ? 'CERRAR' : 'ABRIR'));
   // Vendarse (o cortar el vendaje) y vendar al compañero que sangra al lado.
   let bleeder = null;
   if (live && !wound && p.bandages && !vehicle && !p.drag && !(p.wrap > 0))

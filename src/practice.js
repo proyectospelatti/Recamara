@@ -15,6 +15,7 @@ export function practice(){
       if(this.readyState!==1)return;
       const m=JSON.parse(text);
       if(m.t==='join'&&!player){
+        match.setGarage(m.bots?.garage);
         player=match.join(peer,m.name,m.kit,{role:m.role,primary:m.primary,secondary:m.secondary,squad:m.squad});
         // Bots: n soldados por bando (el jugador cuenta en el suyo) y nivel 0 a 2.
         const n=Math.min(16,Math.max(0,m.bots?.n|0));

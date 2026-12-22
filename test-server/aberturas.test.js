@@ -25,22 +25,34 @@ const run = (m, c, s, input = {}) => {
 };
 const front = (d, dist) => ({ x: d.x + (d.along ? 0 : d.out * dist), z: d.z + (d.along ? d.out * dist : 0) });
 
-test('Las puertas se abren al acercarse, tapan la vista cerradas y avisan al que entra tarde', () => {
+test('Las puertas se abren y se cierran con F: cerradas frenan, tapan la vista y avisan al que entra tarde', () => {
   const { m, a } = match(),
     d = doors.find((q) => q.along && Math.abs(q.y - height(q.x, q.z + q.out * 2)) < 0.6 && obstacleDistance(q.x + 0.2, q.y + 1.4, q.z + q.out * 1.2, 0, 0, -q.out, 2) >= 2);
-  const eye = d.y + 1.4;
-  const see = () => obstacleDistance(d.x + 0.2, eye, d.z + d.out * 1.2, 0, 0, -d.out, 2, 0, true) >= 2;
+  const eye = d.y + 1.4,
+    see = () => obstacleDistance(d.x + 0.2, eye, d.z + d.out * 1.2, 0, 0, -d.out, 2, 0, true) >= 2,
+    yaw = Math.atan2(front(d, 1.2).x - d.x, front(d, 1.2).z - d.z);
   assert.ok(!see(), 'cerrada tapa la vista');
   assert.ok(obstacleDistance(d.x + 0.2, eye, d.z + d.out * 1.2, 0, 0, -d.out, 2) >= 2, 'una bala la atraviesa');
-  Object.assign(a.p, front(d, 1.2), { y: d.y, vehicle: -1 });
-  run(m, a, 0.3);
+  Object.assign(a.p, front(d, 1.2), { y: d.y, vehicle: -1, yaw });
+  run(m, a, 0.5);
+  assert.ok(!d.solid.fallen, 'pasar cerca no la abre');
+  const press = (extra) => (m.input(a, { seq: a.serial + 1, yaw, pitch: 0, f: 0, s: 0, ...extra }), m.tick());
+  for (let i = 0; i < 20; i++) press({ f: 1 });
+  assert.ok((a.p.z - d.z) * d.out > 0.2, 'cerrada no deja pasar');
+  press({ swap: true });
   assert.ok(d.solid.fallen && see(), 'abierta');
   assert.ok(a.ws.events.some((e) => e.kind === 'door' && e.i === d.i && e.open));
   const late = m.join(mock(), 'Tarde', 0, {}, 1);
   assert.ok(late.ws.events.find((e) => e.t === 'welcome').open.includes(d.i));
-  Object.assign(a.p, { x: bases[0].x, z: 0 });
-  run(m, a, 2.2);
-  assert.ok(!d.solid.fallen, 'se cierra sola');
+  run(m, a, 3);
+  assert.ok(d.solid.fallen, 'queda abierta');
+  Object.assign(a.p, { x: d.x, z: d.z, y: d.y });
+  press({ swap: true });
+  assert.ok(d.solid.fallen, 'con alguien en el vano no se cierra');
+  Object.assign(a.p, front(d, 1.2), { y: d.y });
+  for (let i = 0; i < 12; i++) press({});
+  press({ swap: true });
+  assert.ok(!d.solid.fallen, 'se cierra');
 });
 
 test('Los vidrios se rompen con una bala, una granada o al saltar por la ventana, y vuelven en otra partida', () => {
@@ -59,6 +71,7 @@ test('Los vidrios se rompen con una bala, una granada o al saltar por la ventana
 
 test('Se entra a cada casa por sus dos puertas', () => {
   const bad = [];
+  for (const d of doors) d.solid.fallen = true; // abiertas
   for (const d of doors) {
     if (d.y > height(d.x, d.z) + 2) continue; // puertas de arriba
     const from = front(d, 1.6),
@@ -69,6 +82,7 @@ test('Se entra a cada casa por sus dos puertas', () => {
     for (let i = 0; i < 45 && !past(); i++) stepPlayer(p, { f: 1, s: 0, yaw: p.yaw }, DT, []);
     if (!past()) bad.push([d.x, d.z, d.y - height(from.x, from.z)].map((v) => +v.toFixed(1)));
   }
+  for (const d of doors) d.solid.fallen = false;
   assert.deepEqual(bad, [], 'puertas trabadas');
 });
 

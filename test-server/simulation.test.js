@@ -281,10 +281,10 @@ test('Plazas, conducción, salida, colisión, abandono y destrucción del vehíc
   controls(m, b, aim(b.p, car));
   advance(m, 4);
   assert.equal(car.hp, 0);
-  assert.equal(car.respawn, 20);
+  assert.equal(car.respawn, 45);
   assert.equal(a.p.hp, 0);
   assert.equal(b.p.kills, 1);
-  advance(m, 600);
+  advance(m, 1360);
   assert.equal(m.vehicles[0].hp, 450);
 });
 
@@ -704,7 +704,7 @@ test('Reaparición: el vehículo destruido espera su tiempo, deja restos sólido
   advance(m, 2);
   const jeep = m.vehicles.find((v) => v.kind === 0 && v.team === b.p.team);
   Object.assign(jeep, { x: 0, z: -100, y: height(0, -100), yaw: 0 });
-  // Abandonado casi un minuto y después destruido: igual espera los 20 s.
+  // Abandonado casi un minuto y después destruido: igual espera su tiempo.
   advance(m, 1700);
   jeep.dents = [0.8, 0, 0.5, 0];
   m.hurtVehicle(jeep, 999, a.p);
@@ -718,7 +718,7 @@ test('Reaparición: el vehículo destruido espera su tiempo, deja restos sólido
     m.tick();
   }
   assert.ok(a.p.z > -100 + 2.2, 'los restos son sólidos: ' + a.p.z.toFixed(2));
-  advance(m, 420);
+  advance(m, 1180);
   const fresh = m.vehicles[jeep.id];
   assert.notEqual(fresh, jeep, 'reapareció');
   assert.equal(fresh.hp, 450);

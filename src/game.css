@@ -3216,6 +3216,49 @@ article p {
   50% { opacity: 1; }
 }
 /* ARRASTRAR: agarra o suelta a un compañero caído. Va justo encima de REANIMAR. */
+/* Abrir o cerrar la puerta que se tiene adelante. */
+#game #doorBtn {
+  left: 50%;
+  bottom: 31%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-height: 2.8rem;
+  padding: 0.35rem 1.1rem 0.35rem 0.6rem;
+  background: #101716e0;
+  color: #f1ead6;
+  border: 1.5px solid #f1ead666;
+  border-left: 3px solid var(--gold);
+  font: 700 1.05rem Narrow;
+  letter-spacing: 0.1em;
+  animation: doorIn 0.18s ease-out both;
+}
+#game #doorBtn[hidden] {
+  display: none;
+}
+#doorBtn b {
+  display: grid;
+  place-items: center;
+  color: var(--gold);
+}
+#doorBtn svg {
+  width: 1.7rem;
+  height: 1.7rem;
+}
+@media (pointer: coarse) {
+  #game #doorBtn {
+    left: auto;
+    right: 26vw;
+    bottom: 38%;
+    transform: none;
+    min-height: 3.2rem;
+    animation: none;
+  }
+}
+@keyframes doorIn {
+  from { opacity: 0; transform: translate(-50%, 0.5rem); }
+}
 #game #dragBtn {
   right: calc(50% - 15.4rem);
   bottom: 15rem;

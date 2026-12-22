@@ -96,7 +96,7 @@ export function createGameServer({ticket='',servePage=true}={}) {
       else if (m.t === 'join' && !client) {
         clearTimeout(deadline);
         // La primera persona que entra decide si la sala lleva bots.
-        if (m.bots && !match.clients.size) match.setRoom(m.bots);
+        if (m.bots && !match.clients.size) match.setRoom(m.bots), match.setGarage(m.bots.garage);
         client = match.join(ws, m.name, m.kit, { role: m.role, primary: m.primary, secondary: m.secondary, squad: m.squad });
       } else if (m.t === 'input' && client) match.input(client, m);
       else if(m.t==='weapon' && client) match.changeGun(client,m.gun);

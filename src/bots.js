@@ -527,7 +527,9 @@ export class Bots {
     const want = this.weapon(c, b, t);
     if (want !== p.gun && c.switchAt <= time && p.reload <= 0 && !p.throwing) m.changeGun(c, want);
     if (!danger && !b.nade) {
-      if (b.vehicle && antiTank && p.gun === LAUNCHER) {
+      if (this.rescue(c, b, out, (mv) => (move = mv), (lk) => (look = lk), (s) => (sprint = s))) {
+        // Va por un compañero caído.
+      } else if (b.vehicle && antiTank && p.gun === LAUNCHER) {
         aimPoint = this.leadRocket(c, b);
         this.fightMove(c, b, null, out, (mv) => (move = mv));
       } else if (t) {
@@ -1001,7 +1003,8 @@ export class Bots {
 
   // ---------- Objetivo: ir a la zona, tomarla y sostenerla ----------
   duty(c, b) {
-    // Médico: compañeros caídos para reanimar.
+    // Médico: compañeros caídos para reanimar. Cada caído lo atiende un solo médico, el que llega
+    // antes, y las personas tienen prioridad: se las va a buscar desde más lejos.
     if (c.role !== 1) return null;
     const p = c.p;
     let best = null,
@@ -1009,10 +1012,110 @@ export class Bots {
     for (const o of this.m.clients.values()) {
       const q = o.p;
       if (q === p || q.team !== p.team || q.vehicle >= 0) continue;
-      // Caídos primero; después heridos cerca (la curación es a 6 m sin que reciban fuego).
-      const d = dist(p, q) + (q.hp > 0 ? 12 : 0);
-      if (q.hp <= 0 ? q.respawn < 1.7 || q.blown : (q.hp > 55 && !(q.wound && p.bandages)) || d > 26) continue;
+      if (q.hp <= 0) {
+        if (!q.down || q.blown || q.respawn < 1.7) continue;
+        const d = dist(p, q),
+          reach = o.bot ? 38 : 85;
+        // ¿Llega antes de que se desangre? (corre a unos 6 m/s y reanimar lleva su tiempo)
+        if (d > reach || d / 6 > q.respawn + (q.hauled ? 6 : 0) || this.medicFor(o) !== c) continue;
+        const score = d - (o.bot ? 0 : 60);
+        if (score < bd) (bd = score), (best = q);
+        continue;
+      }
+      // Después, heridos cerca (la curación es a 6 m sin que reciban fuego).
+      const d = dist(p, q) + 12;
+      if ((q.hp > 55 && !(q.wound && p.bandages)) || d > 26) continue;
       if (d < bd) (bd = d), (best = q);
+    }
+    return best;
+  }
+  // Médico bot más cercano a un caído, que esté en condiciones de ir.
+  medicFor(o) {
+    let best = null,
+      least = 90;
+    for (const c of this.m.clients.values()) {
+      if (!c.bot || c.role !== 1 || c.p.hp <= 0 || c.p.team !== o.p.team || c.p.vehicle >= 0 || c.p.ko > 0) continue;
+      const d = dist(c.p, o.p) - (c.bot.saving === o.p.id ? 10 : 0); // el que ya va, sigue
+      if (d < least) (least = d), (best = c);
+    }
+    return best;
+  }
+  // ¿El caído quedó en la línea de tiro de alguien del otro bando?
+  exposed(q) {
+    for (const o of this.m.clients.values()) {
+      const e = o.p;
+      if (e.team === q.team || e.hp <= 0 || e.ko > 0) continue;
+      const d = dist(e, q);
+      if (d > 3 && d < 95 && this.visible(e.x, e.y + eyeHeight(e), e.z, q.x, q.y + 0.45, q.z, d, 0.4)) return e;
+    }
+    return null;
+  }
+  // Rescate: el médico va a reanimar aunque haya tiros si el rival no lo tiene encima, y cualquier
+  // compañero cercano arrastra a cubierto al que quedó en la línea de tiro. Devuelve si se ocupa.
+  rescue(c, b, out, setMove, setLook, setSprint) {
+    const m = this.m,
+      p = c.p,
+      time = m.time;
+    b.saving = -1;
+    if (p.vehicle >= 0 || p.ko > 0 || p.reload > 0) return false;
+    const foe = b.target?.p,
+      near = foe ? dist(p, foe) : 999;
+    if (!p.drag) {
+      if (c.role === 1) {
+        const q = this.duty(c, b);
+        if (!q || q.hp > 0) return false;
+        const person = !m.clients.get(q.id)?.bot;
+        // Con el rival encima primero se defiende.
+        if (near < (person ? 14 : 24)) return false;
+        b.saving = q.id;
+      } else {
+        // Los demás: solo si está al lado, expuesto, y no viene ya un médico pegado.
+        if (near < 22 || time < (b.haulNext ?? 0)) return false;
+        let mate = null;
+        for (const o of m.clients.values()) {
+          const q = o.p;
+          if (q === p || q.team !== p.team || q.hp > 0 || !q.down || q.blown || q.hauled || q.vehicle >= 0 || q.respawn < 5 || b.hauled === o.downAt) continue;
+          const d = dist(p, q);
+          if (d < (o.bot ? 9 : 26) && (!mate || d < dist(p, mate.p)) && this.closest(o) === c) mate = o;
+        }
+        if (!mate) return false;
+        const q = mate.p,
+          doc = this.medicFor(mate);
+        if (doc && dist(doc.p, q) < 5) return false;
+        if (time >= (b.checkAt ?? 0)) (b.checkAt = time + 0.5), (b.danger = this.exposed(q));
+        const e = b.danger;
+        if (!e) return false;
+        b.saving = q.id;
+        if (dist(p, q) > 1.5) {
+          setMove(this.route(c, b, q.x, q.z, 'rescate' + q.id));
+          setSprint(dist(p, q) > 5);
+          this.lookAround(c, b, setLook, b.alert);
+          return true;
+        }
+        b.hauled = mate.downAt;
+        b.shelter = this.findCover(c, e.x, e.z, 14, q.x, q.z);
+        if (!b.shelter) {
+          // Sin cobertura a mano: al menos lo aleja del que tira.
+          const l = dist(e, q) || 1;
+          b.shelter = { x: q.x + ((q.x - e.x) / l) * 9, z: q.z + ((q.z - e.z) / l) * 9 };
+        }
+        out.drag = true;
+        b.haulEnd = time + 9;
+        b.haulNext = time + 12;
+        return true;
+      }
+    }
+    this.objective(c, b, out, setMove, setLook, setSprint);
+    return true;
+  }
+  // Bot que no es médico más cercano a un caído: así no van todos.
+  closest(o) {
+    let best = null,
+      least = 30;
+    for (const c of this.m.clients.values()) {
+      if (!c.bot || c.role === 1 || c.p.hp <= 0 || c.p.ko > 0 || c.p.team !== o.p.team || c.p.vehicle >= 0 || c.p.drag) continue;
+      const d = dist(c.p, o.p);
+      if (d < least) (least = d), (best = c);
     }
     return best;
   }
@@ -1040,13 +1143,13 @@ export class Bots {
         out.crouch = true;
         // Caído a la vista del rival: primero lo arrastra a cubierto, después lo levanta.
         const mate = m.clients.get(down.id),
-          foe = b.alert && time - b.alert.t < 7 ? b.alert : null;
+          foe = this.exposed(down);
         if (down.hp <= 0 && !p.drag && foe && b.hauled !== mate?.downAt && dist(p, down) < 1.8 && !(down.revive > 0)) {
           b.hauled = mate.downAt; // un solo intento por caída
           const y = height(down.x, down.z) + 0.6,
             d = dist(foe, down);
           if (d > 4 && this.visible(foe.x, height(foe.x, foe.z) + 1.5, foe.z, down.x, y, down.z, d, 0.4)) {
-            b.shelter = this.findCover(c, foe.x, foe.z, 11, down.x, down.z);
+            b.shelter = this.findCover(c, foe.x, foe.z, 14, down.x, down.z);
             if (b.shelter) (out.drag = true), (b.haulEnd = time + 8);
           }
         }

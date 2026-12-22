@@ -1,3 +1,4 @@
+import { GARAGE, cleanGarage } from './shared.js';
 import { MAPS, mapId } from './map.js';
 // Panel de la práctica en solitario: cuántos soldados por bando y qué tan difíciles son los bots.
 // Se abre al tocar PRÁCTICA EN SOLITARIO y recuerda la última elección. El estilo vive acá para
@@ -70,6 +71,27 @@ const CSS = `
 .psLevel.on{border-color:#ff9e71;background:linear-gradient(160deg,#ff9e7124,#0f1718e0 55%)}
 .psLevel.on .chev i.f{background:#ff9e71;animation:psChev .5s ease-out both;animation-delay:calc(var(--k)*.08s)}
 .psLevel.on p{color:#e3e6dd}
+.psCars{display:none;gap:.45rem;grid-template-columns:1fr}
+#practiceSetup.cars .psCard>:not(.psHead,.psTitle,.psCars,.psFoot){display:none!important}
+#practiceSetup.cars .psCars{display:grid}
+.psCar{display:grid;grid-template-columns:6.4rem 1fr auto;align-items:center;gap:.4rem 1rem;padding:.4rem .8rem .4rem .5rem;border:1px solid #ffffff22;background:#0f1718d0;
+ animation:psCardIn .4s cubic-bezier(.2,.9,.25,1.1) both;animation-delay:calc(var(--i)*.05s);transition:border-color .25s,background .3s}
+.psCar.on{border-color:#efb85c66;background:linear-gradient(100deg,#efb85c1c,#0f1718e0 45%)}
+.psCar svg{width:6rem;height:2.7rem;fill:#8b948a;stroke:none;transition:fill .3s,transform .3s}
+.psCar.on svg{fill:var(--gold)}
+.psCar:not(.on) svg{opacity:.45;transform:translateX(-.3rem)}
+.psCar b{display:block;font:800 1.2rem/1.1 Narrow;letter-spacing:.09em}
+.psCar .t{display:grid;grid-template-columns:1fr 3.6rem;align-items:center;gap:.7rem;transition:opacity .25s}
+.psCar:not(.on) .t{opacity:.25;pointer-events:none}
+.psCar input{width:100%;height:2rem;margin:0;accent-color:#efb85c;cursor:pointer}
+.psCar output{font:700 1.05rem Narrow;letter-spacing:.04em;color:var(--gold);text-align:right}
+.psCar .sw{min-width:5.6rem;min-height:2.7rem;border:1px solid #ffffff30;background:#0a1011;color:#b9c0b7;font:700 .95rem Narrow;letter-spacing:.12em;cursor:pointer}
+.psCar.on .sw{border-color:var(--gold);color:var(--gold)}
+.psCarsBtn{height:3rem;padding:0 1rem;border:1px solid #efb85c66;background:#0f1718;color:var(--gold);font:700 1rem Narrow;letter-spacing:.14em;cursor:pointer}
+.psCarsBtn:hover{background:#1c2829}
+#practiceSetup.cars .psCarsBtn,#practiceSetup.cars .psGo{display:none}
+.psReset{display:none;height:3rem;padding:0 1rem;border:1px solid #ffffff30;background:none;color:#b9c0b7;font:700 .9rem Narrow;letter-spacing:.14em;cursor:pointer}
+#practiceSetup.cars .psReset{display:block}
 .psFoot{display:flex;align-items:center;gap:.8rem;flex-wrap:wrap}
 .psHint{flex:1;min-width:12rem;font-size:.78rem;letter-spacing:.05em;color:#b9c0b7}
 .psHint b{color:var(--gold);font-weight:600}
@@ -136,6 +158,23 @@ const ART = {
   quebrada:
     '<svg viewBox="0 0 320 90" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="aq" x2="0" y2="1"><stop stop-color="#4d88a8"/><stop offset="1" stop-color="#f0cf9c"/></linearGradient></defs><rect width="320" height="90" fill="url(#aq)"/><circle cx="70" cy="28" r="9" fill="#fff0c8"/><path d="M0 60 22 34H70L86 56 128 60 150 30H206L226 58 262 40H320V90H0z" fill="#c98c5e"/><path d="M0 72q70-14 150-3t170-7v28H0z" fill="#dba873"/><path d="M52 80V60H96V80zM104 82V54h34v28zM206 81V62h46v19z" fill="#c17a52"/><path d="M60 66h7v7h-7zM80 66h8v14h-8zM112 62h7v7h-7zM125 62h7v7h-7zM214 68h8v7h-8zM236 67h8v14h-8z" fill="#4b2d1e"/><path d="M168 82V34h22v48z" fill="#d79a68"/><path d="M165 34v-7h5v4h4v-4h5v4h4v-4h5v4h5v3z" fill="#d79a68"/><path d="M175 44h8v11h-8z" fill="#4b2d1e"/><g class="palm"><path d="M284 82q-2-18 2-34" stroke="#6a4a30" stroke-width="3" fill="none"/><path d="M286 48q-14-8-24 4 12-5 24-4 12-10 24 2-12-3-24-2-6-14-18-14 12 4 18 14 6-13 19-10-12 2-19 10z" fill="#4f7436"/></g></svg>',
 };
+// Reaparición de vehículos: nombre, silueta y segundos de cada tipo (0: no aparece).
+const CARS = [
+  { k: 'quad', name: 'CUATRICICLO', art: 'M10 32a7 7 0 1 0 14 0 7 7 0 1 0-14 0zM56 32a7 7 0 1 0 14 0 7 7 0 1 0-14 0zM12 24q6-7 14-3l5 3h16l6-6q9-3 16 6l-2 2q-8-6-14 2l-3 4H27q-3-8-13-5zM44 20l5-8 5 1-4 8z' },
+  { k: 'jeep', name: '4×4', art: 'M10 33a7 7 0 1 0 14 0 7 7 0 1 0-14 0zM60 33a7 7 0 1 0 14 0 7 7 0 1 0-14 0zM4 31V20l3-3 2-10h34l8 10 24 3 4 4v7h-5q-3-8-10-8t-11 8H27q-3-8-10-8T8 31zM14 10l-1 7h13v-7zM29 10v7h16l-5-7z' },
+  { k: 'truck', name: 'CAMIONETA 12,7', art: 'M10 34a7 7 0 1 0 14 0 7 7 0 1 0-14 0zM62 34a7 7 0 1 0 14 0 7 7 0 1 0-14 0zM3 32V21h34l3-9h15l8 9 16 2 3 4v5h-5q-3-8-11-8t-11 8H28q-3-8-11-8T7 32zM43 14l-2 7h17l-5-7zM19 20v-6l-4-4 26-3v2l-20 3 3 8z' },
+  { k: 'ifv', name: 'BLINDADO LIVIANO', art: 'M8 29h68l4 5-6 6H12l-7-6zM6 27l5-9h16l3-7h22l4 5 26-1v2l-26 2-1 3 20 1 6 4zM14 34a2.6 2.6 0 1 0 .1 0zM26 34a2.6 2.6 0 1 0 .1 0zM38 34a2.6 2.6 0 1 0 .1 0zM50 34a2.6 2.6 0 1 0 .1 0zM62 34a2.6 2.6 0 1 0 .1 0z' },
+  { k: 'tank', name: 'TANQUE PESADO', art: 'M4 28h76l4 5-8 8H12l-9-8zM5 26l6-6h12l3-9q2-3 6-3h18q5 0 6 5l33 0v4l-33 1v2h20l8 6zM36 8V5h8v3z' },
+];
+let garage = null;
+const readGarage = () => {
+  try {
+    return cleanGarage(JSON.parse(localStorage.getItem('c17.vehiculos') || '{}'));
+  } catch {
+    return cleanGarage();
+  }
+};
+const clock = (s) => (s < 60 ? s + ' s' : Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'));
 let root = null,
   onStart = null,
   size = 8,
@@ -175,10 +214,31 @@ function build() {
     '</div><div class="psLabel psNet">PERSONAS</div><div class="psSides psNet">' +
     '<button type="button" class="psSide" data-t="1"><b>MISMO BANDO</b><small>Todos juntos contra los bots</small></button>' +
     '<button type="button" class="psSide" data-t="0"><b>REPARTIDAS</b><small>Personas y bots en los dos bandos</small></button>' +
-    '</div><div class="psFoot"><div class="psHint"></div><button type="button" class="psBack">VOLVER</button>' +
+    '</div><div class="psCars">' +
+    CARS.map(
+      (c, i) =>
+        '<div class="psCar" data-k="' + c.k + '" style="--i:' + i + '"><svg viewBox="0 0 88 44" aria-hidden="true"><path fill-rule="evenodd" d="' + c.art + '"/></svg><div><b>' + c.name + '</b>' +
+        '<div class="t"><input type="range" min="10" max="240" step="5" aria-label="Segundos para reaparecer: ' + c.name + '"><output></output></div></div>' +
+        '<button type="button" class="sw"></button></div>',
+    ).join('') +
+    '</div><div class="psFoot"><div class="psHint"></div><button type="button" class="psReset">VALORES NORMALES</button><button type="button" class="psCarsBtn">VEHÍCULOS</button><button type="button" class="psBack">VOLVER</button>' +
     '<button type="button" class="psGo"><span>DESPLEGAR</span><svg><use href="#play"/></svg></button></div></div>';
   document.body.append(root);
+  root.addEventListener('input', (e) => {
+    const c = e.target.closest('.psCar');
+    if (c) (garage[c.dataset.k] = Number(e.target.value)), saveGarage(), refreshCars();
+  });
   root.addEventListener('click', (e) => {
+    const sw = e.target.closest('.sw');
+    if (sw) {
+      const k = sw.closest('.psCar').dataset.k;
+      garage[k] = garage[k] ? 0 : GARAGE[k];
+      saveGarage();
+      return refreshCars();
+    }
+    if (e.target.closest('.psReset')) return (garage = cleanGarage()), saveGarage(), refreshCars();
+    if (e.target.closest('.psCarsBtn')) return root.classList.add('cars'), refresh();
+    if (e.target.closest('.psBack') && root.classList.contains('cars')) return root.classList.remove('cars'), refresh();
     const s = e.target.closest('.psSize'),
       l = e.target.closest('.psLevel');
     const mp = e.target.closest('.psMap'),
@@ -194,6 +254,21 @@ function build() {
     if (e.key === 'Escape') close();
     else if (e.key === 'Enter' && !e.target.closest('.psBack')) (e.preventDefault(), start());
   });
+}
+function saveGarage() {
+  try {
+    localStorage.setItem('c17.vehiculos', JSON.stringify(garage));
+  } catch {}
+}
+function refreshCars() {
+  for (const c of root.querySelectorAll('.psCar')) {
+    const s = garage[c.dataset.k];
+    c.classList.toggle('on', s > 0);
+    c.querySelector('.sw').textContent = s ? 'APARECE' : 'NO APARECE';
+    c.querySelector('.sw').setAttribute('aria-pressed', s ? 'true' : 'false');
+    c.querySelector('output').textContent = s ? clock(s) : '—';
+    if (s) c.querySelector('input').value = s;
+  }
 }
 function refresh() {
   root.querySelector('.psKind').textContent = online ? 'EN LÍNEA' : 'ENTRENAMIENTO';
@@ -213,6 +288,11 @@ function refresh() {
     b.disabled = size <= 1;
     b.style.opacity = size <= 1 ? '.4' : '';
   });
+  if (root.classList.contains('cars')) {
+    root.querySelector('.psTitle').innerHTML = 'VEHÍCULOS<span>Cuánto tarda en volver cada uno después de destruido, y cuáles se usan en la partida.</span>';
+    root.querySelector('.psHint').textContent = 'Vale para los dos bandos.';
+    return refreshCars();
+  }
   const touch = matchMedia('(pointer:coarse)').matches;
   root.querySelector('.psHint').innerHTML = online
     ? 'Hasta <b>32</b> soldados entre personas y bots.' + (touch && size > 8 ? ' En el celular rinde mejor hasta <b>8 VS 8</b>.' : '')
@@ -226,7 +306,7 @@ function start() {
   write('botsLevel', level);
   close();
   if (online) write('botsJuntos', together ? 1 : 0);
-  onStart?.(online ? { n: size, level, together } : { n: size > 1 ? size : 0, level, map });
+  onStart?.(online ? { n: size, level, together, garage } : { n: size > 1 ? size : 0, level, map, garage });
 }
 function close() {
   if (root) root.hidden = true;
@@ -235,6 +315,8 @@ function close() {
 export function openPracticeSetup(go, net = false) {
   if (!root) build();
   online = net;
+  garage = readGarage();
+  root.classList.remove('cars');
   together = read('botsJuntos', 1) !== 0;
   onStart = go;
   size = SIZES.some((s) => s.n === read('botsN', 8)) ? read('botsN', 8) : 8;

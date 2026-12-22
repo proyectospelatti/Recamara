@@ -136,6 +136,7 @@ applyEnv(scene, renderer, false);
 const fx = makeFx(scene);
 const onPlate = armorEffects(fx, () => ({ id, car }));
 const wrecks = makeWrecks(scene, fx),
+  wreckAt = {}, // desde cuándo está destruido cada uno
   shedAt = {}, // cuándo se desprendió cada cosa, hasta que llega el estado que lo confirma
   wreckSoft = /red|bolso|lona|funda/;
 const rockets = makeRockets(scene, fx);
@@ -727,7 +728,7 @@ function connect(solo,bots){
   $('enter').disabled = true;
   $('status').textContent = 'Conectando al servidor…';
   error = '';
-  timer = setTimeout(() => leave('Sin respuesta. Revisá la dirección y la red.'), 10000);
+  timer = setTimeout(() => leave('Sin respuesta. Revisá la dirección y la red.'), 20000);
   ws.binaryType = 'arraybuffer';
   ws.onopen = () => ws.send(JSON.stringify({ t: 'join', name, kit, role: loadout.role, primary: loadout.primary, secondary: loadout.secondary, ...(bots ? { bots } : {}) }));
   ws.onmessage = (e) => {
@@ -1506,6 +1507,13 @@ function animatePlayers(t, dt) {
     const qd = isQuad(s),
       vObj = vehicles[s.id];
     if (!vObj) continue;
+    // Tipo de vehículo que esta partida no usa.
+    if (s.absent) {
+      vObj.visible = false;
+      continue;
+    }
+    if (s.hp > 0) delete wreckAt[s.id];
+    else wreckAt[s.id] ??= t;
     if (s.kind === 1) updateArmor(vObj, d, dt);
     else if (qd) updateQuad(vObj, d, dt, d.steer || 0);
     else {
@@ -1532,7 +1540,7 @@ function animatePlayers(t, dt) {
       if (smokeAt[s.id] <= 0) {
         // Restos: humo negro denso y, los primeros segundos, fuego.
         const wreck = s.hp <= 0,
-          burning = wreck && s.respawn > (s.kind === 1 ? 20 : 12);
+          burning = wreck && t - wreckAt[s.id] < (s.kind === 1 ? 14 : 9);
         smokeAt[s.id] = wreck ? 0.12 : 0.09 + 0.12 * life;
         const bay = s.kind === 1 ? 2.2 : qd ? -0.1 : -1.6;
         fx.damaged({ x: d.x - sin(d.yaw) * bay, y: d.y + (s.kind === 1 ? 1.7 : qd ? 0.85 : 1.3), z: d.z - cos(d.yaw) * bay }, wreck ? (burning ? 1 : 0.7) : 1 - life / 0.4);

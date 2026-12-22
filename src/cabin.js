@@ -339,10 +339,13 @@ function cab(kind) {
   const px = -0.05,
     pz = zf - 0.03;
   P.rod(black, [px, 1.26, pz - 0.02], [px, 1.33, pz - 0.015], 0.012, 0.012, 10);
-  P.b(black, [px, 1.372, pz], [0.205, 0.145, 0.018], [-0.32, -0.32, 0], 0.012);
+  // Todo el soporte gira con el mismo cuaternión que la pantalla: con otro orden de ejes el marco y
+  // la pantalla quedaban a unos grados y una esquina se metía adentro.
+  const lean = new T.Quaternion().setFromEuler(new T.Euler(-0.32, -0.32, 0, 'YXZ'));
+  P.b(black, [px, 1.372, pz], [0.205, 0.145, 0.018], lean, 0.012);
   for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
     const o = V(sx * 0.098, sy * 0.068, 0.002).applyEuler(new T.Euler(-0.32, -0.32, 0, 'YXZ'));
-    P.b(0x30342f, [px + o.x, 1.372 + o.y, pz + o.z], [0.028, 0.028, 0.026], [-0.32, -0.32, 0], 0.009);
+    P.b(0x30342f, [px + o.x, 1.372 + o.y, pz + o.z], [0.028, 0.028, 0.026], lean, 0.009);
   }
   live.map = canvas(440, 300, (x, w, h) => drawMap({ x, w, h }), true);
   {
@@ -456,7 +459,7 @@ function cab(kind) {
   const my = tk ? 1.79 : 1.7,
     mz = tk ? -0.5 : -0.655;
   P.rod(black, [0, my + 0.055, mz - 0.03], [0, my, mz], 0.007, 0.007, 8);
-  P.b(black, [0, my, mz], [0.22, 0.06, 0.022], [0.12, -0.18, 0], 0.012);
+  P.b(black, [0, my, mz], [0.22, 0.06, 0.022], new T.Quaternion().setFromEuler(new T.Euler(0.12, -0.18, 0, 'YXZ')), 0.012);
   {
     const glass = new T.Mesh(new T.PlaneGeometry(0.2, 0.045), new T.MeshStandardMaterial({ color: 0xaebcc2, metalness: 0.95, roughness: 0.08, envMapIntensity: 1.3 }));
     const o = V(0, 0, 0.0118).applyEuler(new T.Euler(0.12, -0.18, 0, 'YXZ'));

@@ -1,7 +1,7 @@
 import { launch, THROW } from './throw.js';
 import {rayBox,obstacleDistance} from './collision.js';
 // Servidor autoritativo. Sólo los clientes conectados crean soldados.
-import { crossed, nearPanes, bumped, smashed, GLASS_DRAG, tickDoors, restore, snapshot } from './openings.js';
+import { crossed, nearPanes, bumped, smashed, GLASS_DRAG, tickDoors, doorNear, turnDoor, restore, snapshot } from './openings.js';
 import { mapId, bases, points, vehicles as garages, height, bounds, solids } from './map.js';
 import {
   DT,
@@ -28,6 +28,8 @@ import {
   isQuad,
   isTruck,
   looseOf,
+  garageKind,
+  cleanGarage,
   GUNNER,
   HMG,
   aimHmg,
@@ -112,11 +114,13 @@ export class Match {
     this.winner = -1;
     this.untilReset = 0;
     this.scoreTimer = 1;
+    this.garage ??= cleanGarage();
     this.vehicles = garages.map(newVehicle);
     this.parked = garages.map(() => 0);
     this.points = points.map(newPoint);
     this.flights=[]; this.grenades = [];
     this.nextGrenade = 1;
+    this.stock();
     this.rebalance();
     for (const c of this.clients.values()) {
       c.p.kills = c.p.deaths = 0;
@@ -197,6 +201,7 @@ export class Match {
     if (!this.started) {
       this.started = true;
       this.vehicles = garages.map(newVehicle);
+      this.stock();
       this.parked.fill(0);
       for (const c of this.clients.values()) this.spawn(c);
     }
@@ -289,6 +294,21 @@ export class Match {
     say(c.ws, { t: 'loadout', role: c.role, primary: c.primary, secondary: c.secondary });
   }
   // Bots para la práctica en solitario (aliados y rivales, con nivel de dificultad).
+  // Cuánto tarda en volver cada tipo de vehículo, en segundos; 0: ese tipo no aparece en la partida.
+  setGarage(rules) {
+    this.garage = cleanGarage(rules);
+    this.stock();
+  }
+  // Saca los que no participan (quedan sin uso, fuera del campo) y repone los que sí.
+  stock() {
+    this.vehicles.forEach((v, i) => {
+      const off = !this.garage[garageKind(v)];
+      if (off && !v.absent) {
+        for (const id of [...v.seats]) if (this.clients.has(id)) this.unseat(this.clients.get(id).p);
+        Object.assign(v, { absent: true, hp: 0, lost: 255, speed: 0, respawn: 255, x: (v.team ? 1 : -1) * (bounds.x - 2), z: -bounds.z + 2, y: -60 });
+      } else if (!off && v.absent) (this.vehicles[i] = newVehicle(garages[i], i)), (this.parked[i] = 0);
+    });
+  }
   addBots(options, human) {
     this.bots = new Bots(this, { ...options, humanTeam: human?.p.team ?? 0 });
     return this.bots;
@@ -432,6 +452,8 @@ export class Match {
       this.clients.clear();
       this.bots = null;
       this.room = this.defaultRoom || null;
+      this.garage = cleanGarage(this.defaultGarage);
+      this.stock();
     } else this.fillBots();
     if (!this.clients.size) this.reset();
     else if (this.phase !== 'ended') {
@@ -1056,7 +1078,7 @@ export class Match {
     if (!v.hp) {
       v.speed = 0;
       if (!v.kind) v.lost = 255; // lo que llevaba suelto vuela con la explosión
-      v.respawn = v.kind === 1 ? 30 : 20;
+      v.respawn = this.garage[garageKind(v)];
       for (const id of [...v.seats]) {
         if (this.clients.has(id)) {
           const c = this.clients.get(id);
@@ -1318,17 +1340,29 @@ export class Match {
       this.event('glass', { i: g.i, dx: r2((g.x - x) / d), dz: r2((g.z - z) / d) });
     }
   }
+  // F sobre una puerta: la abre o la cierra.
+  door(c) {
+    const p = c.p;
+    if (p.vehicle >= 0 || p.hp <= 0 || p.drag || this.time < (c.doorAt || 0)) return;
+    const d = doorNear(p);
+    if (!d) return;
+    c.doorAt = this.time + 0.35;
+    const people = [...this.clients.values()].map((o) => o.p).filter((o) => o.hp > 0 && o.vehicle < 0);
+    if (turnDoor(d, people)) this.event('door', { i: d.i, open: d.solid.fallen });
+  }
   openings() {
     this.doorAt = (this.doorAt || 0) + 1;
     if (this.doorAt % 3) return;
-    const list = [];
-    for (const { p } of this.clients.values())
+    const list = [],
+      bots = [];
+    for (const { p, isBot } of this.clients.values())
       if (p.hp > 0 && p.vehicle < 0) {
         list.push(p);
+        if (isBot) bots.push(p);
         const hit = bumped(p);
         if (hit.length) this.shatter(hit, p.x - (p.vx || 0), p.y + 1, p.z - (p.vz || 0));
       }
-    tickDoors(list.concat(this.grenades), DT * 3, (d, open) => this.event('door', { i: d.i, open }));
+    tickDoors(bots, list, DT * 3, (d, open) => this.event('door', { i: d.i, open }));
   }
   explode(gx, gy, gz, ownerId, team, radius, power, carRadius, carPower, skip = null) {
     this.shatter(nearPanes(gx, gy + 0.3, gz, radius * 1.15), gx, gy, gz);
@@ -1665,6 +1699,7 @@ export class Match {
     }
   }
   updateVehicle(v) {
+    if (v.absent) return;
     if (v.respawn > 0) v.respawn = countdown(v.respawn);
     const driver = this.clients.get(v.seats[0]),
       truck = isTruck(v),
@@ -1753,7 +1788,7 @@ export class Match {
       if (c.input.drag) this.grab(c);
       if (c.input.bandage) this.bandage(c);
       if (c.input.use) this.useJeep(c);
-      else if (c.input.swap) this.swapSeat(c);
+      else if (c.input.swap) c.p.vehicle >= 0 ? this.swapSeat(c) : this.door(c);
     }
     for (const v of this.vehicles) this.updateVehicle(v);
     for (const c of this.clients.values()) {
