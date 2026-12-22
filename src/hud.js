@@ -314,9 +314,9 @@ function feed(m, state, myId) {
   if (!self) row.append(part(k, 'Soldado'));
   const w = document.createElement('span');
   w.append(icon(ic));
-  if (name) {
+  if (name || m.note) {
     const small = document.createElement('small');
-    small.textContent = name;
+    small.textContent = m.note || name;
     w.append(small);
   }
   row.append(w, part(v, 'Soldado'));
@@ -395,6 +395,20 @@ export function events(m, state, myId) {
     }
   }
   if (m.kind === 'revive') revived(m, state, myId);
+  // Remate de un herido: la baja ya se contó, suma un punto.
+  if (m.kind === 'finish') {
+    if (m.killer !== m.victim) feed({ ...m, note: 'REMATÓ' }, state, myId);
+    if (m.killer === myId && m.victim !== myId) {
+      const el = $('confirm');
+      el.innerHTML = '<b>REMATADO</b><small>+1</small>';
+      el.classList.remove('head');
+      replay(el, 'on');
+    }
+    if (m.victim === myId && m.killer !== myId) {
+      const [ic, name] = weaponOf(m, state);
+      fallen = { name: nick(m.killer), weapon: name, ic };
+    }
+  }
   if (m.kind === 'team' && m.id === myId) note('NUEVO EQUIPO  ·  ' + team[m.team], m.team ? 'ambar' : 'azul');
 }
 export function wipe() {
@@ -690,7 +704,7 @@ export function hud(state, p, cam, ping, ads) {
       if (q.team === p.team && q.id !== p.id && q.hp > 0 && q.wound && !(q.wrap > 0) && q.vehicle < 0 && dist(q, p) <= WOUND.reach && (!bleeder || dist(q, p) < dist(bleeder, p))) bleeder = q;
   const wb = $('wrapBtn'),
     tying = live && p.wrap > 0,
-    hands = !driver && !armored && !mg && !p.drag;
+    hands = !p.drag;
   show(wb, live && hands && (tying || (wound > 0 && p.bandages > 0) || !!bleeder));
   if (!wb.hidden) {
     const key = touch ? '' : 'B  ·  ';
@@ -728,7 +742,7 @@ export function hud(state, p, cam, ping, ads) {
   else if (driver && isTruck(vehicle) && !touch) tip = 'WASD PARA CONDUCIR  ·  ESPACIO FRENO  ·  F PASAR A LA AMETRALLADORA';
   else if (driver) tip = touch ? 'JOYSTICK PARA CONDUCIR  ·  FRENO A LA DERECHA' : 'WASD PARA CONDUCIR  ·  ESPACIO FRENO DE MANO  ·  V CÁMARA';
   else if (ctl.nade) tip = ctl.soft ? 'TIRO CORTO · SOLTÁ PARA LANZAR' : touch ? 'SOLTÁ PARA LANZAR · MIRA: TIRO CORTO' : 'SOLTÁ G PARA LANZAR · CLIC DER.: TIRO CORTO';
-  else if (tying) tip = p.wrapMate ? 'VENDANDO  ·  NO TE ALEJES' : 'VENDÁNDOTE  ·  DISPARAR LO CORTA';
+  else if (tying) tip = p.wrapMate ? 'VENDANDO  ·  NO TE ALEJES' : driver && !armored ? 'VENDÁNDOTE  ·  SEGUÍ MANEJANDO CON UNA MANO' : 'VENDÁNDOTE  ·  DISPARAR LO CORTA';
   else if (p.wound && !p.bandages && !p.reload) tip = p.wound === 2 ? 'SIN VENDAS  ·  PEDÍ AYUDA O VOLVÉ A TU BASE' : 'SIN VENDAS  ·  VA A PARAR SOLO';
   else if (p.reload > 0) tip = '';
   else if (!p.ammo && p.gun !== 5) tip = p.reserve ? 'SIN BALAS  ·  RECARGÁ' : 'SIN MUNICIÓN  ·  VOLVÉ A TU BASE';

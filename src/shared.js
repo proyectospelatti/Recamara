@@ -91,6 +91,9 @@ export const WOUND = { light: 14, heavy: 46, rate: [0, 0.8, 2.4], floor: 12, clo
 // noqueado en el piso entre min y max segundos; ahí lo pueden rematar. Despierta tirado, con poca
 // vida y mareado. life: vida que le queda; again: segundos sin repetir.
 export const KO = { min: 7, max: 10, chance: 0.2, life: [8, 20], stun: 2.6, again: 12 };
+// Rematar a un herido en el piso. life: daño que aguanta al cuerpo (en la cabeza o con el cuchillo,
+// uno solo); grace: segundos desde que cae en los que las balas siguen de largo; score: puntos.
+export const FINISH = { life: 60, grace: 0.9, score: 1 };
 export const wrapTime = (role, mate) => (mate ? WOUND.mate : WOUND.self) * (role === 1 ? WOUND.medic : 1);
 // Apoyo: los aliados cerca (y él mismo) recuperan munición, granadas y cohetes con el tiempo.
 export const SUPPORT = { radius: 8, every: 3.5, grenadeEvery: 3, rocketEvery: 3 };
