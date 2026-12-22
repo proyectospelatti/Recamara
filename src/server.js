@@ -12,6 +12,8 @@ const { min } = Math;
 export function createGameServer({ticket='',servePage=true}={}) {
   const route=ticket?'/j/'+ticket:'';
   const match = new Match();
+  // Servidor propio: BOTS=8 deja siempre la sala completa con bots (8 por bando). BOTS_NIVEL: 0 a 2.
+  if (Number(process.env.BOTS) > 1) match.defaultRoom = match.setRoom({ n: process.env.BOTS, level: process.env.BOTS_NIVEL ?? 1, together: process.env.BOTS_JUNTOS !== '0' });
   const server = createServer(async (req, res) => {
     const path = req.url.split('?')[0];
     res.setHeader('Cache-Control', 'no-store');
@@ -32,7 +34,8 @@ export function createGameServer({ticket='',servePage=true}={}) {
         JSON.stringify({
           ok: true,
           map: mapId,
-          players: match.clients.size,
+          players: match.humans()[0] + match.humans()[1],
+          bots: match.clients.size - match.humans()[0] - match.humans()[1],
           maxPlayers: MAX_PLAYERS,
           phase: match.phase,
         }),
@@ -92,6 +95,8 @@ export function createGameServer({ticket='',servePage=true}={}) {
       if (m.t === 'ping' && Number.isFinite(m.n)) say(ws, { t: 'pong', n: m.n });
       else if (m.t === 'join' && !client) {
         clearTimeout(deadline);
+        // La primera persona que entra decide si la sala lleva bots.
+        if (m.bots && !match.clients.size) match.setRoom(m.bots);
         client = match.join(ws, m.name, m.kit, { role: m.role, primary: m.primary, secondary: m.secondary, squad: m.squad });
       } else if (m.t === 'input' && client) match.input(client, m);
       else if(m.t==='weapon' && client) match.changeGun(client,m.gun);

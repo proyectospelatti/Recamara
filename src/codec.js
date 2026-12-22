@@ -18,7 +18,7 @@ const PLAYER = 41,
 export function encodeState(s) {
   const grenades = s.grenades || [];
   const buf = new ArrayBuffer(
-      HEAD + s.players.length * (PLAYER+7) + s.vehicles.length * (VEHICLE + 6) + 2 + s.points.length * POINT + grenades.length * GRENADE,
+      HEAD + s.players.length * (PLAYER+8) + s.vehicles.length * (VEHICLE + 6) + 2 + s.points.length * POINT + grenades.length * GRENADE,
     ),
     d = new DataView(buf);
   let o = 0;
@@ -144,6 +144,9 @@ export function encodeState(s) {
   }
   // Tiempo que le queda a la partida, en décimas de segundo.
   d.setUint16(o, Math.min(65535, Math.round((s.left ?? 0) * 10)));
+  o += 2;
+  // Segundos que le faltan a cada noqueado para despertar.
+  for (const p of s.players) d.setUint8(o++, p.ko > 0 ? Math.max(1, u8(p.ko, 50)) : 0);
   return buf;
 }
 
@@ -253,6 +256,7 @@ export function decodeState(buf, roster) {
       v.hand = !!d.getUint8(o++);
     }
   const left = d.byteLength >= o + 2 ? d.getUint16(o) / 10 : 0;
+  if (d.byteLength >= o + 2 + np) for (const p of players) p.ko = d.getUint8(o + 2 + players.indexOf(p)) / 50;
   return {
     t: 'state',
     left,

@@ -67,33 +67,40 @@ export class Bots {
     // Las grillas de los vehículos se arman al empezar, no en medio de la partida.
     carFree(0, 0, 1);
     carFree(0, 0, 2);
-    const used = new Set([...match.clients.values()].map(({ p }) => p.name));
-    let n = 0;
-    const name = () => {
-      for (let i = 0; i < 200; i++) {
-        const s = RANKS[(random() * RANKS.length) | 0] + ' ' + NAMES[(random() * NAMES.length) | 0];
-        if (!used.has(s)) return used.add(s), s;
-      }
-      return 'Soldado ' + ++n;
-    };
-    const roleAt = [0, 0];
+    this.nameless = 0;
+    this.roleAt = [0, 0];
     // El bando del jugador ya tiene su clase: los bots completan con el orden habitual.
-    for (const [team, count] of [[humanTeam, allies], [1 - humanTeam, enemies]])
-      for (let i = 0; i < count; i++) {
-        if (match.clients.size >= 32) break;
-        const role = ROLE_ORDER[roleAt[team]++ % ROLE_ORDER.length];
-        const pick = (list) => list[(random() * list.length) | 0],
-          primary = pick([[0, 0, 0, 1, 1, 10, 10], [2, 2, 12, 12, 3], [LMG, LMG, 14], [SNIPER, SNIPER, 13]][role]),
-          secondary = pick([4, 4, 15, 17]),
-          kit = (random() < 0.4 ? 4 : 0) | (random() < 0.25 ? 32 : 0) | pick([0, 0, 64, 128]);
-        const ws = { readyState: 3, bufferedAmount: 0, send() {}, close() {}, hear: null };
-        const c = match.join(ws, name(), cleanKit(kit), { role, primary, secondary }, team);
-        if (!c) break;
-        const b = this.brain(c);
-        ws.hear = (msg) => this.hear(c, b, msg);
-        c.bot = b;
-        this.list.push(c);
-      }
+    for (const [team, count] of [[humanTeam, allies], [1 - humanTeam, enemies]]) for (let i = 0; i < count; i++) if (!this.add(team)) break;
+  }
+  name() {
+    const used = new Set([...this.m.clients.values()].map(({ p }) => p.name));
+    for (let i = 0; i < 200; i++) {
+      const s = RANKS[(random() * RANKS.length) | 0] + ' ' + NAMES[(random() * NAMES.length) | 0];
+      if (!used.has(s)) return s;
+    }
+    return 'Soldado ' + ++this.nameless;
+  }
+  // Suma un bot a un bando.
+  add(team) {
+    if (this.m.clients.size >= 32) return null;
+    const role = ROLE_ORDER[this.roleAt[team]++ % ROLE_ORDER.length];
+    const pick = (list) => list[(random() * list.length) | 0],
+      primary = pick([[0, 0, 0, 1, 1, 10, 10], [2, 2, 12, 12, 3], [LMG, LMG, 14], [SNIPER, SNIPER, 13]][role]),
+      secondary = pick([4, 4, 15, 17]),
+      kit = (random() < 0.4 ? 4 : 0) | (random() < 0.25 ? 32 : 0) | pick([0, 0, 64, 128]);
+    const ws = { readyState: 3, bufferedAmount: 0, send() {}, close() {}, hear: null };
+    const c = this.m.join(ws, this.name(), cleanKit(kit), { role, primary, secondary, bot: true }, team);
+    if (!c) return null;
+    const b = this.brain(c);
+    ws.hear = (msg) => this.hear(c, b, msg);
+    c.bot = b;
+    this.list.push(c);
+    return c;
+  }
+  // Un bot (o cualquiera) se va: nadie se queda apuntándole ni siguiéndolo.
+  forget(c) {
+    this.list = this.list.filter((o) => o !== c);
+    for (const { bot } of this.list) if (bot.target === c) bot.target = bot.lost = null;
   }
   brain(c) {
     return {
@@ -263,7 +270,7 @@ export class Bots {
     const rank = (v) => (v.kind === 1 ? (lightArmor(v) ? 1 : 0) : isQuad(v) ? 4 : isTruck(v) ? 2 : 3);
     const order = m.vehicles.filter((v) => v.team === team && v.hp > 0).sort((a, b) => rank(a) - rank(b) || a.id - b.id);
     const need = [3, 5, 7, 10, 12, 14];
-    const free = (c, v, r) => c.p.hp > 0 && c.p.vehicle < 0 && !c.bot.ride && !(c.bot.target && dist(c.p, c.bot.target.p) < 45) && dist(c.p, v) < r;
+    const free = (c, v, r) => c.p.hp > 0 && c.p.vehicle < 0 && !c.bot.ride && !(m.time < c.bot.restAt) && !(c.bot.target && dist(c.p, c.bot.target.p) < 45) && dist(c.p, v) < r;
     order.forEach((v, i) => {
       const seated = v.seats.map((id) => m.clients.get(id)).filter(Boolean),
         human = seated.find((c) => !c.bot),
@@ -276,7 +283,8 @@ export class Bots {
         if (pick) pick.bot.ride = { id: v.id, seat, at: time };
         return;
       }
-      if (seated.length || coming.length || mine.length < (need[i] ?? 99)) return;
+      // Por su cuenta no se suben a uno que está por explotar: bajarían enseguida.
+      if (seated.length || coming.length || mine.length < (need[i] ?? 99) || v.hp < kindOf(v).hp * 0.4) return;
       const near = mine.filter((c) => free(c, v, 45)).sort((a, b) => dist(a.p, v) - dist(b.p, v));
       const driver = near.find((c) => c.role !== 1) || null;
       if (!driver || (isTruck(v) && near.length < 2)) return;
@@ -302,6 +310,8 @@ export class Bots {
     for (const o of m.clients.values()) {
       const q = o.p;
       if (q.team === p.team || q.hp <= 0) continue;
+      // Muchos dan por muerto al noqueado y dejan de tirarle; otros lo rematan.
+      if (q.ko > 0 && ((o.koSeed || 0) * 7 + p.id * 0.37) % 1 < 0.65) continue;
       const d = dist(p, q);
       const inArmor = q.vehicle >= 0 && m.vehicles[q.vehicle]?.kind === 1;
       // Oído: disparos cercanos (los silenciados se oyen mucho menos).
@@ -480,6 +490,7 @@ export class Bots {
     if (p.vehicle >= 0 && p.seat === 0) return this.drive(c, b, out);
     if (p.vehicle >= 0 && this.leaveRide(c, b)) {
       out.use = true;
+      b.restAt = time + 20; // no vuelve a subirse enseguida
       return out;
     }
     if (mans(p)) return this.manGun(c, b, out);
@@ -1197,6 +1208,8 @@ export class Bots {
       time = m.time,
       v = m.vehicles[p.vehicle];
     if (!v) return false;
+    // Con una persona arriba el bot la acompaña hasta el final, esté como esté el vehículo.
+    if (v.seats.some((id) => id !== null && m.clients.has(id) && !m.clients.get(id).bot)) return (b.stopAt = 0), false;
     const slow = abs(v.speed) < 1;
     // El artillero se queda en su puesto mientras la camioneta aguante o tenga a quién tirarle.
     if (mans(p)) {

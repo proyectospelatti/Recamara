@@ -145,6 +145,7 @@ const grenadeModel = (() => {
   g.children.forEach((o) => o.scale.setScalar(1.3)); // un poco más grande que la real, para verla venir
   return g;
 })();
+audio.setSpace(enclosure);
 audio.wildlife(!desert); // sin pájaros de bosque en el desierto
 const grenadeMeshes = new Map();
 const arc = makeArc(scene),
@@ -159,6 +160,65 @@ const crashSpeed = [],
   crashPos = [],
   smokeAt = [];
 // Superficie bajo los pies: sobre una estructura es piso duro; si no, camino o pasto.
+// Qué tan encerrado está un punto, de 0 (al aire libre) a 1 (una pieza): techo cerca y paredes
+// alrededor. Vale para cualquier construcción. Se guarda por casillero de un metro.
+const RAYS = Array.from({ length: 8 }, (_, i) => [Math.cos((i * PI) / 4 + 0.2), Math.sin((i * PI) / 4 + 0.2)]),
+  boxed = new Map();
+function enclosure(p) {
+  const x = p ? p.x : cam.position.x,
+    y = p ? p.y + 0.1 : cam.position.y,
+    z = p ? p.z : cam.position.z;
+  if (!p && car && !manning()) return 0;
+  const key = Math.round(x) + ',' + Math.round(y) + ',' + Math.round(z);
+  let v = boxed.get(key);
+  if (v !== undefined) return v;
+  const roof = obstacleDistance(x, y, z, 0, 1, 0, 7);
+  v = 0;
+  if (roof < 7) {
+    let walls = 0;
+    for (const [dx, dz] of RAYS) {
+      const d = obstacleDistance(x, y, z, dx, 0, dz, 13, 0, true);
+      walls += d < 13 ? 1 - 0.35 * (d / 13) : 0;
+    }
+    v = min(1, max(0, (walls / 8 - 0.35) / 0.35)) * (roof > 4.5 ? 0.8 : 1);
+  }
+  if (boxed.size > 900) boxed.clear();
+  boxed.set(key, v);
+  return v;
+}
+// Noqueado por un tiro en el casco: todo negro, la cabeza en el piso y, al despertar, los ojos
+// que se abren de a poco. Queda cuerpo a tierra para poder arrastrarse a cubierto.
+const veil = document.createElement('div');
+veil.id = 'ko';
+veil.innerHTML = '<b>NOQUEADO</b>';
+$('game').append(veil);
+let koTilt = 0,
+  koLeft = 0;
+function knockout(dur) {
+  koLeft = dur;
+  ctl.ads = ctl.fire = ctl.crouch = false;
+  ctl.prone = true;
+  navigator.vibrate?.([60, 40, 160]);
+  audio.knockout(dur);
+}
+function dazed(dt) {
+  const was = koLeft > 0;
+  koLeft = me.hp > 0 ? Math.max(0, koLeft - dt) : 0;
+  const on = koLeft > 0;
+  // La cabeza cae de golpe y se levanta en el último segundo.
+  koTilt = mix(koTilt, koLeft > 0.9 ? 1 : 0, 1 - Math.exp(-dt * (koLeft > 0.9 ? 14 : 4)));
+  if (on) {
+    ctl.prone = true;
+    ctl.ads = ctl.fire = false;
+    ctl.yaw = me.yaw;
+    ctl.pitch = mix(ctl.pitch, koLeft > 0.9 ? me.pitch : 0, 1 - Math.exp(-dt * 5));
+    // Los párpados: abren, se cierran y vuelven a abrir.
+    const open = koLeft > 1.3 ? 0 : max(0, 1 - koLeft / 1.3),
+      lid = open <= 0 ? 0 : min(1, max(0, open * 1.25 - 0.3 * Math.abs(Math.sin(open * 9))));
+    veil.style.setProperty('--lid', lid.toFixed(3));
+  } else if (was && me.hp > 0) deploy.toast('DESPERTASTE  ·  PONETE A CUBIERTO', 'heal');
+  veil.hidden = !on;
+}
 const surfaceAt = (x, y, z) => (y > height(x, z) + 0.2 ? 'hard' : desert || roadDistance(x, z) < 3.2 ? 'gravel' : 'grass');
 // Ruidos de piezas que la animación del arma dispara en su momento justo.
 function gunStage(slot, at, dry) {
@@ -607,6 +667,17 @@ $('practice').onclick=()=>{
   if (!$('name').value.trim()) { $('status').textContent = 'Escribí un indicativo.'; return; }
   openPracticeSetup((bots)=>bots.map && bots.map!==mapId ? changeMap(bots.map,{name:$('name').value.trim(),bots}) : connect(true,bots));
 };
+// En línea con bots: se eligen tropas y dificultad, y los bots completan la sala. Decide quien
+// entra primero; los demás se suman y cada uno reemplaza a un bot.
+$('withBots').onclick = () => {
+  if (!$('name').value.trim()) { $('status').textContent = 'Escribí un indicativo.'; return; }
+  if (!$('server').value.trim()) {
+    $('status').textContent = window.cotaPC ? 'Primero creá la sala con CREAR POR INTERNET.' : 'Pegá la dirección de la sala en SERVIDOR.';
+    $('server').focus();
+    return;
+  }
+  openPracticeSetup((bots) => connect(false, bots), true);
+};
 // Cambiar de mapa recarga la página; `then` dice qué hacer al volver (práctica o reconectar).
 function changeMap(map, then) {
   write('map', map);
@@ -625,11 +696,13 @@ function resumeAfterMap() {
   if (!then) return;
   $('name').value = then.name || $('name').value;
   if (then.addr !== undefined) $('server').value = then.addr;
-  connect(!!then.bots, then.bots);
+  connect(!!then.bots && then.addr === undefined, then.bots);
 }
 $('mapName').textContent = MAPS[mapId].title;
 document.querySelector('.mapfooter').firstChild.data = MAPS[mapId].title + ' \u00a0 / \u00a0 820 × 574 m \u00a0 · \u00a0 TOCÁ PARA CERRAR';
 $('mapSwap').onclick = () => changeMap(Object.keys(MAPS).find((k) => k !== mapId));
+// Sala con bots en la que estoy (la manda el servidor al entrar).
+let room = null;
 function connect(solo,bots){
   if (ws) return;
   let name = $('name').value.trim(),
@@ -651,7 +724,7 @@ function connect(solo,bots){
   error = '';
   timer = setTimeout(() => leave('Sin respuesta. Revisá la dirección y la red.'), 10000);
   ws.binaryType = 'arraybuffer';
-  ws.onopen = () => ws.send(JSON.stringify({ t: 'join', name, kit, role: loadout.role, primary: loadout.primary, secondary: loadout.secondary, ...(solo && bots ? { bots } : {}) }));
+  ws.onopen = () => ws.send(JSON.stringify({ t: 'join', name, kit, role: loadout.role, primary: loadout.primary, secondary: loadout.secondary, ...(bots ? { bots } : {}) }));
   ws.onmessage = (e) => {
     let m;
     try {
@@ -664,7 +737,7 @@ function connect(solo,bots){
     if (m.t === 'welcome' && !solo && m.map && m.map !== mapId && MAPS[m.map]) {
       // La sala usa otro mapa: se carga ese y se vuelve a entrar solo.
       $('status').textContent = 'Cargando ' + MAPS[m.map].title + '…';
-      return changeMap(m.map, { name, addr });
+      return changeMap(m.map, { name, addr, bots });
     }
     if (m.t === 'welcome') {
       load(m);
@@ -674,6 +747,9 @@ function connect(solo,bots){
       id = m.id;
       write('name', name);
       if(!solo) write('host', addr);
+      room = solo ? null : m.room || null;
+      if (room) setTimeout(() => deploy.toast(room.n + ' VS ' + room.n + '  ·  BOTS ' + ['RECLUTA', 'SOLDADO', 'VETERANO'][room.level], 'spot'), 1200);
+      else if (bots && !solo) setTimeout(() => deploy.toast('LA SALA YA ESTABA ABIERTA SIN BOTS', 'spot'), 1200);
     }
     if (m.t === 'loadout') {
       mounted = cleanLoadout(m);
@@ -685,7 +761,7 @@ function connect(solo,bots){
       leave(error);
     }
     if (m.t === 'event' && !(solo && m.kind==='start')) onEvent(m);
-    if (m.t === 'state' && id >= 0){m.practice=solo;sync(m);}
+    if (m.t === 'state' && id >= 0){m.practice=solo;m.room=room;sync(m);}
     if (m.t === 'pong') ping = Math.round(performance.now() - m.n);
   };
   ws.onerror = () => {
@@ -831,7 +907,7 @@ function ownTrigger(dt) {
   while (shotsOut.length && now - shotsOut[0] > 450 + ping * 2) shotsOut.shift();
   if (gun !== lastGun) (lastGun = gun), (cocked = 0.33), (shotsOut.length = 0), (held = false);
   const w = weaponOf(gun, me.kit),
-    can = me.hp > 0 && gun !== KNIFE && !w.rocket && !me.drag && !(me.ragdoll > 0) && !(me.reload > 0) && !(me.wrap > 0) && me.seat !== 0 && !(car && (car.kind === 1 || (isTruck(car) && me.seat === GUNNER))) && me.ammo > shotsOut.length && swapT >= 0.5;
+    can = me.hp > 0 && !(koLeft > 0) && gun !== KNIFE && !w.rocket && !me.drag && !(me.ragdoll > 0) && !(me.reload > 0) && !(me.wrap > 0) && me.seat !== 0 && !(car && (car.kind === 1 || (isTruck(car) && me.seat === GUNNER))) && me.ammo > shotsOut.length && swapT >= 0.5;
   if (!can) held = false;
   else if (trigger && me.rise > 0) held = true;
   if (can && (trigger || held) && !(me.rise > 0) && cocked <= 0) {
@@ -1017,6 +1093,12 @@ function onEvent(m) {
     }
   }
   if (m.kind === 'hit') audio.hitMarker(m.head, m.kill);
+  if (m.kind === 'hit' && m.ko) deploy.toast('✦  LO NOQUEASTE', 'spot');
+  if (m.kind === 'ko') {
+    const v = m.id === id ? me : state?.players.find((q) => q.id === m.id);
+    if (v) audio.helmet(m.id === id ? null : { x: v.x, y: v.y + 1.6, z: v.z });
+    if (m.id === id && me) knockout(m.dur);
+  }
   if (m.kind === 'capture' || m.kind === 'start') audio.beep();
   if (m.kind === 'hurt') audio.hurt();
   if (m.kind === 'ragdoll') {
@@ -1516,7 +1598,7 @@ function animatePlayers(t, dt) {
       haul: (o.haul = mix(o.haul || 0, p.drag ? 1 : 0, 1 - Math.exp(-dt * 7))) > 0.01 ? o.haul : 0,
       wrap: (o.tying = mix(o.tying || 0, p.wrap > 0 ? 1 : 0, 1 - Math.exp(-dt * 9))) > 0.01 ? o.tying : 0,
       wrapMate: !!p.wrapMate,
-      wounded: (o.wound = mix(o.wound || 0, +(p.hp === 0 && p.down && !p.hauled && o.downT > 1.2), 1 - Math.exp(-dt * 6))) > 0.01 ? o.wound : 0,
+      wounded: (o.wound = mix(o.wound || 0, +((p.hp === 0 && p.down && !p.hauled && o.downT > 1.2) || p.ko > 0.25), 1 - Math.exp(-dt * 6))) > 0.01 ? o.wound : 0,
     });
     o.jolt = null;
     seep(p, ip, dt, near);
@@ -1663,7 +1745,7 @@ function match(t, dt) {
     run = me.sprint && moving,
     armored = car?.kind === 1,
     mg = manning(),
-    shoot = me.hp > 0 && me.seat !== 0 && !armored && !mg && !me.drag && !(me.ragdoll > 0);
+    shoot = me.hp > 0 && me.seat !== 0 && !armored && !mg && !me.drag && !(me.ragdoll > 0) && !(koLeft > 0);
   if (mg) ctl.gunner = false;
   gunnerHands(mg ? vehicles[car.id] : null, mg);
   // Cambio de arma con animación (guardar y desenfundar) y equipo montado al punto medio.
@@ -1728,6 +1810,7 @@ function match(t, dt) {
   aimWas = ctl.ads && shoot && !me.reload;
   // Caído: la cámara queda baja y apenas ladeada; muerto del todo, al piso.
   fall = mix(fall, me.hp > 0 ? 0 : me.down && me.respawn > 0.3 ? 0.14 : 1, 1 - Math.exp(-dt * 5));
+  dazed(dt);
   ctl.downed = me.hp <= 0 && !!me.down;
   // Pasos propios: misma cadencia que la animación de los soldados. La cámara baja en cada
   // pisada y el sonido sale justo en ese momento.
@@ -1816,7 +1899,7 @@ function match(t, dt) {
     cam.position.copy(actual);
     // Contra una pared, los ojos no quedan del otro lado.
     if (lying) guardCam(V(me.x, me.y + 0.45, me.z), cam.position, dt);
-    cam.position.y += walk - (lying ? 0 : 1.25 * fall) - 0.16 * ragdollK - 0.05 * lunge * (1 - zoom * 0.6);
+    cam.position.y += walk - 0.2 * koTilt - (lying ? 0 : 1.25 * fall) - 0.16 * ragdollK - 0.05 * lunge * (1 - zoom * 0.6);
     cam.position.addScaledVector(V(cos(ctl.yaw), 0, -sin(ctl.yaw)), sway * 0.6);
     cam.position.addScaledVector(V(-sin(ctl.yaw), 0, -cos(ctl.yaw)), 0.07 * lunge);
   }
@@ -1846,7 +1929,7 @@ function match(t, dt) {
   cam.rotation.set(
     ctl.pitch + raise + (mg ? 0 : carObj && !armored && !jeepThird ? carObj.rotation.x : armored || jeepThird ? -0.11 : 0) - fall * 0.18 - ragdollK * 0.35 - 0.035 * lunge * (1 - zoom * 0.7),
     ctl.yaw,
-    (mg ? carObj.rotation.z * 0.35 : carObj && !armored && !jeepThird ? carObj.rotation.z : armored || jeepThird ? 0 : sway * 0.35 - 0.025 * lurch) + fall * 1.12 + ragdollSpin * 0.65 + recoil.roll +
+    (mg ? carObj.rotation.z * 0.35 : carObj && !armored && !jeepThird ? carObj.rotation.z : armored || jeepThird ? 0 : sway * 0.35 - 0.025 * lurch) + fall * 1.12 + koTilt * 0.95 + ragdollSpin * 0.65 + recoil.roll +
       // Recién reanimado: la vista se bambolea mientras dura el aturdimiento.
       (me.stun > 0 && me.hp > 0 ? Math.sin(performance.now() / 260) * 0.05 * min(1, me.stun / MEDIC.stun) : 0),
     'YXZ',

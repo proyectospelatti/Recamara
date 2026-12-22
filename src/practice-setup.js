@@ -49,6 +49,14 @@ const CSS = `
 .psSize:not(.on) .side i{transform:scale(.6);opacity:.35}
 .psSize .sweep{position:absolute;inset:0;pointer-events:none;background:linear-gradient(105deg,transparent 35%,#ffffff22 50%,transparent 65%);transform:translateX(-120%)}
 .psSize.on .sweep{animation:psSweep .9s ease-out}
+#practiceSetup.net .psSizes{grid-template-columns:repeat(4,1fr)}
+.psSides{display:grid;grid-template-columns:1fr 1fr;gap:.5rem}
+.psSide{border:1px solid #ffffff1f;background:#141c1a;color:#dfe3d8;padding:.6rem .8rem;text-align:left;cursor:pointer;transition:border-color .18s,background .18s,transform .18s}
+.psSide{display:block;min-width:0}
+.psSide b{display:block;font:700 1.05rem Narrow;letter-spacing:.08em}
+.psSide small{display:block;color:#9fa99f;font-size:.78rem}
+.psSide:hover{transform:translateY(-2px);background:#1b2622}
+.psSide.on{border-color:#e0b04a;background:linear-gradient(100deg,#e0b04a2b,#141c1a 70%)}
 .psLevels{display:grid;grid-template-columns:repeat(3,1fr);gap:.5rem}
 .psLevel{position:relative;display:grid;grid-template-columns:1fr auto;grid-template-rows:auto auto;gap:.3rem .6rem;align-items:center;
  padding:.65rem .8rem .7rem;text-align:left;border:1px solid #ffffff22;background:#0f1718d0;color:#dfe2d8;cursor:pointer;overflow:hidden;
@@ -132,7 +140,9 @@ let root = null,
   onStart = null,
   size = 8,
   level = 1,
-  map = mapId;
+  map = mapId,
+  online = false,
+  together = true;
 function build() {
   const style = document.createElement('style');
   style.textContent = CSS;
@@ -145,9 +155,9 @@ function build() {
   const pips = (n, cls) => '<div class="side ' + cls + '">' + Array.from({ length: 16 }, (_, k) => (k < n ? '<i style="--k:' + k + '"></i>' : '')).join('') + '</div>';
   root.innerHTML =
     '<div class="psCard">' +
-    '<div class="psHead"><svg><use href="#badge"/></svg> COTA 17 <i></i> ENTRENAMIENTO</div>' +
-    '<h2 class="psTitle">PRÁCTICA EN SOLITARIO<span>Partida local contra bots que toman zonas, se cubren y te buscan.</span></h2>' +
-    '<div class="psLabel">MAPA</div><div class="psMaps">' +
+    '<div class="psHead"><svg><use href="#badge"/></svg> COTA 17 <i></i> <span class="psKind"></span></div>' +
+    '<h2 class="psTitle"></h2>' +
+    '<div class="psLabel psLocal">MAPA</div><div class="psMaps">' +
     Object.entries(MAPS).map(([k, m]) => '<button type="button" class="psMap" data-map="' + k + '">' + ART[k] + '<b>' + m.title + '</b><small>' + m.note + '</small></button>').join('') +
     '</div><div class="psLabel">TROPAS POR BANDO</div><div class="psSizes">' +
     SIZES.map(
@@ -162,13 +172,18 @@ function build() {
         [0, 1, 2].map((k) => '<i class="' + (k < l.bars ? 'f' : '') + '" style="--k:' + k + '"></i>').join('') +
         '</span><p>' + l.text + '</p></button>',
     ).join('') +
+    '</div><div class="psLabel psNet">PERSONAS</div><div class="psSides psNet">' +
+    '<button type="button" class="psSide" data-t="1"><b>MISMO BANDO</b><small>Todos juntos contra los bots</small></button>' +
+    '<button type="button" class="psSide" data-t="0"><b>REPARTIDAS</b><small>Personas y bots en los dos bandos</small></button>' +
     '</div><div class="psFoot"><div class="psHint"></div><button type="button" class="psBack">VOLVER</button>' +
     '<button type="button" class="psGo"><span>DESPLEGAR</span><svg><use href="#play"/></svg></button></div></div>';
   document.body.append(root);
   root.addEventListener('click', (e) => {
     const s = e.target.closest('.psSize'),
       l = e.target.closest('.psLevel');
-    const mp = e.target.closest('.psMap');
+    const mp = e.target.closest('.psMap'),
+      side = e.target.closest('.psSide');
+    if (side) (together = side.dataset.t === '1'), refresh();
     if (mp) (map = mp.dataset.map), refresh();
     if (s) (size = Number(s.dataset.n)), refresh();
     if (l) (level = Number(l.dataset.l)), refresh();
@@ -181,6 +196,16 @@ function build() {
   });
 }
 function refresh() {
+  root.querySelector('.psKind').textContent = online ? 'EN LÍNEA' : 'ENTRENAMIENTO';
+  root.querySelector('.psTitle').innerHTML = online
+    ? 'ONLINE CON BOTS<span>Los bots completan los dos bandos. Cada persona que entra reemplaza a uno. Elige quien abre la sala.</span>'
+    : 'PRÁCTICA EN SOLITARIO<span>Partida local contra bots que toman zonas, se cubren y te buscan.</span>';
+  root.querySelectorAll('.psLocal,.psMaps').forEach((b) => (b.style.display = online ? 'none' : ''));
+  root.querySelectorAll('.psNet').forEach((b) => (b.style.display = online ? '' : 'none'));
+  root.querySelector('.psSize[data-n="1"]').style.display = online ? 'none' : '';
+  root.querySelectorAll('.psSide').forEach((b) => b.classList.toggle('on', (b.dataset.t === '1') === together));
+  if (online && size < 2) size = 8;
+  root.classList.toggle('net', online);
   root.querySelectorAll('.psMap').forEach((b) => b.classList.toggle('on', b.dataset.map === map));
   root.querySelectorAll('.psSize').forEach((b) => b.classList.toggle('on', Number(b.dataset.n) === size));
   root.querySelectorAll('.psLevel').forEach((b) => {
@@ -189,8 +214,9 @@ function refresh() {
     b.style.opacity = size <= 1 ? '.4' : '';
   });
   const touch = matchMedia('(pointer:coarse)').matches;
-  root.querySelector('.psHint').innerHTML =
-    size <= 1
+  root.querySelector('.psHint').innerHTML = online
+    ? 'Hasta <b>32</b> soldados entre personas y bots.' + (touch && size > 8 ? ' En el celular rinde mejor hasta <b>8 VS 8</b>.' : '')
+    : size <= 1
       ? 'Sin bots: para recorrer el mapa y probar armas.'
       : 'Vos vas en el bando <b>AZUL</b> con ' + (size - 1) + ' compañeros contra ' + size + ' rivales.' +
         (touch && size > 8 ? ' En el celular rinde mejor hasta <b>8 VS 8</b>.' : '');
@@ -199,14 +225,17 @@ function start() {
   write('botsN', size);
   write('botsLevel', level);
   close();
-  onStart?.({ n: size > 1 ? size : 0, level, map });
+  if (online) write('botsJuntos', together ? 1 : 0);
+  onStart?.(online ? { n: size, level, together } : { n: size > 1 ? size : 0, level, map });
 }
 function close() {
   if (root) root.hidden = true;
 }
 // Abre el panel; al desplegar llama a go({ n, level }).
-export function openPracticeSetup(go) {
+export function openPracticeSetup(go, net = false) {
   if (!root) build();
+  online = net;
+  together = read('botsJuntos', 1) !== 0;
   onStart = go;
   size = SIZES.some((s) => s.n === read('botsN', 8)) ? read('botsN', 8) : 8;
   level = Math.min(2, Math.max(0, read('botsLevel', 1) | 0));

@@ -71,6 +71,9 @@ let a = null,
   makeup,
   verb,
   verbBuf,
+  hall,
+  hallIn,
+  hallBuf,
   probe,
   probeBuf,
   nextProbe = 0,
@@ -126,6 +129,7 @@ export function volumes(s) {
   for (const k of ['combat', 'ambient', 'ui']) {
     bus[k].dry.gain.setTargetAtTime(vol[k], a.currentTime, 0.05);
     bus[k].wet.gain.setTargetAtTime(vol[k], a.currentTime, 0.05);
+    bus[k].room.gain.setTargetAtTime(vol[k], a.currentTime, 0.05);
   }
 }
 const L = { x: 0, y: 0, z: 0 };
@@ -186,6 +190,35 @@ function impulse(seconds) {
     }
   }
   return buf;
+}
+// Ambiente techado: paredes duras y cerca. Reflejos apretados en los primeros 40 ms (lo que
+// hace que un tiro adentro reviente en los oídos), graves que se juntan y cola corta y densa.
+function roomImpulse() {
+  const rate = a.sampleRate,
+    n = Math.floor(1.15 * rate),
+    buf = a.createBuffer(2, n, rate);
+  for (let ch = 0; ch < 2; ch++) {
+    const d = buf.getChannelData(ch);
+    let lp = 0,
+      low = 0;
+    for (let i = 0; i < n; i++) {
+      const t = i / rate,
+        w = random() * 2 - 1;
+      lp += (w - lp) * (0.16 + 0.62 * exp(-t * 7));
+      low += (w - low) * 0.022;
+      d[i] = (lp * exp(-t * 7.2) + low * 2.6 * exp(-t * 4.6)) * min(1, t / 0.004) * 0.5;
+    }
+    for (const [ms, g] of [[4.1, 0.95], [7.3, -0.8], [9.8, 0.72], [13.9, -0.62], [17.2, 0.55], [22.6, -0.46], [28.4, 0.38], [36.5, -0.3], [47, 0.22]]) {
+      const i = Math.floor(ms * (ch ? 1.09 : 1) * 0.001 * rate);
+      for (let k = 0; k < 90 && i + k < n; k++) d[i + k] += g * exp(-k / 22) * (0.55 + 0.45 * (random() * 2 - 1));
+    }
+  }
+  return buf;
+}
+// Qué tan encerrado está un punto (null: el oyente). Lo calcula el juego con las paredes y el techo.
+let space = () => 0;
+export function setSpace(fn) {
+  space = fn;
 }
 // Bus maestro. Antes eran dos compresores del navegador con un recortador tanh delante:
 // con fuego continuo la suma pasaba de 1 todo el tiempo, se aplanaba la onda (saturación)
@@ -353,6 +386,15 @@ function buildVerb() {
   verb = a.createConvolver();
   verb.buffer = verbBuf;
   wet.connect(verb).connect(out);
+  try {
+    hallIn?.disconnect();
+    hall?.disconnect();
+  } catch {}
+  hallBuf ||= roomImpulse();
+  hallIn ||= a.createGain();
+  hall = a.createConvolver();
+  hall.buffer = hallBuf;
+  hallIn.connect(hall).connect(out);
 }
 // Mezcla: buses por categoría, eco y viento. Va aparte del arranque porque se puede rehacer entera.
 let windSrc = null;
@@ -363,10 +405,11 @@ function buildMix() {
   wet.gain.value = 0.55;
   buildVerb();
   for (const k of ['combat', 'ambient', 'ui']) {
-    bus[k] = { dry: a.createGain(), wet: a.createGain() };
-    bus[k].dry.gain.value = bus[k].wet.gain.value = vol[k];
+    bus[k] = { dry: a.createGain(), wet: a.createGain(), room: a.createGain() };
+    bus[k].dry.gain.value = bus[k].wet.gain.value = bus[k].room.gain.value = vol[k];
     bus[k].dry.connect(dry);
     bus[k].wet.connect(wet);
+    bus[k].room.connect(hallIn);
   }
   // Viento con ráfagas
   windSrc = a.createBufferSource();
@@ -404,7 +447,7 @@ function rebuildMix() {
   care.last = now;
   care.fixes++;
   dropLoops();
-  for (const n of [dry, wet, verb, wind, ...Object.values(bus).flatMap((b) => [b.dry, b.wet])])
+  for (const n of [dry, wet, verb, wind, ...Object.values(bus).flatMap((b) => [b.dry, b.wet, b.room])])
     try {
       n?.disconnect();
     } catch {}
@@ -623,6 +666,11 @@ function voice(o) {
   }
   const b = bus[o.bus || 'combat'];
   node.connect(b.dry);
+  if (o.room > 0.01) {
+    const r = a.createGain();
+    r.gain.value = o.room;
+    node.connect(r).connect(b.room);
+  }
   const send = (o.wet ?? 0.12) + (o.pos ? 0.45 * sat(d / 280) : 0);
   if (send > 0.01) {
     const s = a.createGain();
@@ -787,6 +835,13 @@ function sample(s, pos, vol, rate, ref, o = {}) {
   const send = a.createGain();
   send.gain.value = (o.wet ?? 0.1) + (pos ? 0.45 * sat(d / 280) : 0);
   node.connect(send).connect(bus.combat.wet);
+  // Adentro de una casa todo lo cercano rebota en las paredes, no en el valle.
+  const room = o.room ?? (d < 14 ? 0.28 * space(null) : 0);
+  if (room > 0.01) {
+    const r = a.createGain();
+    r.gain.value = room;
+    node.connect(r).connect(bus.combat.room);
+  }
   voices++;
   let ended = false;
   const dec = () => {
@@ -921,11 +976,18 @@ export function shot(pos = null, o = {}) {
     16: { vol: 1.92, wet: 0.24, sub: 116, to: 28, subDur: 0.2, subVol: 0.95, crack: 2000, crackVol: 0.75, bolt: 1900, echo: 0.3 },
     17: { vol: 1.26, wet: 0.11, sub: 200, to: 60, subDur: 0.07, subVol: 0.36, crack: 3700, crackVol: 0.44, bolt: 5400, echo: 0.1 },
   }[gun] || { vol: 1.55, wet: 0.16, sub: 145, to: 36, subDur: 0.13, subVol: 0.62, crack: 2900, crackVol: 0.55, bolt: 4200, echo: 0.18 };
+  // Adentro: el estampido no se escapa. Rebota en paredes y techo, suma graves y tapa todo; el eco
+  // del valle casi no entra. Si el tirador está adentro y uno afuera (o al revés), llega apagado.
+  const here = space(null),
+    there = own ? here : space(pos),
+    same = own ? there : d < 16 ? min(here, there) : 0,
+    wall = own ? 0 : max(0, max(here, there) - same);
   const s = {
-    vol: own ? prof.vol : prof.vol * 1.18,
-    lowpass: 20000,
+    vol: (own ? prof.vol : prof.vol * 1.18) * (1 + 0.3 * same) * (1 - 0.35 * wall),
+    lowpass: 20000 * (1 - wall) ** 2 + 1300,
+    room: 1.5 * same,
     cut: null,
-    wet: own ? prof.wet : prof.wet + 0.08,
+    wet: (own ? prof.wet : prof.wet + 0.08) * (1 - 0.8 * same),
     priority: own,
     // Los disparos ajenos no se descartan por el límite blando.
     important: true,
@@ -963,8 +1025,13 @@ export function shot(pos = null, o = {}) {
     if (layeredBy.size > 64) layeredBy.delete(layeredBy.keys().next().value);
   }
   const punchScale = (own ? 1 : 0.85) * (real ? 0.72 : 1);
-  voice({ pos, tone: true, dur: prof.subDur, freq: prof.sub * k, to: prof.to, vol: prof.subVol * punchScale, wet: own ? 0.08 : 0.14, ref: 18 });
-  if (own || d < 120) {
+  voice({ pos, tone: true, dur: prof.subDur * (1 + 0.7 * same), freq: prof.sub * k, to: prof.to, vol: prof.subVol * punchScale * (1 + 0.6 * same), wet: own ? 0.08 : 0.14, room: 0.6 * same, ref: 18 });
+  if (same > 0.4) {
+    // Golpe de presión contra las paredes y la bofetada del rebote, un instante después.
+    voice({ pos, dur: 0.24, freq: 330 * k, sweep: 120, filter: 'lowpass', vol: 1.15 * same * prof.subVol, wet: 0, room: 0.8, ref: 14 });
+    voice({ pos, at: 0.011, dur: 0.075, freq: 1500 * k, q: 0.6, vol: 0.55 * same, wet: 0, room: 0.5, ref: 10 });
+  }
+  if ((own || d < 120) && wall < 0.6) {
     voice({ pos, dur: 0.026 + rnd(0, 0.012), freq: prof.crack * k, filter: 'highpass', q: 0.6, vol: prof.crackVol * punchScale, wet: own ? 0.08 : 0.18, ref: 18 });
   }
   if (own) {
@@ -978,7 +1045,7 @@ export function shot(pos = null, o = {}) {
   if (own ? played.t - lastEcho > 0.38 : played.t - lastEchoOther > 0.3) {
     if (own) lastEcho = played.t;
     else lastEchoOther = played.t;
-    const echo = own ? prof.echo : prof.echo * 0.72;
+    const echo = (own ? prof.echo : prof.echo * 0.72) * (1 - 0.8 * here);
     voice({ at: rnd(0.32, 0.62), dur: 0.48, freq: 780, filter: 'lowpass', vol: echo, pan: rnd(-0.85, 0.85), wet: 0.55, pos: null });
     voice({ at: rnd(0.85, 1.35), dur: 0.65, freq: 500, filter: 'lowpass', vol: echo * 0.52, pan: rnd(-0.9, 0.9), wet: 0.65 });
   }
@@ -1395,6 +1462,26 @@ export function hurt() {
   voice({ tone: true, dur: 0.16, freq: 120, to: 55, vol: 0.7, wet: 0, bus: 'ui' });
   voice({ dur: 0.1, freq: 420, filter: 'lowpass', vol: 0.5, wet: 0, bus: 'ui' });
   combatShout('hurt', null);
+}
+// Bala contra el casco: un golpe metálico corto y sordo.
+export function helmet(pos = null) {
+  const s = metalHits[1] || metalHits[0];
+  if (sample(s, pos, pos ? 0.75 : 0.95, rnd(1.3, 1.45), 9, { cut: 0.4, wet: 0.06, important: true }) === null)
+    voice({ pos, tone: true, type: 'triangle', dur: 0.16, freq: 2300, to: 1700, vol: 0.4, ref: 9 });
+  voice({ pos, dur: 0.09, freq: 420, filter: 'lowpass', vol: 0.8, ref: 7 });
+}
+// Noqueado: el mundo se apaga, queda el corazón y un zumbido leve que se va al despertar.
+export function knockout(dur) {
+  if (!a || !out) return;
+  const t = a.currentTime;
+  out.gain.cancelScheduledValues(t);
+  out.gain.setTargetAtTime(level() * 0.16, t, 0.035);
+  out.gain.setTargetAtTime(level(), t + max(0.3, dur - 1.1), 0.75);
+  for (let i = 0; i < dur / 0.95; i++) {
+    voice({ tone: true, at: 0.35 + i * 0.95, dur: 0.17, freq: 56, to: 38, vol: 1.9, wet: 0, bus: 'ui' });
+    voice({ tone: true, at: 0.55 + i * 0.95, dur: 0.14, freq: 50, to: 36, vol: 1.4, wet: 0, bus: 'ui' });
+  }
+  voice({ tone: true, type: 'sine', at: 0.05, attack: 0.25, dur: dur + 2.2, freq: 2650, to: 2600, vol: 0.09, wet: 0, bus: 'ui' });
 }
 let heartBreath = 0;
 export function heart(hp) {
@@ -1902,8 +1989,9 @@ function clip(s, pos, vol, rate, ref, range, wet = 0.12, o = {}) {
   }
   node.connect(bus.combat.dry);
   const send = a.createGain();
-  send.gain.value = wet;
-  node.connect(send).connect(bus.combat.wet);
+  const boxed = d < 14 ? space(null) : 0;
+  send.gain.value = boxed > 0.4 ? 0.3 * boxed : wet;
+  node.connect(send).connect(boxed > 0.4 ? bus.combat.room : bus.combat.wet);
   voices++;
   let ended = false;
   const dec = () => {

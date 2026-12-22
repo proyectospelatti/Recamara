@@ -203,9 +203,9 @@ export const crewBrain = {
       }
     }
     // Muy dañado: frenar y bajarse.
-    if (v.hp < k.hp * 0.28 || b.carStuck > 6) {
+    if ((!human && v.hp < k.hp * 0.28) || b.carStuck > 6) {
       this.brakeCar(v, out);
-      if (abs(v.speed) < 4) out.use = true;
+      if (abs(v.speed) < 4) (out.use = true), (b.restAt = time + 20);
       return out;
     }
     const at = points[plan],
@@ -246,7 +246,7 @@ export const crewBrain = {
         if (!b.postHeld) b.postHeld = time;
         b.carStuckAt = time;
         (b.carX = v.x), (b.carZ = v.z), (b.carStuck = 0);
-      } else if (abs(v.speed) < 1.2 && !human) out.use = true;
+      } else if (abs(v.speed) < 1.2 && !human) (out.use = true), (b.restAt = time + 20);
     }
     if (b.target) out.yaw = yawTo(b.target.p.x - p.x, b.target.p.z - p.z);
     return out;
@@ -264,7 +264,7 @@ export const crewBrain = {
     // Perdido (casi destruido, o muy dañado y con el rival encima): salir antes de que explote.
     if (!human && (left < 0.14 || (left < 0.26 && hot))) {
       this.brakeCar(v, out);
-      if (abs(v.speed) < 4) out.use = true;
+      if (abs(v.speed) < 4) (out.use = true), (b.restAt = time + 20);
       return out;
     }
     // Quién lo amenaza; si no ve a nadie, lo que avisan por radio o de dónde debería venir.

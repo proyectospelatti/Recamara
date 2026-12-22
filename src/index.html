@@ -46,6 +46,7 @@
    <label>INDICATIVO<input id="name" maxlength="16" required autocomplete="off" spellcheck="false"></label>
    <label>SERVIDOR<input id="server" placeholder="IP:puerto o wss://…" maxlength="160" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
    <button type="submit" class="cta" id="enter"><span>ENTRAR EN PARTIDA</span><svg><use href="#play"/></svg></button>
+   <button type="button" id="withBots">ONLINE CON BOTS</button>
    <button type="button" id="practice">PRÁCTICA EN SOLITARIO</button>
    <button type="button" id="armoryOpen"><svg><use href="#rifleIcon"/></svg><span>ARMERÍA</span><em id="kitChips">SIN ACCESORIOS</em></button>
    <button type="button" id="controlsOpen"><svg><use href="#help"/></svg><span>CONTROLES</span><em>PC · TÁCTIL</em></button>
@@ -107,7 +108,7 @@
   <header><svg><use href="#badge"/></svg> COTA 17 <i></i> MANUAL DE CAMPO</header>
   <h2>CONTROL DEL VALLE</h2>
   <p>Ocupá A, B y C. Cada zona suma un punto por segundo y cada baja suma dos. Las partidas duran 15 minutos: gana el equipo con más puntos cuando se acaba el tiempo.</p>
-  <div id="lobbyInfo"><h3>CONEXIÓN</h3><p>En la PC iniciá el servidor incluido. En el celular, conectado a la misma red, ingresá la dirección que aparece en la consola. Para jugar por Internet, usá la dirección de tu servidor WSS.</p></div>
+  <div id="lobbyInfo"><h3>CONEXIÓN</h3><p>En la PC iniciá el servidor incluido. En el celular, conectado a la misma red, ingresá la dirección que aparece en la consola. Para jugar por Internet, usá la dirección de tu servidor WSS.</p><p>Con ONLINE CON BOTS, quien entra primero elige tropas y dificultad: los bots completan los dos bandos y cada persona que se suma reemplaza a uno.</p></div>
   <div id="matchCard" hidden></div>
   <div class="row"><button id="back" class="cta">VOLVER</button><button id="openControls">CONTROLES</button><button id="openSettings">AJUSTES</button><button id="openDeploy">CLASE · ESCUADRÓN</button><button id="openArmory">ARMERÍA</button><button id="disconnect" hidden>SALIR</button></div>
  </article>

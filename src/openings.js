@@ -47,6 +47,22 @@ export function crossed(x, y, z, dx, dy, dz, range, drop = 0) {
   return out;
 }
 export const nearPanes = (x, y, z, r) => panes.filter((p) => !p.broken && abs(p.x - x) < r && abs(p.z - z) < r && hypot(p.x - x, p.y + p.h / 2 - y, p.z - z) < r);
+// Vidrio que atraviesa algo lanzado en este paso (de o a p). La granada lo rompe y pierde fuerza.
+export function smashed(ox, oy, oz, p, skip = null) {
+  const dx = p.x - ox, dy = p.y - oy, dz = p.z - oz;
+  for (const g of around(p.x, p.z)?.panes || []) {
+    if (g.broken || skip?.has(g)) continue;
+    const a = g.along ? oz - g.z : ox - g.x,
+      b = g.along ? p.z - g.z : p.x - g.x;
+    if (a * b > 0 || a === b) continue;
+    const t = a / (a - b),
+      side = g.along ? ox + dx * t - g.x : oz + dz * t - g.z,
+      up = oy + dy * t - g.y;
+    if (abs(side) < g.w / 2 + 0.03 && up > -0.03 && up < g.h + 0.03) return g;
+  }
+  return null;
+}
+export const GLASS_DRAG = 0.78; // velocidad que conserva la granada al romper un vidrio
 // Avance de las puertas: list, posiciones de quienes están a pie (y granadas). change(d, abierta).
 export function tickDoors(list, dt, change) {
   const busy = new Set();

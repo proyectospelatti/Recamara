@@ -51,7 +51,7 @@ jobs:
           D=salida/Cota17-PC
           mkdir -p "$D/node"
           cp -r src public licencias LEEME.txt package.json package-lock.json Iniciar-servidor.cmd "$D/"
-          rm -rf "$D/src/sonidos"
+          rm -rf "$D/src/sonidos" "$D/src/texturas" "$D/src/modelos"
           (cd "$D" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund)
           curl -fsSL "https://nodejs.org/dist/v$NODE_V/node-v$NODE_V-win-x64.zip" -o node-win.zip
           echo "$NODE_SHA  node-win.zip" | sha256sum -c

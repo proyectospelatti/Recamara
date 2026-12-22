@@ -81,5 +81,5 @@ export function openRoom({mode,helper,onStop=()=>{},servePage=true,debug=()=>{}}
   }
   return {mode,urls,local:local+path};
  })().catch(err=>{stop();throw err});
- return {ready,stop,active:()=>!closed,count:()=>match.clients.size};
+ return {ready,stop,active:()=>!closed,count:()=>{const h=match.humans();return h[0]+h[1]}};
 }

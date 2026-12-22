@@ -87,6 +87,10 @@ export const MEDIC = { radius: 6, heal: 7, calm: 1.5, reach: 2.6, revive: 2.5, r
 // segundos después del último golpe, así no acorta los tiroteos. Mientras sangra no se recupera vida. rate: vida por segundo; self y mate: segundos que lleva vendarse o
 // vendar a un compañero (el médico tarda medic veces eso); heal: vida que devuelve.
 export const WOUND = { light: 14, heavy: 46, rate: [0, 0.8, 2.4], floor: 12, clot: 20, wait: 1, self: 3, mate: 2.4, medic: 0.62, heal: 12, reach: 2.1, lose: 2.7, walk: 2.1, kits: [3, 6, 3, 3] };
+// Tiro en la cabeza: el casco puede salvarle la vida y dejarlo noqueado en el piso unos segundos.
+// Despierta tirado, con poca vida y mareado. hit: chance si el tiro no mataba; save: chance si
+// mataba (baja con lo que sobraba de daño, over); life: vida que le queda; again: segundos sin repetir.
+export const KO = { min: 2.6, max: 4, hit: 0.4, save: 0.42, floor: 0.1, over: 0.005, life: [8, 20], stun: 2.6, again: 12 };
 export const wrapTime = (role, mate) => (mate ? WOUND.mate : WOUND.self) * (role === 1 ? WOUND.medic : 1);
 // Apoyo: los aliados cerca (y él mismo) recuperan munición, granadas y cohetes con el tiempo.
 export const SUPPORT = { radius: 8, every: 3.5, grenadeEvery: 3, rocketEvery: 3 };
@@ -383,6 +387,12 @@ export function stepPlayer(p, input, dt, vehicles = []) {
     input = { f: 0, s: 0, yaw: p.yaw, pitch: input.pitch, prone: true };
   }
   p.stun = p.stun > dt + 1e-8 ? p.stun - dt : 0;
+  // Noqueado: tendido e inmóvil hasta despertar; después sigue mareado un rato.
+  if (p.ko > 0 && !down) {
+    p.ko = p.ko > dt + 1e-8 ? p.ko - dt : 0;
+    if (!p.ko) p.stun = KO.stun;
+    input = { f: 0, s: 0, yaw: p.yaw, pitch: p.pitch, prone: true };
+  }
   p.yaw = input.yaw ?? p.yaw;
   p.pitch = input.pitch ?? p.pitch;
   // Arrastrando a un herido: sin correr, saltar, apuntar ni tirarse al piso.

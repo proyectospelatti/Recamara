@@ -1,7 +1,7 @@
 import { launch, THROW } from './throw.js';
 import {rayBox,obstacleDistance} from './collision.js';
 // Servidor autoritativo. Sólo los clientes conectados crean soldados.
-import { crossed, nearPanes, bumped, tickDoors, restore, snapshot } from './openings.js';
+import { crossed, nearPanes, bumped, smashed, GLASS_DRAG, tickDoors, restore, snapshot } from './openings.js';
 import { mapId, bases, points, vehicles as garages, height, bounds, solids } from './map.js';
 import {
   DT,
@@ -36,7 +36,7 @@ import {
   COAX,
   aimTurret,
   KIT,
-  cleanKit, WOUND, wrapTime,
+  cleanKit, WOUND, KO, wrapTime,
 } from './shared.js';
 import { encodeState, encodeShot } from './codec.js';
 import { Bots } from './bots.js';
@@ -217,7 +217,7 @@ export class Match {
     c.secondary=cleanSecondary(c.nextSecondary);
     this.letGo(c);c.p.hauled=c.p.drag=false;
     c.wrap=null;c.p.wrap=0;c.p.wrapMate=false;c.p.wound=0;c.gash=c.clot=0;c.p.bandages=WOUND.kits[c.role];
-    c.p.role=c.role;c.reviving=0;c.p.down=false;c.p.revive=0;c.p.stun=0;c.helping=null;c.p.blown=false;
+    c.p.role=c.role;c.reviving=0;c.p.down=false;c.p.revive=0;c.p.stun=0;c.p.ko=0;c.koNext=0;c.helping=null;c.p.blown=false;
     const { p } = c,
       gun = c.primary,
       w = weaponOf(gun, gunKit(gun, c.mounted)),
@@ -307,7 +307,51 @@ export class Match {
     this.roster();
     return true;
   }
+  // ---------- Partida en línea con bots ----------
+  // n: tropas por bando contando personas; level: 0 a 2; together: todas las personas en el mismo
+  // bando. Los bots completan los dos bandos y le dejan el lugar a cada persona que entra.
+  setRoom(o) {
+    const n = Math.floor(Number(o?.n) || 0);
+    this.room = n > 1 ? { n: clamp(n, 2, MAX_PLAYERS / 2), level: clamp(Math.floor(Number(o.level) || 0), 0, 2), together: o.together !== false } : null;
+    return this.room;
+  }
+  humans() {
+    const n = [0, 0];
+    for (const c of this.clients.values()) if (!c.isBot) n[c.p.team]++;
+    return n;
+  }
+  dropBot(c) {
+    this.clients.delete(c.p.id);
+    this.unseat(c.p);
+    this.letGo(c);
+    c.p.hp = 0;
+    this.bots?.forget(c);
+  }
+  spareBot(team) {
+    // Primero uno caído; si no, el que esté más lejos de las personas.
+    const people = [...this.clients.values()].filter((c) => !c.isBot && c.p.hp > 0),
+      far = (c) => (c.p.hp <= 0 ? 1e6 : 0) + min(1e5, ...people.map((o) => hypot(o.p.x - c.p.x, o.p.z - c.p.z)));
+    return [...this.clients.values()].filter((c) => c.isBot && (team === undefined || c.p.team === team)).sort((a, b) => far(b) - far(a))[0];
+  }
+  fillBots() {
+    if (!this.room || !this.clients.size) return;
+    const h = this.humans(),
+      size = min(MAX_PLAYERS / 2, max(this.room.n, ...h));
+    this.bots ||= new Bots(this, { level: this.room.level });
+    let changed = false;
+    for (const team of [0, 1]) {
+      let n = this.counts()[team];
+      for (let c; n > size && (c = this.spareBot(team)); n--) this.dropBot(c), (changed = true);
+      for (; n < size && this.bots.add(team); n++) changed = true;
+    }
+    if (changed) this.roster(), this.checkPhase();
+  }
   join(ws, name, kit, loadout, side) {
+    const isBot = loadout?.bot === true;
+    if (!isBot && this.room && this.clients.size >= MAX_PLAYERS) {
+      const spare = this.spareBot();
+      if (spare) this.dropBot(spare);
+    }
     if (this.clients.size >= MAX_PLAYERS) {
       say(ws, { t: 'error', message: 'La partida está llena.' });
       ws.close(1008, 'Partida llena');
@@ -315,14 +359,17 @@ export class Match {
     }
     const id = this.nextId++,
       count = this.counts();
-    const team = side === 0 || side === 1 ? side : count[0] <= count[1] ? 0 : 1;
+    const people = this.humans(),
+      free = this.room ? (this.room.together && people[0] < MAX_PLAYERS / 2 ? 0 : people[0] <= people[1] ? 0 : 1) : count[0] <= count[1] ? 0 : 1;
+    const team = side === 0 || side === 1 ? side : free;
     const p = avatar(id, safeName(name) || 'Soldado ' + id, team);
     const { role, primary, secondary } = cleanLoadout(loadout);
-    const c = { p, ws, nextKit: cleanKit(kit), nextRole: role, nextPrimary: primary, nextSecondary: secondary };
+    const c = { p, ws, isBot, nextKit: cleanKit(kit), nextRole: role, nextPrimary: primary, nextSecondary: secondary };
     this.clients.set(id, c);
     if (Number.isInteger(loadout?.squad)) this.setSquad(c, loadout.squad);
     this.spawn(c);
-    say(ws, { t: 'welcome', id, team, map: mapId, ...snapshot() });
+    say(ws, { t: 'welcome', id, team, map: mapId, room: this.room, ...snapshot() });
+    if (!isBot) this.fillBots();
     this.checkPhase();
     this.roster();
     say(ws, this.state());
@@ -374,6 +421,14 @@ export class Match {
   leave(c) {
     if (!c || !this.clients.delete(c.p.id)) return;
     this.unseat(c.p);
+    this.letGo(c);
+    this.bots?.forget(c);
+    if (![...this.clients.values()].some((o) => !o.isBot)) {
+      // No queda nadie: los bots se van y la sala vuelve a empezar de cero.
+      this.clients.clear();
+      this.bots = null;
+      this.room = this.defaultRoom || null;
+    } else this.fillBots();
     if (!this.clients.size) this.reset();
     else if (this.phase !== 'ended') {
       if (this.counts().includes(0)) this.rebalance();
@@ -554,7 +609,7 @@ export class Match {
     p.respawn = MEDIC.bleed;
     p.down = true;
     p.revive = 0;
-    p.stun = 0;
+    p.stun = p.ko = 0;
     c.downAt = this.time;
     c.reviving = 0;
     c.helping = null;
@@ -566,6 +621,32 @@ export class Match {
     attacker.kills++;
     this.scores[attacker.team] += 2;
     this.event('kill', { killer: attacker.id, victim: p.id, weapon });
+  }
+  // Balazo en el casco: puede noquear en vez de matar. Devuelve si quedó noqueado.
+  knock(c, raw, before, by) {
+    const p = c.p;
+    if (p.vehicle >= 0 || p.ko > 0 || p.ragdoll > 0 || this.time < (c.koNext || 0)) return false;
+    const lethal = p.hp <= 0,
+      chance = lethal ? max(KO.floor, KO.save - (raw - before) * KO.over) : KO.hit;
+    if (this.luck() >= chance) return false;
+    // Nunca queda con más vida de la que tenía: el tiro siempre lastima.
+    if (lethal) p.hp = max(1, min(before - 1, Math.round(KO.life[0] + this.luck() * (KO.life[1] - KO.life[0]))));
+    p.ko = KO.min + this.luck() * (KO.max - KO.min);
+    c.koNext = this.time + p.ko + KO.again;
+    c.koSeed = this.luck();
+    this.letGo(c);
+    c.wrap = c.helping = null;
+    p.wrap = p.reload = p.rise = p.calm = p.brake = p.protect = 0;
+    p.wrapMate = p.ads = p.sprint = p.moving = false;
+    p.prone = p.crouch = true;
+    c.pending = false;
+    // La granada que tenía en la mano no llega a soltarla.
+    if (c.tossing) (c.tossing = null), p.grenades++, (p.throwing = 0);
+    this.event('ko', { id: p.id, by: by.id, dur: Math.round(p.ko * 100) / 100 });
+    return true;
+  }
+  luck() {
+    return Math.random();
   }
   // Muerto por una explosión fuerte: el cuerpo sale despedido (ragdoll) y ya no se puede
   // reanimar. Todos reciben el centro de la explosión, la fuerza y la misma semilla, así cada
@@ -702,8 +783,11 @@ export class Match {
       const scale = suppressed
         ? 1 - (WEAPON.falloff ? WEAPON.falloff + 0.06 : 0.38) * clamp((range - 45) / 125, 0, 1)
         : 1 - (WEAPON.falloff ?? 0.32) * clamp((range - (WEAPON.from ?? 65)) / (WEAPON.span ?? 135), 0, 1);
-      damage = min(q.hp, Math.round(WEAPON.damage * scale * (head ? 1.85 : 1)));
+      const raw = Math.round(WEAPON.damage * scale * (head ? 1.85 : 1)),
+        before = q.hp;
+      damage = min(q.hp, raw);
       q.hp -= damage;
+      if (head && !melee && this.knock(target, raw, before, p)) (damage = before - q.hp), (volley.ko = true);
       if (volley.bled++ < 3) this.event('blood',{x:x+dx*range,y:y+dy*range-DROP*range*range,z:z+dz*range,dx,dy:dy-2*DROP*range,dz,head});
       target.rest = 0;
       this.gash(target, damage, p);
@@ -724,7 +808,7 @@ export class Match {
     volley.head ||= !!damage && head;
     if (damage && target) volley.target = target.p.id;
     if (!--volley.left && volley.damage)
-      say(c.ws, { t: 'event', kind: 'hit', id: p.id, target: volley.target, damage: volley.damage, head: volley.head, kill: volley.kill });
+      say(c.ws, { t: 'event', kind: 'hit', id: p.id, target: volley.target, damage: volley.damage, head: volley.head, kill: volley.kill, ko: !!volley.ko && !volley.kill });
     });
   }
   // Lanzacohetes: el cohete sale lento, con poca caída, y se decide al disparar adónde llega
@@ -1148,11 +1232,15 @@ export class Match {
     if (this.phase !== 'playing') return;
     this.flight(range/spec.speed,()=>{
     let damage = 0,
+      ko = false,
       kill = false;
     if (target && target.p.hp>0 && target.p.team !== p.team && target.p.protect <= 0) {
       const q = target.p;
-      damage = min(q.hp, Math.round(spec.damage * (1 - 0.3 * clamp((range - 80) / 150, 0, 1)) * (head ? 1.85 : 1)));
+      const raw = Math.round(spec.damage * (1 - 0.3 * clamp((range - 80) / 150, 0, 1)) * (head ? 1.85 : 1)),
+        before = q.hp;
+      damage = min(q.hp, raw);
       q.hp -= damage;
+      if (head && this.knock(target, raw, before, p)) (damage = before - q.hp), (ko = true);
       this.event('blood',{x:x+dx*range,y:y+dy*range-drop*range*range,z:z+dz*range,dx,dy:dy-2*drop*range,dz,head});
       target.rest = 0;
       this.gash(target, damage, p);
@@ -1166,7 +1254,7 @@ export class Match {
       kill = damage < 0;
       damage = abs(damage);
     }
-    if (damage) say(c.ws, { t: 'event', kind: 'hit', id: p.id, target: target?.p.id ?? -1, damage, head, kill });
+    if (damage) say(c.ws, { t: 'event', kind: 'hit', id: p.id, target: target?.p.id ?? -1, damage, head, kill, ko });
     });
   }
   // Explosión: daño que cae con la distancia; las paredes cubren casi todo.
@@ -1609,6 +1697,12 @@ export class Match {
         if (!p.respawn) this.spawn(c);
         continue;
       }
+      // Noqueado: no hace nada hasta despertar.
+      if (p.ko > 0) {
+        Object.assign(c.input, { f: 0, s: 0, prone: true });
+        for (const k of ['fire', 'ads', 'coax', 'jump', 'toss', 'reload', 'use', 'swap', 'drag', 'bandage', 'revive', 'sprint']) c.input[k] = false;
+        c.pending = false;
+      }
       c.shot = max(-DT, (c.shot || 0) - DT);
       c.use = countdown(c.use);
       if (c.input.drag) this.grab(c);
@@ -1663,7 +1757,7 @@ export class Match {
           p.ammo += add;
           p.reserve -= add;
         }
-      } else if ((input.reload || p.ammo === 0) && p.ammo < WEAPON.mag && p.reserve > 0 && !c.wrap && !this.busyHands(p)) {
+      } else if (!(p.ko > 0) && (input.reload || p.ammo === 0) && p.ammo < WEAPON.mag && p.reserve > 0 && !c.wrap && !this.busyHands(p)) {
         p.reload = WEAPON.reload;
       }
       input.drag = input.bandage = input.jump = input.use = input.swap = input.reload = input.toss = false;
@@ -1676,7 +1770,13 @@ export class Match {
     for (const c of this.clients.values()) if (c.tossing && (this.time >= c.tossing.at || c.p.hp <= 0)) this.release(c);
     for (const g of this.grenades) {
       const before=g.bounced||0;
+      const ox = g.x, oy = g.y, oz = g.z;
       stepGrenade(g, DT, this.vehicles);
+      const pane = smashed(ox, oy, oz, g);
+      if (pane) {
+        this.shatter([pane], ox, oy, oz);
+        g.vx *= GLASS_DRAG; g.vy *= GLASS_DRAG; g.vz *= GLASS_DRAG;
+      }
       if((g.bounced||0)>before && (!g.landed || g.landed-g.fuse>0.24)){
         g.landed=g.fuse; this.event('drop',{x:g.x,y:g.y,z:g.z});
       }
