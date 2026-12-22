@@ -3,6 +3,8 @@ import {sleeve} from './sleeve.js';
 import { buildWrap } from './vendaje.js';
 import * as T from 'three';
 import { parts, label, group, rad, V, applyEnv } from './parts.js';
+import { blenderModel } from './modelos.js';
+import { equip } from './variants.js';
 import { fitKit, scopeLensMaterial, SUPP, LASER, SCOPE } from './kit.js';
 import { rocketModel } from './rocket-model.js';
 import { track, reloadPose, reloadHits, hasReload, magName, carryPose, cutPose, KICK } from './gunplay.js';
@@ -136,100 +138,18 @@ function tubeHands(u, rig) {
 }
 export function rifle(detail = false) {
   if (!detail && small) return small.clone();
-  let root = group(),
-    { b, e, ring, rod, end } = parts(),
-    act = parts(),
-    round = detail ? 0.005 : 0;
-  // Culata telescópica, carrillera y tubo
-  rod(k, [0, 0.08, 0.04], [0, 0.08, 0.277], 0.019);
-  b(d, [0, 0.064, 0.215], [0.045, 0.063, 0.148], null, round);
-  b(g, [0, 0.09, 0.211], [0.058, 0.036, 0.143], null, round);
-  b(k, [0, 0.041, 0.282], [0.053, 0.133, 0.025], [0.08, 0, 0], round);
-  b(d, [0, 0.012, 0.238], [0.037, 0.03, 0.092], [0.56, 0, 0]);
-  b(k, [0, 0.006, 0.012], [0.039, 0.105, 0.047], [-0.29, 0, 0], round);
-  b(g, [0, -0.043, 0.027], [0.042, 0.011, 0.051], [-0.29, 0, 0]);
-  b(k, [0, 0.012, -0.038], [0.015, 0.008, 0.057]);
-  b(d, [0, 0.027, -0.03], [0.009, 0.025, 0.009], [0.24, 0, 0]);
-  // Cajón de mecanismos y guardamanos ventilado
-  b(g, [0, 0.061, -0.036], [0.052, 0.052, 0.184], null, round);
-  b(d, [0, 0.094, -0.045], [0.056, 0.047, 0.211], null, round);
-  rod(d, [0, 0.089, -0.154], [0, 0.089, -0.438], 0.036, 0.034, 8);
-  b(g, [0, 0.089, -0.301], [0.068, 0.046, 0.242], null, round);
-  b(d, [0, 0.11, -0.29], [0.051, 0.029, 0.271], null, round);
-  b(k, [0, 0.064, -0.3], [0.054, 0.03, 0.26], null, round);
-  rod(k, [0, 0.09, -0.43], [0, 0.09, -0.612], 0.011);
-  for (let z of [-0.452, -0.576, -0.606]) rod(d, [0, 0.09, z + 0.011], [0, 0.09, z - 0.011], 0.0155);
-  b(d, [0, 0.12, -0.184], [0.029, 0.012, 0.492]);
-  for (let i = 0; i < (detail ? 43 : 15); i++) {
-    let z = 0.053 - i * (detail ? 0.01125 : 0.032);
-    b(i % 4 === 0 ? 0x434743 : 0x393e3b, [0, 0.129, z], [0.037, 0.008, detail ? 0.007 : 0.023]);
+  // El arma en sí la pone variants.js; acá van las miras del riel y el fogonazo.
+  const root = group(),
+    irons = blenderModel('sight', detail),
+    sight = group();
+  sight.name = 'sight';
+  // El alza va aparte: en la AL-100 sube con la tapa de alimentación.
+  for (const n of ['front', 'rear']) {
+    const o = irons[n].clone();
+    o.name = n;
+    sight.add(o);
   }
-  for (let side of [-1, 1]) {
-    for (let i = 0; i < 7; i++) {
-      b(k, [0.034 * side, 0.09, -0.199 - i * 0.033], [0.002, 0.012, 0.023], null, detail ? 0.0008 : 0);
-      b(k, [0.022 * side, 0.115, -0.2 - i * 0.033], [0.003, 0.012, 0.02], [0, 0, side * 0.78]);
-    }
-    if (detail) {
-      for (let z of [-0.285, -0.17, -0.123, -0.004, 0.032]) {
-        let x = side * (z < -0.145 ? 0.034 : 0.028),
-          y = z < -0.145 ? 0.075 : 0.063;
-        rod(l, [x, y, z], [x + side * 0.002, y, z], 0.004, 0.004, 8);
-        rod(k, [x, y, z], [x + side * 0.0026, y, z], 0.002, 0.002, 6);
-      }
-      b(k, [0.028 * side, 0.09, -0.069], [0.005, 0.018, 0.078], null, 0.002);
-      // Portacerrojo visible en la ventana: pieza aparte que corre atrás en cada disparo.
-      act.b(s, [side * 0.031, 0.09, -0.088], [0.003, 0.012, 0.036], null, 0.0008);
-      act.b(k, [side * 0.0322, 0.09, -0.098], [0.0012, 0.004, 0.012]);
-      act.b(l, [side * 0.0315, 0.0965, -0.088], [0.0024, 0.0016, 0.034]);
-      b(k, [side * 0.022, 0.118, 0.052], [0.054, 0.012, 0.02], [0, 0.1 * side, 0], 0.003);
-      b(g, [side * 0.026, 0.139, -0.022], [0.01, 0.021, 0.07], null, 0.002);
-    }
-  }
-  if (detail) {
-    const action = group();
-    action.name = 'action';
-    action.add(act.end('steel'));
-    root.add(action);
-  }
-  b(d, [0, 0.046, -0.1], [0.056, 0.04, 0.067], [0.07, 0, 0], round);
-  b(k, [0, 0.03, -0.307], [0.035, 0.082, 0.041], [-0.22, 0, 0], round);
-  root.add(end('metal'));
-  // Boca oscura del cañón para evitar un tapón plano.
-  const muzzleBore = new T.Mesh(new T.CircleGeometry(0.0055, 14), new T.MeshBasicMaterial({ color: 0x050606 }));
-  muzzleBore.position.set(0, 0.09, -0.613);
-  muzzleBore.rotation.y = Math.PI;
-  root.add(muzzleBore);
-  // Alza de apertura y guion protegido, montados sobre el riel.
-  // Alza y guion van por separado: en la AL-100 el alza sube con la tapa de alimentación.
-  const sight=group();
-  sight.name='sight';
-  for(const z of [.026,-.387]){
-    b(d,[0,.14,z],[.041,.028,.034],null,round);
-    rod(g,[-.022,.15,z],[.022,.15,z],.005);
-    for(const sign of [-1,1]){
-      b(k,[sign*.015,.165,z],[.005,.032,.013],[0,0,-sign*.12],.001);
-      if(detail)rod(l,[sign*.022,.15,z],[sign*.024,.15,z],.003);
-    }
-    if(z>0){
-      ring(k,[0,.174,.026],.012,.0025,undefined,detail?40:12);
-      b(k,[0,.154,.026],[.012,.014,.012]);
-      if(detail){const rear=end('metal');rear.name='rear';sight.add(rear);}
-    }
-  }
-  b(k,[0,.163,-.387],[.004,.021,.005]);
-  b(0xd5c695,[0,.173,-.387],[.003,.002,.005]);
-  sight.add(end('metal'));
   root.add(sight);
-  for (let i = 0; i < 4; i++) {
-    b(i === 0 ? g : d, [0, -i * 0.033, -0.005 * i * i], [0.037, 0.046, 0.06], [i * 0.18, 0, 0], round);
-    if (detail)
-      for (let a of [-1, 1])
-        b(k, [a * 0.019, -i * 0.033, -0.005 * i * i], [0.002, 0.022, 0.04], [i * 0.18, 0, 0]);
-  }
-  let mag = end('polymer');
-  mag.position.set(0, 0.026, -0.1);
-  mag.name = 'mag';
-  root.add(mag);
   let flash = group();
   flash.name = 'flash';
   flash.position.set(0, 0.09, -0.624);
@@ -292,6 +212,8 @@ export function rifle(detail = false) {
   flash.visible = false;
   root.add(flash);
   root.userData.detail = detail;
+  // Por defecto, el AR-4.
+  equip(root, 0);
   if (!detail) small = root;
   return root;
 }
@@ -310,19 +232,10 @@ function buildThrow(material) {
     arm = sleeve(material),
     bomb = group(),
     ring = group(),
-    { rod, ring: hoop, b, e, end } = parts();
+    m = blenderModel('nade');
   hand.add(glove('support', true));
-  e(0x4b5236, [0, 0, 0], [0.026, 0.033, 0.026], null, 22);
-  for (const y of [-0.014, 0, 0.014]) hoop(0x3c422b, [0, y, 0], 0.0255 - Math.abs(y) * 0.22, 0.0016, [Math.PI / 2, 0, 0], 22);
-  rod(0xc9a33a, [0, 0.018, 0], [0, 0.022, 0], 0.0215, 0.02, 20);
-  rod(0x7f827a, [0, 0.03, 0], [0, 0.05, 0], 0.0105, 0.0085, 14);
-  b(0x8a8d84, [0.0145, 0.03, 0], [0.004, 0.05, 0.011], [0, 0, 0.16], 0.0015);
-  b(0x8a8d84, [0.004, 0.052, 0], [0.022, 0.004, 0.011], null, 0.0015);
-  bomb.add(end('steel'));
-  const p = parts();
-  p.ring(0xb9bcb4, [-0.02, 0.046, 0], 0.011, 0.0013, [0, 0, 0], 18);
-  p.rod(0xb9bcb4, [-0.009, 0.044, 0], [0.008, 0.044, 0], 0.001, 0.001, 6);
-  ring.add(p.end('steel'));
+  bomb.add(m.body.clone(), m.lever.clone());
+  ring.add(m.ring.clone());
   bomb.add(ring);
   bomb.position.set(0.018, 0.022, -0.004);
   hand.add(bomb);
@@ -411,8 +324,7 @@ export function firstPerson() {
   let sky = new T.DirectionalLight(0xcae4ff, 1);
   sky.position.set(2, 1, -1);
   scene.add(sky);
-  let mag = gun.getObjectByName('mag'),
-    flash = gun.getObjectByName('flash'),
+  let flash = gun.getObjectByName('flash'),
     star = flash.getObjectByName('star'),
     side = flash.getObjectByName('side'),
     sway = 0,
@@ -472,7 +384,7 @@ export function firstPerson() {
     const key = 'piece-' + (gun.userData.slot || 0) + name;
     let o = gun.userData[key];
     if (!o) {
-      o = name === 'mag' ? mag : gun.getObjectByName('variant' + gun.userData.slot)?.getObjectByName(name);
+      o = gun.getObjectByName('variant' + gun.userData.slot)?.getObjectByName(name);
       if (!o) return null;
       o.userData.home = o.position.clone();
       gun.userData[key] = o;
@@ -518,7 +430,7 @@ export function firstPerson() {
     const slot = gun.userData.slot;
     if (act.slot !== slot || !act.node) {
       act.slot = slot;
-      act.node = slot === 0 ? gun.children.find((o) => o.name === 'action') : gun.getObjectByName('variant' + slot)?.getObjectByName('action');
+      act.node = gun.getObjectByName('variant' + slot)?.getObjectByName('action');
       act.shotAt = act.releaseAt = -9;
       act.held = act.lastRound = false;
     }
@@ -808,12 +720,12 @@ export function firstPerson() {
     }
     // Cargador (o caja): lo lleva la mano, cae solo o está puesto.
     if (load.on) {
-      const o = piece(load.slot === slot ? magName(slot) : 'mag');
+      const o = piece(magName(slot));
       if (o) {
-        const seat = o === mag || pose?.abs ? tmpA.set(0, 0, 0) : o.userData.home;
+        const seat = pose?.abs ? tmpA.set(0, 0, 0) : o.userData.home;
         if (pose) {
           o.position.copy(pose.magPos);
-          if (o !== mag) o.position.add(seat);
+          o.position.add(seat);
           o.quaternion.copy(pose.magQ);
           if (pose.falling) {
             // Caída libre en el mundo: la gravedad se pasa al sistema del arma, que está ladeada.
@@ -825,10 +737,9 @@ export function firstPerson() {
           }
           o.visible = pose.magOn;
         } else {
-          if (o === mag) o.position.set(0, 0.026, -0.1);
-          else o.position.copy(seat);
+          o.position.copy(seat);
           o.quaternion.identity();
-          o.visible = o === mag ? slot < 3 : slot !== REVOLVER;
+          o.visible = slot !== REVOLVER;
         }
       }
       if (slot === 7) {

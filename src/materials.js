@@ -2,19 +2,20 @@
 // color en RGB y el relieve en alfa. Todas se repiten sin costura. Se usan con medidas reales
 // (metros por repetición), así una pared larga no estira el dibujo.
 import * as T from 'three';
+import { LAYER_PHOTO, openPhoto, track } from './fotos.js';
 
 // Orden de las capas y cuántos metros mide cada repetición.
 export const LAYERS = {
-  metal: [0, 3], plaster: [1, 5.4], tiles: [2, 2.4], stone: [3, 2.6], corrugated: [4, 2.2], planks: [5, 1.9], adobe: [6, 5.6], concrete: [7, 4.4],
-  slate: [8, 2.4], bark: [9, 1.4], sand: [10, 3.4], paving: [11, 2.8], hay: [12, 1.7], shutter: [13, 2], bags: [14, 2.2], grass: [15, 3.2], dirt: [16, 3.6], rock: [17, 4.5],
-  cloth: [18, 1.6], mosaic: [19, 1.8],
+  metal: [0, 2.2], plaster: [1, 3.4], tiles: [2, 3.6], stone: [3, 2.6], corrugated: [4, 1.8], planks: [5, 1.6], adobe: [6, 3.2], concrete: [7, 3.4],
+  slate: [8, 3.8], bark: [9, 1.4], sand: [10, 2.8], paving: [11, 2.8], hay: [12, 1.7], shutter: [13, 1.8], bags: [14, 2.2], grass: [15, 1.5], dirt: [16, 2.4], rock: [17, 3.4],
+  cloth: [18, 1.6], mosaic: [19, 1.8], rust: [20, 1.9], worn: [21, 1.6], canvas: [22, 0.55], ash: [23, 2.6],
 };
-export const COUNT = 20;
+export const COUNT = 24;
 export const SIZES = Object.values(LAYERS).map((l) => l[1]);
 
 const HEAD = `
 precision highp float;precision highp int;
-in vec2 vUv;out vec4 outColor;uniform int layer;
+in vec2 vUv;out vec4 outColor;uniform int layer;uniform sampler2D photo;
 float h1(vec2 p,float s){p=mod(p,s);uvec2 q=uvec2(ivec2(p)+ivec2(int(s)*3+7,layer*37+11));q*=uvec2(1597334677u,3812015801u);uint n=(q.x^q.y)*1597334677u;n^=n>>15;return float(n)*(1./4294967295.);}
 vec2 h2(vec2 p,float s){return vec2(h1(p,s),h1(p+vec2(31.,17.)*1.,s));}
 float vn(vec2 u,float s){vec2 p=u*s,i=floor(p),f=fract(p);f=f*f*f*(f*(f*6.-15.)+10.);return mix(mix(h1(i,s),h1(i+vec2(1,0),s),f.x),mix(h1(i+vec2(0,1),s),h1(i+vec2(1,1),s),f.x),f.y);}
@@ -62,28 +63,51 @@ vec4 dirt(vec2 u){float n=fbm(u,5.),m=fbm(u+.4,24.),g=vn(u,240.);float h=.28+.2*
 vec4 rock(vec2 u){vec2 w=u+.06*(vec2(fbm(u,4.),fbm(u+.5,4.))-.5);vec3 a=cell(w,4.,1.),b=cell(w+.3,9.,1.);float n=fbm(u,7.),m=fbm(u+.6,28.),g=vn(u,230.);float h=.2+.3*(1.-a.x)+.18*b.x+.3*n;float k=max(1.-sm(0.,.05,a.y),.7*(1.-sm(0.,.04,b.y)));h-=.16*k;vec3 c=vec3(.80,.78,.74)*(.5+.42*n+.16*m+.08*g+.12*a.z);c*=1.-.38*k;float li=sm(.6,.72,fbm(u+.13,11.));c=mix(c,vec3(.78,.77,.62),li*.28);return vec4(c,h+.05*m);}
 vec4 cloth(vec2 u){vec2 w=u*140.*6.28318;float t=.5+.25*sin(w.x)+.25*sin(w.y);float fold=fb3(u*vec2(1.,1.),5.);float st=step(.5,fract(u.x*6.));vec3 c=mix(vec3(.93),vec3(.74,.73,.70),st)*(.78+.3*fold)*(.88+.16*t);float d=sm(.55,.8,fbm(u+.4,4.));c*=1.-.22*d;return vec4(c,.4+.25*fold+.12*t);}
 vec4 mosaic(vec2 u){vec2 q=u*10.;vec2 i=floor(q),f=fract(q)-.5;float r=h1(i,10.);float e=max(abs(f.x),abs(f.y));float g=sm(.48,.44,e);vec2 k=abs(f);float star=min(max(k.x,k.y),(k.x+k.y)*.7071);float s=sm(.30,.27,star),in_=sm(.16,.13,star);vec3 c=mix(vec3(.93,.90,.82),vec3(.62,.80,.82),s);c=mix(c,vec3(.98,.78,.45),in_);c*=.8+.25*r;c=mix(vec3(.55,.5,.42),c,g);float n=fbm(u,9.);return vec4(c*(.8+.3*n),.25+.4*g+.05*n);}
+vec4 rust(vec2 u){float n=fbm(u,6.),f=vn(u,150.);vec3 c=mix(vec3(.30,.17,.12),vec3(.50,.36,.28),n)*(.8+.35*f);c=mix(c,vec3(.52,.50,.47),sm(.58,.7,fbm(u+.3,5.)));return vec4(c,.45+.2*n+.06*f);}
+vec4 worn(vec2 u){float n=fbm(u,7.),f=vn(u,150.);vec3 c=vec3(.75,.73,.69)*(.85+.2*n);c=mix(c,vec3(.50,.32,.18)*(.7+.5*f),sm(.52,.62,fbm(u+.2,6.)));return vec4(c,.5+.1*n);}
+vec4 canvas(vec2 u){vec2 w=u*60.*6.28318;float t=.5+.25*sin(w.x)+.25*sin(w.y);return vec4(vec3(.74,.73,.69)*(.86+.18*t),.35+.3*t);}
+vec4 ash(vec2 u){float n=fbm(u,6.),m=fbm(u+.4,24.);return vec4(vec3(.36,.33,.30)*(.6+.5*n+.4*m),.3+.25*n+.15*m);}
 void main(){vec2 u=vUv;vec4 c;
- if(layer==0)c=metal(u);else if(layer==1)c=plaster(u);else if(layer==2)c=tiles(u,vec3(.72,.36,.22),vec3(.86,.50,.33),1.);else if(layer==3)c=stone(u);else if(layer==4)c=corrugated(u);else if(layer==5)c=planks(u);else if(layer==6)c=adobe(u);else if(layer==7)c=concrete(u);else if(layer==8)c=tiles(u,vec3(.36,.39,.43),vec3(.50,.53,.57),0.);else if(layer==9)c=bark(u);else if(layer==10)c=sand(u);else if(layer==11)c=paving(u);else if(layer==12)c=hay(u);else if(layer==13)c=shutter(u);else if(layer==14)c=bags(u);else if(layer==15)c=grass(u);else if(layer==16)c=dirt(u);else if(layer==17)c=rock(u);else if(layer==18)c=cloth(u);else c=mosaic(u);
+ if(layer==0)c=metal(u);else if(layer==1)c=plaster(u);else if(layer==2)c=tiles(u,vec3(.72,.36,.22),vec3(.86,.50,.33),1.);else if(layer==3)c=stone(u);else if(layer==4)c=corrugated(u);else if(layer==5)c=planks(u);else if(layer==6)c=adobe(u);else if(layer==7)c=concrete(u);else if(layer==8)c=tiles(u,vec3(.36,.39,.43),vec3(.50,.53,.57),0.);else if(layer==9)c=bark(u);else if(layer==10)c=sand(u);else if(layer==11)c=paving(u);else if(layer==12)c=hay(u);else if(layer==13)c=shutter(u);else if(layer==14)c=bags(u);else if(layer==15)c=grass(u);else if(layer==16)c=dirt(u);else if(layer==17)c=rock(u);else if(layer==18)c=cloth(u);else if(layer==19)c=mosaic(u);else if(layer==20)c=rust(u);else if(layer==21)c=worn(u);else if(layer==22)c=canvas(u);else c=ash(u);
+ PHOTO
  outColor=clamp(c,0.,1.);}
 `;
 
+// Encima de lo pintado va la foto: color en la mitad de arriba y relieve en la de abajo.
+const PHOTO = `
+ vec2 w=vec2(u.x,1.-u.y);vec2 px=1./vec2(textureSize(photo,0));
+ vec4 fc=vec4(textureLod(photo,vec2(w.x,clamp(w.y*.5,px.y,.5-px.y)),0.).rgb,textureLod(photo,vec2(w.x,clamp(.5+w.y*.5,.5+px.y,1.-px.y)),0.).r);
+ if(layer==14||layer==18){
+  // Bolsas y telas: el dibujo queda y la trama es la de la lona de verdad.
+  vec2 z=fract(u*(layer==14?5.:4.));z.y=clamp((1.-z.y)*.5,px.y,.5-px.y);vec3 t=textureLod(photo,z,0.).rgb/vec3(.745,.73,.69);float r=textureLod(photo,vec2(z.x,z.y+.5),0.).r-.5;
+  c=vec4(c.rgb*mix(vec3(1.),t,1.25),c.a+r*.12);
+ }else{
+  // Grano fino, para que de cerca no se vea borrosa.
+  float g=vn(u,512.)-.5;fc.rgb*=1.+.14*g;fc.a+=.02*g;
+  // Las ondas del viento en la arena siguen siendo dibujadas.
+  c=layer==10?vec4(fc.rgb*mix(vec3(1.),c.rgb/.528,.75),mix(fc.a,c.a,.6)):fc;
+ }`;
+// La misma para todos los materiales que la usan.
+export const surfU = { value: null };
 let shared = null;
 // Pinta las capas una sola vez. size: lado en píxeles.
 export function surfaceArray(renderer, size) {
   if (shared) return shared;
+  const program = (body) =>
+    new T.RawShaderMaterial({
+      glslVersion: T.GLSL3,
+      uniforms: { layer: { value: 0 }, photo: { value: null } },
+      vertexShader: 'in vec3 position;in vec2 uv;out vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}',
+      fragmentShader: HEAD + BODY.replace('PHOTO', body),
+      depthTest: false,
+      depthWrite: false,
+    });
   const rt = new T.WebGLArrayRenderTarget(size, size, COUNT, { depthBuffer: false, type: T.UnsignedByteType, format: T.RGBAFormat, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter, magFilter: T.LinearFilter });
   const tex = rt.texture;
   tex.wrapS = tex.wrapT = T.RepeatWrapping;
   tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   tex.generateMipmaps = false;
-  const mat = new T.RawShaderMaterial({
-    glslVersion: T.GLSL3,
-    uniforms: { layer: { value: 0 } },
-    vertexShader: 'in vec3 position;in vec2 uv;out vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}',
-    fragmentShader: HEAD + BODY,
-    depthTest: false,
-    depthWrite: false,
-  });
+  const mat = program('');
   const quad = new T.Mesh(new T.PlaneGeometry(2, 2), mat),
     scene = new T.Scene(),
     cam = new T.Camera(),
@@ -102,8 +126,48 @@ export function surfaceArray(renderer, size) {
   renderer.setRenderTarget(was);
   renderer.shadowMap.autoUpdate = auto;
   mat.dispose();
+  track(photographs(renderer, rt, quad, scene, cam, program(PHOTO)));
+  return (shared = surfU.value = tex);
+}
+
+// Pone las fotos, de a una por vez para no trabar la partida.
+async function photographs(renderer, rt, quad, scene, cam, mat) {
+  const todo = Object.keys(LAYER_PHOTO)
+    .map(Number)
+    .sort((a, b) => (b === 22) - (a === 22) || a - b);
+  const tex = new T.Texture();
+  tex.generateMipmaps = false;
+  tex.flipY = false;
+  tex.minFilter = tex.magFilter = T.LinearFilter;
+  const put = (layers, last) => {
+    quad.material = mat;
+    mat.uniforms.photo.value = tex;
+    const was = renderer.getRenderTarget(),
+      auto = renderer.shadowMap.autoUpdate;
+    renderer.shadowMap.autoUpdate = false;
+    layers.forEach((l, i) => {
+      mat.uniforms.layer.value = l;
+      rt.texture.generateMipmaps = last && i === layers.length - 1;
+      renderer.setRenderTarget(rt, l);
+      renderer.render(scene, cam);
+    });
+    rt.texture.generateMipmaps = false;
+    renderer.setRenderTarget(was);
+    renderer.shadowMap.autoUpdate = auto;
+  };
+  for (const [i, l] of todo.entries()) {
+    const image = await openPhoto(LAYER_PHOTO[l]);
+    // dispose: cada foto puede tener otro tamaño.
+    tex.dispose();
+    tex.image = image;
+    tex.needsUpdate = true;
+    put(l === 22 ? [22, 14, 18] : [l], i === todo.length - 1);
+    image.close?.();
+    await new Promise((ok) => setTimeout(ok, 8));
+  }
+  tex.dispose();
+  mat.dispose();
   quad.geometry.dispose();
-  return (shared = tex);
 }
 
 // Trozos de shader que comparten el suelo, las construcciones, los troncos y las rocas.

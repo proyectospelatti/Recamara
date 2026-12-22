@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { GEAR_PHOTO, openPhoto, track } from './fotos.js';
 export const V = (...p) => new T.Vector3(...p),
   rad = Math.PI / 2,
   group = () => new T.Group();
@@ -50,8 +51,15 @@ function fbm(u, v, base, seed, oct = 4) {
   }
   return sum / norm;
 }
-function makeTex(data, n, srgb = false, repeat = 1) {
-  const t = new T.DataTexture(data, n, n);
+export function makeTex(data, n, srgb = false, repeat = 1) {
+  if (typeof document === 'undefined') return new T.DataTexture(data, n, n);
+  // En un lienzo: así después la foto entra en la misma textura, aunque el material esté copiado.
+  const c = document.createElement('canvas');
+  c.width = c.height = n;
+  c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(data.buffer), n, n), 0, 0);
+  const t = new T.CanvasTexture(c);
+  t.flipY = false;
+  t.anisotropy = 4;
   t.wrapS = t.wrapT = T.RepeatWrapping;
   t.repeat.set(repeat, repeat);
   t.magFilter = T.LinearFilter;
@@ -105,8 +113,8 @@ function buildSet(style) {
       bumpScale: isSteel ? 0.0009 : 0.0014,
       roughnessMap,
       roughness: 1,
-      metalness: isSteel ? 0.86 : 0.64,
-      envMapIntensity: isSteel ? 1.05 : 0.82,
+      metalness: isSteel ? 0.86 : 0.5,
+      envMapIntensity: isSteel ? 1.4 : 1.25,
     });
   }
   if (style === 'wood') {
@@ -134,7 +142,7 @@ function buildSet(style) {
       roughnessMap,
       roughness: 1,
       metalness: 0.02,
-      envMapIntensity: 0.45,
+      envMapIntensity: 0.8,
     });
   }
   if (style === 'polymer') {
@@ -160,7 +168,7 @@ function buildSet(style) {
       roughnessMap,
       roughness: 1,
       metalness: 0.04,
-      envMapIntensity: 0.35,
+      envMapIntensity: 0.65,
     });
   }
   if (style === 'rubber') {
@@ -324,8 +332,85 @@ function buildSet(style) {
   });
 }
 
+// Fotos: reemplazan los dibujos por código cuando terminan de abrirse. Cada archivo trae color,
+// rugosidad y relieve uno al lado del otro.
+const photoJobs = new Map();
+// Se abren todas al empezar, así ya están cuando aparece cada arma.
+if (typeof createImageBitmap === 'function') for (const style in GEAR_PHOTO) photoJobs.set(style, track(openPhoto(GEAR_PHOTO[style])));
+export function photograph(style, mat) {
+  const maps = [mat.map, mat.roughnessMap, mat.bumpMap];
+  photoJobs.get(style)?.then(
+    (image) =>
+      maps.forEach((t, k) => {
+        if (!t) return;
+        const n = image.height,
+          c = document.createElement('canvas');
+        c.width = c.height = n;
+        c.getContext('2d').drawImage(image, k * n, 0, n, n, 0, 0, n, n);
+        // dispose: la foto es más grande que el dibujo y necesita su propio lugar en la placa.
+        t.dispose();
+        t.image = c;
+        t.needsUpdate = true;
+      }),
+    () => {},
+  );
+  return mat;
+}
+// Desgaste: en los cantos salientes la pintura o el pavonado se van y asoma el metal; en los
+// rincones queda mugre. El canto se reconoce por cuánto gira la superficie en cada milímetro.
+// [desde, hasta (vueltas por metro), color, cuánto, metal, rugosidad]
+const WEAR = {
+  metal: [90, 520, 'vec3(.36,.35,.335)', 0.9, 0.85, 0.36],
+  steel: [90, 520, 'vec3(.62,.61,.59)', 0.6, 0.95, 0.25],
+  polymer: [110, 620, 'vec3(.15,.147,.138)', 0.5, 0.02, 0.62],
+  wood: [70, 420, 'vec3(.36,.24,.14)', 0.45, 0, 0.7],
+  paint: [28, 150, 'vec3(.27,.255,.235)', 0.85, 0.45, 0.45],
+  armor: [28, 150, 'vec3(.25,.235,.215)', 0.85, 0.45, 0.5],
+};
+// El negro de un arma real al sol es gris oscuro: los tonos más bajos suben un poco.
+const LIFT = { metal: 0.9, polymer: 0.7, steel: 0.4 };
+const WEAR_PARS = 'float wearK=0.;\n';
+function wearChunk(style, uv) {
+  const [lo, hi, tone, much] = WEAR[style];
+  const lift = LIFT[style] || 0;
+  return `
+  {
+    ${lift ? `float dk=max(diffuseColor.r,max(diffuseColor.g,diffuseColor.b));diffuseColor.rgb*=1.+${lift.toFixed(2)}*(1.-smoothstep(.015,.11,dk));` : ''}
+    vec3 eN=normalize(vNormal),ex=dFdx(vViewPosition),ey=dFdy(vViewPosition);
+    float bend=-(dot(dFdx(eN),ex)+dot(dFdy(eN),ey))/max(dot(ex,ex)+dot(ey,ey),1e-10);
+    float broken=texture2D(roughnessMap,${uv}*.61+.2).g*.9+texture2D(bumpMap,${uv}*1.7).g*.6-.35;
+    wearK=smoothstep(${lo.toFixed(1)},${hi.toFixed(1)},bend*(.35+1.3*broken))*${much.toFixed(2)};
+    diffuseColor.rgb*=1.-.45*smoothstep(${lo.toFixed(1)},${hi.toFixed(1)},-bend);
+    diffuseColor.rgb=mix(diffuseColor.rgb,max(diffuseColor.rgb,${tone}),wearK);
+  }`;
+}
+function wearSurface(style) {
+  const [, , , , metal, rough] = WEAR[style];
+  return [
+    `roughnessFactor=mix(roughnessFactor,${rough.toFixed(2)},wearK);`,
+    `metalnessFactor=mix(metalnessFactor,${metal.toFixed(2)},wearK);`,
+  ];
+}
+function age(m, style) {
+  if (!WEAR[style]) return m;
+  const [r, k] = wearSurface(style);
+  m.onBeforeCompile = (s) => {
+    s.fragmentShader =
+      WEAR_PARS +
+      s.fragmentShader
+        .replace('#include <color_fragment>', '#include <color_fragment>' + wearChunk(style, 'vMapUv'))
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n' + r)
+        .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n' + k);
+  };
+  m.customProgramCacheKey = () => 'gasto-' + style;
+  return m;
+}
+
 export function materialFor(style = 'paint') {
-  if (!matCache.has(style)) matCache.set(style, buildSet(style));
+  if (!matCache.has(style)) {
+    const known = GEAR_PHOTO[style] ? style : 'paint';
+    matCache.set(style, age(photograph(known, buildSet(style)), known));
+  }
   return matCache.get(style);
 }
 
@@ -367,30 +452,51 @@ function camoTexture(team) {
   tex.needsUpdate = true;
   return (camoTex[team] = tex);
 }
-export function camoFor(style, team) {
-  const key = 'camo-' + style + team;
+// floor: altura del suelo respecto de la pieza (la torreta tiene su propio cero, más arriba).
+export function camoFor(style, team, floor = 0, dusty = 1) {
+  const key = 'camo-' + style + team + '/' + floor;
   if (matCache.has(key)) return matCache.get(key);
-  const m = materialFor(style).clone(),
-    tex = camoTexture(team ? 1 : 0);
+  const m = photograph(style, buildSet(style)),
+    tex = camoTexture(team ? 1 : 0),
+    [r, k] = wearSurface(style),
+    // La chapa se dibuja con medidas reales (metros), pareja en todas las piezas.
+    boxed = (chunk) => T.ShaderChunk[chunk].replace(/v(Map|BumpMap|RoughnessMap)Uv/g, 'boxUv');
   m.onBeforeCompile = (s) => {
     s.uniforms.camoMap = { value: tex };
     s.vertexShader =
       'varying vec3 vCamoP;varying vec3 vCamoN;\n' +
       s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvCamoP=position;vCamoN=normal;');
     s.fragmentShader =
-      'uniform sampler2D camoMap;varying vec3 vCamoP;varying vec3 vCamoN;\n' +
-      s.fragmentShader.replace(
-        '#include <color_fragment>',
-        `#include <color_fragment>
-        {
-          vec3 an=abs(vCamoN);
+      WEAR_PARS +
+      'uniform sampler2D camoMap;varying vec3 vCamoP;varying vec3 vCamoN;vec2 boxUv=vec2(0.);\n' +
+      s.fragmentShader
+        .replace('#include <bumpmap_pars_fragment>', boxed('bumpmap_pars_fragment'))
+        .replace(
+          '#include <map_fragment>',
+          `vec3 an=abs(vCamoN);
           vec2 cuv=an.y>.62?vCamoP.xz:an.x>.62?vCamoP.zy+vec2(.31,.17):vCamoP.xy+vec2(.63,.41);
+          boxUv=cuv*1.25;
+          ` + boxed('map_fragment'),
+        )
+        .replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
+        {
           vec3 tone=texture2D(camoMap,cuv*.29).rgb*1.99;
           float hi=max(vColor.r,max(vColor.g,vColor.b));
           float keep=step(vColor.b,vColor.g*1.15)*step(vColor.r,vColor.g*2.3)*(1.-smoothstep(.5,.62,hi));
           diffuseColor.rgb*=mix(vec3(1.),tone,keep*.92);
+          ${wearChunk(style, 'boxUv')}
+          // Polvo del camino: más abajo, más cargado, y también encima de lo que mira al cielo.
+          float grit=texture2D(roughnessMap,cuv*.47).g;
+          float dust=(smoothstep(1.25,.15,(vCamoP.y-(${floor.toFixed(2)}))+(.5-grit)*1.1)*.5+smoothstep(.75,1.,vCamoN.y)*.2*smoothstep(.35,.65,grit))*${dusty.toFixed(2)};
+          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.255,.205,.14)*(.75+.5*grit),clamp(dust,0.,1.)*(1.-smoothstep(.5,.62,hi)));
+          wearK*=1.-dust;dustK=dust;
         }`,
-      );
+        )
+        .replace('#include <roughnessmap_fragment>', boxed('roughnessmap_fragment') + '\n' + r + 'roughnessFactor=mix(roughnessFactor,.95,dustK);')
+        .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n' + k + 'metalnessFactor*=1.-dustK;');
+    s.fragmentShader = 'float dustK=0.;\n' + s.fragmentShader;
   };
   m.customProgramCacheKey = () => key;
   matCache.set(key, m);

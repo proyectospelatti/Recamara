@@ -782,7 +782,7 @@ export function makeFx(scene) {
     for (let i = 0; i < many(6); i++)
       boom.puff({ pos: p, vel: V(dir.x * rnd(3, 9) + rnd(-2, 2), rnd(2, 6), dir.z * rnd(3, 9) + rnd(-2, 2)), life: rnd(0.9, 1.7), size: [0.4, rnd(1.4, 2.1)], heat: 0.8, cool: 0.3, color: 0x57493a, alpha: 0.85, drag: 2.4, rise: -1.5 });
     scorch(p, 4);
-    audio.grenade(p);
+    audio.explosion(p);
   }
 
   // Cañón del blindado: fogonazo, chorros del freno de boca, polvo alrededor y proyectil.

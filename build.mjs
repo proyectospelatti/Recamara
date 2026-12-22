@@ -32,7 +32,7 @@ const result = await build({
   minify: true,
   target: ['chrome95', 'safari15'],
   legalComments: 'inline',
-  loader: { '.bin': 'binary', '.mp3': 'binary', '.ogg': 'binary', '.wav': 'binary' },
+  loader: { '.bin': 'binary', '.webp': 'binary', '.mp3': 'binary', '.ogg': 'binary', '.wav': 'binary' },
   plugins: [sonidosVehiculos],
 });
 const font = (f, n, w) =>

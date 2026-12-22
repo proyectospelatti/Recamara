@@ -14,22 +14,19 @@ export function sleeve(material, RINGS = FULL, SIDES = ROUND) {
     pos = new Float32Array(count * 3),
     nor = new Float32Array(count * 3),
     col = new Float32Array(count * 3),
+    spot = new Float32Array(count * 3),
     uv = new Float32Array(count * 2),
     idx = [],
-    dye = new T.Color(),
     len = FORE + UPPER + TAIL;
   for (let j = 0; j <= RINGS; j++)
     for (let k = 0; k <= SIDES; k++) {
       const i = j * (SIDES + 1) + k,
         s = (j / RINGS) * len * 1000,
         a = (k / SIDES) * Math.PI * 2;
-      // Mismo camuflaje que las demás mangas, pintado sobre la tela (no se corre al doblar el brazo).
-      const u = Math.cos(a) * 50 * 0.084 + s * 0.08,
-        v = Math.sin(a) * 50 * 0.085 - s * 0.09,
-        m = Math.sin(u + Math.sin(3 * v)) + 0.65 * Math.cos(v * 2 + u) + 0.6 * Math.cos(u * 2.9 - v * 1.6) + 0.32 * Math.sin(u * 5 + v * 4);
-      dye.set(m > 1.1 ? 0x94866a : m < -0.92 ? 0x393b28 : m < -0.15 ? 0x535c3f : 0x737352);
+      // Lugar en la tela camuflada: queda pegado a la manga, no se corre al doblar el brazo.
+      spot.set([Math.abs(a - Math.PI) * 0.05, s / 1000, 1], i * 3);
       const shade = j === 0 ? 0.6 : 1;
-      col.set([dye.r * shade, dye.g * shade, dye.b * shade], i * 3);
+      col.set([shade, shade, shade], i * 3);
       uv.set([(k / SIDES) * 5, s / 72], i * 2);
       if (j && k) {
         const q = i - SIDES - 2;
@@ -40,6 +37,7 @@ export function sleeve(material, RINGS = FULL, SIDES = ROUND) {
   g.setAttribute('position', new T.BufferAttribute(pos, 3).setUsage(T.DynamicDrawUsage));
   g.setAttribute('normal', new T.BufferAttribute(nor, 3).setUsage(T.DynamicDrawUsage));
   g.setAttribute('color', new T.BufferAttribute(col, 3));
+  g.setAttribute('dye', new T.BufferAttribute(spot, 3));
   g.setAttribute('uv', new T.BufferAttribute(uv, 2));
   g.setIndex(idx);
   const mesh = new T.Mesh(g, material);

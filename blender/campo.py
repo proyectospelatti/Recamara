@@ -50,6 +50,14 @@ def rueda(r, w, x, y, z, llanta=0xb0442c, tacos=0, mat='paint', goma='cloth'):
         for i in range(6):
             a = i * pi / 3; torno('steel', HIERRO, sorted([(x + s * h * .6, .018), (x + s * h * .72, .015)]), (y + r * .4 * cos(a), z + r * .4 * sin(a)), 6, 'x')
 
+def rueda_quemada(s, r, x0, x1, y, z, col=0x4a3a2e, agujeros=0):
+    """Llanta sin goma: pestañas, garganta, disco hundido con agujeros y maza. s: lado de afuera."""
+    a, b = s * x0, s * x1; w = b - a; q = lambda t: a + w * t; f = w / abs(w) * .02
+    torno('burnt', col, [(a, r * .5), (a, r * .9), (a - f * .2, r), (a + f, r), (a + f * 1.6, r * .86), (q(.5), r * .8), (b - f * 1.6, r * .86), (b - f, r), (b + f * .2, r), (b, r * .9), (q(.8), r * .8), (q(.62), r * .72), (q(.55), r * .42), (q(.7), r * .3), (q(1.02), r * .27), (q(1.06), r * .2), (q(1.06), .01)], (y, z), 14 if T.LITE else 24, 'x')
+    for i in range(0 if T.LITE else agujeros):
+        t = 2 * pi * i / agujeros; c = (y + r * .57 * cos(t), z + r * .57 * sin(t)); torno('burnt', 0x15100d, sorted([(q(.57), r * .1), (q(.64), r * .1)]), c, 10, 'x')
+        t += pi / agujeros; torno('burnt', 0x2c231c, sorted([(q(.68), r * .05), (q(.8), r * .04)]), (y + r * .36 * cos(t), z + r * .36 * sin(t)), 6, 'x')
+
 # ---------- Campo ----------
 def tractor():
     P, P2 = 0x9c3f2b, 0x7d3323
@@ -272,7 +280,7 @@ def tanque_quemado():
     frente('burnt', H, [(-1.05, .45), (1.05, .45), (1.05, .8), (1.62, .86), (1.62, 1.12, .04), (1.2, 1.36, .05), (-1.2, 1.36, .05), (-1.62, 1.12, .04), (-1.62, .86), (-1.05, .8)], -2.45, 2.75, .03, cortes=[c_lado([(-3, 1.6), (-3, .3), (-2.05, .2), (-2.6, .85), (-1.4, 1.5)], -2, 2)] if not T.LITE else [])
     lado('burnt', H2, [(-2.85, .8, .05), (-1.5, 1.34), (-1.4, 1.2), (-2.4, .5)], 2.9, .02)
     for s in (-1, 1):
-        for i in range(6): z = -1.95 + i * .84; torno('burnt', 0x4a3a2e, sorted([(s * 1.15, .34), (s * 1.2, .37), (s * 1.5, .37), (s * 1.55, .3)]), (.38, z), 18, 'x'); torno('burnt', 0x3c3028, sorted([(s * 1.55, .16), (s * 1.62, .1)]), (.38, z), 10, 'x')
+        for i in range(6): z = -1.95 + i * .84; rueda_quemada(s, .37, 1.15, 1.55, .38, z, 0x4a3a2e, 6)
         torno('burnt', 0x4a3a2e, sorted([(s * 1.15, .3), (s * 1.5, .3)]), (.72, -2.55), 14, 'x'); torno('burnt', 0x4a3a2e, sorted([(s * 1.15, .3), (s * 1.5, .3)]), (.7, 2.6), 14, 'x')
         # Oruga: arriba floja y cortada; de un lado, desparramada en el piso.
         pts = [(2.95, .6), (2.4, .06), (0, .03), (-2.1, .05), (-2.85, .55), (-2.7, 1.02), (-1.2, .92)] + ([(0, .88), (1.6, .93), (2.7, 1.02), (2.95, .6)] if s > 0 else [])
@@ -296,7 +304,7 @@ def camion_quemado():
     for i in range(0 if T.LITE else 6): tabla(0x2c2520, (0, .86 + i * .07, -2.76), (1.1, .03, .03), mat='burnt', b=0)
     for s in (-1, 1):
         torno('burnt', 0x453529, [(-2.8, .12), (-2.72, .13)], (s * .72, 1.05), 12)
-        for z, y in ((-1.9, .42 if s > 0 else .36), (1.05, .4), (2.05, .42)): torno('burnt', 0x3a2c22, sorted([(s * .72, .3), (s * .76, .36), (s * 1.0, .36), (s * 1.02, .28)]), (y, z), 16, 'x')
+        for z, y in ((-1.9, .42 if s > 0 else .36), (1.05, .4), (2.05, .42)): rueda_quemada(s, .36, .72, 1.02, y, z, 0x3a2c22, 8)
     for i in range(3 if T.LITE else 9): tabla(0x4d3b2c, (0, .86, -.3 + i * (1.05 if T.LITE else .37)), (2.1, .06, .9 if T.LITE else .28), (0, 0, an(.02)), 'burnt')
     for s in (-1, 1):
         for z in (-.35, .6, 1.55, 2.6): palo(0x4a3a2d, (s * 1.0, .86, z), (s * 1.0, 1.75, z), .024, None, 'burnt', 6)

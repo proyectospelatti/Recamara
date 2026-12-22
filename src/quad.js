@@ -1,8 +1,8 @@
 import * as T from 'three';
 import { parts, shadow, camoFor, label, rad } from './parts.js';
 import { height } from './map.js';
-import { char, weather } from './jeep.js';
-import { loft, wing, can } from './bodywork.js';
+import { char, weather, turn, bent, sheet, cut, rounded, rib, bedroll, lamp, jerry, solid, pack } from './jeep.js';
+import { loft, wing } from './bodywork.js';
 
 // Cuatriciclo táctico (ATV militar) con texturas PBR compartidas (paint, tread, steel, polymer, rubber).
 // Orientación: frente hacia -Z, ruedas apoyadas en y = 0.
@@ -26,32 +26,52 @@ function makeWheel(team) {
   // Balón de baja presión: perfil redondeado, no un cilindro.
   const mud = 0x3a332a,
     profile = [[0.165, 0.09], [0.2, 0.122], [0.25, 0.128], [0.285, 0.112], [0.298, 0.075], [0.301, 0]],
-    half = profile.map(([y, x]) => new T.Vector2(y, x)),
-    full = half.concat(half.slice(0, -1).reverse().map((p) => new T.Vector2(p.x, -p.y))).reverse();
+    half = profile.map(([y, x]) => new T.Vector2(y, x));
   const tyre = parts(1);
-  tyre.add(new T.LatheGeometry(full, 26), rubber, [0, 0, 0], [0, 0, -Math.PI / 2]);
-  // Tacos en V alternados y taco lateral, con barro seco pegado.
-  for (let i = 0; i < 20; i++) {
-    const a = (i / 20) * Math.PI * 2,
-      cy = Math.cos(a),
-      cz = Math.sin(a);
+  turn(tyre.add, rubber, [...half.map((p) => [-p.y, p.x]), ...half.slice(0, -1).reverse().map((p) => [p.y, p.x])], [0, 0, 0], [1, 0, 0], 28);
+  // Tacos en V: cada barra nace en el flanco, dobla sobre el hombro y se afina hacia el centro
+  const skin = (x) => {
+      for (let i = half.length - 1; i > 0; i--) {
+        const p = half[i],
+          q = half[i - 1];
+        if (x <= q.y) {
+          const t = (x - p.y) / (q.y - p.y),
+            l = Math.hypot(q.y - p.y, q.x - p.x);
+          return [p.x + (q.x - p.x) * t, (p.x - q.x) / l, (q.y - p.y) / l];
+        }
+      }
+      return [0.25, 1, 0];
+    },
+    // [distancia al centro, corrimiento, medio ancho, alto]
+    barra = [[0.1275, 0.004, 0.014, 0.006], [0.119, 0.002, 0.018, 0.021], [0.09, 0, 0.0185, 0.022], [0.045, 0.014, 0.017, 0.022], [0.01, 0.034, 0.0145, 0.02]],
+    N = 17;
+  for (let i = 0; i < N; i++)
     for (const s of [-1, 1]) {
-      const a2 = a + (s > 0 ? 0.157 : 0);
-      tyre.b(i % 5 === 0 ? mud : black, [s * 0.052, Math.cos(a2) * 0.302, Math.sin(a2) * 0.302], [0.1, 0.03, 0.036], [a2, s * 0.42, 0]);
-      tyre.b(black, [s * 0.116, cy * 0.278, cz * 0.278], [0.03, 0.036, 0.034], [a, 0, s * 0.7]);
+      const a0 = ((i + (s > 0 ? 0.5 : 0)) / N) * Math.PI * 2;
+      solid(tyre.add, i % 5 === (s > 0 ? 1 : 3) ? mud : black, barra.map(([x, dz, w, h]) => {
+        const [r, nx, nr] = skin(x),
+          put = (z, up) => {
+            const a = a0 + (z * s) / 0.3,
+              R = r + nr * up;
+            return [s * (x + nx * up), R * Math.cos(a), R * Math.sin(a)];
+          };
+        return [put(dz - w, -0.004), put(dz - w * 0.75, h), put(dz + w * 0.75, h), put(dz + w, -0.004)];
+      }), 0.4);
     }
-  }
   spin.add(tyre.end('tread'));
   // Llanta beadlock metálica con 5 pernos.
   const rim = parts(1);
-  rim.rod(dark, [-0.085, 0, 0], [0.085, 0, 0], 0.17, 0.17, 20);
-  rim.ring(steel, [-0.095, 0, 0], 0.145, 0.014, [0, Math.PI / 2, 0], 14);
-  rim.ring(steel, [0.095, 0, 0], 0.145, 0.014, [0, Math.PI / 2, 0], 14);
-  for (let s of [-1, 1]) {
-    rim.rod(chrome, [s * (0.095), 0, 0], [s * (0.112), 0, 0], 0.045, 0.04, 10);
+  for (const s of [-1, 1]) {
+    const d = [s, 0, 0];
+    // Aro de traba abulonado, garganta y disco con cinco ventanas
+    turn(rim.add, steel, [[0.078, 0.17], [0.094, 0.172], [0.106, 0.166], [0.108, 0.152], [0.1, 0.144], [0.07, 0.138]], [0, 0, 0], d, 26);
+    turn(rim.add, dark, [[0.075, 0.142], [0.045, 0.134], [0.04, 0.12], [0.06, 0.09], [0.075, 0.075], [0.075, 0.05]], [0, 0, 0], d, 22);
+    turn(rim.add, chrome, [[0.07, 0.052], [0.092, 0.049], [0.1, 0.04], [0.108, 0.034], [0.112, 0.02], [0.112, 0]], [0, 0, 0], d, 14);
+    for (let i = 0; i < 12; i++) turn(rim.add, chrome, [[0.1, 0.0065], [0.11, 0.006], [0.111, 0]], [0, 0.158 * Math.cos(i * 0.5236), 0.158 * Math.sin(i * 0.5236)], d, 5);
     for (let i = 0; i < 5; i++) {
-      const a = (i / 5) * Math.PI * 2;
-      rim.rod(chrome, [s * (0.088), Math.sin(a) * 0.085, Math.cos(a) * 0.085], [s * (0.103), Math.sin(a) * 0.085, Math.cos(a) * 0.085], 0.011, 0.011, 6);
+      const a = i * 1.2566;
+      turn(rim.add, chrome, [[0.06, 0.0105], [0.083, 0.0095], [0.09, 0.005], [0.091, 0]], [0, 0.071 * Math.cos(a), 0.071 * Math.sin(a)], d, 6);
+      turn(rim.add, black, [[0.03, 0.019], [0.0535, 0.018], [0.05, 0]], [0, 0.107 * Math.cos(a + 0.63), 0.107 * Math.sin(a + 0.63)], d, 8);
     }
   }
   spin.add(rim.end('steel'));
@@ -113,30 +133,50 @@ export function quad(team = 0) {
   ]);
   for (const s of [-1, 1]) {
     // Aletas laterales con toma de aire y rejilla
-    body.b(lit, [s * 0.245, 0.77, -0.24], [0.05, 0.2, 0.42], [0.1, s * 0.1, -s * 0.12], 0.02);
-    for (let i = 0; i < 4; i++) body.b(black, [s * 0.274, 0.72 + i * 0.032, -0.27], [0.01, 0.014, 0.2], [0.1, s * 0.1, -s * 0.12], 0.003);
+    // Aleta recortada en flecha, con la toma hundida y sus persianas
+    const fin = [0.1, s * (rad + 0.1), 0];
+    cut(body.add, lit, (q) => {
+      const m = s; // adelante queda del lado -m
+      q.moveTo(m * 0.21, -0.02), q.quadraticCurveTo(m * 0.17, -0.1, m * 0.06, -0.105), q.lineTo(-m * 0.12, -0.095);
+      q.quadraticCurveTo(-m * 0.2, -0.08, -m * 0.215, 0.0), q.quadraticCurveTo(-m * 0.21, 0.075, -m * 0.14, 0.09), q.lineTo(m * 0.12, 0.1), q.quadraticCurveTo(m * 0.21, 0.09, m * 0.21, -0.02);
+    }, 0.05, 0.014, [s * 0.248, 0.77, -0.24], fin, 4);
+    cut(body.add, black, rounded(0.235, 0.12, 0.03), 0.012, 0.003, [s * 0.27, 0.765, -0.265], fin, 3);
+    for (let i = 0; i < 4; i++) body.b(shade, [s * 0.277, 0.722 + i * 0.028, -0.265], [0.014, 0.007, 0.205], [0.1, s * 0.1, -s * 0.6]);
     for (const [z, a0, a1] of [[-0.66, -1.12, 1.02], [0.64, -1.0, 1.2]]) {
       const rows = [[0.27, 0.44], [0.32, 0.452], [0.42, 0.458], [0.54, 0.456], [0.615, 0.444], [0.652, 0.422], [0.662, 0.392]];
       wing(body.add, olive, s, [0.31, z], a0, a1, rows, 18);
       wing(body.add, black, -s, [0.31, z], a0, a1, rows.map(([x, r]) => [-x, r - 0.012]), 12);
       // Ribete de goma del borde, nervio estampado y remaches
-      for (let i = 0; i < 14; i++) {
-        const p = a0 + ((a1 - a0) * i) / 14,
-          q = a0 + ((a1 - a0) * (i + 1)) / 14;
-        body.rod(black, [s * 0.662, 0.31 + Math.cos(p) * 0.392, z + Math.sin(p) * 0.392], [s * 0.662, 0.31 + Math.cos(q) * 0.392, z + Math.sin(q) * 0.392], 0.0115, 0.0115, 7);
-        if (i > 1 && i < 12) body.rod(lit, [s * 0.47, 0.31 + Math.cos(p) * 0.459, z + Math.sin(p) * 0.459], [s * 0.47, 0.31 + Math.cos(q) * 0.459, z + Math.sin(q) * 0.459], 0.009, 0.009, 6);
-      }
-      for (const p of [-0.75, -0.25, 0.25, 0.75]) body.rod(steel, [s * 0.59, 0.31 + Math.cos(p) * 0.45, z + Math.sin(p) * 0.45], [s * 0.59, 0.31 + Math.cos(p) * 0.459, z + Math.sin(p) * 0.459], 0.009, 0.008, 6);
+      const arc = (x, r, p0, p1, n) => Array.from({ length: n + 1 }, (_, i) => {
+        const p = p0 + ((p1 - p0) * i) / n;
+        return [s * x, 0.31 + Math.cos(p) * r, z + Math.sin(p) * r];
+      });
+      bent(body.add, black, arc(0.662, 0.392, a0, a1, 7), 0.0115, 7, 0.09, false, 2);
+      bent(body.add, lit, arc(0.47, 0.456, a0 + 0.3, a1 - 0.3, 5), 0.009, 6, 0.09, false, 2);
+      for (const p of [-0.75, -0.25, 0.25, 0.75]) turn(body.add, steel, [[0, 0.011], [0.006, 0.009], [0.008, 0]], [s * 0.59, 0.31 + Math.cos(p) * 0.449, z + Math.sin(p) * 0.449], [0, Math.cos(p), Math.sin(p)], 6);
       // Banda del bando y faldón de barro
       wing(body.add, accent, s, [0.31, z], -0.16, 0.16, [[0.36, 0.4615], [0.45, 0.4625], [0.55, 0.461]], 4);
-      body.b(black, [s * 0.47, 0.31 + Math.cos(a1) * 0.4 - 0.05, z + Math.sin(a1) * 0.44 + 0.012], [0.3, 0.16, 0.012], [0.12, 0, 0], 0.004);
+      // Faldón de goma que sigue la curva del guardabarros, abulonado al borde
+      const y1 = 0.31 + Math.cos(a1) * 0.446,
+        z1 = z + Math.sin(a1) * 0.446;
+      sheet(body.add, black, [[y1 - 0.15, z1 + 0.018], [y1 - 0.1, z1 + 0.026], [y1 - 0.03, z1 + 0.012], [y1 + 0.02, z1 - 0.016]], s * 0.34, s * 0.63, 0.009);
+      for (const x of [0.4, 0.48, 0.56]) turn(body.add, steel, [[0, 0.011], [0.006, 0.009], [0.008, 0]], [s * x, y1 - 0.012, z1 + 0.012], [0, 0.4, 1], 6);
     }
     // Unión entre los guardabarros, sobre el estribo
-    body.b(shade, [s * 0.4, 0.575, 0.0], [0.13, 0.03, 0.62], [0, 0, -s * 0.2], 0.012);
-    body.b(shade, [s * 0.32, 0.66, 0.0], [0.03, 0.17, 0.5], [0, 0, -s * 0.25], 0.012);
+    // en una sola chapa curva: baja del costado y se abre hacia afuera, con nervios
+    // El borde de arriba baja adelante, para dejar libre la toma de aire, y lleva un ribete de goma.
+    const side = [[-0.262, 0.64], [-0.2, 0.655], [-0.11, 0.69], [-0.02, 0.745], [0.1, 0.765], [0.2, 0.745], [0.272, 0.67]].map(([z, top]) => {
+        const k = (top - 0.62) / 0.16,
+          p = [[0.25, 0.78], [0.285, 0.745], [0.305, 0.69], [0.315, 0.62], [0.345, 0.588], [0.4, 0.576], [0.455, 0.57], [0.47, 0.556], [0.468, 0.535]].map(([x, y], i) => [s * (i < 3 ? 0.315 + (x - 0.315) * k : x), i < 3 ? 0.62 + (y - 0.62) * k : y]);
+        return { z, p: s > 0 ? p : p.reverse() };
+      });
+    loft(body.add, shade, side);
+    bent(body.add, black, side.map(({ z, p }) => [...p[s > 0 ? 0 : 8], z]), 0.009, 6, 0.04, false, 2);
+    rib(body.add, lit, [s * 0.311, 0.645, -0.17], [s * 0.311, 0.645, 0.19], 0.024, 0.008, [s, 0.15, 0]);
+    rib(body.add, lit, [s * 0.302, 0.695, 0.0], [s * 0.302, 0.695, 0.19], 0.024, 0.008, [s, 0.2, 0]);
   }
   const bodyMesh = body.end('paint');
-  bodyMesh.material = camoFor('paint', team);
+  bodyMesh.material = camoFor('paint', team, -0.25, 0.7);
   weather(bodyMesh.geometry, 0.22);
   bodyMesh.name = 'body';
   root.add(bodyMesh);
@@ -164,13 +204,13 @@ export function quad(team = 0) {
   for (const s of [-1, 1]) {
     poly.rod(0x5a5c52, [s * 0.163, 0.855, 0.1], [s * 0.18, 0.855, 0.4], 0.004, 0.004, 5);
     // Estribos con garras, taloneras y defensa lateral de caño
-    poly.b(black, [s * 0.36, 0.39, 0.02], [0.27, 0.05, 0.66], null, 0.018);
+    cut(poly.add, black, rounded(0.27, 0.66, 0.05), 0.05, 0.014, [s * 0.36, 0.39, 0.02], [-rad, 0, 0], 3);
     for (let i = 0; i < 8; i++) for (const q of [-1, 0, 1]) poly.b(0x0d0f0e, [s * 0.36 + q * 0.08, 0.42, -0.24 + i * 0.072], [0.05, 0.016, 0.018], [0, q * 0.5, 0], 0.004);
     poly.b(black, [s * 0.36, 0.47, 0.31], [0.24, 0.14, 0.02], [-0.3, 0, 0], 0.008);
     poly.b(black, [s * 0.36, 0.47, -0.27], [0.24, 0.14, 0.02], [0.3, 0, 0], 0.008);
   }
   // Tapa de tanque con cadenita, y tomas de aire
-  poly.rod(black, [0, 0.965, -0.22], [0, 1.0, -0.22], 0.05, 0.046, 18);
+  turn(poly.add, black, [[0, 0.056], [0.008, 0.056], [0.012, 0.048], [0.034, 0.046], [0.04, 0.04], [0.042, 0.02], [0.038, 0]], [0, 0.962, -0.22], [0, 1, 0], 18);
   for (let i = 0; i < 10; i++) {
     const a = (i / 10) * 6.283;
     poly.b(0x2a2d2b, [Math.cos(a) * 0.048, 0.985, -0.22 + Math.sin(a) * 0.048], [0.008, 0.026, 0.008], [0, -a, 0], 0.002);
@@ -180,29 +220,33 @@ export function quad(team = 0) {
   for (let i = -4; i <= 4; i++) poly.b(0x2a2e2b, [i * 0.036, 0.655, -0.897], [0.006, 0.14, 0.01], [0.12, 0, i % 2 ? 0.35 : -0.35]);
   for (let i = 0; i < 4; i++) poly.b(0x2a2e2b, [0, 0.6 + i * 0.036, -0.9], [0.32, 0.006, 0.01], [0.12, 0, 0]);
   // Cofre trasero con nervios, trabas y manija
-  poly.b(dark, [0, 0.95, 0.8], [0.5, 0.2, 0.3], null, 0.035);
-  poly.b(black, [0, 1.045, 0.8], [0.515, 0.04, 0.315], null, 0.016);
+  cut(poly.add, dark, rounded(0.5, 0.3, 0.06), 0.2, 0.02, [0, 0.945, 0.8], [-rad, 0, 0], 4);
+  cut(poly.add, black, rounded(0.52, 0.32, 0.065), 0.05, 0.018, [0, 1.045, 0.8], [-rad, 0, 0], 4);
+  for (const x of [-0.13, 0, 0.13]) rib(poly.add, dark, [x, 1.069, 0.7], [x, 1.069, 0.9], 0.05, 0.008, [0, 1, 0]);
   for (const x of [-0.18, -0.06, 0.06, 0.18]) poly.b(black, [x, 0.95, 0.8], [0.018, 0.185, 0.312], null, 0.006);
   for (const x of [-0.12, 0.12]) {
     poly.b(0x6b6f68, [x, 1.02, 0.962], [0.04, 0.055, 0.012], null, 0.004);
     poly.b(black, [x, 1.0, 0.97], [0.03, 0.02, 0.01], null, 0.003);
   }
-  poly.rod(black, [-0.05, 1.075, 0.8], [0.05, 1.075, 0.8], 0.009, 0.009, 7);
+  bent(poly.add, black, [[-0.07, 1.03, 0.955], [-0.065, 1.04, 0.985], [0.065, 1.04, 0.985], [0.07, 1.03, 0.955]], 0.008, 7, 0.02, false, 3);
   // Lona enrollada adelante, con vueltas a la vista en las puntas y correas con hebilla
   const cloth = team ? 0x85724c : 0x4c523a,
     fold = team ? 0x6b5b3b : 0x3a402c;
-  for (let i = 0; i < 9; i++) poly.rod(i % 2 ? cloth : fold, [-0.32 + i * 0.071, 0.985 + 0.004 * Math.sin(i * 2), -0.6], [-0.249 + i * 0.071, 0.985 + 0.004 * Math.sin(i * 2 + 1), -0.6], 0.073 + 0.004 * Math.sin(i * 2.3), 0.075, 16);
-  for (const s of [-1, 1]) for (const r of [0.022, 0.042, 0.06]) poly.ring(fold, [s * 0.32, 0.985, -0.6], r, 0.0045, [0, rad, 0], 18);
-  for (const x of [-0.18, 0.18]) {
-    poly.ring(black, [x, 0.985, -0.6], 0.079, 0.008, [0, rad, 0], 20);
-    poly.b(steel, [x, 1.05, -0.645], [0.034, 0.026, 0.01], [0.9, 0, 0], 0.003);
-  }
+  bedroll(poly.add, [cloth, fold, black, steel], [-0.32, 0.985, -0.6], [0.32, 0.987, -0.6], 0.077, [0.22, 0.78], 16, [0, 1, 0]);
   // Bidón de combustible atrás y funda con el fusil atravesada en la parrilla de adelante
-  can(poly, team ? 0x7a6844 : 0x434a33, [0.42, 0.985, 0.78], 0.27, 0.33, 0.13, rad);
-  poly.b(cloth, [0.02, 0.945, -0.77], [0.62, 0.075, 0.13], [0, 0.04, 0], 0.03);
-  poly.b(fold, [-0.27, 0.945, -0.782], [0.09, 0.083, 0.142], [0, 0.04, 0], 0.03);
-  poly.b(black, [-0.4, 0.945, -0.79], [0.19, 0.036, 0.095], [0, 0.1, 0], 0.014);
-  for (const x of [-0.08, 0.18]) poly.b(black, [x, 0.945, -0.772], [0.028, 0.083, 0.138], [0, 0.04, 0], 0.012);
+  jerry(poly.add, team ? 0x7a6844 : 0x434a33, [0.42, 0.985, 0.78], 0.27, 0.33, 0.13, rad);
+  poly.b(black, [0.42, 0.95, 0.78], [0.14, 0.026, 0.28], null, 0.005);
+  // Funda blanda que se afina hacia el caño, con la culata y la boca asomando
+  {
+    const slot = (x, h, w, dz) => [0, 1, 2, 3, 4, 5, 6, 7].map((k) => {
+      const a = (k + 0.5) * 0.7854;
+      return [x, 0.938 + Math.sin(a) * h, -0.772 + dz + Math.cos(a) * w];
+    });
+    solid(poly.add, cloth, [slot(0.36, 0.022, 0.05, 0.012), slot(0.34, 0.04, 0.068, 0.01), slot(0.24, 0.046, 0.076, 0.008), slot(0.1, 0.044, 0.072, 0.004), slot(-0.06, 0.046, 0.07, 0), slot(-0.2, 0.037, 0.056, -0.006), slot(-0.31, 0.032, 0.046, -0.01)], 1);
+    solid(poly.add, fold, [slot(-0.3, 0.036, 0.051, -0.01), slot(-0.315, 0.039, 0.054, -0.01), slot(-0.34, 0.039, 0.054, -0.012), slot(-0.355, 0.034, 0.048, -0.012)], 1);
+    turn(poly.add, black, [[0, 0.02], [0.05, 0.018], [0.055, 0.012], [0.11, 0.012], [0.112, 0.016], [0.15, 0.016], [0.152, 0.008], [0.14, 0]], [-0.35, 0.94, -0.784], [-1, 0, 0], 10);
+    for (const x of [-0.12, 0.2]) solid(poly.add, black, [slot(x - 0.013, 0.05, 0.078, 0.004), slot(x + 0.013, 0.05, 0.078, 0.004)], 1);
+  }
   root.add(...poly.split('polymer', 0.09));
 
   // 3) Chasis tubular, suspensión, escape, racks y paragolpes (steel PBR)
@@ -212,15 +256,14 @@ export function quad(team = 0) {
   met.b(steel, [0, 0.44, -0.78], [0.4, 0.04, 0.3], [0.55, 0, 0]);
   // Motor a la vista: cárter, cilindro con aletas, tapa de embrague y arranque
   met.b(dark, [0, 0.5, -0.02], [0.34, 0.22, 0.42], null, 0.03);
-  for (let i = 0; i < 7; i++) met.b(steel, [0, 0.6 + i * 0.022, -0.1], [0.24, 0.008, 0.2], null, 0.003);
+  for (let i = 0; i < 7; i++) cut(met.add, steel, rounded(0.24, 0.2, 0.04), 0.008, 0, [0, 0.6 + i * 0.022, -0.1], [-rad, 0, 0], 2);
   for (const s of [-1, 1]) {
-    met.rod(steel, [s * 0.16, 0.5, 0.05], [s * 0.2, 0.5, 0.05], 0.085, 0.078, 20);
+    turn(met.add, steel, [[0, 0.094], [0.02, 0.094], [0.026, 0.086], [0.03, 0.074], [0.038, 0.066], [0.04, 0.03], [0.045, 0.026], [0.045, 0]], [s * 0.165, 0.5, 0.05], [s, 0, 0], 20);
     for (let i = 0; i < 6; i++) {
       const q = i * 1.047;
-      met.rod(chrome, [s * 0.198, 0.5 + 0.066 * Math.sin(q), 0.05 + 0.066 * Math.cos(q)], [s * 0.207, 0.5 + 0.066 * Math.sin(q), 0.05 + 0.066 * Math.cos(q)], 0.007, 0.007, 6);
+      turn(met.add, chrome, [[0, 0.008], [0.008, 0.007], [0.009, 0]], [s * 0.19, 0.5 + 0.08 * Math.sin(q), 0.05 + 0.08 * Math.cos(q)], [s, 0, 0], 6);
     }
-    met.rod(rackCol, [s * 0.5, 0.42, -0.3], [s * 0.5, 0.42, 0.34], 0.017, 0.017, 10);
-    for (const z of [-0.3, 0.34]) met.rod(rackCol, [s * 0.5, 0.42, z], [s * 0.24, 0.37, z * 0.8], 0.016, 0.016, 9);
+    bent(met.add, rackCol, [[s * 0.2, 0.37, -0.27], [s * 0.505, 0.42, -0.31], [s * 0.505, 0.42, 0.35], [s * 0.2, 0.37, 0.3]], 0.017, 10, 0.08, false, 4);
     // Dirección, discos de freno y pinzas
     met.rod(chrome, [s * 0.08, 0.42, -0.56], [s * 0.4, 0.33, -0.56], 0.009, 0.009, 8);
     for (const z of [-0.66, 0.64]) {
@@ -233,44 +276,45 @@ export function quad(team = 0) {
     // Delanteros
     met.rod(dark, [s * 0.18, 0.39, -0.68], [s * 0.48, 0.31, -0.66], 0.022);
     met.rod(dark, [s * 0.18, 0.48, -0.64], [s * 0.48, 0.38, -0.66], 0.02);
-    met.rod(accent, [s * 0.32, 0.64, -0.62], [s * 0.42, 0.36, -0.66], 0.032, 0.032, 8);
+    turn(met.add, accent, [[0, 0.02], [0.02, 0.034], [0.03, 0.026], [0.26, 0.026], [0.27, 0.034], [0.3, 0.018]], [s * 0.32, 0.64, -0.62], [s * 0.1, -0.28, -0.04], 9);
     // Traseros
     met.rod(dark, [s * 0.2, 0.38, 0.22], [s * 0.48, 0.31, 0.64], 0.024);
-    met.rod(accent, [s * 0.34, 0.64, 0.58], [s * 0.44, 0.36, 0.64], 0.034, 0.034, 8);
+    turn(met.add, accent, [[0, 0.02], [0.02, 0.036], [0.03, 0.028], [0.26, 0.028], [0.27, 0.036], [0.3, 0.018]], [s * 0.34, 0.64, 0.58], [s * 0.1, -0.28, 0.06], 9);
   }
   // Eje trasero rígido
   met.rod(steel, [-0.52, 0.31, 0.64], [0.52, 0.31, 0.64], 0.03);
   // Tubo de escape con silenciador cromado lado derecho
-  met.rod(steel, [0.16, 0.52, -0.08], [0.24, 0.58, 0.45], 0.024);
-  met.rod(chrome, [0.24, 0.58, 0.45], [0.26, 0.64, 0.88], 0.044, 0.04, 10);
-  met.rod(black, [0.26, 0.64, 0.88], [0.26, 0.65, 0.95], 0.036, 0.03, 14);
-  for (let i = 0; i < 6; i++) met.b(0x3a3d3b, [0.3, 0.6 + i * 0.01, 0.5 + i * 0.065], [0.014, 0.05, 0.05], [0.12, 0, 0], 0.004);
+  bent(met.add, steel, [[0.1, 0.56, -0.16], [0.2, 0.55, -0.12], [0.235, 0.56, 0.2], [0.24, 0.58, 0.47]], 0.022, 9, 0.09, false, 4);
+  turn(met.add, chrome, [[0, 0.024], [0.03, 0.044], [0.05, 0.047], [0.38, 0.047], [0.385, 0.051], [0.41, 0.051], [0.44, 0.036], [0.44, 0.022], [0.42, 0.018], [0.42, 0]], [0.24, 0.58, 0.45], [0.02, 0.06, 0.43], 14);
+  for (let i = 0; i < 5; i++) met.b(0x3a3d3b, [0.292, 0.602 + i * 0.0105, 0.55 + i * 0.066], [0.01, 0.05, 0.042], [0.14, 0, 0], 0.004);
   // Paragolpes delantero tubular (bullbar)
-  met.rod(rackCol, [-0.42, 0.52, -0.96], [0.42, 0.52, -0.96], 0.024);
-  met.rod(rackCol, [-0.34, 0.68, -0.94], [0.34, 0.68, -0.94], 0.022);
+  bent(met.add, rackCol, [[-0.26, 0.45, -0.72], [-0.42, 0.51, -0.95], [0.42, 0.51, -0.95], [0.26, 0.45, -0.72]], 0.022, 10, 0.09, false, 4);
+  bent(met.add, rackCol, [[-0.37, 0.87, -0.845], [-0.34, 0.68, -0.945], [0.34, 0.68, -0.945], [0.37, 0.87, -0.845]], 0.02, 10, 0.08, false, 4);
   for (const s of [-1, 1]) {
-    met.rod(rackCol, [s * 0.42, 0.52, -0.96], [s * 0.34, 0.68, -0.94], 0.022);
+    met.rod(rackCol, [s * 0.3, 0.51, -0.95], [s * 0.3, 0.68, -0.943], 0.016, 0.016, 9);
     met.rod(rackCol, [s * 0.28, 0.45, -0.78], [s * 0.28, 0.52, -0.96], 0.02);
     met.rod(rackCol, [s * 0.26, 0.64, -0.8], [s * 0.26, 0.68, -0.94], 0.02);
   }
   // Malacate, protección de faros y resortes de los amortiguadores
-  met.rod(steel, [-0.1, 0.56, -0.9], [0.1, 0.56, -0.9], 0.045, 0.045, 12);
-  for (let i = 0; i < 6; i++) met.ring(0x8c8f88, [-0.08 + i * 0.032, 0.56, -0.9], 0.047, 0.006, [0, Math.PI / 2, 0], 10);
+  for (const s of [-1, 1]) turn(met.add, dark, [[0, 0.05], [0.01, 0.055], [0.022, 0.055], [0.028, 0.046], [0.07, 0.044], [0.078, 0.034], [0.078, 0]], [s * 0.08, 0.575, -0.9], [s, 0, 0], 14);
+  turn(met.add, 0x8c8f88, [[-0.08, 0.034], ...Array.from({ length: 15 }, (_, i) => [-0.077 + i * 0.011, i % 2 ? 0.042 : 0.038]), [0.08, 0.034]], [0, 0.575, -0.9], [1, 0, 0], 13);
+  bent(met.add, 0x9c3b28, [[0.01, 0.59, -0.945], [0.01, 0.545, -0.985], [0.035, 0.52, -0.985], [0.03, 0.487, -0.985], [-0.012, 0.487, -0.985], [-0.015, 0.512, -0.985]], 0.007, 6, 0.02, false, 2);
   met.b(dark, [0, 0.56, -0.87], [0.32, 0.12, 0.05], null, 0.01);
   for (const s of [-1, 1]) {
-    met.rod(rackCol, [s * 0.34, 0.68, -0.94], [s * 0.36, 0.86, -0.86], 0.018);
     for (let i = 0; i < 6; i++) {
       const t = i / 6 + 0.08;
-      met.ring(0x1c1e1c, [s * (0.32 + 0.1 * t), 0.64 - 0.28 * t, -0.62 - 0.04 * t], 0.043, 0.008, [Math.PI / 2, 0, s * 0.34], 10);
-      met.ring(0x1c1e1c, [s * (0.34 + 0.1 * t), 0.64 - 0.28 * t, 0.58 + 0.06 * t], 0.045, 0.008, [Math.PI / 2, 0, s * 0.34], 10);
+      turn(met.add, 0x1c1e1c, [[-0.008, 0.036], [0, 0.051], [0.008, 0.036]], [s * (0.32 + 0.1 * t), 0.64 - 0.28 * t, -0.62 - 0.04 * t], [s * 0.1, -0.28, -0.04], 12);
+      turn(met.add, 0x1c1e1c, [[-0.008, 0.038], [0, 0.053], [0.008, 0.038]], [s * (0.34 + 0.1 * t), 0.64 - 0.28 * t, 0.58 + 0.06 * t], [s * 0.1, -0.28, 0.06], 12);
     }
   }
   // Parrilla portaequipaje delantera
-  for (const s of [-1, 1]) met.rod(rackCol, [s * 0.4, 0.88, -0.84], [s * 0.4, 0.88, -0.36], 0.014);
-  for (const z of [-0.84, -0.68, -0.52, -0.36]) met.rod(rackCol, [-0.4, 0.88, z], [0.4, 0.88, z], 0.013);
+  bent(met.add, rackCol, [[-0.4, 0.88, -0.84], [0.4, 0.88, -0.84], [0.4, 0.88, -0.36], [-0.4, 0.88, -0.36]], 0.014, 9, 0.07, true, 4);
+  for (const z of [-0.72, -0.6, -0.48]) met.rod(rackCol, [-0.4, 0.88, z], [0.4, 0.88, z], 0.01, 0.01, 8);
+  for (const s of [-1, 1]) met.rod(rackCol, [s * 0.27, 0.8, -0.42], [s * 0.3, 0.88, -0.36], 0.012, 0.012, 8);
   // Parrilla portaequipaje trasera
-  for (const s of [-1, 1]) met.rod(rackCol, [s * 0.44, 0.82, 0.56], [s * 0.44, 0.82, 0.96], 0.014);
-  for (const z of [0.56, 0.76, 0.96]) met.rod(rackCol, [-0.44, 0.82, z], [0.44, 0.82, z], 0.013);
+  bent(met.add, rackCol, [[-0.44, 0.82, 0.56], [0.44, 0.82, 0.56], [0.44, 0.82, 0.97], [-0.44, 0.82, 0.97]], 0.014, 9, 0.08, true, 4);
+  for (const z of [0.66, 0.765, 0.87]) met.rod(rackCol, [-0.44, 0.82, z], [0.44, 0.82, z], 0.01, 0.01, 8);
+  for (const s of [-1, 1]) for (const z of [0.6, 0.92]) met.rod(rackCol, [s * 0.24, 0.74, z], [s * 0.3, 0.82, z], 0.012, 0.012, 8);
   root.add(...met.split('steel', 0.09));
 
   // 4) Faros delanteros y luces traseras
@@ -281,13 +325,12 @@ export function quad(team = 0) {
     for (const [dx, r] of [[-0.03, 0.03], [0.034, 0.024]]) {
       const x = s * (0.225 + dx),
         z = -0.905 + (dx + 0.03) * 0.42;
-      lights.rod(chrome, [x, 0.765, z + 0.01], [x, 0.765, z - 0.008], r * 0.8, r * 1.1, 18);
-      lights.rod(0xfff6d6, [x, 0.765, z - 0.004], [x, 0.765, z - 0.022], r, r * 0.86, 18);
+      lamp(lights.add, 0xfff6d6, chrome, [x, 0.765, z - 0.006], [s * 0.2, 0, -1], r, 0.03, 16);
     }
     lights.b(0xf29635, [s * 0.225, 0.708, -0.885], [0.09, 0.013, 0.02], [0.1, -s * 0.38, 0], 0.004);
     // Luces traseras de freno
     lights.b(black, [s * 0.21, 0.72, 0.93], [0.13, 0.065, 0.04], [0, s * 0.2, 0], 0.012);
-    lights.b(0xc93524, [s * 0.21, 0.728, 0.95], [0.1, 0.026, 0.012], [0, s * 0.2, 0], 0.005);
+    cut(lights.add, 0xc93524, rounded(0.104, 0.028, 0.011), 0.018, 0.006, [s * 0.21, 0.728, 0.951], [0, s * 0.2, 0], 2);
     lights.b(0xf29635, [s * 0.21, 0.703, 0.95], [0.1, 0.014, 0.012], [0, s * 0.2, 0], 0.004);
   }
   root.add(lights.end('metal'));
@@ -297,7 +340,7 @@ export function quad(team = 0) {
   tag.position.set(0, 0.7, 0.957);
   root.add(tag);
   const whip = parts(1);
-  whip.rod(black, [0.27, 0.8, 0.93], [0.27, 0.86, 0.93], 0.012, 0.009, 8);
+  turn(whip.add, black, [[0, 0.02], [0.012, 0.018], [0.018, 0.012], [0.03, 0.013], [0.036, 0.01], [0.05, 0.011], [0.056, 0.008], [0.07, 0.006]], [0.27, 0.8, 0.93], [0, 1, 0], 9);
   whip.rod(black, [0.27, 0.86, 0.93], [0.29, 1.95, 1.0], 0.004, 0.002, 5);
   root.add(whip.end('metal'));
 
@@ -308,18 +351,21 @@ export function quad(team = 0) {
   const hb = parts(1);
   hb.rod(dark, [0, -0.1, 0], [0, 0.14, -0.02], 0.022);
   // Tablero / velocímetro central
-  hb.b(black, [0, 0.18, -0.04], [0.16, 0.075, 0.065], [0.35, 0, 0], 0.01);
-  hb.b(0x4c7c66, [0, 0.19, -0.008], [0.11, 0.04, 0.01], [0.35, 0, 0]);
+  cut(hb.add, black, (q) => {
+    q.moveTo(-0.055, -0.04), q.lineTo(0.055, -0.04), q.quadraticCurveTo(0.082, -0.03, 0.084, 0.0), q.quadraticCurveTo(0.075, 0.045, 0.0, 0.048), q.quadraticCurveTo(-0.075, 0.045, -0.084, 0.0), q.quadraticCurveTo(-0.082, -0.03, -0.055, -0.04);
+  }, 0.062, 0.016, [0, 0.18, -0.04], [0.35, 0, 0], 4);
+  hb.b(0x4c7c66, [0, 0.176, -0.0105], [0.1, 0.038, 0.006], [0.35, 0, 0]);
   // Barra transversal y puños
-  hb.rod(steel, [-0.18, 0.14, 0.0], [0.18, 0.14, 0.0], 0.016);
+  bent(hb.add, steel, [[-0.42, 0.164, 0.094], [-0.18, 0.14, 0.0], [0.18, 0.14, 0.0], [0.42, 0.164, 0.094]], 0.0145, 10, 0.06, false, 4);
   for (const s of [-1, 1]) {
-    hb.rod(steel, [s * 0.18, 0.14, 0.0], [s * 0.36, 0.16, 0.07], 0.015);
-    hb.rod(rubber, [s * 0.3, 0.155, 0.048], [s * 0.43, 0.165, 0.098], 0.021);
+    turn(hb.add, rubber, [[0, 0.018], [0.002, 0.029], [0.01, 0.029], [0.014, 0.021], [0.125, 0.021], [0.13, 0.025], [0.14, 0.024], [0.143, 0]], [s * 0.3, 0.155, 0.048], [s * 0.13, 0.01, 0.05], 13);
     // Palancas de freno / embrague
-    hb.rod(chrome, [s * 0.26, 0.145, -0.015], [s * 0.38, 0.15, 0.01], 0.008);
+    bent(hb.add, chrome, [[s * 0.25, 0.15, 0.0], [s * 0.275, 0.148, -0.022], [s * 0.38, 0.153, 0.015], [s * 0.425, 0.157, 0.044]], 0.0068, 7, 0.03, false, 3);
+    turn(hb.add, chrome, [[-0.008, 0], [-0.008, 0.01], [0.008, 0.01], [0.008, 0]], [s * 0.425, 0.157, 0.044], [0, 1, 0], 8);
     // Espejos retrovisores
-    hb.rod(black, [s * 0.24, 0.15, 0.01], [s * 0.31, 0.29, 0.0], 0.008);
-    hb.b(black, [s * 0.32, 0.31, 0.0], [0.09, 0.055, 0.02], [0, -s * 0.25, 0], 0.008);
+    bent(hb.add, black, [[s * 0.24, 0.148, 0.02], [s * 0.245, 0.2, 0.01], [s * 0.3, 0.27, -0.006], [s * 0.318, 0.305, -0.006]], 0.0062, 7, 0.04, false, 3);
+    cut(hb.add, black, rounded(0.1, 0.066, 0.015), 0.022, 0.006, [s * 0.32, 0.31, 0.0], [0, -s * 0.25, 0], 4);
+    cut(hb.add, 0xa9b6bb, rounded(0.084, 0.05, 0.01), 0.003, 0, [s * 0.3205, 0.31, 0.0105], [0, -s * 0.25, 0], 4);
   }
   handlebar.add(hb.end('steel'));
   root.add(handlebar);

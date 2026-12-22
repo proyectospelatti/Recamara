@@ -234,6 +234,7 @@ export function makeWrecks(scene, fx) {
     // Fuego que sale del anillo de la torreta o del casco abierto.
     if (w.burn > 0) {
       w.burn -= dt;
+      audio.blaze(w.id, { x: hull.x, y: hull.y + 1.2, z: hull.z }, w.burn / 2.5);
       if (Math.random() < dt * 22) jet(V(hull.x, hull.y + (w.turret ? 1.6 : 1.9), hull.z), w.turret ? 7 : 4, 0.6);
     }
     const tt = w.turret;

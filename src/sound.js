@@ -392,6 +392,8 @@ function dropLoops() {
   silenceVehicles();
   for (const g of gears.values()) for (const l of g.layers) try { l.src.stop(); } catch {}
   gears.clear();
+  for (const b of blazes.values()) try { b.src.stop(); } catch {}
+  blazes.clear();
   try {
     windSrc?.stop();
   } catch {}
@@ -933,9 +935,11 @@ export function shot(pos = null, o = {}) {
   // El TP-8 usa la toma del FAL-7 más grave; la AL-100, la del fusil un poco más baja.
   const heavy = { 8: 0.8, 10: 0.93, 11: 0.7, 13: 0.88, 14: 0.96, 16: 0.86 }[gun],
     big = heavy && kitClips.gun1;
-  const gunClip = big || (gun > 0 && kitClips['gun' + gun]) || rifleShot;
-  const pitchBase = big ? heavy : gun > 9 ? { 12: 1.2, 15: 1.26, 17: 1.34 }[gun] || 1 : gun > 0 && kitClips['gun' + gun] ? 1 : [1, 0.88, 1.14, 1.24, 1.06, 1, 1, 0.95, 0.82][gun] || 1;
-  const k = rnd(0.95, 1.05);
+  // Cada arma tiene su propia grabación; lo de arriba queda para los instantes en que todavía no cargó.
+  const real = rec['armas/disparo-' + gun];
+  const gunClip = real || big || (gun > 0 && kitClips['gun' + gun]) || rifleShot;
+  const pitchBase = real ? 1 : big ? heavy : gun > 9 ? { 12: 1.2, 15: 1.26, 17: 1.34 }[gun] || 1 : gun > 0 && kitClips['gun' + gun] ? 1 : [1, 0.88, 1.14, 1.24, 1.06, 1, 1, 0.95, 0.82][gun] || 1;
+  const k = real ? rnd(0.975, 1.025) : rnd(0.95, 1.05);
   const played = sample(gunClip, pos, s.vol * rnd(0.94, 1.06), k * pitchBase, 20, s);
   if (played === null) return synthShot(pos, false);
   if (!played) return;
@@ -958,7 +962,7 @@ export function shot(pos = null, o = {}) {
     layeredBy.set(o.who, played.t);
     if (layeredBy.size > 64) layeredBy.delete(layeredBy.keys().next().value);
   }
-  const punchScale = own ? 1 : 0.85;
+  const punchScale = (own ? 1 : 0.85) * (real ? 0.72 : 1);
   voice({ pos, tone: true, dur: prof.subDur, freq: prof.sub * k, to: prof.to, vol: prof.subVol * punchScale, wet: own ? 0.08 : 0.14, ref: 18 });
   if (own || d < 120) {
     voice({ pos, dur: 0.026 + rnd(0, 0.012), freq: prof.crack * k, filter: 'highpass', q: 0.6, vol: prof.crackVol * punchScale, wet: own ? 0.08 : 0.18, ref: 18 });
@@ -1054,7 +1058,7 @@ export function flyby(pos, at, closeness) {
 }
 export function grenadeDrop(pos){if(!clip(kitClips.drop,pos,.74,rnd(.92,1.08),4,55))casing('metal',pos)}
 export function bounce(pos){if(!clip(kitClips.bounce,pos,1,rnd(.94,1.06),12,400))impact('metal',pos)}
-export function slash(pos){voice({pos,dur:.19,freq:940,sweep:170,vol:.46,ref:2})}
+export function slash(pos){if(!clip(take('mundo/tajo',2),pos,.6,rnd(.94,1.08),2,30,.04))voice({pos,dur:.19,freq:940,sweep:170,vol:.46,ref:2})}
 export function impact(kind, pos) {
   if (kind === 'wood') {
     if (far(pos) > 140) return;
@@ -1079,6 +1083,7 @@ export function impact(kind, pos) {
     voice({ pos, dur: 0.03, freq: 5200, filter: 'highpass', vol: 0.5, ref: 5 });
     if (random() < 0.35) voice({ pos, tone: true, type: 'sawtooth', at: 0.02, dur: 0.38, freq: rnd(3000, 4200), to: 800, vol: 0.07, ref: 6 });
   } else if (kind === 'flesh') {
+    if (clip(take('mundo/carne', 3), pos, 0.72, rnd(0.92, 1.1), 4, 70, 0.05)) return;
     voice({ pos, dur: 0.08, freq: 480, filter: 'lowpass', vol: 0.45, ref: 4 });
   }
 }
@@ -1101,6 +1106,7 @@ export function tink(pos = null) {
 // Vidrio: golpe seco, estallido agudo y pedacitos que caen al piso.
 export function glass(pos) {
   if (pos && far(pos) > 90) return;
+  if (clip(take('mundo/vidrio', 3), pos, 1.05, rnd(0.92, 1.08), 5, 90, 0.16)) return;
   voice({ pos, dur: 0.05, freq: 2600, q: 0.8, vol: 0.5, ref: 5, wet: 0.1 });
   voice({ pos, dur: 0.22, freq: rnd(6200, 7400), sweep: 4200, q: 1.1, vol: 0.55, ref: 5, wet: 0.14 });
   voice({ pos, at: 0.03, dur: 0.38, freq: rnd(8800, 10500), sweep: 6500, q: 1.6, vol: 0.26, ref: 5, wet: 0.16 });
@@ -1112,6 +1118,12 @@ export function glass(pos) {
 // Puerta de madera: pestillo y bisagra al abrir, golpe contra el marco al cerrar.
 export function woodDoor(pos, open) {
   if (pos && far(pos) > 40) return;
+  if (open && clip(rec['mundo/puerta-abre'], pos, 0.75, rnd(0.93, 1.05), 3, 40, 0.1)) return;
+  if (!open && rec['mundo/puerta-cierra']) {
+    // El golpe llega cuando la hoja termina de girar.
+    setTimeout(() => clip(rec['mundo/puerta-cierra'], pos, 1, rnd(0.93, 1.05), 3.5, 40, 0.14), 380);
+    return;
+  }
   if (open) {
     voice({ pos, dur: 0.03, freq: 2300, q: 2.5, vol: 0.64, ref: 3, wet: 0.08 });
     voice({ pos, at: 0.02, dur: 0.09, freq: 260, filter: 'lowpass', vol: 1.44, ref: 3, wet: 0.1 });
@@ -1221,6 +1233,7 @@ export function combatShout(kind, pos = null) {
   } else if (kind === 'down') {
     // Quejido final en 3D cuando cae un soldado cerca.
     const d = rnd(0.28, 0.45);
+    setTimeout(() => clip(take('mundo/caida', 2), pos, 0.85, rnd(0.92, 1.06), 4, 45, 0.06), 420);
     formantGrunt(pos, 158 * pitch, 68 * pitch, d, 560, 1080, 0.36, 'combat', 0.02);
     voice({ pos, at: 0.04, dur: d, freq: 860, sweep: 340, filter: 'bandpass', q: 1.1, vol: 0.2, ref: 6, range: 42, wet: 0.2 });
   } else if (kind === 'grenade') {
@@ -1247,7 +1260,9 @@ export function stopReload() {
   ownReload = null;
 }
 // Piezas que se oyen aparte de la grabación, en el momento en que la animación las mueve.
-export function mech(kind) {
+export function mech(kind, gun = -1) {
+  // La recarga grabada de cada arma ya trae su tapa, su cerrojo o su tambor.
+  if (kind !== 'magFall' && kind !== 'casing' && rec['armas/recarga-' + gun]) return;
   const o = { wet: 0.03 };
   if (kind === 'casing') {
     // Vaina que cae al piso al vaciar el revólver.
@@ -1278,10 +1293,12 @@ export function mech(kind) {
 }
 export function reload(pos = null, gun = 0, dry = true, secs = WEAPONS[gun]?.reload) {
   if (!pos ? random() < 0.78 : random() < 0.32) combatShout('reload', pos);
-  const s=isShort(gun) ? kitClips.pistol : kitClips.reload;
-  const cut = dry || gun === 8 ? 1 : isShort(gun) ? 0.88 : 0.86;
+  const real = rec['armas/recarga-' + gun],
+    s = real || (isShort(gun) ? kitClips.pistol : kitClips.reload);
+  // Con bala en recámara no se toca el cerrojo. El de cerrojo y el revólver se accionan siempre.
+  const cut = dry || gun === 8 || gun === 16 ? 1 : 0.855;
   if (!pos) stopReload();
-  const played = s && clip(s, pos, 0.72, s.dur / (secs || 2.4), 3, 40, 0.12, { cut, choke: !pos });
+  const played = s && clip(s, pos, real ? 0.62 : 0.72, s.dur / (secs || 2.4), 3, 40, 0.12, { cut, choke: !pos });
   if (played) {
     if (!pos && played.choke) ownReload = played;
     return;
@@ -1296,7 +1313,9 @@ export function reload(pos = null, gun = 0, dry = true, secs = WEAPONS[gun]?.rel
   voice({ ...o, at: 2.05, dur: 0.05, freq: 600, filter: 'lowpass', vol: 0.3 });
 }
 // Gatillo sin balas: el clic seco del mecanismo, una vez por cada apretada.
-export function empty() {
+const DRY = { 0: 'fusil', 1: 'cerrojo', 2: 'subfusil', 3: 'pistola', 4: 'acero', 7: 'kr', 8: 'cerrojo', 10: 'kr', 11: 'escopeta', 12: 'subfusil', 13: 'fusil', 14: 'kr', 15: 'pistola', 16: 'revolver', 17: 'pistola' };
+export function empty(gun = 0) {
+  if (clip(rec['armas/seco-' + DRY[gun]], null, rnd(0.42, 0.5), rnd(0.97, 1.03), 1, 10, 0.02, { priority: true })) return;
   if (sample(drySound, null, rnd(0.5, 0.58), rnd(0.96, 1.04), 1, { wet: 0.02 }) !== null) return;
   voice({ dur: 0.03, freq: 3600, q: 3, vol: 0.3, wet: 0.02 });
 }
@@ -1307,6 +1326,8 @@ export function empty() {
 export function footstep(pos, surface, kind, scale = 1) {
   const v = [0.35, 0.6, 0.95][kind] * (pos ? 1.3 : 0.5) * max(0.4, min(1, Number.isFinite(scale) ? scale : 1));
   const o = { pos, ref: 3, wet: 0.03, range: 45 };
+  const [base, n] = surface === 'gravel' ? ['pasos/tierra', 6] : surface === 'hard' ? ['pasos/piedra', 4] : surface === 'wood' ? ['', 0] : ['pasos/pasto', 4];
+  if (n && clip(take(base, n), pos, 0.62 * v, rnd(0.92, 1.08), 3, 45, surface === 'hard' ? 0.08 : 0.03)) return;
   if (surface === 'hard' || surface === 'wood') {
     if (clip(kitClips.woodStep, pos, 0.72 * v, rnd(0.94, 1.07), 3, 45, 0.04)) return;
     // Madera o piedra: golpe seco con un chasquido de suela
@@ -1408,6 +1429,11 @@ export function click() {
 // ---------- Explosión ----------
 export function explosion(pos) { pressure(pos);
   lastCombat = a ? a.currentTime : 0;
+  // De cerca, el golpe entero con los escombros que caen; de lejos llega solo el trueno grave.
+  const d = far(pos),
+    near = d < 260 ? sample(take('mundo/explosion', 2), pos, rnd(1.15, 1.3), rnd(0.94, 1.05), 30, { wet: 0.35, important: true }) : null;
+  if (d > 110) sample(rec['mundo/explosion-lejos'], pos, 1.5, rnd(0.92, 1.06), 90, { wet: 0.5, important: true });
+  if (near !== null) return;
   voice({ pos, tone: true, dur: 1.7, freq: 72, to: 22, vol: 1.4, ref: 30, wet: 0.5 });
   voice({ pos, dur: 1.1, freq: 900, sweep: 180, filter: 'lowpass', vol: 1.2, ref: 30, wet: 0.6, attack: 0.004 });
   voice({ pos, dur: 0.09, freq: 1800, filter: 'highpass', vol: 0.9, ref: 30 });
@@ -1585,6 +1611,47 @@ export function silence() { effort=breath=ric=blastAt=0;
   silenceVehicles();
 }
 
+// ---------- Fuego de los vehículos quemados ----------
+// Un bucle por incendio, en 3D. Llamar en cada cuadro mientras arde (level de 0 a 1); se apaga solo.
+const blazes = new Map();
+export function blaze(id, pos, level = 1) {
+  const s = rec['mundo/fuego'];
+  if (!a || !active || !dry || !s || !fin(pos)) return;
+  const t = a.currentTime;
+  let b = blazes.get(id);
+  if (!b) {
+    if (far(pos) > 60 || blazes.size > 5) return;
+    const src = a.createBufferSource(),
+      gain = a.createGain();
+    src.buffer = s.buf;
+    src.loop = true;
+    src.loopStart = s.start;
+    src.loopEnd = s.start + s.dur;
+    src.playbackRate.value = rnd(0.85, 1.05);
+    gain.gain.value = 0;
+    src.connect(gain).connect(panner3d(pos, 5, t + 1e4)).connect(bus.combat.dry);
+    src.start(t, s.start + random() * s.dur * 0.9);
+    blazes.set(id, (b = { src, gain }));
+  }
+  b.seen = t;
+  b.gain.gain.setTargetAtTime(0.85 * sat(level), t, 0.25);
+}
+function sweepBlazes(t) {
+  for (const [id, b] of blazes)
+    if (t - b.seen > 0.4) {
+      b.gain.gain.setTargetAtTime(0, t, 0.2);
+      try {
+        b.src.stop(t + 1.2);
+      } catch {}
+      blazes.delete(id);
+    }
+}
+// En el desierto no hay pájaros de bosque.
+let birds = true;
+export function wildlife(on) {
+  birds = on;
+}
+
 // ---------- Ambiente: ráfagas de viento y pájaros cuando hay calma ----------
 let nextResume = 0;
 export function update() {
@@ -1622,6 +1689,7 @@ export function update() {
   const t = a.currentTime;
   sweepGear(t);
   sweepVehicles();
+  sweepBlazes(t);
   if (t > nextGust) {
     nextGust = t + rnd(2, 6);
     wind.gain.setTargetAtTime(rnd(0.025, 0.085), t, rnd(0.8, 2));
@@ -1632,6 +1700,13 @@ export function update() {
     const ang = rnd(0, PI * 2),
       dist = rnd(35, 110),
       pos = { x: L.x + cos(ang) * dist, y: L.y + rnd(4, 12), z: L.z + sin(ang) * dist };
+    if (!birds) return;
+    const song = take('mundo/pajaros', 3);
+    if (song) {
+      nextBird = t + rnd(9, 22);
+      sample(song, pos, 0.55 * vol.ambient, rnd(0.94, 1.08), 14, { wet: 0.25 });
+      return;
+    }
     const base = rnd(2400, 3600),
       notes = 2 + Math.floor(random() * 4);
     for (let i = 0; i < notes; i++)
@@ -1710,8 +1785,25 @@ import sil4v3Mp3 from './sonidos/silenciador/p45-sil-3.mp3';
 // Silenciador: tres tomas por arma [AR-4, FAL-7, C-9, P-9, P-45].
 const SIL_MP3 = [[sil0v1Mp3, sil0v2Mp3, sil0v3Mp3], [sil1v1Mp3, sil1v2Mp3, sil1v3Mp3], [sil2v1Mp3, sil2v2Mp3, sil2v3Mp3], [sil3v1Mp3, sil3v2Mp3, sil3v3Mp3], [sil4v1Mp3, sil4v2Mp3, sil4v3Mp3]];
 import { CANNON, WEAPONS, isShort, familyOf } from './shared.js';
+import { GRABACIONES } from './grabaciones.js';
 const kitClips = {};
 const silClips = [];
+// Grabaciones por nombre ('armas/disparo-10', 'pasos/pasto-2'…) y sus variantes sin repetir la última.
+const rec = {},
+  lastTake = {};
+function take(base, n) {
+  let i = 1 + Math.floor(random() * n);
+  if (i === lastTake[base]) i = (i % n) + 1;
+  lastTake[base] = i;
+  return rec[base + '-' + i];
+}
+// Las recargas y el fuego duran justo lo que la animación o el bucle: se usan enteros. El mp3 puede
+// traer unas muestras de relleno al principio, que se saltean.
+const FIRE_LEN = 4.577;
+function whole(buf, secs) {
+  const pad = buf.length - Math.round(secs * buf.sampleRate) >= 1105 ? 1105 / buf.sampleRate : 0;
+  return { buf, start: pad, dur: min(secs, buf.duration - pad), gain: 1 };
+}
 const lastSil = [];
 function loadKitSamples() {
   for (const [k, bytes] of [
@@ -1728,6 +1820,19 @@ function loadKitSamples() {
         (buf) => {
           const s = trim(buf);
           if (s) kitClips[k] = s;
+        },
+        () => {},
+      );
+      p?.catch?.(() => {});
+    } catch {}
+  }
+  for (const [k, bytes] of Object.entries(GRABACIONES)) {
+    try {
+      const p = a.decodeAudioData(
+        bytes.slice().buffer,
+        (buf) => {
+          const s = k.startsWith('armas/recarga-') ? whole(buf, WEAPONS[+k.slice(14)].reload) : k === 'mundo/fuego' ? whole(buf, FIRE_LEN) : trim(buf);
+          if (s) rec[k] = s;
         },
         () => {},
       );
@@ -1828,6 +1933,8 @@ const SIL = [
   { own: 0.92, other: 1.12, range: 60, sub: 170 },
   { own: 1.0, other: 1.2, range: 65, sub: 140 },
 ];
+// Las que comparten familia se distinguen por el tono: calibre y largo del caño.
+const SIL_TUNE = { 7: 0.95, 8: 0.8, 10: 0.92, 11: 0.76, 12: 1.1, 13: 0.86, 14: 0.89, 15: 1.07, 16: 0.86, 17: 1.16 };
 function silTake(gun) {
   const takes = (silClips[gun] || []).map((s, i) => (s ? i : -1)).filter((i) => i >= 0);
   if (!takes.length) return null;
@@ -1837,11 +1944,12 @@ function silTake(gun) {
   return silClips[gun][i];
 }
 export function shotQuiet(pos = null, gun = 0) {
+  const tune = SIL_TUNE[gun] || 1;
   gun = familyOf(gun);
   const own = !pos;
   lastCombat = a ? a.currentTime : 0;
   const p = SIL[gun] || SIL[0];
-  const k = rnd(0.97, 1.03);
+  const k = rnd(0.98, 1.02) * tune;
   const take = silTake(gun) || silTake(0);
   // Los ajenos cuentan como importantes: en un tiroteo no se pierden por el límite de voces.
   const played = clip(take, pos, (own ? p.own : p.other) * rnd(0.94, 1.04), k, 5, p.range, own ? 0.05 : 0.08, { priority: own, important: !own, choke: own });
@@ -1930,6 +2038,7 @@ export function treeFall(pos) {
 // Vendaje: el paquete que se rasga al empezar, cada vuelta de tela y el tirón final.
 export function bandage(step, pos = null) {
   const o = { pos, ref: 1.6, range: 22, wet: 0.03 };
+  if (clip(step === 'open' ? rec['mundo/venda-abre'] : step === 'turn' ? take('mundo/venda-vuelta', 2) : rec['mundo/venda-fin'], pos, step === 'turn' ? 0.24 : 0.38, rnd(0.93, 1.07), 1.6, 22, 0.03)) return;
   if (step === 'open') {
     voice({ ...o, dur: 0.16, freq: 3400, sweep: 1500, q: 1.1, vol: 0.2, attack: 0.01 });
     voice({ ...o, at: 0.13, dur: 0.1, freq: 4600, sweep: 2600, q: 1.6, vol: 0.15 });

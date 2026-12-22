@@ -272,7 +272,16 @@ function house(x, z, w, d, floors = 1, style = 0) {
       top = k === floors - 1,
       h = H - SL,
       open = (at) => slots.filter((c) => k || abs(c - at) > 1.42).map((c) => [c, ...WIN]);
-    put(5, 0, y, 0, w - 2 * T, 0.012, d - 2 * T, [0xb98f62, 0xa67c54, 0xc29a6c, 0x9a7350][style]);
+    const boards = [0xb98f62, 0xa67c54, 0xc29a6c, 0x9a7350][style];
+    if (!k) put(5, 0, y, 0, w - 2 * T, 0.012, d - 2 * T, boards);
+    else {
+      // Arriba, el entablonado deja abierto el hueco de la escalera, para verlo y poder bajar.
+      const hx = sx * (hw - T - SW),
+        z1 = zs + 0.12;
+      put(5, (hx - sx * (hw - T)) / 2, y, 0, abs(hx + sx * (hw - T)), 0.012, d - 2 * T, boards);
+      put(5, stairX, y, (z1 + hd - T) / 2, SW, 0.012, hd - T - z1, boards);
+      put(5, stairX, y, (ze - hd + T) / 2, SW, 0.012, ze + hd - T, boards);
+    }
     wall(true, hd - T / 2, -hw, hw, y, h, k ? open(99) : [...open(front), [front, ...DOOR]]);
     wall(true, -hd + T / 2, -hw, hw, y, h, k ? open(99) : [...open(back), [back, ...DOOR]]);
     const sideWin = d > 9.5 ? [[-hd * 0.45, ...WIN], [hd * 0.45, ...WIN]] : [[0, ...WIN]];
@@ -293,7 +302,8 @@ function house(x, z, w, d, floors = 1, style = 0) {
       block(0, y + h, 0, w, SL, d, 'houseroof');
     } else {
       // Entrepiso con el hueco de la escalera.
-      const z1 = zs - 0.85,
+      // Largo como para bajar parado: quien baja se apoya en el escalón de atrás, más alto.
+      const z1 = zs + 0.12,
         hx = sx * (hw - T - SW);
       put(1, (hx - sx * hw) / 2, y + h, 0, abs(hx + sx * hw), SL, d, INNER, 'slab');
       put(1, stairX + (sx * T) / 2, y + h, (z1 + hd) / 2, SW + T, SL, hd - z1, INNER, 'slab');

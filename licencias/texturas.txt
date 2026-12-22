@@ -1,0 +1,17 @@
+Texturas de fotos (carpeta src/texturas)
+
+Las fotos originales son de dominio publico bajo CC0 1.0:
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Poly Haven (https://polyhaven.com): clay_roof_tiles_02, stone_wall, worn_corrugated_iron,
+brown_planks_03, rough_plaster_broken, concrete_wall_008, roof_slates_02, pine_bark, coast_sand_01,
+stone_pathway, painted_metal_shutter, brown_mud_dry, rock_face_03, marble_mosaic_tiles,
+rusty_metal_02, rusty_metal_04, hessian_380, burned_ground_01, green_metal_rust.
+ambientCG (https://ambientcg.com): PaintedMetal012, PaintedPlaster015, ThatchedRoof002A, Metal019,
+Rubber003, Rubber004, Wood051, Scratches001/002/003/005, SheetMetal004, Fingerprints002,
+SurfaceImperfections008/014.
+cgbookcase (https://cgbookcase.com): Grass01.
+ShareTextures (https://sharetextures.com): black-metal-1, brushed-metal-1.
+
+Se recortaron, igualaron de color y combinaron para el juego. CC0 no exige atribucion; se listan
+igual como agradecimiento.

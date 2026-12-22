@@ -1,7 +1,8 @@
 import {glove} from './gloves.js';
 import { bodyGeometry, restInverses } from './cuerpo.js';
+import { textile } from './camuflaje.js';
 import * as T from 'three';
-import { parts } from './parts.js';
+import { parts, makeTex, photograph } from './parts.js';
 import { isShort, REVOLVER } from './shared.js';
 import { setBipod } from './kit.js';
 import { desert } from './map.js';
@@ -31,64 +32,6 @@ const pelvis = 0,
 const cached = [],
   dyeLip = new T.Color(0x8a4f43);
 const SKIN = new T.Color(0xa07d66);
-
-// Layered shapes, flecks, ripstop weft and a plain webbing strip. Seeded.
-// An atlas avoids additional material batches on mobile.
-function textile(team) {
-  let seed = 5436;
-  function random() {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    return seed / 4294967296;
-  }
-  const w = 512,
-    h = 512,
-    grid = 384,
-    bytes = new Uint8Array(w * h * 4),
-    swatch = new Uint8Array(grid * h);
-  const palette = team
-    ? [0xae9873, 0xc6b18a, 0x917d5e, 0x75644c, 0x5c4e3c, 0xd0bd97]
-    : [0x6c7152, 0x8c8b66, 0x545b40, 0x5e4e38, 0x33382a, 0x9f9873];
-  for (let layer = 0; layer < 3; layer++) {
-    for (let q = 0; q < [89, 216, 840][layer]; q++) {
-      let x = random() * grid,
-        y = random() * h,
-        r = [24, 10, 3][layer] * (random() * 0.8 + 0.45);
-      const c = layer === 0 ? 1 + Math.floor(random() * 3) : [0, 2, 3, 4, 5][Math.floor(random() * 5)];
-      const a = random() * tau,
-        bend = (random() - 0.5) * 0.8;
-      for (let t = 0; t < 7; t++) {
-        const rx = r * (0.35 + 0.85 * random()),
-          ry = r * (0.3 + 0.63 * random());
-        for (let j = -Math.floor(ry); j < ry; j++) {
-          const s = rx * sqrt(max(0, 1 - (j * j) / (ry * ry)));
-          const row = ((Math.floor(y) + j + h) % h) * grid;
-          for (let i = -Math.floor(s); i < s; i++) swatch[row + ((Math.floor(x) + i + grid) % grid)] = c;
-        }
-        x += cos(a + bend * t) * r * 0.6;
-        y += sin(a + bend * t) * r * 0.46;
-      }
-    }
-  }
-  for (let y = 0; y < h; y++)
-    for (let x = 0; x < w; x++) {
-      const i = 4 * (x + w * y);
-      const s = x < grid ? palette[swatch[x + y * grid]] : 0xffffff;
-      const thread = (x % 8 === 0 || y % 8 === 0 ? -0.038 : 0.012) + ((x + y * 3) % 4 === 0 ? -0.05 : 0.008);
-      const k = x > 507 ? 1 : 0.97 + thread + (random() - 0.5) * 0.14;
-      bytes[i] = min(255, (s >> 16) * k);
-      bytes[i + 1] = min(255, ((s >> 8) & 255) * k);
-      bytes[i + 2] = min(255, (s & 255) * k);
-      bytes[i + 3] = 255;
-    }
-  const tex = new T.DataTexture(bytes, w, h);
-  tex.wrapT = T.RepeatWrapping;
-  tex.colorSpace = T.SRGBColorSpace;
-  tex.magFilter = T.LinearFilter;
-  tex.minFilter = T.LinearMipmapLinearFilter;
-  tex.generateMipmaps = true;
-  tex.needsUpdate = true;
-  return tex;
-}
 
 function tailor(team, level) {
   const close = level === 0,
@@ -1141,18 +1084,9 @@ function clothPBR() {
       rgh[i] = rgh[i + 1] = rgh[i + 2] = r;
       rgh[i + 3] = 255;
     }
-  const make = (data) => {
-    const t = new T.DataTexture(data, n, n);
-    t.wrapS = t.wrapT = T.RepeatWrapping;
-    t.repeat.set(3, 3);
-    t.magFilter = T.LinearFilter;
-    t.minFilter = T.LinearMipmapLinearFilter;
-    t.anisotropy = 4;
-    t.generateMipmaps = true;
-    t.needsUpdate = true;
-    return t;
-  };
-  return { bumpMap: make(bmp), roughnessMap: make(rgh) };
+  // Al llegar la foto de la lona, su trama reemplaza a esta.
+  const set = { map: null, bumpMap: makeTex(bmp, n, false, 5), roughnessMap: makeTex(rgh, n, false, 5) };
+  return photograph('canvas', set);
 }
 let ripPBR;
 // Equipo propio de cada clase, para reconocerla de lejos y de espaldas. Cada clase se arma una
@@ -1527,7 +1461,7 @@ export function makeSoldier(team, rifle, role = 0) {
   });
   root.add(lod);
   const hands=['rail','support','trigger','knife'].map((name,i)=>{
-    const mesh=glove(name);
+    const mesh=glove(name,false,team?1:0);
     bones[i<2?Lhand:Rhand].add(mesh);
     return mesh;
   });
@@ -1592,8 +1526,7 @@ export function makeSoldier(team, rifle, role = 0) {
     lurch = 0,
     lurchV = 0;
   // Cargador (o caja) del arma que lleva puesta, para moverlo con la mano al recargar.
-  const PIECE = { 3: 'pmag', 4: 'pmag', 7: 'ammoBox', 8: 'mag8' },
-    pieces = {},
+  const pieces = {},
     inverse = new T.Quaternion(),
     flat = new T.Quaternion(),
     turned = new T.Euler();
@@ -1622,7 +1555,7 @@ export function makeSoldier(team, rifle, role = 0) {
     lungs = 0;
   function loadPiece(slot) {
     if (pieces[slot]) return pieces[slot];
-    const o = slot < 3 ? rifle.getObjectByName('mag') : rifle.getObjectByName('variant' + slot)?.getObjectByName(PIECE[slot] ?? 'mag' + slot);
+    const o = rifle.getObjectByName('variant' + slot)?.getObjectByName(slot === 7 ? 'ammoBox' : 'mag' + slot);
     if (o) {
       o.userData.home ??= o.position.clone();
       pieces[slot] = o;
@@ -2028,7 +1961,7 @@ export function makeSoldier(team, rifle, role = 0) {
         if (carrying && (carrying !== load || !(reload > 0))) {
           // Terminó o cambió de arma: el cargador vuelve a su lugar.
           carrying.position.copy(carrying.userData.home);
-          carrying.visible = carrying.name === 'mag' ? slot < 3 : carrying.name !== 'mag' + REVOLVER;
+          carrying.visible = carrying.name !== 'mag' + REVOLVER;
           carrying = null;
         }
         if (reload > 0 && slot !== 6) {

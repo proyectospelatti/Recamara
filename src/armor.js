@@ -1,7 +1,8 @@
 // Blindado de orugas con torreta. Frente hacia -Z, como el 4×4.
 import * as T from 'three';
 import { parts, group, rad, shadow, label, camoFor } from './parts.js';
-import { tilt, weather, char } from './jeep.js';
+import { tilt, weather, char, turn, bent, sheet, cut, rounded, rib, pack, bedroll, lamp, shackle, jerry, ammoBox, solid } from './jeep.js';
+import { plate } from './bodywork.js';
 import { CANNON } from './shared.js';
 
 const black = 0x1d201d,
@@ -69,14 +70,19 @@ function trackLoop() {
   }
   return (loop = { length, count, steps, table });
 }
-// Eslabón: zapata con grampa hacia afuera, guía central hacia adentro y pernos a los lados.
+// Eslabón: cuerpo de acero con los cantos caídos, dos almohadillas de goma biseladas con la
+// garra en el medio, diente guía que se afina hacia adentro y conectores en las puntas.
 function linkMesh() {
   if (!linkParts) {
-    const { b, rod, end } = parts(1);
-    b(dark, [0, 0, 0], [0.54, 0.045, LINK * 0.86]);
-    b(rubber, [0, 0.032, 0], [0.5, 0.03, 0.045]);
-    b(steel, [0, -0.05, 0], [0.06, 0.07, LINK * 0.55]);
-    for (const s of [-1, 1]) rod(steel, [s * 0.27, 0, LINK * 0.43], [s * 0.3, 0, LINK * 0.43], 0.022, 0.022, 6);
+    const { rod, end, add } = parts(1),
+      h = LINK * 0.45,
+      // Contorno (y, z) de lado a lado en x
+      slab = (c, prof, x0, x1, k = 1) => solid(add, c, [x0, x1].map((x) => prof.map(([y, z]) => [x, y, z * k])), 0.3);
+    slab(dark, [[-0.02, -h], [0.012, -h], [0.022, -h * 0.72], [0.022, h * 0.72], [0.012, h], [-0.02, h]], -0.26, 0.26);
+    for (const s of [-1, 1]) slab(rubber, [[0.018, -h * 0.8], [0.046, -h * 0.55], [0.046, h * 0.55], [0.018, h * 0.8]], s * 0.03, s * 0.25);
+    // La base del diente y el lado de adentro de los conectores quedan tapados: no se dibujan.
+    solid(add, steel, [[0.046, h * 0.62, -0.018], [0.02, h * 0.24, -0.1]].map(([x, z, y]) => [[-x, y, -z], [x, y, -z], [x, y, z], [-x, y, z]]), 0.3, [0, 0, 0], null, [0, 1]);
+    for (const s of [-1, 1]) solid(add, steel, [0.255, 0.292].map((x, i) => [[-0.024, h * 0.8], [0.01, h * 0.62], [0.026, h * 1.2], [-0.01, h * 1.4]].map(([y, z]) => [s * x, y * (i ? 0.8 : 1), h + (z - h) * (i ? 0.8 : 1)])), 0.3, [0, 0, 0], null, [0, 1]);
     const m = end('tread');
     linkParts = { geometry: m.geometry, material: m.material };
   }
@@ -123,9 +129,18 @@ function placeLinks(mesh, travel) {
   mesh.instanceMatrix.needsUpdate = true;
 }
 
+// Lo chico (bulones, bisagras, manijas) va en una malla aparte que se apaga sola de lejos: los
+// blindados no pasan por trimDetail.
+const FINE = 70;
+function nearby(mesh) {
+  const lod = new T.LOD();
+  lod.addLevel(mesh, 0);
+  lod.addLevel(new T.Object3D(), FINE);
+  return lod;
+}
 function build(team) {
   const v = group(),
-    { b, rod, ring, e, end } = parts(),
+    { b, rod, split, add } = parts(1),
     olive = team ? 0x8c7650 : 0x4f563e,
     lit = team ? 0xa89068 : 0x666d51,
     flag = team ? 0xdb7d36 : 0x509cb6;
@@ -142,86 +157,178 @@ function build(team) {
   ];
   b(dark, [0, 0.72, 0.1], [2.3, 0.5, 6.0]);
   b(olive, [0, 1.22, 0.55], [2.62, 0.6, 4.9], null, 0.03); // laterales y techo
-  b(olive, [0, gCY, gCZ], [2.5, 0.12, 1.78], [gA, 0, 0], 0.02); // glacis largo
-  b(olive, [0, 0.72, -3.28], [2.4, 0.44, 0.14], [-0.9, 0, 0], 0.02); // frente inferior
-  for (let i = 0; i < 4; i++) b(lit, glacisPt(0, 0.35 - i * 0.35, 0.075), [2.3, 0.035, 0.06], [gA, 0, 0]); // nervios
+  // Glacis: se angosta adelante, entre las orugas, con el canto biselado
+  cut(add, olive, (q) => {
+    q.moveTo(-1.0, 0.89), q.lineTo(1.0, 0.89), q.lineTo(1.0, 0.46), q.lineTo(1.25, 0.26), q.lineTo(1.25, -0.89), q.lineTo(-1.25, -0.89), q.lineTo(-1.25, 0.26), q.lineTo(-1.0, 0.46);
+  }, 0.12, 0.022, [0, gCY, gCZ], [gA - rad, 0, 0], 2);
+  // Nariz: chapa inferior y cordón de soldadura en la unión
+  solid(add, olive, [-1.0, -0.98, 0.98, 1.0].map((x, i) => [[0.93, -3.36], [0.9, -3.44], [0.84, -3.46], [0.52, -3.14], [0.5, -3.04], [0.8, -3.2]].map(([y, z]) => [x, y + (i % 3 ? 0 : 0.01), z + (i % 3 ? 0 : 0.02)])), 0.5);
+  for (let i = 0; i < 3; i++) rib(add, lit, glacisPt(-1.12, 0.38 - i * 0.33, 0.058), glacisPt(1.12, 0.38 - i * 0.33, 0.058), 0.05, 0.03, [0, Math.cos(gA), Math.sin(gA)]); // rompeolas
+  // Costados bajo el glacis y paredes internas de los guardabarros
+  for (const s of [-1, 1]) {
+    plate(add, olive, s * 1.235, 0.03, (q) => {
+      q.moveTo(-1.85, 1.0), q.lineTo(-1.85, 1.44), q.lineTo(-2.83, 1.07), q.lineTo(-2.83, 1.045);
+    }, 0.004);
+    plate(add, dark, s * 0.985, 0.03, (q) => {
+      q.moveTo(-2.6, 1.15), q.lineTo(-2.6, 1.28), q.lineTo(-2.84, 1.205), q.lineTo(-3.08, 1.115), q.lineTo(-3.28, 0.995), q.lineTo(-3.42, 0.85), q.lineTo(-3.34, 0.85), q.lineTo(-2.9, 0.95);
+    }, 0.004);
+  }
   b(olive, [0, 1.53, 1.0], [2.62, 0.08, 3.9], null, 0.02); // techo
   b(olive, [0, 1.15, 3.04], [2.5, 0.78, 0.1], [-0.12, 0, 0], 0.02); // trasera inclinada
   // Escotilla y periscopios del conductor (adelante, izquierda) y rejillas del motor (derecha)
-  b(dark, glacisPt(-0.62, 0.45, 0.08), [0.6, 0.06, 0.6], [gA, 0, 0], 0.03);
-  for (let i = 0; i < 3; i++) b(0x5d8fa6, glacisPt(-0.8 + i * 0.18, 0.18, 0.11), [0.12, 0.05, 0.03], [gA, 0, 0]);
-  for (let i = 0; i < 7; i++) b(black, glacisPt(0.38 + i * 0.1, 0.3, 0.068), [0.05, 0.02, 0.75], [gA, 0, 0]);
+  const tiltQ = [gA - rad, 0, 0],
+    up = [0, Math.cos(gA), Math.sin(gA)];
+  cut(add, dark, rounded(0.66, 0.6, 0.16), 0.06, 0.018, glacisPt(-0.62, 0.45, 0.075), tiltQ, 5);
+  bent(add, black, [glacisPt(-0.72, 0.52, 0.1), glacisPt(-0.72, 0.52, 0.15), glacisPt(-0.52, 0.52, 0.15), glacisPt(-0.52, 0.52, 0.1)], 0.012, 7, 0.03, false, 2);
+  for (const x of [-0.82, -0.42]) rod(black, glacisPt(x - 0.05, 0.77, 0.09), glacisPt(x + 0.05, 0.77, 0.09), 0.026, 0.026, 9);
+  // Periscopios: cabezal con techito y vidrio hundido
+  for (let i = 0; i < 3; i++) {
+    const x = -0.8 + i * 0.18;
+    b(dark, glacisPt(x, 0.19, 0.115), [0.15, 0.085, 0.09], [gA, 0, 0], 0.018);
+    b(0x5d8fa6, glacisPt(x, 0.143, 0.118), [0.108, 0.044, 0.008], [gA, 0, 0]);
+  }
+  // Rejilla del motor: marco y aletas acostadas
+  cut(add, dark, (q) => {
+    rounded(0.82, 0.82, 0.05)(q);
+    const o = new T.Path();
+    o.moveTo(-0.35, -0.35), o.lineTo(-0.35, 0.35), o.lineTo(0.35, 0.35), o.lineTo(0.35, -0.35);
+    q.holes.push(o);
+  }, 0.035, 0.008, glacisPt(0.68, 0.42, 0.07), tiltQ, 2);
+  b(black, glacisPt(0.68, 0.42, 0.058), [0.72, 0.01, 0.72], [gA, 0, 0]);
+  for (let i = 0; i < 10; i++) b(olive, glacisPt(0.68, 0.12 + i * 0.067, 0.076), [0.71, 0.012, 0.046], [gA + 0.5, 0, 0]);
   // Escotillas de la tropa en el techo, detrás de la torreta
-  for (const x of [-0.5, 0.5]) for (const z of [1.65, 2.4]) b(lit, [x, 1.58, z], [0.7, 0.04, 0.6], null, 0.02);
+  for (const s of [-1, 1]) for (const z of [1.65, 2.4]) {
+    cut(add, lit, rounded(0.7, 0.62, 0.09), 0.045, 0.014, [s * 0.5, 1.585, z], [-rad, 0, 0], 3);
+    for (const d of [-0.2, 0.2]) {
+      rod(dark, [s * 0.865, 1.598, z + d - 0.05], [s * 0.865, 1.598, z + d + 0.05], 0.022, 0.022, 8);
+      b(dark, [s * 0.79, 1.61, z + d], [0.13, 0.014, 0.06]);
+    }
+    bent(add, black, [[s * 0.24, 1.6, z - 0.09], [s * 0.24, 1.645, z - 0.09], [s * 0.24, 1.645, z + 0.09], [s * 0.24, 1.6, z + 0.09]], 0.011, 7, 0.03, false, 2);
+  }
   for (const s of [-1, 1]) {
     // Faldones finos sobre las orugas, dejan ver la mitad de las ruedas
-    b(olive, [s * 1.56, 1.1, 0.1], [0.07, 0.4, 6.1], null, 0.015);
-    for (let i = 0; i < 6; i++) b(dark, [s * 1.6, 1.24, -2.45 + i * 1.0], [0.015, 0.04, 0.04]);
-    b(lit, [s * 1.56, 1.31, 0.1], [0.09, 0.04, 6.12]);
+    // Seis paños sueltos, con la punta de abajo recortada, bisagra arriba y sus bulones
+    for (let i = 0; i < 6; i++) {
+      const z = -2.42 + i * 1.008,
+        w = 0.497;
+      cut(add, olive, (q) => {
+        const a = i < 5 ? 0.05 : 0.16,
+          c = i ? 0.05 : 0.16;
+        q.moveTo(-w, 0.205), q.lineTo(-w, a - 0.205), q.quadraticCurveTo(-w, -0.205, a - w, -0.205);
+        q.lineTo(w - c, -0.205), q.quadraticCurveTo(w, -0.205, w, c - 0.205), q.lineTo(w, 0.205);
+      }, 0.05, 0.01, [s * 1.56, 1.105, z], [0, rad, 0], 2);
+      rib(add, lit, [s * 1.584, 1.09, z - 0.4], [s * 1.584, 1.09, z + 0.4], 0.05, 0.014, [s, 0, 0]);
+      for (const d of [-0.32, 0.32]) {
+        b(dark, [s * 1.587, 1.255, z + d], [0.012, 0.09, 0.07]);
+        rod(dark, [s * 1.596, 1.292, z + d - 0.045], [s * 1.596, 1.292, z + d + 0.045], 0.015, 0.015, 5);
+        turn(add, steel, [[0, 0.018], [0.01, 0.016], [0.013, 0]], [s * 1.592, 1.24, z + d], [s, 0, 0], 6);
+      }
+    }
+    // Guardabarros: repisa sobre la oruga que baja adelante y atrás, con su goma
+    const shelf = [[1.0, 3.36], [1.13, 3.27], [1.245, 3.08], [1.29, 2.85], [1.29, -2.6], [1.215, -2.84], [1.12, -3.08], [1.0, -3.28], [0.85, -3.42]];
+    sheet(add, olive, shelf.slice(4), s * 1.0, s * 1.576, 0.016);
+    sheet(add, olive, shelf.slice(2, 5), s * 1.25, s * 1.54, 0.016);
+    sheet(add, olive, shelf.slice(0, 3), s * 1.0, s * 1.576, 0.016);
+    sheet(add, rubber, [[0.9, -3.4], [0.78, -3.455], [0.62, -3.475]], s * 1.02, s * 1.58, 0.014);
+    sheet(add, rubber, [[0.62, 3.44], [0.8, 3.42], [1.04, 3.345]], s * 1.02, s * 1.58, 0.014);
+    for (const q of [1.12, 1.3, 1.48]) {
+      turn(add, steel, [[0, 0.018], [0.01, 0.016], [0.013, 0]], [s * q, 0.87, -3.43], [0, 0.5, -1], 6);
+      turn(add, steel, [[0, 0.018], [0.01, 0.016], [0.013, 0]], [s * q, 1.02, 3.365], [0, 0.4, 1], 6);
+    }
     // Troneras de tiro a los lados del compartimento de la tropa
     for (const z of [0.9, 1.6, 2.3]) {
-      rod(dark, [s * 1.3, 1.36, z], [s * 1.33, 1.36, z], 0.07, 0.07, 10);
-      rod(black, [s * 1.33, 1.36, z], [s * 1.34, 1.36, z], 0.035, 0.035, 8);
+      turn(add, dark, [[0, 0.08], [0.02, 0.078], [0.03, 0.06], [0.03, 0.036], [0.012, 0]], [s * 1.305, 1.42, z], [s, 0, 0], 11);
     }
     // Faros blindados sobre el glacis y ganchos de remolque
-    const hl = glacisPt(s * 0.95, 0.35, 0.12);
-    b(dark, hl, [0.2, 0.14, 0.14], [gA, 0, 0], 0.03);
-    rod(0xe8e0bf, glacisPt(s * 0.95, 0.27, 0.12), glacisPt(s * 0.95, 0.25, 0.12), 0.05);
-    b(black, [s * 0.75, 0.62, -3.38], [0.14, 0.16, 0.18]);
+    b(dark, glacisPt(s * 0.95, 0.24, 0.085), [0.13, 0.06, 0.16], [gA, 0, 0], 0.012);
+    lamp(add, 0xe8e0bf, dark, [s * 0.95, 1.4, -2.42], [0, -0.06, -1], 0.062, 0.11, 14);
+    shackle(add, 0x8a4030, dark, [s * 0.72, 0.74, -3.33], -1, 1.7);
     // Portones traseros con depósito de combustible abultado
-    b(olive, [s * 0.5, 1.12, 3.12], [0.78, 0.66, 0.16], [-0.12, 0, 0], 0.06);
-    b(dark, [s * 0.86, 1.15, 3.13], [0.05, 0.6, 0.08], [-0.12, 0, 0]);
+    cut(add, olive, rounded(0.78, 0.68, 0.11), 0.16, 0.045, [s * 0.5, 1.12, 3.12], [-0.12, 0, 0], 4);
+    for (const y of [0.92, 1.32]) {
+      b(dark, [s * 0.9, y, 3.13 + (1.12 - y) * 0.12], [0.14, 0.08, 0.05], [-0.12, 0, 0], 0.012);
+      rod(dark, [s * 0.94, y - 0.07, 3.15 + (1.12 - y) * 0.12], [s * 0.94, y + 0.07, 3.135 + (1.12 - y) * 0.12], 0.026, 0.026, 9);
+    }
+    bent(add, black, [[s * 0.2, 1.0, 3.2], [s * 0.2, 1.0, 3.25], [s * 0.2, 1.16, 3.23], [s * 0.2, 1.16, 3.18]], 0.012, 7, 0.03, false, 2);
+    turn(add, dark, [[0, 0.05], [0.012, 0.05], [0.02, 0.04], [0.02, 0]], [s * 0.66, 1.34, 3.17], [0, 0.12, 1], 12); // tapa del depósito
+    shackle(add, 0x8a4030, dark, [s * 0.72, 0.68, 3.09], 1, 1.7);
     // Cajas de herramientas sobre los guardabarros
-    b(dark, [s * 1.2, 1.36, -0.6], [0.36, 0.2, 1.4], null, 0.02);
-    // Luces traseras
-    b(0xa43a26, [s * 1.1, 1.36, 3.08], [0.12, 0.08, 0.03]);
+    cut(add, s < 0 ? olive : lit, rounded(0.21, 0.17, 0.02), 1.4, 0.012, [s * 1.432, 1.39, -0.6], null, 2);
+    b(dark, [s * 1.432, 1.482, -0.6], [0.225, 0.016, 1.43], null, 0.006);
+    for (const z of [-1.05, -0.15]) {
+      b(steel, [s * 1.541, 1.45, z], [0.012, 0.07, 0.05], null, 0.004);
+      b(black, [s * 1.432, 1.4, z + 0.15], [0.23, 0.19, 0.03], null, 0.006);
+    }
+    // Luces traseras: reja sobre dos lentes redondas
+    b(dark, [s * 1.09, 1.39, 3.06], [0.24, 0.12, 0.05], [-0.12, 0, 0], 0.015);
+    lamp(add, 0xa43a26, dark, [s * 1.14, 1.39, 3.095], [0, 0.12, 1], 0.036, 0.04, 10);
+    lamp(add, 0xd98a30, dark, [s * 1.04, 1.39, 3.095], [0, 0.12, 1], 0.03, 0.04, 10);
   }
-  // Escape y cable de remolque enrollado
-  rod(black, [1.15, 1.22, -0.2], [1.25, 1.22, 0.4], 0.07);
-  ring(black, [-1.35, 1.48, 0.3], 0.22, 0.035, [rad, 0, 0], 16);
+  // Escape sobre el guardabarros derecho con su chapa perforada, y bidones atados a la izquierda
+  bent(add, 0x4a3a2f, [[1.28, 1.42, 0.32], [1.43, 1.42, 0.36], [1.43, 1.42, 0.98], [1.5, 1.43, 1.12]], 0.052, 12, 0.09, false, 4);
+  sheet(add, dark, [[1.36, 0.45], [1.36, 0.95]].map(([, z]) => [1.492, z]), 1.34, 1.52, 0.01);
+  for (let i = 0; i < 6; i++) b(black, [1.43, 1.505, 0.5 + i * 0.08], [0.13, 0.003, 0.03]);
+  for (const z of [0.5, 0.9]) b(steel, [1.43, 1.4, z], [0.15, 0.2, 0.024], null, 0.006);
+  for (const z of [0.42, 0.78]) jerry(add, team ? 0x7d6b47 : 0x474e36, [-1.432, 1.51, z], 0.32, 0.42, 0.155, rad);
+  b(black, [-1.432, 1.5, 0.6], [0.166, 0.03, 0.7], null, 0.005);
   // Eslabones de repuesto en el frente, defensa de faros, caja de herramientas y bidones.
   for (let i = 0; i < 6; i++) {
-    b(dark, glacisPt(-0.44 + i * 0.176, -0.66, 0.1), [0.15, 0.05, 0.3], [gA, 0, 0], 0.012);
-    b(steel, glacisPt(-0.44 + i * 0.176, -0.66, 0.135), [0.05, 0.03, 0.12], [gA, 0, 0]);
+    const x = -0.44 + i * 0.176;
+    b(dark, glacisPt(x, -0.64, 0.085), [0.155, 0.045, 0.32], [gA, 0, 0], 0.014);
+    for (const q of [-0.075, 0.075]) b(rubber, glacisPt(x, -0.64 + q, 0.112), [0.115, 0.024, 0.11], [gA, 0, 0]);
   }
-  b(black, glacisPt(0, -0.66, 0.14), [1.12, 0.02, 0.05], [gA, 0, 0]);
+  bent(add, black, [glacisPt(-0.58, -0.64, 0.07), glacisPt(-0.56, -0.64, 0.135), glacisPt(0.56, -0.64, 0.135), glacisPt(0.58, -0.64, 0.07)], 0.013, 7, 0.03, false, 2);
   for (const s of [-1, 1]) {
-    for (const dx of [-0.14, 0.14]) rod(black, glacisPt(s * 0.95 + dx, 0.12, 0.06), glacisPt(s * 0.95 + dx, 0.2, 0.26), 0.014, 0.014, 6);
-    rod(black, glacisPt(s * 0.95 - 0.14, 0.2, 0.26), glacisPt(s * 0.95 + 0.14, 0.2, 0.26), 0.014, 0.014, 6);
-    // Uniones de los faldones, bulones y estribo
-    for (let i = 0; i < 5; i++) b(black, [s * 1.597, 1.09, -1.92 + i * 1.0], [0.008, 0.38, 0.018]);
-    for (let i = 0; i < 12; i++) rod(steel, [s * 1.594, 0.95, -2.75 + i * 0.52], [s * 1.606, 0.95, -2.75 + i * 0.52], 0.02, 0.02, 6);
-    rod(black, [s * 1.6, 0.78, -2.1], [s * 1.6, 0.78, -1.75], 0.016, 0.016, 6);
-    // Guardabarros de goma adelante y atrás
-    b(rubber, [s * 1.29, 0.98, -3.34], [0.56, 0.26, 0.03], [0.35, 0, 0], 0.01);
-    b(rubber, [s * 1.29, 0.92, 3.2], [0.56, 0.36, 0.03], [-0.12, 0, 0], 0.01);
+    // Defensa de caño que rodea el faro
+    bent(add, black, [glacisPt(s * 0.95 - 0.13, 0.08, 0.06), glacisPt(s * 0.95 - 0.13, 0.13, 0.29), glacisPt(s * 0.95 + 0.13, 0.13, 0.29), glacisPt(s * 0.95 + 0.13, 0.08, 0.06)], 0.013, 8, 0.06, false, 3);
+    for (const q of [-0.13, 0.13]) rod(black, glacisPt(s * 0.95 + q, 0.12, 0.22), glacisPt(s * 0.95 + q, 0.42, 0.06), 0.011, 0.011, 6);
+    // Estribo colgado del faldón
+    bent(add, black, [[s * 1.575, 0.93, -2.12], [s * 1.6, 0.74, -2.12], [s * 1.6, 0.74, -1.76], [s * 1.575, 0.93, -1.76]], 0.015, 7, 0.05, false, 3);
   }
   // Herramientas y cable de remolque sobre el techo del casco
-  rod(0x6b5236, [1.02, 1.6, 0.9], [1.02, 1.6, 2.3], 0.02, 0.02, 8);
-  b(steel, [1.02, 1.6, 2.42], [0.2, 0.016, 0.24], null, 0.005);
-  rod(0x6b5236, [1.14, 1.6, 1.0], [1.14, 1.6, 2.0], 0.018, 0.018, 8);
-  b(steel, [1.14, 1.61, 0.96], [0.07, 0.06, 0.18], null, 0.01);
-  for (let i = 0; i < 8; i++) rod(0x4a4c47, [-1.08 - 0.03 * Math.sin(i * 0.8), 1.6, 0.8 + i * 0.26], [-1.08 - 0.03 * Math.sin((i + 1) * 0.8), 1.6, 0.8 + (i + 1) * 0.26], 0.022, 0.022, 7);
-  const hull = end('armor');
-  hull.material = camoFor('armor', team);
-  weather(hull.geometry);
-  v.add(hull);
+  rod(0x6b5236, [1.02, 1.605, 0.95], [1.02, 1.605, 2.3], 0.018, 0.02, 9);
+  cut(add, steel, (q) => {
+    q.moveTo(-0.1, 0), q.quadraticCurveTo(-0.115, -0.03, -0.105, -0.12), q.quadraticCurveTo(-0.08, -0.22, 0, -0.27), q.quadraticCurveTo(0.08, -0.22, 0.105, -0.12), q.quadraticCurveTo(0.115, -0.03, 0.1, 0), q.lineTo(0.024, 0.03), q.lineTo(-0.024, 0.03);
+  }, 0.014, 0.004, [1.02, 1.602, 2.3], [-rad, 0, 0], 3);
+  bent(add, 0x6b5236, [[1.02, 1.605, 0.97], [1.02, 1.605, 0.93], [0.955, 1.605, 0.9], [0.955, 1.605, 0.84], [1.085, 1.605, 0.84], [1.085, 1.605, 0.9], [1.02, 1.605, 0.93]], 0.013, 6, 0.03, false, 2);
+  rod(0x6b5236, [1.17, 1.6, 1.0], [1.17, 1.6, 2.0], 0.015, 0.019, 9);
+  // Hacha: hoja que se abre en curva y cotillo
+  cut(add, 0x7b2c22, (q) => {
+    q.moveTo(-0.035, 0.05), q.lineTo(0.03, 0.03), q.quadraticCurveTo(0.09, 0.06, 0.12, 0.09), q.quadraticCurveTo(0.14, 0, 0.12, -0.09), q.quadraticCurveTo(0.09, -0.05, 0.03, -0.03), q.lineTo(-0.035, -0.05);
+  }, 0.026, 0.009, [1.17, 1.604, 1.03], [-rad, 0, 0], 2);
+  for (const x of [1.02, 1.17]) for (const z of [1.25, 1.85]) {
+    b(black, [x, 1.6, z], [0.062, 0.05, 0.034], null, 0.012);
+    b(steel, [x, 1.627, z], [0.03, 0.006, 0.04], null, 0.002);
+  }
+  // Cable de acero en una sola pieza, con ojales y abrazaderas
+  const cable = [];
+  for (let i = 0; i <= 8; i++) cable.push([-1.12 - 0.022 * Math.sin(i * 0.8), 1.595, 0.86 + i * 0.25]);
+  bent(add, 0x4a4c47, cable, 0.021, 8, 0.1, false, 2);
+  for (const [z, d] of [[0.86, -1], [2.86, 1]]) bent(add, steel, [[-1.12, 1.595, z], [-1.17, 1.595, z + d * 0.06], [-1.17, 1.595, z + d * 0.13], [-1.07, 1.595, z + d * 0.13], [-1.07, 1.595, z + d * 0.06], [-1.12, 1.595, z]], 0.014, 7, 0.04, false, 2);
+  for (const z of [1.1, 1.85, 2.6]) b(steel, [-1.125, 1.602, z], [0.09, 0.05, 0.03], null, 0.01);
+  const [hull, bits] = split('armor', 0.2);
+  for (const m of [hull, bits]) {
+    m.material = camoFor('armor', team);
+    weather(m.geometry);
+  }
+  v.add(hull, nearby(bits));
 
   // Tren de rodaje: ruedas de apoyo, rueda motriz adelante y tensora atrás
   const wheels = [];
   for (const s of [-1, 1]) {
     for (let i = 0; i < 6; i++) {
-      const { rod: r, ring: rg0, end: done } = parts(1);
-      r(rubber, [-0.2, 0, 0], [0.2, 0, 0], 0.33, 0.33, 24);
-      // Disco pintado, hundido en la goma, con maza, bulones y agujeros.
-      r(olive, [-0.205, 0, 0], [0.205, 0, 0], 0.255, 0.255, 22);
-      rg0(steel, [s * 0.206, 0, 0], 0.25, 0.012, [0, rad, 0], 22);
-      r(dark, [-0.225, 0, 0], [0.225, 0, 0], 0.1, 0.1, 14);
-      r(steel, [-0.24, 0, 0], [0.24, 0, 0], 0.05, 0.05, 10);
+      const { end: done, add: put } = parts(1);
+      // Rueda doble: dos llantas de goma con la canaleta del diente guía al medio, disco embutido,
+      // maza con su tapa, bulones y agujeros.
+      turn(put, rubber, [[-0.19, 0.25], [-0.2, 0.31], [-0.186, 0.33], [-0.06, 0.33], [-0.05, 0.24], [0.05, 0.24], [0.06, 0.33], [0.186, 0.33], [0.2, 0.312], [0.2, 0.278]], [0, 0, 0], [1, 0, 0], 22);
+      turn(put, olive, [[0.198, 0.281], [0.204, 0.258], [0.165, 0.244], [0.14, 0.215], [0.14, 0.15], [0.172, 0.112], [0.185, 0]], [0, 0, 0], [s, 0, 0], 22);
+      turn(put, dark, [[0.14, 0.27], [0.14, 0]], [0, 0, 0], [-s, 0, 0], 12);
+      turn(put, steel, [[0.18, 0.062], [0.215, 0.058], [0.234, 0.032], [0.237, 0]], [0, 0, 0], [s, 0, 0], 11);
       for (let k = 0; k < 6; k++) {
-        const a = (k / 6) * Math.PI * 2;
-        r(black, [s * 0.2, 0.18 * Math.cos(a), 0.18 * Math.sin(a)], [s * 0.208, 0.18 * Math.cos(a), 0.18 * Math.sin(a)], 0.03, 0.03, 8);
-        r(steel, [s * 0.22, 0.075 * Math.cos(a + 0.5), 0.075 * Math.sin(a + 0.5)], [s * 0.234, 0.075 * Math.cos(a + 0.5), 0.075 * Math.sin(a + 0.5)], 0.013, 0.013, 6);
+        const a = (k / 6) * Math.PI * 2,
+          q = a + 0.52;
+        turn(put, black, [[0.135, 0.031], [0.145, 0.03], [0.142, 0]], [0, 0.183 * Math.cos(a), 0.183 * Math.sin(a)], [s, 0, 0], 8);
+        turn(put, steel, [[0.175, 0.014], [0.197, 0.012], [0.198, 0]], [0, 0.084 * Math.cos(q), 0.084 * Math.sin(q)], [s, 0, 0], 5);
       }
       const w = done('tread');
       w.position.set(s * 1.28, 0.38, -2.3 + i * 0.92);
@@ -232,8 +339,8 @@ function build(team) {
     }
     // Rodillos de retorno que sostienen la oruga arriba
     for (const z of [-1.5, 0, 1.5]) {
-      const { rod: r3, end: done } = parts(1);
-      r3(steel, [-0.14, 0, 0], [0.14, 0, 0], 0.09, 0.09, 10);
+      const { end: done, add: put } = parts(1);
+      turn(put, steel, [[-0.15, 0], [-0.15, 0.07], [-0.14, 0.09], [0.14, 0.09], [0.15, 0.07], [0.15, 0]], [0, 0, 0], [1, 0, 0], 11);
       const w = done('steel');
       w.position.set(s * 1.28, 0.86, z);
       w.name = 'wheel';
@@ -242,23 +349,32 @@ function build(team) {
     }
     // Rueda motriz dentada adelante
     {
-      const { rod: r4, b: b4, end: done } = parts(1);
-      r4(steel, [-0.18, 0, 0], [0.18, 0, 0], 0.3, 0.3, 16);
-      for (let k = 0; k < 12; k++) {
-        const a = (k / 12) * Math.PI * 2;
-        b4(dark, [0, 0.33 * Math.cos(a), 0.33 * Math.sin(a)], [0.3, 0.08, 0.06], [a, 0, 0]);
-      }
-      const w = done('steel');
+      const { end: done, add: put } = parts(1);
+      // Dos coronas dentadas con la maza torneada en el medio
+      const gear = (q) => {
+        const n = 13;
+        for (let k = 0; k < n; k++)
+          for (const [d, r] of [[-0.3, 0.292], [-0.16, 0.352], [0.16, 0.352], [0.3, 0.292]]) {
+            const a = ((k + d) / n) * Math.PI * 2;
+            k || d > -0.3 ? q.lineTo(Math.cos(a) * r, Math.sin(a) * r) : q.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+          }
+      };
+      for (const x of [-0.17, 0.17]) cut(put, steel, gear, 0.04, 0, [x, 0, 0], [0, rad, 0], 1);
+      turn(put, dark, [[-0.17, 0.25], [-0.1, 0.2], [0.1, 0.2], [0.17, 0.25]], [0, 0, 0], [1, 0, 0], 18);
+      turn(put, olive, [[0.18, 0.235], [0.2, 0.225], [0.2, 0.2], [0.17, 0.18], [0.17, 0.12], [0.2, 0.1], [0.225, 0.085], [0.235, 0.05], [0.235, 0]], [0, 0, 0], [s, 0, 0], 16);
+      for (let k = 0; k < 9; k++) turn(put, steel, [[0.19, 0.015], [0.21, 0.013], [0.213, 0]], [0, 0.213 * Math.cos(k * 0.698), 0.213 * Math.sin(k * 0.698)], [s, 0, 0], 6);
+      const w = done('tread');
       w.position.set(s * 1.28, 0.62, -3.0);
       w.name = 'wheel';
       w.userData.r = 0.33;
       v.add(w);
     }
     for (const [z, y, r] of [[3.0, 0.6, 0.28]]) {
-      const { rod: r2, ring: rg, end: done } = parts(1);
-      r2(steel, [-0.2, 0, 0], [0.2, 0, 0], r, r, 14);
-      rg(dark, [s * 0.21, 0, 0], r * 0.75, 0.04, [0, rad, 0], 12);
-      const w = done('steel');
+      const { end: done, add: put } = parts(1);
+      turn(put, steel, [[-0.2, 0.2], [-0.2, r - 0.02], [-0.18, r], [-0.06, r], [-0.05, r - 0.03], [0.05, r - 0.03], [0.06, r], [0.18, r], [0.2, r - 0.02], [0.2, 0.2]], [0, 0, 0], [1, 0, 0], 20);
+      turn(put, olive, [[0.19, 0.235], [0.205, 0.225], [0.17, 0.2], [0.15, 0.17], [0.15, 0.12], [0.18, 0.09], [0.215, 0.075], [0.225, 0.04], [0.225, 0]], [0, 0, 0], [s, 0, 0], 16);
+      for (let k = 0; k < 6; k++) turn(put, black, [[0.14, 0.026], [0.157, 0.025], [0.154, 0]], [0, 0.146 * Math.cos(k * 1.047), 0.146 * Math.sin(k * 1.047)], [s, 0, 0], 8);
+      const w = done('tread');
       w.position.set(s * 1.28, y, z);
       w.name = 'wheel';
       w.userData.r = r;
@@ -270,86 +386,141 @@ function build(team) {
   turret.name = 'turret';
   turret.position.set(0, 1.62, 0);
   {
-    const { b: tb, rod: tr, ring: tg, end: te } = parts(1);
-    tb(olive, [0, 0.28, 0.15], [1.9, 0.56, 2.3], null, 0.05);
-    tb(lit, [0, 0.62, 0.2], [1.7, 0.12, 1.9], null, 0.03);
-    tb(olive, [0, 0.3, -1.0], [1.6, 0.46, 0.5], [-0.35, 0, 0], 0.04); // frente inclinado hacia atrás
-    tb(olive, [0, 0.36, 1.45], [1.7, 0.5, 0.7], null, 0.04); // caja trasera
-    tb(dark, [0, 0.22, 1.82], [1.6, 0.05, 0.05]);
+    const { b: tb, rod: tr, split: te, add: ta } = parts(1);
+    // Cuerpo soldado: frente en cuña, mejillas en diagonal, costados que se cierran hacia arriba y
+    // caja trasera más angosta. Cada esquina lleva su chaflán.
+    const ring = (y, w, f, zf, zc, zb, bw, zt) => {
+      const half = [[f, zf], [w, zc], [w, zb], [bw, zb + 0.12], [bw - 0.03, zt]],
+        pts = [];
+      half.forEach(([x, z], i) => {
+        const [px, pz] = i ? half[i - 1] : [-f, zf],
+          [nx, nz] = i < half.length - 1 ? half[i + 1] : [-x, z];
+        for (const [qx, qz] of [[px, pz], [nx, nz]]) {
+          const l = Math.hypot(qx - x, qz - z);
+          pts.push([x + ((qx - x) / l) * 0.03, y, z + ((qz - z) / l) * 0.03]);
+        }
+      });
+      return [...pts, ...pts.slice().reverse().map(([x, q, z]) => [-x, q, z])];
+    };
+    solid(ta, olive, [
+      ring(0.03, 0.96, 0.62, -1.08, -0.5, 1.12, 0.74, 1.6),
+      ring(0.09, 1.045, 0.68, -1.25, -0.6, 1.16, 0.8, 1.72),
+      ring(0.12, 1.06, 0.69, -1.262, -0.61, 1.17, 0.82, 1.76),
+      ring(0.3, 1.065, 0.68, -1.19, -0.6, 1.17, 0.83, 1.8),
+      ring(0.56, 0.95, 0.6, -1.0, -0.5, 1.15, 0.82, 1.8),
+      ring(0.6, 0.93, 0.585, -0.96, -0.48, 1.13, 0.8, 1.78),
+      ring(0.62, 0.89, 0.555, -0.92, -0.45, 1.1, 0.77, 1.75),
+    ], 0.3);
+    // Techo: plancha con el frente en ochava y cordón de soldadura alrededor
+    cut(ta, lit, (q) => {
+      q.moveTo(-0.5, 0.78), q.lineTo(0.5, 0.78), q.lineTo(0.82, 0.38), q.lineTo(0.82, -1.05), q.lineTo(0.72, -1.15), q.lineTo(-0.72, -1.15), q.lineTo(-0.82, -1.05), q.lineTo(-0.82, 0.38);
+    }, 0.075, 0.02, [0, 0.64, 0], [-rad, 0, 0], 1);
+    turn(ta, dark, [[-0.05, 1.0], [0, 1.04], [0.03, 1.04], [0.05, 0.98]], [0, 0.0, 0.1], [0, 1, 0], 30); // anillo
     for (const s of [-1, 1]) {
-      tb(olive, [s * 0.98, 0.3, 0.1], [0.12, 0.5, 2.1], [0, 0, s * 0.18], 0.03);
-      // Lanzagranadas de humo
-      for (let i = 0; i < 3; i++) tr(dark, [s * 0.95, 0.52, -0.55 + i * 0.16], [s * 1.2, 0.68, -0.62 + i * 0.16], 0.055);
-      tb(flag, [s * 1.07, 0.3, 0.6], [0.02, 0.22, 0.6]);
+      // Lanzagranadas de humo: tres tubos con boca y tapa de goma sobre un soporte
+      tb(dark, [s * 0.98, 0.55, -0.42], [0.1, 0.09, 0.5], [0, 0, -s * 0.5], 0.02);
+      for (let i = 0; i < 3; i++) turn(ta, dark, [[0, 0.044], [0.05, 0.05], [0.2, 0.05], [0.21, 0.058], [0.25, 0.058], [0.253, 0.046], [0.225, 0]], [s * 0.97, 0.53, -0.55 + i * 0.15], [s * 0.82, 0.52, -0.22], 11);
+      tb(flag, [s * 1.064, 0.2, 0.6], [0.012, 0.16, 0.5], [0, 0, s * 0.03]);
+      // Placas adicionales abulonadas al frente, a los lados del cañón
+      const lean = 0.42;
+      cut(ta, lit, rounded(0.26, 0.32, 0.03), 0.04, 0.012, [s * 0.49, 0.33, -1.19], [lean, Math.PI, 0], 2);
+      for (const [dx, dy] of [[-0.095, -0.125], [0.095, -0.125], [-0.095, 0.125], [0.095, 0.125]]) turn(ta, steel, [[0, 0.018], [0.012, 0.016], [0.016, 0]], [s * 0.49 + dx, 0.33 + dy * 0.91, -1.208 + dy * 0.41], [0, 0.41, -0.91], 6);
+      bent(ta, black, [[s * 0.76, 0.66, 0.6], [s * 0.76, 0.745, 0.6], [s * 0.76, 0.745, 1.0], [s * 0.76, 0.66, 1.0]], 0.014, 7, 0.04, false, 3);
+      // Ganchos de izaje soldados en las esquinas
+      for (const z of [-0.3, 1.2]) bent(ta, steel, [[s * 0.85, 0.6, z - 0.05], [s * 0.89, 0.69, z - 0.05], [s * 0.89, 0.69, z + 0.05], [s * 0.85, 0.6, z + 0.05]], 0.014, 7, 0.03, false, 2);
     }
-    // Escotilla del comandante, periscopios y mira
-    tr(dark, [-0.45, 0.68, 0.55], [-0.45, 0.78, 0.55], 0.34, 0.36, 16);
-    tb(olive, [-0.45, 0.83, 0.55], [0.6, 0.05, 0.6], null, 0.02);
-    for (let i = 0; i < 4; i++) tb(0x6f8590, [-0.45 + Math.cos(i * 1.57) * 0.3, 0.86, 0.55 + Math.sin(i * 1.57) * 0.3], [0.14, 0.08, 0.06], [0, i * 1.57, 0]);
-    tb(dark, [0.5, 0.78, -0.35], [0.38, 0.32, 0.44], null, 0.03);
-    tb(0x5d8fa6, [0.5, 0.8, -0.58], [0.3, 0.14, 0.02]);
-    tr(black, [0.75, 0.66, 1.5], [0.8, 2.5, 1.62], 0.014, 0.006, 6); // antena
-    // Lanzamisiles antitanque sobre el techo y proyector infrarrojo
-    tb(dark, [0.35, 0.76, 0.1], [0.12, 0.14, 0.2]);
-    tr(olive, [0.35, 0.92, 0.9], [0.35, 0.92, -0.55], 0.085, 0.085, 14);
-    tr(dark, [0.35, 0.92, -0.56], [0.35, 0.92, -0.6], 0.075, 0.075, 14);
-    tb(dark, [-0.48, 0.45, -1.05], [0.22, 0.22, 0.14], null, 0.03);
-    tr(0x8a2a2a, [-0.48, 0.45, -1.12], [-0.48, 0.45, -1.13], 0.08, 0.08, 12);
-    tg(dark, [0, 0.02, 0.1], 1.0, 0.05, [rad, 0, 0], 28); // anillo
-    // Canasto trasero con bultos, tubo a tubo, y lonas atadas.
-    for (const y of [0.18, 0.4, 0.62]) {
-      tr(black, [-0.82, y, 2.26], [0.82, y, 2.26], 0.014, 0.014, 6);
-      for (const s of [-1, 1]) tr(black, [s * 0.82, y, 1.78], [s * 0.82, y, 2.26], 0.014, 0.014, 6);
+    // Cúpula del comandante: aro torneado, seis periscopios alrededor y tapa abombada con bisagra
+    {
+      const cx = -0.45,
+        cz = 0.5;
+      turn(ta, olive, [[0, 0.4], [0.03, 0.385], [0.1, 0.36], [0.12, 0.345], [0.12, 0.29]], [cx, 0.67, cz], [0, 1, 0], 24);
+      turn(ta, lit, [[0.09, 0.3], [0.125, 0.3], [0.145, 0.28], [0.17, 0.17], [0.178, 0]], [cx, 0.67, cz], [0, 1, 0], 22);
+      for (let i = 0; i < 6; i++) {
+        const a = i * 1.047 + 0.52,
+          x = Math.cos(a),
+          z = Math.sin(a);
+        tb(dark, [cx + x * 0.345, 0.8, cz + z * 0.345], [0.075, 0.085, 0.15], [0, -a, 0]);
+        tb(0x6f8590, [cx + x * 0.384, 0.805, cz + z * 0.384], [0.006, 0.045, 0.11], [0, -a, 0]);
+      }
+      tb(dark, [cx, 0.81, cz + 0.33], [0.2, 0.05, 0.12], null, 0.014);
+      tr(steel, [cx - 0.11, 0.825, cz + 0.31], [cx + 0.11, 0.825, cz + 0.31], 0.02, 0.02, 8);
+      bent(ta, black, [[cx - 0.07, 0.835, cz - 0.16], [cx - 0.07, 0.875, cz - 0.16], [cx + 0.07, 0.875, cz - 0.16], [cx + 0.07, 0.835, cz - 0.16]], 0.01, 6, 0.02, false, 2);
     }
-    for (let i = 0; i < 6; i++) tr(black, [-0.82 + i * 0.328, 0.18, 2.26], [-0.82 + i * 0.328, 0.62, 2.26], 0.012, 0.012, 6);
-    tb(dark, [0, 0.17, 2.02], [1.62, 0.02, 0.46]);
+    // Mira del artillero: cabezal blindado con visera, puerta abierta y vidrio hundido
+    {
+      const box = (z, w, y0, y1, k) => [[-w, y0], [-w, y1 - k], [-w + k, y1], [w - k, y1], [w, y1 - k], [w, y0]].map(([x, y]) => [0.5 + x, y, z]);
+      solid(ta, dark, [box(-0.08, 0.14, 0.66, 0.82, 0.04), box(-0.14, 0.18, 0.66, 0.92, 0.05), box(-0.52, 0.19, 0.66, 0.945, 0.05), box(-0.55, 0.18, 0.67, 0.93, 0.05)], 0.4);
+      cut(ta, black, rounded(0.3, 0.19, 0.03), 0.02, 0.004, [0.5, 0.8, -0.552], null, 2);
+      tb(0x5d8fa6, [0.5, 0.8, -0.566], [0.25, 0.135, 0.006]);
+      sheet(ta, dark, [[0.95, -0.4], [0.955, -0.58], [0.93, -0.66]], 0.31, 0.69, 0.014);
+      for (const s of [-1, 1]) tb(dark, [0.5 + s * 0.2, 0.8, -0.59], [0.014, 0.2, 0.1], [0, s * 0.35, 0], 0.004);
+    }
+    // Antenas con su base de goma
+    for (const [x, z, h, r] of [[0.7, 1.5, 2.5, 0.013], [-0.7, 1.5, 1.9, 0.011]]) {
+      turn(ta, black, [[0, 0.055], [0.02, 0.05], [0.03, 0.03], [0.09, 0.026], [0.1, 0.018], [0.16, 0.014]], [x, 0.61, z], [0, 1, 0], 10);
+      tr(black, [x, 0.75, z], [x + Math.sign(x) * 0.05, h, z + 0.11], r, 0.005, 6);
+    }
+    // Lanzamisiles antitanque sobre el techo: tubo con tapas y zunchos en su cuna
+    turn(ta, olive, [[0, 0], [0, 0.078], [0.02, 0.09], [0.07, 0.09], [0.08, 0.08], [0.45, 0.08], [0.46, 0.088], [0.5, 0.088], [0.51, 0.08], [1.0, 0.08], [1.01, 0.088], [1.05, 0.088], [1.06, 0.08], [1.36, 0.08], [1.37, 0.092], [1.43, 0.092], [1.45, 0.082], [1.45, 0]], [0.35, 0.95, 0.9], [0, 0, -1], 14);
+    for (const z of [0.42, -0.13]) {
+      tb(dark, [0.35, 0.83, z], [0.13, 0.12, 0.07], null, 0.02);
+      tb(dark, [0.35, 0.75, z], [0.07, 0.14, 0.06], null, 0.01);
+    }
+    tb(dark, [0.35, 0.695, 0.14], [0.16, 0.03, 0.72], null, 0.01);
+    // Proyector infrarrojo
+    lamp(ta, 0x8a2a2a, dark, [-0.45, 0.6, -1.02], [0, 0, -1], 0.082, 0.13, 14);
+    // Canasto trasero de caño, con bultos y lonas atadas
+    for (const y of [0.18, 0.4, 0.62]) bent(ta, black, [[-0.8, y, 1.74], [-0.82, y, 2.26], [0.82, y, 2.26], [0.8, y, 1.74]], 0.014, 7, 0.09, false, 3);
+    for (let i = 0; i < 7; i++) tr(black, [-0.75 + i * 0.25, 0.18, 2.26], [-0.75 + i * 0.25, 0.62, 2.26], 0.011, 0.011, 6);
+    for (const s of [-1, 1]) for (const z of [1.92, 2.1]) tr(black, [s * 0.812, 0.18, z], [s * 0.812, 0.62, z], 0.011, 0.011, 6);
+    for (let i = 0; i < 7; i++) tb(dark, [0, 0.175, 1.84 + i * 0.066], [1.6, 0.012, 0.035]);
     const cloth = team ? 0x8a7750 : 0x515640,
       cloth2 = team ? 0x6f5f42 : 0x3d4230;
-    tr(cloth, [-0.74, 0.32, 2.0], [0.02, 0.32, 2.0], 0.13, 0.135, 14);
-    tb(black, [-0.56, 0.32, 2.0], [0.035, 0.275, 0.275], null, 0.06);
-    tb(black, [-0.16, 0.32, 2.0], [0.035, 0.275, 0.275], null, 0.06);
-    tb(cloth2, [0.42, 0.36, 2.02], [0.68, 0.34, 0.38], null, 0.09);
-    tb(black, [0.42, 0.36, 2.02], [0.035, 0.35, 0.39], null, 0.05);
-    tb(cloth, [0.36, 0.58, 2.02], [0.5, 0.12, 0.3], null, 0.05);
-    // Placas atornilladas del frente, manijas y borde de la escotilla.
-    for (const s of [-1, 1]) {
-      tb(lit, [s * 0.56, 0.33, -1.24], [0.44, 0.3, 0.05], [-0.35, 0, 0], 0.012);
-      for (const [dx, dy] of [[-0.17, -0.1], [0.17, -0.1], [-0.17, 0.1], [0.17, 0.1]]) tr(steel, [s * 0.56 + dx, 0.33 + dy, -1.265 - dy * 0.36], [s * 0.56 + dx, 0.33 + dy, -1.285 - dy * 0.36], 0.018, 0.018, 6);
-      tr(black, [s * 0.8, 0.7, 0.75], [s * 0.8, 0.7, 1.15], 0.014, 0.014, 6);
-      for (const z of [0.75, 1.15]) tr(black, [s * 0.8, 0.62, z], [s * 0.8, 0.7, z], 0.014, 0.014, 6);
+    bedroll(ta, [cloth, cloth2, black, steel], [-0.76, 0.32, 2.02], [0.04, 0.32, 2.02], 0.135, [0.25, 0.75], 12);
+    pack(ta, cloth2, [0.42, 0.345, 2.03], [0.68, 0.33, 0.38], null, 1, 16, 0.5);
+    for (const x of [0.28, 0.56]) bent(ta, black, [[x, 0.2, 1.85], [x, 0.5, 1.84], [x, 0.53, 2.03], [x, 0.5, 2.22], [x, 0.2, 2.21]], 0.012, 6, 0.09, false, 2);
+    pack(ta, cloth, [0.4, 0.56, 2.02], [0.48, 0.14, 0.3], [0, 0.12, 0], 3, 14, 0.55);
+    pack(ta, cloth, [-0.42, 0.52, 2.02], [0.4, 0.15, 0.27], [0, -0.1, 0.04], 5, 14, 0.55);
+    const [shell, bits] = te('armor', 0.2);
+    for (const m of [shell, bits]) {
+      m.material = camoFor('armor', team, -1.6);
+      weather(m.geometry, 1.62);
     }
-    tg(steel, [-0.45, 0.8, 0.55], 0.36, 0.022, [rad, 0, 0], 24);
-    tr(black, [-0.76, 0.66, 1.5], [-0.8, 1.9, 1.6], 0.012, 0.005, 6); // segunda antena
-    const shell = te('armor');
-    shell.material = camoFor('armor', team);
-    weather(shell.geometry, 1.62);
-    turret.add(shell);
+    turret.add(shell, nearby(bits));
   }
   // Cañón: pivote al frente de la torreta, a la altura del eje
   const gun = group();
   gun.name = 'gun';
   gun.position.set(0, CANNON.pivot - 1.62, -0.9);
   {
-    const { b: gb, rod: gr, end: ge } = parts(1);
-    gb(olive, [0, 0, -0.1], [0.62, 0.42, 0.42], null, 0.05); // mantelete
-    gr(dark, [0.28, -0.06, -0.25], [0.28, -0.06, -0.6], 0.035); // coaxial
-    // Fuelle de lona entre el mantelete y el tubo.
-    for (let i = 0; i < 4; i++) gr(0x33352c, [0, 0, -0.3 - i * 0.045], [0, 0, -0.34 - i * 0.045], 0.15 - i * 0.012, 0.155 - i * 0.012, 14);
+    const { b: gb, end: ge, add: ga } = parts(1);
+    // Mantelete fundido: bloque que se afina y se redondea hacia el tubo
+    const face = (z, w, h, k) => [[-w, -h + k], [-w, h - k], [-w + k * 0.4, h - k * 0.4], [-w + k, h], [w - k, h], [w - k * 0.4, h - k * 0.4], [w, h - k], [w, -h + k], [w - k * 0.4, -h + k * 0.4], [w - k, -h], [-w + k, -h], [-w + k * 0.4, -h + k * 0.4]].map(([x, y]) => [x, y, z]);
+    solid(ga, olive, [face(0.12, 0.29, 0.19, 0.05), face(0.06, 0.31, 0.21, 0.06), face(-0.16, 0.31, 0.21, 0.07), face(-0.26, 0.285, 0.19, 0.09), face(-0.32, 0.23, 0.165, 0.1), face(-0.345, 0.18, 0.14, 0.09)], 0.6);
+    for (const [x, y] of [[-0.23, 0.13], [0.23, 0.13], [-0.23, -0.13]]) turn(ga, dark, [[0, 0.022], [0.014, 0.02], [0.02, 0]], [x, y, -0.29], [0, 0, -1], 6);
+    // Coaxial con su camisa ranurada
+    turn(ga, dark, [[0, 0.045], [0.04, 0.045], [0.05, 0.03], [0.24, 0.03], [0.25, 0.024], [0.33, 0.024], [0.335, 0.012], [0.32, 0.012], [0.32, 0]], [0.28, -0.06, -0.27], [0, 0, -1], 10);
+    // Fuelle de lona entre el mantelete y el tubo
+    turn(ga, 0x33352c, [[0, 0.165], [0.02, 0.172], [0.04, 0.148], [0.06, 0.158], [0.08, 0.134], [0.1, 0.144], [0.12, 0.12], [0.14, 0.128], [0.165, 0.1], [0.17, 0.07]], [0, 0, -0.335], [0, 0, -1], 18);
     const mount = ge('armor');
-    mount.material = camoFor('armor', team);
+    mount.material = camoFor('armor', team, -1.6);
     gun.add(mount);
   }
   const tube = group();
   tube.name = 'tube';
   {
-    const { rod: r, b: bb, end: done } = parts(1);
-    r(steel, [0, 0, -0.2], [0, 0, -2.4], 0.075, 0.068, 14);
-    r(dark, [0, 0, -1.2], [0, 0, -1.55], 0.1, 0.1, 14); // evacuador de humos
-    // Camisa térmica con sus zunchos y freno de boca con lumbreras.
-    for (const z of [-0.62, -0.98, -1.75, -2.12]) r(dark, [0, 0, z], [0, 0, z - 0.03], 0.086, 0.086, 14);
-    bb(dark, [0, 0, -2.5], [0.2, 0.16, 0.26], null, 0.025);
-    r(black, [0, 0, -2.63], [0, 0, -2.634], 0.048, 0.048, 14);
-    for (const s of [-1, 1]) bb(black, [s * 0.1, 0, -2.5], [0.02, 0.1, 0.16]);
+    const { b: bb, end: done, add: put } = parts(1),
+      A = [0, 0, 0],
+      D = [0, 0, -1];
+    // Camisa térmica con sus zunchos, evacuador de humos abultado y caño que asoma
+    turn(put, steel, [[0.2, 0.078], [0.6, 0.077], [0.605, 0.086], [0.65, 0.086], [0.655, 0.076], [0.97, 0.075], [0.975, 0.086], [1.02, 0.086], [1.025, 0.075], [1.16, 0.075]], A, D, 18);
+    turn(put, dark, [[1.14, 0.075], [1.17, 0.092], [1.2, 0.104], [1.26, 0.108], [1.5, 0.108], [1.55, 0.1], [1.59, 0.088], [1.6, 0.074]], A, D, 18);
+    turn(put, steel, [[1.58, 0.074], [1.74, 0.073], [1.745, 0.084], [1.79, 0.084], [1.795, 0.072], [2.1, 0.071], [2.105, 0.082], [2.15, 0.082], [2.155, 0.066], [2.34, 0.064]], A, D, 18);
+    // Freno de boca de dos cámaras, achatado, con lumbreras a los lados y el ánima a la vista
+    const eight = (z, w, h) => [[-w, -h * 0.5], [-w, h * 0.5], [-w * 0.62, h], [w * 0.62, h], [w, h * 0.5], [w, -h * 0.5], [w * 0.62, -h], [-w * 0.62, -h]].map(([x, y]) => [x, y, z]);
+    solid(put, dark, [eight(-2.33, 0.066, 0.066), eight(-2.375, 0.1, 0.082), eight(-2.49, 0.104, 0.084), eight(-2.5, 0.096, 0.079), eight(-2.515, 0.096, 0.079), eight(-2.525, 0.1, 0.082), eight(-2.615, 0.094, 0.078), eight(-2.632, 0.08, 0.068)], 0.45);
+    turn(put, black, [[2.625, 0.056], [2.636, 0.055], [2.636, 0.045], [2.634, 0]], A, D, 16);
+    for (const s of [-1, 1]) for (const z of [-2.435, -2.57]) bb(black, [s * 0.097, 0, z], [0.018, 0.075, 0.062], null, 0.006);
     tube.add(done('steel'));
   }
   gun.add(tube);
@@ -379,18 +550,18 @@ export function armor(team,light=false) {
     const eraCol = team ? 0x515943 : 0x877d60,
       turretEraCol = 0x726b52,
       boltCol = 0x2a2d27;
-    const { b: eb, rod: er, end: ee } = parts(1);
+    const { b: eb, end: ee, add: ea } = parts(1);
     // Faldones laterales con bloques ERA biselados montados por fuera del faldón, con riel y bulones.
     for (const sign of [-1, 1]) {
       eb(dark, [sign * 1.56, 1.09, 0.0], [0.06, 0.62, 5.95], null, 0.015);
       eb(black, [sign * 1.58, 0.77, 0.0], [0.05, 0.08, 5.95]);
       for (let i = 0; i < 6; i++) {
         const z = -2.5 + i;
-        eb(eraCol, [sign * 1.64, 1.09, z], [0.12, 0.56, 0.92], null, 0.025);
-        eb(dark, [sign * 1.7, 1.09, z], [0.02, 0.05, 0.86]);
-        for (const dy of [-0.21, 0.21])
-          for (const dz of [-0.36, 0.36])
-            er(boltCol, [sign * 1.69, 1.09 + dy, z + dz], [sign * 1.715, 1.09 + dy, z + dz], 0.022, 0.022, 6);
+        // Bloque con la cara de afuera biselada, un nervio al medio y bulones de sujeción
+        cut(ea, eraCol, rounded(0.93, 0.57, 0.045), 0.12, 0.03, [sign * 1.64, 1.09, z], [0, rad, 0], 1);
+        rib(ea, eraCol, [sign * 1.698, 1.09, z - 0.34], [sign * 1.698, 1.09, z + 0.34], 0.06, 0.013, [sign, 0, 0]);
+        for (const dy of [-0.2, 0.2])
+          for (const dz of [-0.36, 0.36]) turn(ea, boltCol, [[0, 0.028], [0.006, 0.026], [0.02, 0.017], [0.024, 0]], [sign * 1.698, 1.09 + dy, z + dz], [sign, 0, 0], 5);
       }
     }
     const hullEra = ee('armor');
@@ -398,14 +569,13 @@ export function armor(team,light=false) {
     weather(hullEra.geometry);
     v.add(hullEra);
     if (!team) {
-      const { b: tb, rod: tr, end: te } = parts(1);
+      const { b: tb, end: te, add: ta } = parts(1);
       for (const sign of [-1, 1]) {
         tb(dark, [sign * 1.0, 0.47, 0.12], [0.1, 0.56, 1.58], null, 0.02);
-        tb(turretEraCol, [sign * 1.15, 0.47, 0.12], [0.34, 0.55, 1.48], null, 0.035);
-        for (const z of [-0.42, 0.12, 0.66]) {
-          tb(black, [sign * 1.32, 0.47, z], [0.02, 0.5, 0.04]);
-          tr(boltCol, [sign * 1.32, 0.64, z], [sign * 1.345, 0.64, z], 0.02, 0.02, 6);
-          tr(boltCol, [sign * 1.32, 0.3, z], [sign * 1.345, 0.3, z], 0.02, 0.02, 6);
+        for (const z of [-0.375, 0.12, 0.615]) {
+          cut(ta, turretEraCol, rounded(0.475, 0.55, 0.04), 0.34, 0.04, [sign * 1.15, 0.47, z], [0, rad, 0], 1);
+          rib(ta, turretEraCol, [sign * 1.319, 0.36, z], [sign * 1.319, 0.58, z], 0.05, 0.012, [sign, 0, 0]);
+          for (const [dy, dz] of [[0.18, -0.15], [0.18, 0.15], [-0.18, -0.15], [-0.18, 0.15]]) turn(ta, boltCol, [[0, 0.025], [0.006, 0.024], [0.018, 0.015], [0.021, 0]], [sign * 1.319, 0.47 + dy, z + dz], [sign, 0, 0], 5);
         }
       }
       const tEra = te('armor');
@@ -413,24 +583,42 @@ export function armor(team,light=false) {
       turret.add(tEra);
     } else {
       // Lanzamisiles ATGM detallado: soporte, tubo con aros, banda táctica, mira y tapa oscura.
-      const { b: pb, rod: pr, ring: pg, end: pe } = parts(1);
+      const { b: pb, end: pe, add: pa } = parts(1);
       pb(dark, [0, 0.85, 0.08], [0.16, 0.44, 0.24], null, 0.02);
-      pr(0x454c38, [0, 1.15, 0.96], [0, 1.15, -0.96], 0.135, 0.135, 18);
-      for (const z of [-0.94, -0.45, 0.45, 0.94]) pg(dark, [0, 1.15, z], 0.142, 0.02, [0, 0, 0], 18);
-      pr(0xd4a442, [0, 1.15, -0.64], [0, 1.15, -0.56], 0.139, 0.139, 18);
-      pr(black, [0, 1.15, -0.965], [0, 1.15, -0.99], 0.112, 0.112, 16);
-      pr(black, [0, 1.15, 0.965], [0, 1.15, 1.0], 0.125, 0.12, 16);
-      pb(dark, [-0.18, 1.08, -0.2], [0.16, 0.16, 0.3], null, 0.02);
-      pr(0x5d8fa6, [-0.18, 1.08, -0.35], [-0.18, 1.08, -0.365], 0.055, 0.055, 12);
+      const M = [0, 1.15, 0],
+        F = [0, 0, -1];
+      turn(pa, black, [[-1.0, 0], [-0.985, 0.1], [-1.0, 0.118], [-0.97, 0.128]], M, F, 20);
+      turn(pa, 0x454c38, [[-0.97, 0.128], [-0.96, 0.15], [-0.9, 0.152], [-0.885, 0.135], [-0.48, 0.135], [-0.47, 0.15], [-0.42, 0.15], [-0.41, 0.135], [0.41, 0.135], [0.42, 0.15], [0.47, 0.15], [0.48, 0.135], [0.555, 0.135]], M, F, 20);
+      turn(pa, 0xd4a442, [[0.555, 0.138], [0.64, 0.138]], M, F, 20);
+      turn(pa, 0x454c38, [[0.64, 0.135], [0.885, 0.135], [0.9, 0.152], [0.96, 0.152], [0.975, 0.138], [0.965, 0.118]], M, F, 20);
+      turn(pa, black, [[0.965, 0.118], [0.95, 0.112], [0.945, 0.05], [0.955, 0]], M, F, 20);
+      // Cuna, mira con parasol y manija de apunte
+      for (const z of [-0.2, 0.2]) pb(dark, [0, 1.02, z], [0.2, 0.1, 0.07], null, 0.03);
+      cut(pa, dark, rounded(0.17, 0.17, 0.04), 0.32, 0.015, [-0.2, 1.1, -0.18], null, 3);
+      turn(pa, dark, [[0, 0.07], [0.05, 0.074], [0.055, 0.066], [0.02, 0.06]], [-0.2, 1.1, -0.34], F, 14);
+      turn(pa, 0x5d8fa6, [[0.018, 0.06], [0.026, 0.035], [0.028, 0]], [-0.2, 1.1, -0.34], F, 14);
       const pod = pe('metal');
       turret.add(pod);
     }
     v.getObjectByName('tube').scale.set(0.55, 0.55, 1);
+    // El casco liviano es el mismo achicado en largo: las ruedas de apoyo se compensan para que
+    // sigan siendo redondas (la matriz lleva el estirón entre la posición y el giro).
+    for (const m of v.children)
+      if (m.name === 'wheel' && Math.abs(m.position.z) < 2.9) {
+        m.matrixAutoUpdate = false;
+        m.userData.round = 1 / 0.82;
+        turnRound(m);
+      }
   }
   v.userData = { recoil: 0, belts, left: 0, right: 0 };
   return v;
 }
 
+const stretch = new T.Matrix4();
+function turnRound(m) {
+  m.matrix.makeRotationX(m.rotation.x).premultiply(stretch.makeScale(1, 1, m.userData.round)).setPosition(m.position);
+  m.matrixWorldNeedsUpdate = true;
+}
 export function updateArmor(obj, v, dt) {
   if (!obj || !v) return;
   obj.visible = true;
@@ -473,7 +661,11 @@ export function updateArmor(obj, v, dt) {
     for (const b of u.belts) placeLinks(b, b.userData.side < 0 ? u.left : u.right);
     u.placed = true;
   }
-  for (const m of obj.children) if (m.name === 'wheel') m.rotation.x -= ((m.position.x < 0 ? left : right) / (m.userData.r || 0.33));
+  for (const m of obj.children)
+    if (m.name === 'wheel') {
+      m.rotation.x -= (m.position.x < 0 ? left : right) / (m.userData.r || 0.33);
+      if (m.userData.round) turnRound(m);
+    }
 }
 // Disparo del cañón: retroceso del tubo y sacudida del casco.
 export function fireArmor(obj) {

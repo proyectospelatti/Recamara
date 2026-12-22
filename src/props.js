@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { surfU, SURF_PARS } from './materials.js';
 import { props, rooms, panes, doors, objects, solids, height, seeded, desert } from './map.js';
 import { mold } from './molds.js';
 // Muebles, objetos, puertas y vidrios del mapa. Cada molde se dibuja con copias instanciadas y solo
@@ -46,18 +47,34 @@ export function noiseTexture() {
   t.needsUpdate = true;
   return t;
 }
+// La foto se apoya en la cara que más mira hacia cada eje; `lean` le da relieve.
+const PHOTO_PARS = `
+vec4 box(float l,vec3 p,float size){
+  vec3 a=abs(vON);p/=size;
+  vec4 c=texture(surf,vec3(a.y>.62?p.xz:a.x>a.z?p.zy:p.xy,l));
+  c.rgb=surfLin(c.rgb);return c;
+}
+vec3 lean(vec3 n,vec3 at,float h,float face){
+  vec3 x=dFdx(at),y=dFdy(at),r=cross(y,n),q=cross(n,x);
+  float d=dot(x,r)*face;vec3 g=sign(d)*(dFdx(h)*r+dFdy(h)*q);
+  return normalize(max(abs(d),1e-9)*n-g);
+}
+`;
 export function surface(noise) {
   const m = new T.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1, side: T.DoubleSide, envMapIntensity: 0.55 });
   m.onBeforeCompile = (s) => {
     s.uniforms.grain = { value: noise };
+    s.uniforms.surf = surfU;
     s.vertexShader =
-      'attribute vec4 aSurf;attribute float aDim;varying vec4 vSurf;varying vec3 vObj;varying float vDim;varying float vSeed;\n' +
+      'attribute vec4 aSurf;attribute float aDim;varying vec4 vSurf;varying vec3 vObj;varying float vDim;varying float vSeed;varying vec3 vON;\n' +
       s.vertexShader
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurf=aSurf;vObj=position;vDim=aDim;vSeed=fract(instanceMatrix[3].x*.37+instanceMatrix[3].z*.53);')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurf=aSurf;vObj=position;vON=normal;vDim=aDim;vSeed=fract(instanceMatrix[3].x*.37+instanceMatrix[3].z*.53);')
         // El color de cada copia tiñe solo las piezas marcadas.
         .replace('#include <color_vertex>', 'vColor.xyz=color;\n#ifdef USE_INSTANCING_COLOR\nif(aSurf.w>9.)vColor.xyz*=instanceColor.xyz;\n#endif');
     s.fragmentShader =
-      'uniform sampler2D grain;varying vec4 vSurf;varying vec3 vObj;varying float vDim;varying float vSeed;float sR=1.;float sM=0.;float sE=0.;\n' +
+      'uniform sampler2D grain;varying vec4 vSurf;varying vec3 vObj;varying float vDim;varying float vSeed;varying vec3 vON;float sR=1.;float sM=0.;float sE=0.;float sH=0.;float sB=0.;\n' +
+      SURF_PARS +
+      PHOTO_PARS +
       s.fragmentShader
         .replace(
           '#include <color_fragment>',
@@ -103,12 +120,26 @@ export function surface(noise) {
               float r=smoothstep(.36,.68,m*.6+f*.25+s*.2)*.8;
               diffuseColor.rgb=mix(diffuseColor.rgb*(.55+.5*f),rust,r)*(.8+.35*s);
               sR=mix(.7,.95,r);sM=.2;}
+            // Encima, la foto del material de verdad, con medidas reales.
+            vec4 ph=vec4(1.,1.,1.,.5);
+            if(k<.5){ph=box(0.,o,2.2);ph.rgb/=.72;sR=mix(sR,.9,1.-ph.g);sB=.004;}
+            else if(k<1.5){
+              // Una sola tabla de la foto, con la veta a lo largo de cada pieza.
+              float ac=abs(fract((w.x+w.y)*2.6)*2.-1.);
+              ph=texture(surf,vec3(.455+.085*(ac-.5)*2.,al*.7+vSeed,5.));ph.rgb=surfLin(ph.rgb)/vec3(.34,.25,.155);sB=.006;}
+            else if(k<2.5){ph=box(22.,o,.55);ph.rgb/=.49;ph.rgb=mix(vec3(1.),ph.rgb,1.5);sB=.0022;}
+            else if(k<3.5){ph=box(16.,o,1.6);ph.rgb/=.27;sB=.014;}
+            else if(k<4.5){ph=box(20.,o,1.9);diffuseColor.rgb=mix(diffuseColor.rgb*4.,vec3(1.05,1.,.95),.6);sB=.007;}
+            else if(k<5.5){ph=box(0.,o,1.3);ph.rgb/=.72;sB=.003;}
+            else if(k>7.5){ph=mix(box(20.,o,1.7),box(23.,o,1.4),smoothstep(.35,.6,big));diffuseColor.rgb=mix(diffuseColor.rgb*5.,vec3(.95,.9,.86),.6);sB=.01;}
+            if(k<5.5||k>7.5){diffuseColor.rgb*=clamp(ph.rgb,.12,2.4);sH=ph.a*sB*(1.-smoothstep(9.,26.,length(vViewPosition)));}
             // Colores gastados por el sol: menos saturados y un punto más bajos.
             if(k<6.5||k>7.5){float l=dot(diffuseColor.rgb,vec3(.3,.59,.11));diffuseColor.rgb=mix(vec3(l),diffuseColor.rgb,k>1.5&&k<2.5?.7:.78)*.66;}
             // Mugre y sombra propia contra el piso.
             diffuseColor.rgb*=mix(.62,1.,smoothstep(-.02,.22,vObj.y+(vObj.y<-.03?1.:0.)))*vDim;
           }`,
         )
+        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nif(sB>0.)normal=lean(normal,-vViewPosition,sH,faceDirection);')
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=sR;')
         .replace('#include <metalnessmap_fragment>', 'float metalnessFactor=sM;')
         .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance+=vColor.rgb*sE*1.6;');
@@ -266,7 +297,13 @@ export function furnish(scene, light, mobile) {
         n = _v.set(height(p.x - e, p.z) - height(p.x + e, p.z), 2 * e, height(p.x, p.z - e) - height(p.x, p.z + e)).normalize();
       if (abs(p.y - height(p.x, p.z)) < 0.6) {
         m.premultiply(new T.Matrix4().makeTranslation(-p.x, -p.y, -p.z)).premultiply(new T.Matrix4().makeRotationFromQuaternion(new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 1, 0), n.clone())));
-        m.premultiply(new T.Matrix4().makeTranslation(p.x, height(p.x, p.z) - 0.03, p.z));
+        // En una loma las puntas quedarían en el aire: se hunde hasta que apoyan.
+        let gap = 0;
+        const c = sin(p.yaw) * e * 1.6,
+          d = cos(p.yaw) * e * 1.6,
+          own = height(p.x, p.z);
+        for (const t of e > 0.9 ? [-1, 1] : []) gap = max(gap, own - (n.x * c * t + n.z * d * t) / n.y - height(p.x + c * t, p.z + d * t));
+        m.premultiply(new T.Matrix4().makeTranslation(p.x, own - 0.03 - min(0.35, gap), p.z));
       }
     } else if (RUN[p.k]) {
       const e = RUN[p.k],

@@ -21,7 +21,7 @@ function open() {
 // Repetición de la textura por metro, según el material.
 const REPEAT = 7;
 // La veta de la madera corre a lo largo del arma, estirada.
-const GRAIN = [1.6, 3.4];
+const GRAIN = [2.6, 5.2];
 function geometry([, , mat, off, nv, io, ni]) {
   const p = new Int16Array(data, off, nv * 3),
     n = new Int8Array(data, off + nv * 6, nv * 3),

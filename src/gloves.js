@@ -1,8 +1,15 @@
 import * as T from 'three';
+import { textile as camo } from './camuflaje.js';
+import { makeTex, photograph } from './parts.js';
 
 const cache = new Map(), V = (...a) => new T.Vector3(...a);
 const fabric=0x6b634c, suede=0x514937, rubber=0x292921, seam=0xa69871, grip=0x393931;
-let material;
+// Una por bando para los demás soldados, y la propia, que cambia de bando con el jugador.
+const materials = {},
+  ownCamo = { value: null };
+export const ownTeam = (team) => {
+  ownCamo.value = camo(team ? 1 : 0);
+};
 function hash2(x, y) {
   let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263)) | 0;
   h = Math.imul(h ^ (h >>> 13), 1274126177);
@@ -25,8 +32,8 @@ function vnoise(x, y, p) {
     d = hash2(x1, y1);
   return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
 }
-function textile() {
-  if (material) return material;
+function textile(team = 'own') {
+  if (materials[team]) return materials[team];
   const n = 512;
   const alb = new Uint8Array(n * n * 4);
   const bmp = new Uint8Array(n * n * 4);
@@ -55,32 +62,34 @@ function textile() {
       rgh[i + 3] = 255;
     }
   }
-  const make = (data, srgb) => {
-    const t = new T.DataTexture(data, n, n);
-    t.wrapS = t.wrapT = T.RepeatWrapping;
-    t.magFilter = T.LinearFilter;
-    t.minFilter = T.LinearMipmapLinearFilter;
-    t.anisotropy = 4;
-    t.generateMipmaps = true;
-    if (srgb) t.colorSpace = T.SRGBColorSpace;
-    t.needsUpdate = true;
-    return t;
-  };
-  return (material = new T.MeshStandardMaterial({
-    map: make(alb, true),
-    bumpMap: make(bmp, false),
+  const m = new T.MeshStandardMaterial({
+    map: makeTex(alb, n, true),
+    bumpMap: makeTex(bmp, n),
     bumpScale: 0.0014,
-    roughnessMap: make(rgh, false),
+    roughnessMap: makeTex(rgh, n),
     roughness: 1,
     metalness: 0.04,
     vertexColors: true,
     envMapIntensity: 0.35,
-  }));
+  });
+  photograph('canvas', m);
+  if (team === 'own') ownTeam(0);
+  const tex = team === 'own' ? ownCamo : { value: camo(team) };
+  // dye: lugar de la manga en la tela camuflada (metros) y si es manga.
+  m.onBeforeCompile = (s) => {
+    s.uniforms.camoTex = tex;
+    s.vertexShader = 'attribute vec3 dye;varying vec3 vDye;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvDye=dye;');
+    s.fragmentShader =
+      'uniform sampler2D camoTex;varying vec3 vDye;\n' +
+      s.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\nif(vDye.z>.5){vec2 c=vec2(abs(fract(vDye.x*.95/1.47)*2.-1.)*.735,vDye.y*1.42);diffuseColor.rgb*=texture2D(camoTex,c).rgb*1.12;}');
+  };
+  m.customProgramCacheKey = () => 'guante';
+  return (materials[team] = m);
 }
 
 // Secciones elípticas en milímetros. Un único búfer por mano, compartido entre soldados.
 function build(pose,detail){
-  const pos=[],col=[],uv=[],idx=[];
+  const pos=[],col=[],uv=[],idx=[],spot=[];
   function tube(color,rows,axis=[0,1,0],sides=detail?14:8){
     const points=rows.map(r=>V(...r)), curve=new T.CatmullRomCurve3(points);
     const n=(rows.length-1)*(detail?3:1),base=pos.length/3;
@@ -101,13 +110,9 @@ function build(pose,detail){
         const q=p.clone().addScaledVector(across,fold*a*Math.cos(angle)).addScaledVector(up,fold*b*Math.sin(angle));
         const shade=(.86+.14*Math.cos(angle))*(j===0||j===n?.65:1);
         pos.push(q.x*.001,q.y*.001,q.z*.001);
-        let dye=c;
-        if(sleeve){
-          const u=q.x*.084+q.z*.03,v=q.y*.085-q.z*.068;
-          const patch=Math.sin(u+Math.sin(3*v))+.65*Math.cos(v*2+u)+.6*Math.cos(u*2.9-v*1.6)+.32*Math.sin(u*5+v*4);
-          dye=new T.Color(patch>1.1?0x94866a:patch<-.92?0x393b28:patch<-.15?0x535c3f:0x737352);
-        }
-        col.push(dye.r*shade,dye.g*shade,dye.b*shade);
+        // Espejado a los lados, para que el dibujo no tenga costura.
+        if(sleeve){c.set(0xffffff);spot.push(Math.abs(angle-Math.PI)*(a+b)*.0005,length*.001,1);}else spot.push(0,0,0);
+        col.push(c.r*shade,c.g*shade,c.b*shade);
         uv.push(k/sides*Math.ceil(Math.PI*(a+b)/72),length/72);
         const u=base+j*sides+k,v=base+j*sides+(k+1)%sides;
         if(j)idx.push(u-sides,v-sides,u,u,v-sides,v);
@@ -184,14 +189,14 @@ function build(pose,detail){
     }
   }
   const geo=new T.BufferGeometry();
-  for(const [key,values,size] of [['position',pos,3],['color',col,3],['uv',uv,2]])geo.setAttribute(key,new T.Float32BufferAttribute(values,size));
+  for(const [key,values,size] of [['position',pos,3],['color',col,3],['uv',uv,2],['dye',spot,3]])geo.setAttribute(key,new T.Float32BufferAttribute(values,size));
   geo.setIndex(idx);geo.computeVertexNormals();return geo;
 }
 
-export function glove(pose,detail=false){
+export function glove(pose,detail=false,team='own'){
   const key=pose+detail;
   if(!cache.has(key))cache.set(key,build(pose,detail));
-  return new T.Mesh(cache.get(key),textile());
+  return new T.Mesh(cache.get(key),textile(team));
 }
 
 // Dónde termina el puño de la mano de apoyo y hacia dónde sale el antebrazo (en el espacio de la mano).

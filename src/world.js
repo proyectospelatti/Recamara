@@ -4,7 +4,7 @@ import { trunk, palm, broadCrown, pineCrown, cypressCrown, shrub, foliage, broad
 import { life } from './vida.js';
 import { height, objects, solids, points, bases, vehicles, road, flank, outer, roadDistance, laneDistance, seeded, desert, bounds, inside, soil } from './map.js';
 import { furnish } from './props.js';
-import { surfaceArray, SURF_PARS, LAYERS } from './materials.js';
+import { surfaceArray, surfU, SURF_PARS, LAYERS } from './materials.js';
 
 // Valle Norte y Quebrada Roja. Superficies, vegetación y cielo se generan acá, sin archivos.
 const { abs, sin, cos, floor, min, max, sqrt, PI } = Math;
@@ -18,7 +18,7 @@ const lightDir = (desert ? new T.Vector3(-0.72, 0.62, -0.58) : new T.Vector3(-0.
 // sombra lejana, que se calcula una sola vez para todo el mapa.
 const skinned = [];
 let tier = 2;
-const surfU = { value: null },
+const
   farU = { value: null },
   farM = { value: new T.Matrix4() },
   farOn = { value: 0 };
@@ -94,7 +94,7 @@ vec4 planar(float layer,vec3 p,vec3 n){
     }
   #endif
   // Manchas grandes para que no se note que se repite.
-  float big=texture(surf,vec3(q*.171+.37,0.)).r*.6+texture(surf,vec3(q.yx*.083+.11,1.)).g*.4;
+  float big=.86+.45*(texture(surf,vec3(q*.171+.37,16.)).a-.466)+.27*(texture(surf,vec3(q.yx*.083+.11,10.)).a-.517);
   a.rgb=surfLin(a.rgb)*(.55+.55*big)*mix(.72,1.08,a.a);
   return a;
 }
@@ -392,7 +392,7 @@ function ground(scene) {
       float kb=clamp((biome.a-.5)*2.4+.5+(B.a-A.a)*1.1,0.,1.);
       vec3 det=mix(A.rgb,B.rgb,kb);
       // Variación grande, para que el dibujo no se note repetido.
-      vec3 wide=vec3(mix(.72,1.3,texture(surf,vec3(gp*.043+.4,0.)).a*1.35-.18))*mix(vec3(.9),vec3(1.1),texture(surf,vec3(gp.yx*.017,1.)).g);
+      vec3 wide=vec3(mix(.72,1.3,clamp(.533+.66*(texture(surf,vec3(gp*.043+.4,16.)).a-.466),0.,1.)))*mix(vec3(.9),vec3(1.1),clamp(.86+.66*(texture(surf,vec3(gp.yx*.017,10.)).a-.517),0.,1.));
       det*=wide;
       // Lejos el grano fino se promedia solo: queda el dibujo grande.
       det=mix(det,wide,smoothstep(55.,130.,far));
@@ -606,7 +606,7 @@ export function makeWorld(scene, renderer, quality = 2) {
   renderer.shadowMap.type = T.PCFSoftShadowMap;
   sun.castShadow = true;
   let pixels = 1024;
-  surfU.value = surfaceArray(renderer, mobile ? 512 : 1024);
+  surfaceArray(renderer, mobile ? 512 : 1024);
   sun.shadow.bias = -0.00034;
   sun.shadow.normalBias = 0.057;
   scene.add(ambient, sun, sun.target);
@@ -1817,29 +1817,49 @@ function leaves(kind, seed = 0) {
   }
   return texture(c);
 }
+// Mata de pasto: las hojas salen de un centro angosto y se abren, cada una desde su altura, así el
+// pie no dibuja una raya contra el suelo.
 function tuftTexture() {
-  const c = paint(256),
+  const S = 512,
+    c = paint(S),
     rnd = seeded(847);
-  for (let i = 0; i < 260; i++) {
-    const x = 38 + rnd() * 180,
-      dx = (x - 128) * 0.37 + 33 * (rnd() - 0.5);
-    const l = (53 + rnd() ** 1.5 * 174) * (1 - abs(x - 128) / 223);
-    const g = c.createLinearGradient(x, 252, x, 256 - l);
-    g.addColorStop(0, '#3c3a1d');
-    const green = rnd() < 0.45;
-    g.addColorStop(0.52, green ? '#5f7a2e' : rnd() > 0.3 ? '#81843b' : '#a6924c');
-    g.addColorStop(1, green ? '#93a849' : rnd() > 0.23 ? '#b7b563' : '#cdbd7e');
+  const blades = Array.from({ length: 210 }, (_, i) => {
+    const side = rnd() + rnd() - 1;
+    return { i, side, base: S / 2 + side * 118 + (rnd() - 0.5) * 60, lean: side * 150 + (rnd() - 0.5) * 110, l: 90 + rnd() ** 1.4 * 380 * (1 - 0.42 * abs(side)), up: rnd() * rnd() * 26 };
+  }).sort((p, q) => q.l - p.l);
+  for (const { base: x, lean, l, up } of blades) {
+    const y0 = S - up,
+      tip = x + lean * (l / 420),
+      y1 = max(10, y0 - l),
+      mx = x + (tip - x) * 0.3,
+      my = y0 - l * 0.62,
+      w = 3 + rnd() * 3.4,
+      green = rnd() < 0.55,
+      g = c.createLinearGradient(x, y0, tip, y1);
+    g.addColorStop(0, '#55562a');
+    g.addColorStop(0.25, green ? '#55702b' : '#6f7034');
+    g.addColorStop(0.6, green ? '#6d8a35' : rnd() > 0.3 ? '#8a8b40' : '#a6924c');
+    g.addColorStop(1, green ? '#9bb052' : rnd() > 0.23 ? '#bdb968' : '#cdbd7e');
     c.fillStyle = g;
     c.beginPath();
-    c.moveTo(x - 1.7, 256);
-    c.quadraticCurveTo(x + dx * 0.34, 256 - l * 0.73, x + dx, 256 - l);
-    c.quadraticCurveTo(x + dx * 0.41, 256 - l * 0.63, x + 2.8, 256);
+    c.moveTo(x - w * 0.35, y0);
+    c.quadraticCurveTo(mx - w * 0.8, my, tip, y1);
+    c.quadraticCurveTo(mx + w * 0.8, my, x + w * 0.35, y0);
     c.fill();
-    if (l > 144 && rnd() < 0.57) {
+    // Nervadura: media hoja a la sombra.
+    c.fillStyle = 'rgba(30,38,10,.28)';
+    c.beginPath();
+    c.moveTo(x, y0);
+    c.quadraticCurveTo(mx, my, tip, y1);
+    c.quadraticCurveTo(mx + w * 0.8, my, x + w * 0.35, y0);
+    c.fill();
+    if (l > 330 && rnd() < 0.4) {
       c.fillStyle = rnd() < 0.5 ? '#bba36a' : '#a99a62';
-      c.beginPath();
-      c.ellipse(x + dx, 256 - l, 1.4, 6.5, dx * 0.013, 0, tau);
-      c.fill();
+      for (let k = 0; k < 6; k++) {
+        c.beginPath();
+        c.ellipse(tip - (tip - x) * 0.012 * k + (k % 2 ? 2 : -2), y1 + k * 5, 1.8, 4.6, k % 2 ? 0.4 : -0.4, 0, tau);
+        c.fill();
+      }
     }
   }
   return texture(c);
@@ -1897,7 +1917,7 @@ function cards(count, spread = false) {
     p.push(-x, 0, -z, x, 0, z, x - u * z, 1, z + u * x, -x - u * z, 1, -z + u * x);
     uv.push(0, 0, 1, 0, 1, 1, 0, 1);
     ind.push(j, j + 1, j + 2, j, j + 2, j + 3);
-    colors.push(0.63, 0.61, 0.56, 0.63, 0.61, 0.56, 1.23, 1.22, 1.13, 1.23, 1.22, 1.13);
+    colors.push(0.74, 0.74, 0.68, 0.74, 0.74, 0.68, 1.23, 1.22, 1.13, 1.23, 1.22, 1.13);
   }
   const g = new T.BufferGeometry();
   g.setAttribute('position', new T.Float32BufferAttribute(p, 3));
@@ -2326,7 +2346,7 @@ function vegetation(scene, mobile) {
           b = field[seed ^ 39339],
           h = 0.22 + 0.37 * a + 0.29 * noise(x * 0.26, z * 0.26);
         const w = 0.67 + b * 0.83;
-        instance(tufts, n, x, height(x, z) - 0.106, z, w, h, w, b * 13);
+        instance(tufts, n, x, height(x, z) - 0.09, z, w * 1.22, h * 1.06, w * 1.22, b * 13);
         // Matas más verdes donde el prado es húmedo, más secas en las lomas.
         const wet = smooth((noise(x * 0.011 + 31, z * 0.011 - 7) - 0.45) * 3);
         tint.setRGB((0.68 + a * 0.41) * (1 - 0.22 * wet), (0.75 + a * 0.37) * (1 + 0.05 * wet), (0.69 + b * 0.44) * (1 - 0.25 * wet));

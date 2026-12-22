@@ -8,6 +8,7 @@ import {soldierHit,vehicleHit} from './targets.js';
 import {equip} from './variants.js';
 import { vehicleDetail } from './lejos.js';
 import * as T from 'three';
+import { blenderModel } from './modelos.js';
 import { makeSoldier } from './soldier.js';
 import { fling, drop, updateRagdolls, ragdollOf } from './ragdoll.js';
 import { makeWorld, vehicleSurface } from './world.js';
@@ -17,7 +18,7 @@ import { V, shadow, applyEnv } from './parts.js';
 import { rifle, firstPerson } from './rifle.js';
 import { truck, updateTruck, kickTruck, gunnerHands } from './truck.js';
 import { showCabin, hideCabin } from './cabin.js';
-import { cloth } from './gloves.js';
+import { cloth, ownTeam } from './gloves.js';
 import { jeep, drivingHands, hideHands, handsShown, updateJeep, deformJeep, trimDetail } from './jeep.js';
 import { quad, updateQuad } from './quad.js';
 import { armor, updateArmor, fireArmor } from './armor.js';
@@ -139,19 +140,12 @@ const lasers = makeLasers(scene);
 // Granada de mano: cuerpo verde oliva con bandas, espoleta y palanca.
 const grenadeModel = (() => {
   const g = new T.Group(),
-    olive = new T.MeshStandardMaterial({ color: 0x4d5536, roughness: 0.7 }),
-    metal = new T.MeshStandardMaterial({ color: 0x8a8a7e, metalness: 0.7, roughness: 0.35 });
-  const body = new T.Mesh(new T.SphereGeometry(0.034, 12, 10).scale(1, 1.25, 1), olive);
-  const band = new T.Mesh(new T.TorusGeometry(0.034, 0.004, 6, 16).rotateX(PI / 2), olive);
-  const fuse = new T.Mesh(new T.CylinderGeometry(0.012, 0.014, 0.03, 10), metal);
-  fuse.position.y = 0.05;
-  const lever = new T.Mesh(new T.BoxGeometry(0.012, 0.07, 0.006), metal);
-  lever.position.set(0.026, 0.03, 0);
-  lever.rotation.z = -0.25;
-  g.add(body, band, fuse, lever);
-  g.traverse((o) => (o.castShadow = true));
+    m = blenderModel('nade', false);
+  g.add(m.body.clone(), m.lever.clone());
+  g.children.forEach((o) => o.scale.setScalar(1.3)); // un poco más grande que la real, para verla venir
   return g;
 })();
+audio.wildlife(!desert); // sin pájaros de bosque en el desierto
 const grenadeMeshes = new Map();
 const arc = makeArc(scene),
   arcPath = [];
@@ -168,12 +162,12 @@ const crashSpeed = [],
 const surfaceAt = (x, y, z) => (y > height(x, z) + 0.2 ? 'hard' : desert || roadDistance(x, z) < 3.2 ? 'gravel' : 'grass');
 // Ruidos de piezas que la animación del arma dispara en su momento justo.
 function gunStage(slot, at, dry) {
-  if (slot === 16 && at === 0.1) audio.mech('boltBack');
-  else if (slot === 16 && at === 0.885) audio.mech('boltHome');
-  else if (slot === 7 && at === 0.13) audio.mech('lidUp');
-  else if (slot === 7 && at === 0.8) audio.mech('lidDown');
-  else if (slot === 8 && at === 0.13) audio.mech('boltBack');
-  else if (slot === 8 && at === 0.875) audio.mech('boltHome');
+  if (slot === 16 && at === 0.1) audio.mech('boltBack', slot);
+  else if (slot === 16 && at === 0.885) audio.mech('boltHome', slot);
+  else if (slot === 7 && at === 0.13) audio.mech('lidUp', slot);
+  else if (slot === 7 && at === 0.8) audio.mech('lidDown', slot);
+  else if (slot === 8 && at === 0.13) audio.mech('boltBack', slot);
+  else if (slot === 8 && at === 0.875) audio.mech('boltHome', slot);
   else if (slot === 16 && at === 0.22) for (let i = 0; i < 6; i++) setTimeout(() => audio.mech('casing'), 330 + i * 38 + 30 * Math.random());
   else if (dry && at > 0.25 && at < 0.32 && familyOf(slot) !== 1 && familyOf(slot) < 5 && slot !== 16) setTimeout(() => audio.mech('magFall'), 420);
 }
@@ -1998,6 +1992,7 @@ function match(t, dt) {
   rockets.update(dt, cam);
   renderer.clear();
   // Arrastrando: las manos van al chaleco del herido más cercano que llevo.
+  ownTeam(me.team);
   const load0 = me.drag && me.hp > 0 ? state.players.filter((q) => q.hauled && q.team === me.team).sort((a, b) => dist(a, me) - dist(b, me))[0] : null;
   haulArms(scene, cam, load0 ? others.get(load0.id)?.root.position ?? load0 : null, dt, t, moving);
   drawScene();
@@ -2133,7 +2128,7 @@ function match(t, dt) {
   if (me.crouch && !crouchWas && !car && me.hp > 0) audio.crouch();
   if (!me.crouch && crouchWas && !car && me.hp > 0) audio.stand();
   // Gatillo sin balas (y sin recarga en curso): un clic por cada vez que se aprieta.
-  if (ctl.fire && !triggerWas && shoot && !me.ammo && !(me.reload > 0) && !me.throwing) audio.empty();
+  if (ctl.fire && !triggerWas && shoot && !me.ammo && !(me.reload > 0) && !me.throwing) audio.empty(me.gun);
   triggerWas = ctl.fire;
   crouchWas = !!me.crouch;
   audio.exert(dt,run,me.hp>0 && !car); audio.heart(me.hp);
