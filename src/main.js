@@ -2,7 +2,7 @@ import {practice} from './practice.js';
 import {obstacleDistance} from './collision.js';
 import { load } from './openings.js';
 import { haulArms } from './haul.js';
-import { panes, doors } from './map.js';
+import { panes, doors, solids } from './map.js';
 import {soldierHit,vehicleHit} from './targets.js';
 import {equip} from './variants.js';
 import { vehicleDetail } from './lejos.js';
@@ -673,6 +673,8 @@ function connect(solo,bots){
     }
     if (m.t === 'welcome') {
       load(m);
+      world.mend();
+      for (const b of new Set(solids.filter((q) => q.fallen && q.soft).map((q) => q.soft[0]))) world.smash(b);
       world.glass();
       id = m.id;
       write('name', name);
@@ -973,6 +975,7 @@ function onEvent(m) {
   }
   if (m.kind === 'reset') {
     load();
+    world.mend();
     world.glass();
   }
   if (m.kind === 'blast') {
@@ -2072,9 +2075,17 @@ function match(t, dt) {
       knockTrees({ ...d, kind: s.kind, speed: d.speed });
       // Alambrados y troncos al piso, y sembrados aplastados bajo las ruedas.
       const down = felled.splice(0),
-        trunks = down.filter((b) => b.kind === 'tree');
+        trunks = down.filter((b) => b.kind === 'tree'),
+        flat = down.filter((b) => b.soft);
+      for (const b of flat) {
+        world.smash(b);
+        const at = { x: b.x, y: b.y + min(0.8, b.h * 0.6), z: b.z };
+        audio.crash(at, 0.45, true);
+        fx.crash(at, 0.55);
+        if (car?.id === s.id) shake = max(shake, 0.4);
+      }
       for (const b of trunks) audio.treeFall({ x: b.x, y: b.y + 1.5, z: b.z });
-      if (down.length > trunks.length) {
+      if (down.length > trunks.length + flat.length) {
         const b = down.find((q) => q.kind === 'fence');
         audio.fence({ x: b.x, y: b.y + 0.5, z: b.z });
         if (car?.id === s.id) shake = max(shake, 0.16);

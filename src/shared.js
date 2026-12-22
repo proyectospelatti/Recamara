@@ -629,8 +629,8 @@ function boxOverlap(x, z, c, s, w, d, bc = 1, bs = 0, W = JEEP_W, D = JEEP_D) {
   );
 }
 // ¿La roca, con su forma real, queda dentro de la huella del vehículo más alta que el paragolpes?
-function rockBlocks(b, x, z, c, s, k, y) {
-  const lim = y + 0.38;
+function rockBlocks(b, x, z, c, s, k, y, climb = 0.38) {
+  const lim = y + climb;
   for (let i = -2; i <= 2; i++)
     for (let j = -1; j <= 1; j++) {
       const lx = j * k.w,
@@ -660,9 +660,9 @@ export function clearVehicle(v, x, z, yaw, vehicles = []) {
   const y = height(x, z);
   for (const b of nearby(x, z)) {
     if (b.fallen) continue;
-    if (b.kind === 'fence' || (v.kind === 1 && b.kind === 'tree')) continue;
-    if (b.y + b.h > y + 0.21 && b.y < y + k.h + 0.67 && boxOverlap(x - b.x, z - b.z, c, s, b.w / 2, b.d / 2, 1, 0, k.w, k.d))
-      if (b.kind !== 'rock' || rockBlocks(b, x, z, c, s, k, y)) return false;
+    if (b.kind === 'fence' || (v.kind === 1 && (b.kind === 'tree' || b.soft))) continue;
+    if (b.y + b.h > y + (v.kind === 1 ? 0.5 : 0.21) && b.y < y + k.h + 0.67 && boxOverlap(x - b.x, z - b.z, c, s, b.w / 2, b.d / 2, 1, 0, k.w, k.d))
+      if (b.kind !== 'rock' || rockBlocks(b, x, z, c, s, k, y, v.kind === 1 ? 0.95 : 0.38)) return false;
   }
   for (const b of vehicles) {
     if (b.id === v.id || abs(x - b.x) > 9 || abs(z - b.z) > 9) continue;
@@ -684,13 +684,19 @@ export function knockTrees(v, applyResistance = false) {
     light = lightArmor(v),
     out = [];
   for (const b of nearby(v.x, v.z)) {
-    if (b.fallen || !(b.kind === 'fence' || (b.kind === 'tree' && v.kind === 1))) continue;
+    if (b.fallen || !(b.kind === 'fence' || (v.kind === 1 && (b.kind === 'tree' || b.soft)))) continue;
     if (boxOverlap(v.x - b.x, v.z - b.z, c, s, b.w / 2 + 0.25, b.d / 2 + 0.25, 1, 0, k.w, k.d)) {
       b.fallen = true;
       b.fallYaw = Math.atan2(b.x - v.x, b.z - v.z);
       out.push(b);
       if (felled.length < 40) felled.push(b);
-      if (b.kind === 'fence') {
+      if (b.soft) {
+        // Cajones, bolsas, tapias bajas, tambores: los aplasta y sigue. La piedra frena un poco más.
+        for (const o of b.soft) o.fallen = true;
+        const spd = abs(v.speed || 0),
+          keep = b.kind === 'wall' || b.kind === 'concrete' || b.kind === 'metalbox' ? 0.78 : 0.9;
+        if (applyResistance) v.speed = Math.sign(v.speed || 0) * max(min(spd, 1.8), spd * keep);
+      } else if (b.kind === 'fence') {
         if (applyResistance) v.speed = (v.speed || 0) * (v.kind === 1 ? 0.985 : 0.93);
       } else if (applyResistance) {
         const thick = clamp(((b.w + b.d) * 0.5) / 0.8, 0.7, 1.6);
@@ -985,6 +991,7 @@ export function stepGrenade(g, dt, vehicles = []) {
 }
 
 // Blindado de orugas: pesado, acelera despacio, frena fuerte y gira sobre su eje.
+const NUDGE = [0.06, 0.16].flatMap((r) => [0, 1, 2, 3, 4, 5, 6, 7].map((i) => [cos((i * Math.PI) / 4) * r, sin((i * Math.PI) / 4) * r]));
 function stepArmor(v, input, dt, vehicles) {
   const f = clamp(input.f || 0, -1, 1),
     want = clamp(input.s || 0, -1, 1);
@@ -1010,13 +1017,34 @@ function stepArmor(v, input, dt, vehicles) {
     if (abs(v.speed) < 0.001) v.speed = 0;
     // Las orugas giran el casco aun quieto; en marcha atrás el giro se invierte.
     const turn = input.hand ? 0 : v.steer * slice * (0.82 - 0.03 * abs(v.speed)) * (v.speed < -0.2 ? -1 : 1);
-    if (turn && clearVehicle(v, v.x, v.z, v.yaw - turn, vehicles)) v.yaw -= turn;
+    if (turn) {
+      if (clearVehicle(v, v.x, v.z, v.yaw - turn, vehicles)) v.yaw -= turn;
+      else
+        // Una esquina contra algo firme: se corre un poco al costado y termina de girar.
+        for (const [ox, oz] of NUDGE) {
+          if (!clearVehicle(v, v.x + ox, v.z + oz, v.yaw - turn, vehicles)) continue;
+          (v.x += ox), (v.z += oz), (v.yaw -= turn), (v.y = height(v.x, v.z));
+          break;
+        }
+      knockTrees(v, false);
+    }
     if (!v.speed) continue;
-    const x = v.x - sin(v.yaw) * v.speed * slice,
+    let x = v.x - sin(v.yaw) * v.speed * slice,
       z = v.z - cos(v.yaw) * v.speed * slice;
     if (!clearVehicle(v, x, z, v.yaw, vehicles)) {
-      v.speed = 0;
-      continue;
+      // De refilón contra una casa o una roca: resbala a lo largo en vez de clavarse.
+      const ax = abs(x - v.x),
+        az = abs(z - v.z),
+        alongX = ax >= az;
+      const step = Math.max(ax, az),
+        share = step / (hypot(ax, az) || 1);
+      if (share > 0.45 && share < 0.9999 && clearVehicle(v, alongX ? x : v.x, alongX ? v.z : z, v.yaw, vehicles)) alongX ? (z = v.z) : (x = v.x);
+      else if (share < 0.9999 && clearVehicle(v, alongX ? v.x : x, alongX ? z : v.z, v.yaw, vehicles)) alongX ? (x = v.x) : (z = v.z);
+      else {
+        v.speed = 0;
+        continue;
+      }
+      v.speed *= 1 - 2.2 * slice;
     }
     v.x = x;
     v.z = z;

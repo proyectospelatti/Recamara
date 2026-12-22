@@ -642,6 +642,7 @@ export function makeWorld(scene, renderer, quality = 2) {
   };
   farU.value = farShadow(scene, renderer, mobile ? 2048 : 4096);
   setTier(quality);
+  let smashed = null;
   const follow = (camera) => {
     camera.getWorldDirection(look);
     const x = camera.position.x + look.x * 15,
@@ -662,7 +663,17 @@ export function makeWorld(scene, renderer, quality = 2) {
     lightDir,
     glass: furniture.glass,
     crush: furniture.crush,
+    // Aplastado por un blindado, y todo de vuelta en pie al empezar otra partida.
+    smash(b) {
+      smashed ??= b;
+      for (const s of b.soft || [b]) structures.smash(s), furniture.smash(s);
+    },
+    mend() {
+      smashed = null;
+      structures.mend(), furniture.mend();
+    },
     update(t, dt, camera, owners) {
+      if (smashed && !smashed.fallen) this.mend();
       follow(camera);
       horizon(t, camera.position);
       wind(t, owners);
@@ -1655,10 +1666,45 @@ function buildVillage(scene) {
   }
   // La cara de afuera proyecta la sombra: así no se cuela sol entre la pared y el techo.
   material.shadowSide = T.DoubleSide;
-  for (const b of cells.values()) scene.add(b.mesh());
-  return (t) => {
+  const meshes = [...cells.values()].map((b) => b.mesh());
+  for (const m of meshes) scene.add(m), m.geometry.computeBoundingBox();
+  const run = (t) => {
     if (rotor) rotor.rotation.z = 0.53 + t * 0.136;
   };
+  // Lo que pasó por abajo de un blindado: sus vértices bajan al ras del suelo, desparramados.
+  const undo = [];
+  run.smash = (b) => {
+    const x0 = b.x - b.w / 2 - 0.2,
+      x1 = b.x + b.w / 2 + 0.2,
+      z0 = b.z - b.d / 2 - 0.2,
+      z1 = b.z + b.d / 2 + 0.2;
+    for (const m of meshes) {
+      const q = m.geometry.boundingBox;
+      if (q.min.x > x1 || q.max.x < x0 || q.min.z > z1 || q.max.z < z0) continue;
+      const at = m.geometry.attributes.position,
+        a = at.array;
+      let hit = false;
+      for (let i = 0; i < a.length; i += 3) {
+        const x = a[i],
+          y = a[i + 1],
+          z = a[i + 2];
+        if (x < x0 || x > x1 || z < z0 || z > z1 || y < b.y - 0.4 || y > b.y + b.h + 0.75) continue;
+        const g = height(x, z),
+          r = sin(x * 91.7 + y * 47.3 + z * 63.1);
+        undo.push([at, i, x, y, z]);
+        a[i] = x + 0.17 * r;
+        a[i + 2] = z + 0.17 * sin(r * 71);
+        a[i + 1] = g + 0.03 + max(0, y - g) * (0.1 + 0.07 * r);
+        hit = true;
+      }
+      if (hit) at.needsUpdate = true;
+    }
+  };
+  run.mend = () => {
+    for (const [at, i, x, y, z] of undo) (at.array[i] = x), (at.array[i + 1] = y), (at.array[i + 2] = z), (at.needsUpdate = true);
+    undo.length = 0;
+  };
+  return run;
 }
 // Branch hierarchies are painted once, then reused as cutout crowns. Distinct
 // twigs, shadow clusters and sunlit leaves survive the silhouette at midrange.
@@ -2179,6 +2225,17 @@ function vegetation(scene, mobile) {
     time.value = t;
     const canopyDirty = new Set();
     for (const tr of treeRecs) {
+      if (tr.was && !tr.solid.fallen) {
+        // Partida nueva: el árbol vuelve a estar en pie.
+        tr.trunk.setMatrixAt(tr.ti, tr.was[0]), canopyDirty.add(tr.trunk);
+        if (tr.stand) tr.stand.setMatrixAt(tr.ci, tr.was[1]), canopyDirty.add(tr.stand);
+        (tr.was = null), (tr.gone = false), (tr.fall = 0);
+      }
+      if (tr.solid?.fallen && !tr.was) {
+        tr.was = [new T.Matrix4(), new T.Matrix4()];
+        tr.trunk.getMatrixAt(tr.ti, tr.was[0]);
+        if (tr.stand) tr.stand.getMatrixAt(tr.ci, tr.was[1]);
+      }
       if (!tr.solid?.fallen || tr.gone) continue;
       if (tr.fall < 1) {
         tr.fall = min(1, tr.fall + dt * 0.95);

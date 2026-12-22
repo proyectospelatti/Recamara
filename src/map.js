@@ -141,6 +141,9 @@ export function clear(x, z, w, d, pad = 0) {
     if (abs(o.x - x) < (o.w + w) * 0.5 + pad && abs(o.z - z) < (o.d + d) * 0.5 + pad) return false;
   return true;
 }
+// Lo que un blindado aplasta al pasar. soft: todos los cuerpos que caen juntos con ese.
+const SOFT = new Set(['case', 'hay', 'bags', 'wall', 'concrete']),
+  HARD_KITS = new Set(['well', 'fountain']);
 function add(kind, x, z, w, d, h, variant = 0, pad = 0.25) {
   if (!clear(x, z, w, d, pad)) return false;
   const a = w * 0.5,
@@ -150,6 +153,7 @@ function add(kind, x, z, w, d, h, variant = 0, pad = 0.25) {
     min(g, height(x - a, z - b), height(x + a, z - b), height(x - a, z + b), height(x + a, z + b)) - 0.09;
   const o = { x, z, w, d, y, h: h + g - y, kind };
   solids.push(o);
+  if (SOFT.has(kind)) o.soft = [o];
   o.phase=rand(); objects.push({ ...o, kind, variant });
   return true;
 }
@@ -374,6 +378,7 @@ function kit(name, x, z, w, d, pieces, flip = 1) {
     if (m !== '#') parts.push({ ...o, m, c });
     if (solid) solids.push({ ...o, kind: solid, house: list }), list.push(solids.at(-1));
   }
+  if (!HARD_KITS.has(name)) for (const s of list) s.soft = list;
   objects.push({ kind: 'adobe', name, x, z, w, d, y, h: 1.2, base: y, parts, variant: 9, phase: abs(x * 3.7 + z * 1.9) % 1 }); // sin gastar azar: el resto del mapa no se corre
   return true;
 }

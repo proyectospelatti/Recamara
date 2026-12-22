@@ -46,3 +46,34 @@ test('Entre el maíz los bots no ven a través; en campo abierto sí', () => {
   assert.ok(hid(c.x - c.w / 2 - 5, c.z, c.x + c.w / 2 - 2, c.z) > 3.5);
   assert.equal(hid(c.x, c.z + c.d / 2 + 2, c.x + 12, c.z + c.d / 2 + 2), 0);
 });
+
+test('El tanque aplasta lo chico, sube piedras bajas y no se clava; las casas lo frenan', () => {
+  const tank = (x, z, yaw, speed = 0) => ({ id: 4, kind: 1, team: 0, x, z, y: height(x, z), yaw, speed, steer: 0, hp: 1000 });
+  const free = (b) => solids.every((o) => o === b || o.soft === b.soft || Math.hypot(o.x - b.x, o.z - b.z) > 15 || ['tree', 'fence'].includes(o.kind));
+  for (const kind of ['case', 'hay', 'bags', 'wall']) {
+    const b = solids.find((s) => s.kind === kind && s.soft && Math.abs(s.x) < 330 && Math.abs(s.z) < 250 && free(s));
+    if (!b) continue;
+    const v = tank(b.x, b.z + 11, 0, 8);
+    for (let i = 0; i < 90; i++) stepVehicle(v, { f: 1, s: 0 }, DT);
+    assert.ok(b.fallen && v.z < b.z - 4, kind + ' no lo frena');
+    b.fallen = false;
+  }
+  const house = solids.find((s) => s.kind === 'housewall' && s.w > 2 && s.h > 2);
+  const v = tank(house.x, house.z + 14, 0, 8);
+  for (let i = 0; i < 150; i++) stepVehicle(v, { f: 1, s: 0 }, DT);
+  assert.ok(!house.fallen);
+  // Recorridos largos a fondo, girando cuando algo firme lo para: casi nunca queda quieto.
+  let still = 0,
+    n = 0;
+  for (let k = 0; k < 24; k++) {
+    const w = tank(-300 + k * 25, -170 + ((k * 97) % 340), k * 0.9, 0);
+    if (!clearVehicle(w, w.x, w.z, w.yaw)) continue;
+    for (let i = 0; i < 600; i++) {
+      stepVehicle(w, { f: 1, s: Math.sin(i / 45 + k) * 0.7 }, DT);
+      if (i > 60) n++, (still += Math.abs(w.speed) < 0.6);
+    }
+  }
+  console.log('# tanque quieto: ' + ((still / n) * 100).toFixed(1) + '%');
+  assert.ok(still / n < 0.35);
+  for (const s of solids) s.fallen = false;
+});

@@ -43,6 +43,9 @@ const SIZE = { tractor: [2.2, 3.6], acoplado: [2.2, 5], pila_fardos: [3, 2.6], a
 // Metros entre surcos, entre plantas y alto que tapa cada sembrado.
 const CROP = { maiz: [1.15, 1, 1.85], girasol: [1.25, 1, 1.25], trigo: [0.85, 1, 0.75], vid: [2.3, 3, 1.5] };
 
+// Lo que un blindado aplasta al pasar (los erizos, las ruinas y los restos grandes lo frenan).
+const CRUSH = new Set(['acoplado', 'pila_fardos', 'arado', 'cartel', 'espantapajaros', 'colmenas', 'bebedero', 'carpa', 'toldo', 'red_camuflaje', 'garita', 'cardon', 'neumaticos', 'chatarra', 'apacheta']);
+
 export function scenery(map) {
   const { desert, height, road, flank, outer, roadDistance, solids, props, inside, crops, soil, points, base, seeded, add, prop, both } = map,
     rnd = seeded(desert ? 90210 : 41877);
@@ -105,6 +108,7 @@ export function scenery(map) {
       [w, d] = SIZE[k] || [0, 0],
       p = { k, x, y, z, yaw: (q * PI) / 2 + (rnd() - 0.5) * 2 * wobble, s: 1, ...(c === undefined ? {} : { c }) };
     props.push(p);
+    const group = [];
     for (const [bx, by, bz, bw, bh, bd, kind] of BODY[k] || []) {
       const X = x + [bx, bz, -bx, -bz][q],
         Z = z + [bz, -bx, -bz, bx][q],
@@ -114,6 +118,7 @@ export function scenery(map) {
         s = { x: X, z: Z, y: g + by, w: w2, h: bh + (y - g) * (by > 0.2 ? 0 : 1), d: d2, kind };
       solids.push(s);
       if (kind === 'fence') p.solid = s;
+      else if (CRUSH.has(k)) group.push(s), (s.soft = group);
     }
     if (w) claim(x, z, q % 2 ? d : w, q % 2 ? w : d);
     return p;

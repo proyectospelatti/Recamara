@@ -328,11 +328,31 @@ export function furnish(scene, light, mobile) {
     }
   // Acostado hacia donde empujó el vehículo (yaw), al ras del suelo.
   const flat = (o, yaw, ang) => {
+    o.m0 = o.m.clone();
     _fall.makeRotationFromQuaternion(_q.setFromAxisAngle(_v.set(cos(yaw), 0, -sin(yaw)), ang));
     _fall.setPosition(o.x, height(o.x, o.z) + 0.05, o.z);
     o.m.premultiply(_s2.makeTranslation(-o.x, -height(o.x, o.z), -o.z)).premultiply(_fall);
   };
   let stale = false;
+  // Aplastado: queda chato en el lugar, algo torcido.
+  function smash(b) {
+    for (const [k, list] of kinds)
+      if (!CROPS.has(k))
+        for (const o of list) {
+          if (o.down || o.solid || abs(o.x - b.x) > b.w / 2 + 0.3 || abs(o.z - b.z) > b.d / 2 + 0.3 || o.y > b.y + b.h + 0.3 || o.y < b.y - 0.6) continue;
+          o.m0 = o.m.clone();
+          o.down = true;
+          const g = height(o.x, o.z);
+          _fall.makeRotationFromEuler(_e.set(0.09 * sin(o.x * 7), 0.4 * sin(o.z * 5), 0.09 * cos(o.x * 5 + o.z)));
+          _fall.multiply(_s2.makeScale(1.12, 0.13, 1.12)).setPosition(o.x, g + 0.03, o.z);
+          o.m.premultiply(_s2.makeTranslation(-o.x, -g, -o.z)).premultiply(_fall);
+          stale = true;
+        }
+  }
+  function mend() {
+    for (const list of kinds.values()) for (const o of list) if (o.m0) (o.m = o.m0), (o.m0 = null), (o.down = false);
+    stale = true;
+  }
   function crush(x, z, yaw, hw, hd) {
     const c = cos(yaw),
       n = sin(yaw);
@@ -353,6 +373,7 @@ export function furnish(scene, light, mobile) {
   }
   const put = (mesh, i, o) => {
     if (o.solid?.fallen && !o.down) (o.down = true), flat(o, o.solid.fallYaw || 0, 1.45);
+    else if (o.down && o.solid && !o.solid.fallen) (o.m = o.m0), (o.down = false);
     mesh.setMatrixAt(i, o.m);
     mesh.setColorAt(i, _c.set(o.c));
     mesh.geometry.attributes.aDim.array[i] = o.dim;
@@ -435,5 +456,5 @@ export function furnish(scene, light, mobile) {
       whole.instanceMatrix.needsUpdate = shard.instanceMatrix.needsUpdate = true;
     }
   }
-  return { update, crush, mat, setTier: (q) => ((tier = q), (lx = 1e9)), glass: () => (glassDirty = true) };
+  return { update, crush, smash, mend, mat, setTier: (q) => ((tier = q), (lx = 1e9)), glass: () => (glassDirty = true) };
 }

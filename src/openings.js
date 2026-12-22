@@ -19,6 +19,7 @@ export const REACH = 1.75, // a qué distancia se abre una puerta
   HOLD = 1.6; // segundos que sigue abierta cuando no queda nadie
 export function restore() {
   for (const p of panes) p.broken = false;
+  for (const b of solids) if (b.fallen) b.fallen = false;
   for (const d of doors) (d.solid.fallen = false), (d.left = 0);
 }
 export const snapshot = () => ({ broken: panes.filter((p) => p.broken).map((p) => p.i), open: doors.filter((d) => d.solid.fallen).map((d) => d.i),
