@@ -1,6 +1,6 @@
 import {rayBox,obstacleDistance} from './collision.js';
 // Servidor autoritativo. Sólo los clientes conectados crean soldados.
-import { bases, points, vehicles as garages, height, bounds, solids } from './map.js';
+import { mapId, bases, points, vehicles as garages, height, bounds, solids } from './map.js';
 import {
   DT,
   GOAL,
@@ -309,7 +309,7 @@ export class Match {
     this.clients.set(id, c);
     if (Number.isInteger(loadout?.squad)) this.setSquad(c, loadout.squad);
     this.spawn(c);
-    say(ws, { t: 'welcome', id, team });
+    say(ws, { t: 'welcome', id, team, map: mapId });
     this.checkPhase();
     this.roster();
     say(ws, this.state());

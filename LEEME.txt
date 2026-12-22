@@ -22,6 +22,14 @@ Si no responde, revisá que la IP esté bien, que el servidor siga abierto, que 
 se vean entre sí y que la red no sea de invitados. Si Windows consulta por el acceso, limitá
 el permiso a una red privada de confianza. 127.0.0.1 apunta al equipo desde el que se escribe.
 
+MAPAS Y CALIDAD
+
+Hay dos mapas: Valle Norte (campo abierto) y Quebrada Roja (pueblo de adobe, con casas donde
+se entra y terrazas a las que se sube por la escalera de afuera). En la práctica se elige en
+el panel. En red manda el servidor: Iniciar-servidor.cmd lo pregunta al abrir, y también se
+puede arrancar con  node src\server.js --mapa=quebrada  . Cada jugador carga ese mapa solo.
+Ajustes > Calidad gráfica: AUTO, BAJA, MEDIA, ALTA o ULTRA. AUTO baja sola si el equipo no llega.
+
 VALLE NORTE
 
 Cada bando aparece en su propia base. Azul lleva camuflaje verde y Ámbar usa tonos arena.

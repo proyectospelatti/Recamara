@@ -15,7 +15,10 @@ export const defaults = {
   joy: 1,
   buttons: 0.85,
   showNet: true,
+  // Calidad gráfica: -1 automática; 0 BAJA, 1 MEDIA, 2 ALTA, 3 ULTRA.
+  quality: -1,
 };
+export const TIERS = ['BAJA', 'MEDIA', 'ALTA', 'ULTRA'];
 function load() {
   try {
     return JSON.parse(localStorage.getItem(KEY) || '{}');
@@ -56,6 +59,7 @@ const groups = [
   {
     title: 'IMAGEN',
     items: [
+      { key: 'quality', label: 'Calidad gráfica', type: 'choice', options: [[-1, 'AUTO'], [0, 'BAJA'], [1, 'MEDIA'], [2, 'ALTA'], [3, 'ULTRA']] },
       { key: 'fov', label: 'Campo de visión', min: 60, max: 95, step: 1, fmt: (v) => v + '°' },
       { key: 'scale', label: 'Resolución', min: 0.5, max: 1, step: 0.05, fmt: (v) => Math.round(v * 100) + '%' },
       { key: 'shadows', label: 'Sombras', type: 'toggle' },
@@ -101,6 +105,22 @@ export function buildPanel(panel, touch, onClose) {
           it.run();
         };
         row.append(b);
+      } else if (it.type === 'choice') {
+        row.classList.add('pick');
+        const set3 = document.createElement('div');
+        set3.className = 'choice';
+        for (const [v, text] of it.options) {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.textContent = text;
+          b.onclick = (e) => {
+            e.preventDefault();
+            set(it.key, v);
+          };
+          set3.append(b);
+          refresh.push(() => b.classList.toggle('on', settings[it.key] === v));
+        }
+        row.append(set3);
       } else if (it.type === 'toggle') {
         const b = document.createElement('button');
         b.type = 'button';

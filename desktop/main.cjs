@@ -3,7 +3,7 @@ const path=require('node:path');
 const {pathToFileURL}=require('node:url');
 const base=app.isPackaged?app.getAppPath():path.resolve(__dirname,'..');
 const home=path.join(base,'public','index.html');
-let game,host,details,openRoom;
+let game,host,details,openRoom,hostMap;
 function closeHost(){
  const previous=host;host=null;details=null;previous?.stop()
 }
@@ -14,24 +14,29 @@ function route(name,fn){
  })
 }
 async function init(){
- ({openRoom}=await import(pathToFileURL(path.join(base,'src','host.js')).href));
  Menu.setApplicationMenu(null);
  session.defaultSession.setPermissionRequestHandler((wc,p,done)=>done(p==='pointerLock'&&wc===game?.webContents));
  session.defaultSession.setPermissionCheckHandler((wc,p)=>p==='pointerLock'&&wc===game?.webContents);
  game=new BrowserWindow({width:1440,height:832,minWidth:900,minHeight:540,show:false,backgroundColor:'#101716',
-   title:'Recámara 0.2  •  Valle Norte',autoHideMenuBar:true,
+   title:'Recámara 0.2  •  Cota 17',autoHideMenuBar:true,
    webPreferences:{preload:path.join(base,'desktop','preload.cjs'),nodeIntegration:false,contextIsolation:true,sandbox:true,webSecurity:true,webviewTag:false,spellcheck:false}
  });
  game.webContents.setWindowOpenHandler(()=>({action:'deny'}));
- game.webContents.on('will-navigate',e=>e.preventDefault());
+ // Solo se permite recargar el propio juego (al cambiar de mapa).
+ game.webContents.on('will-navigate',(e,url)=>{if((url||e.url).split(/[?#]/)[0]!==pathToFileURL(home).href)e.preventDefault()});
  game.webContents.on('before-input-event',(e,input)=>{
   if(input.type==='keyDown'&&input.key==='F11'&&!input.isAutoRepeat){e.preventDefault();game.setFullScreen(!game.isFullScreen())}
  });
  game.webContents.on('render-process-gone',()=>{closeHost();game?.close()});
  game.on('closed',()=>{game=null;closeHost()});
  route('c17-full',()=>game.setFullScreen(!game.isFullScreen()));
- route('c17-host',async(mode)=>{
+ route('c17-host',async(mode,map)=>{
+  // El mapa de la sala se fija al crear la primera: la simulación lo arma una sola vez.
+  const wanted=map==='quebrada'?'quebrada':'valle';
+  if(hostMap&&hostMap!==wanted)return {error:'Para crear una sala con otro mapa, cerrá el juego y volvé a abrirlo.'};
   if(!['online','lan'].includes(mode)||host)return {error:'Ya existe una sala o se está creando.'};
+  hostMap=wanted;process.env.C17_MAPA=wanted;
+  openRoom??=(await import(pathToFileURL(path.join(base,'src','host.js')).href)).openRoom;
   const helper=path.join(app.isPackaged?process.resourcesPath:path.join(base,'tools'),'cloudflared.exe');
   try{
    const newHost=openRoom({mode,helper,onStop:message=>{

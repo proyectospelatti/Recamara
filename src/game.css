@@ -3361,3 +3361,36 @@ article p {
 @media (prefers-reduced-motion: reduce) {
   #layoutEdit, #layoutEdit * { animation: none !important; }
 }
+
+/* Cambio de mapa y calidad gráfica */
+#menu header #mapSwap {
+  margin-left: 0.7rem;
+  padding: 0.25rem 0.7rem;
+  min-height: 2rem;
+  font: 700 0.9rem Narrow;
+  letter-spacing: 0.12em;
+  color: var(--gold);
+  background: #efb85c1a;
+  border: 1px solid #efb85c80;
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s;
+}
+#menu header #mapSwap:hover, #menu header #mapSwap:active { background: var(--gold); color: #14100a; }
+.setting.pick { grid-template-columns: 1fr; }
+.setting .choice { display: grid; grid-template-columns: repeat(5, 1fr); border: 1px solid #ffffff2e; }
+.setting .choice button {
+  min-height: 2.1rem;
+  padding: 0;
+  font: 700 0.86rem Narrow;
+  letter-spacing: 0.04em;
+  color: #dcdcd0;
+  background: #ffffff0a;
+  border: 0;
+  border-left: 1px solid #ffffff1c;
+}
+.setting .choice button:first-child { border-left: 0; }
+.setting .choice button.on { color: #14100a; background: var(--gold); }
+
+#menu header #mapName, #menu header #mapSwap { white-space: nowrap; }
+#menu header { flex-wrap: nowrap; }
+#menu header svg, #menu header i { flex-shrink: 0; }

@@ -1,3 +1,4 @@
+import { MAPS, mapId } from './map.js';
 // Panel de la práctica en solitario: cuántos soldados por bando y qué tan difíciles son los bots.
 // Se abre al tocar PRÁCTICA EN SOLITARIO y recuerda la última elección. El estilo vive acá para
 // no pisarse con el menú ni con el HUD.
@@ -6,7 +7,7 @@ const SIZES = [
   { n: 4, label: '4 VS 4', note: 'Escaramuza' },
   { n: 8, label: '8 VS 8', note: 'Dos escuadrones' },
   { n: 12, label: '12 VS 12', note: 'Tres escuadrones' },
-  { n: 16, label: '16 VS 16', note: 'Valle completo' },
+  { n: 16, label: '16 VS 16', note: 'Mapa completo' },
 ];
 const LEVELS = [
   { name: 'RECLUTA', text: 'Tardan en reaccionar y tiran ráfagas largas. Para aprender el mapa.', bars: 1 },
@@ -72,6 +73,22 @@ const CSS = `
 .psGo:before{content:'';position:absolute;inset:0;background:linear-gradient(105deg,transparent 30%,#ffffff70 50%,transparent 70%);transform:translateX(-120%);animation:psSweep 2.4s ease-in-out .8s infinite}
 .psGo svg{width:1.4rem;height:1.4rem;stroke:#16130b;stroke-width:2.6;fill:none;transition:transform .2s}
 .psGo:hover svg{transform:translateX(.3rem)}
+.psMaps{display:grid;grid-template-columns:1fr 1fr;gap:.5rem}
+.psMap{position:relative;display:grid;grid-template-columns:auto 1fr;align-items:end;gap:.1rem .7rem;height:6.2rem;padding:.55rem .8rem;text-align:left;overflow:hidden;
+ border:1px solid #ffffff22;background:#0f1718;color:#f6f5ec;cursor:pointer;transition:border-color .25s,transform .18s}
+.psMap svg{stroke:none;stroke-width:1;fill:#000;position:absolute;inset:0;width:100%;height:100%;opacity:.5;filter:saturate(.55);transition:opacity .35s,filter .35s,transform .6s}
+.psMap:after{content:'';position:absolute;inset:0;background:linear-gradient(0deg,#0a1010e8,transparent 72%)}
+.psMap b,.psMap small{position:relative;z-index:1;text-shadow:0 1px 4px #000}
+.psMap b{font:800 1.5rem/1 Narrow;letter-spacing:.05em;white-space:nowrap}
+.psMap small{justify-self:end;font-size:.78rem;color:#dfe2d8;text-align:right}
+.psMap:hover{transform:translateY(-2px);border-color:#ffffff50}
+.psMap.on{border-color:var(--gold);box-shadow:inset 0 0 0 1px var(--gold)}
+.psMap.on svg{opacity:1;filter:none;transform:scale(1.05)}
+.psMap.on b{color:var(--gold)}
+.psMap .sails{transform-origin:236px 34px;animation:psTurn 9s linear infinite}
+.psMap .palm{transform-origin:284px 82px;animation:psSwayP 3.6s ease-in-out infinite alternate}
+@keyframes psTurn{to{transform:rotate(360deg)}}
+@keyframes psSwayP{from{transform:rotate(-2.5deg)}to{transform:rotate(2.5deg)}}
 @keyframes psVeil{from{opacity:0}}
 @keyframes psRise{from{opacity:0;transform:translateY(1.2rem) scale(.985)}}
 @keyframes psCardIn{from{opacity:0;transform:translateY(.8rem)}to{opacity:1;transform:none}}
@@ -84,6 +101,9 @@ const CSS = `
  .psSize{padding:.45rem .5rem}
  .psSize b{font-size:1.1rem}
  .psSize small{display:none}
+ .psMap{height:4.3rem;padding:.4rem .6rem}
+ .psMap b{font-size:1.15rem}
+ .psMap small{font-size:.66rem}
  .psLevel p{font-size:.72rem}
 }
 @media (prefers-reduced-motion:reduce){#practiceSetup *{animation:none !important;opacity:1 !important}}
@@ -101,10 +121,18 @@ const write = (k, v) => {
     localStorage.setItem('c17.' + k, String(v));
   } catch {}
 };
+// Viñetas de cada mapa, dibujadas a mano: el molino del valle y la torre de la quebrada.
+const ART = {
+  valle:
+    '<svg viewBox="0 0 320 90" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="av" x2="0" y2="1"><stop stop-color="#5f8fb5"/><stop offset="1" stop-color="#d9dcc6"/></linearGradient></defs><rect width="320" height="90" fill="url(#av)"/><path d="M0 58 40 34 78 52 120 26 170 54 214 32 262 55 320 30V90H0z" fill="#7f97a0"/><path d="M0 68q80-22 160-6t160-8v36H0z" fill="#6f8447"/><path d="M0 78q90-14 170-4t150-6v22H0z" fill="#4c6433"/><g class="sails"><path d="M236 34 262 20M236 34 222 8M236 34 210 48M236 34 250 60" stroke="#5a4330" stroke-width="3"/></g><path d="M228 72 231 36q5-8 10 0l3 36z" fill="#eadfc4"/><path d="M229 37 236 26l7 11z" fill="#8a4a35"/><path d="M60 76V62l14-9 14 9v14z" fill="#e8d8b8"/><path d="M56 63 74 51l18 12z" fill="#a8523a"/><path d="M100 78V66l11-7 11 7v12z" fill="#dcb48f"/><path d="M97 67l14-9 14 9z" fill="#9a4b36"/><circle cx="150" cy="66" r="9" fill="#3f5a2c"/><circle cx="160" cy="70" r="8" fill="#4d6b33"/></svg>',
+  quebrada:
+    '<svg viewBox="0 0 320 90" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="aq" x2="0" y2="1"><stop stop-color="#4d88a8"/><stop offset="1" stop-color="#f0cf9c"/></linearGradient></defs><rect width="320" height="90" fill="url(#aq)"/><circle cx="70" cy="28" r="9" fill="#fff0c8"/><path d="M0 60 22 34H70L86 56 128 60 150 30H206L226 58 262 40H320V90H0z" fill="#c98c5e"/><path d="M0 72q70-14 150-3t170-7v28H0z" fill="#dba873"/><path d="M52 80V60H96V80zM104 82V54h34v28zM206 81V62h46v19z" fill="#c17a52"/><path d="M60 66h7v7h-7zM80 66h8v14h-8zM112 62h7v7h-7zM125 62h7v7h-7zM214 68h8v7h-8zM236 67h8v14h-8z" fill="#4b2d1e"/><path d="M168 82V34h22v48z" fill="#d79a68"/><path d="M165 34v-7h5v4h4v-4h5v4h4v-4h5v4h5v3z" fill="#d79a68"/><path d="M175 44h8v11h-8z" fill="#4b2d1e"/><g class="palm"><path d="M284 82q-2-18 2-34" stroke="#6a4a30" stroke-width="3" fill="none"/><path d="M286 48q-14-8-24 4 12-5 24-4 12-10 24 2-12-3-24-2-6-14-18-14 12 4 18 14 6-13 19-10-12 2-19 10z" fill="#4f7436"/></g></svg>',
+};
 let root = null,
   onStart = null,
   size = 8,
-  level = 1;
+  level = 1,
+  map = mapId;
 function build() {
   const style = document.createElement('style');
   style.textContent = CSS;
@@ -119,7 +147,9 @@ function build() {
     '<div class="psCard">' +
     '<div class="psHead"><svg><use href="#badge"/></svg> COTA 17 <i></i> ENTRENAMIENTO</div>' +
     '<h2 class="psTitle">PRÁCTICA EN SOLITARIO<span>Partida local contra bots que toman zonas, se cubren y te buscan.</span></h2>' +
-    '<div class="psLabel">TROPAS POR BANDO</div><div class="psSizes">' +
+    '<div class="psLabel">MAPA</div><div class="psMaps">' +
+    Object.entries(MAPS).map(([k, m]) => '<button type="button" class="psMap" data-map="' + k + '">' + ART[k] + '<b>' + m.title + '</b><small>' + m.note + '</small></button>').join('') +
+    '</div><div class="psLabel">TROPAS POR BANDO</div><div class="psSizes">' +
     SIZES.map(
       (s, i) =>
         '<button type="button" class="psSize" data-n="' + s.n + '" style="--i:' + i + '"><span class="sweep"></span><b>' + s.label + '</b><small>' + s.note + '</small>' +
@@ -138,6 +168,8 @@ function build() {
   root.addEventListener('click', (e) => {
     const s = e.target.closest('.psSize'),
       l = e.target.closest('.psLevel');
+    const mp = e.target.closest('.psMap');
+    if (mp) (map = mp.dataset.map), refresh();
     if (s) (size = Number(s.dataset.n)), refresh();
     if (l) (level = Number(l.dataset.l)), refresh();
     if (e.target.closest('.psBack') || e.target === root) close();
@@ -149,6 +181,7 @@ function build() {
   });
 }
 function refresh() {
+  root.querySelectorAll('.psMap').forEach((b) => b.classList.toggle('on', b.dataset.map === map));
   root.querySelectorAll('.psSize').forEach((b) => b.classList.toggle('on', Number(b.dataset.n) === size));
   root.querySelectorAll('.psLevel').forEach((b) => {
     b.classList.toggle('on', Number(b.dataset.l) === level);
@@ -158,7 +191,7 @@ function refresh() {
   const touch = matchMedia('(pointer:coarse)').matches;
   root.querySelector('.psHint').innerHTML =
     size <= 1
-      ? 'Sin bots: para recorrer el valle y probar armas.'
+      ? 'Sin bots: para recorrer el mapa y probar armas.'
       : 'Vos vas en el bando <b>AZUL</b> con ' + (size - 1) + ' compañeros contra ' + size + ' rivales.' +
         (touch && size > 8 ? ' En el celular rinde mejor hasta <b>8 VS 8</b>.' : '');
 }
@@ -166,7 +199,7 @@ function start() {
   write('botsN', size);
   write('botsLevel', level);
   close();
-  onStart?.({ n: size > 1 ? size : 0, level });
+  onStart?.({ n: size > 1 ? size : 0, level, map });
 }
 function close() {
   if (root) root.hidden = true;

@@ -1,7 +1,7 @@
 import { WEAPONS } from './shared.js';
 import * as T from 'three';
 import { $, touch, ctl, handHeld } from './controls.js';
-import { points, bases, height, bounds, objects, road, flank } from './map.js';
+import { desert, lanes, pointLabels, points, bases, height, bounds, objects, road, flank } from './map.js';
 import { CAPTURE_RADIUS, GOAL, USE_RADIUS, JEEP_HP, kindOf, isQuad, ROLES, MEDIC } from './shared.js';
 // Rivales marcados por un tirador del equipo: id -> hasta cuándo (ms).
 const marks = new Map();
@@ -36,7 +36,7 @@ function cartography() {
       let h = height(x, z),
         shade = Math.round(5 + 4 * h + 35 * (height(x - 2, z - 1) - h));
       if (h % 3 >= 0 && h % 3 < 0.25) shade += 20;
-      ctx.fillStyle = 'rgb(' + (47 + shade) + ',' + (58 + shade) + ',' + (48 + 0.85 * shade) + ')';
+      ctx.fillStyle = desert ? 'rgb(' + (92 + shade) + ',' + (76 + shade) + ',' + (54 + 0.8 * shade) + ')' : 'rgb(' + (47 + shade) + ',' + (58 + shade) + ',' + (48 + 0.85 * shade) + ')';
       ctx.fillRect(x, z, 2, 2);
     }
   ctx.strokeStyle = '#a59e80';
@@ -46,7 +46,25 @@ function cartography() {
     for (let x = -265; x <= 265; x++) ctx.lineTo(x, f ? flank(x, f) : road(x));
     ctx.stroke();
   }
+  for (const l of lanes) {
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(l, -74);
+    ctx.lineTo(l, 74);
+    ctx.stroke();
+  }
   for (let b of objects) {
+    if (b.kind === 'adobe') {
+      // Planta de la casa: gris si es ruina, clara si tiene techo, con la escalera marcada.
+      ctx.fillStyle = b.variant === 9 ? '#2b2118' : b.variant === 0 ? '#8d7759' : b.variant === 2 ? '#f0dcb6' : '#dcc398';
+      ctx.fillRect(b.x - b.w / 2, b.z - b.d / 2, b.w, b.d);
+      if (b.variant === 1 || b.variant === 2) {
+        ctx.strokeStyle = '#5c4630';
+        ctx.lineWidth = 0.5;
+        ctx.strokeRect(b.x - b.w / 2, b.z - b.d / 2, b.w, b.d);
+      }
+      continue;
+    }
     ctx.fillStyle = b.kind === 'house' ? '#b6af97' : b.kind === 'cqbhouse' ? '#e5dec6' : '#18251ec9';
     ctx.fillRect(b.x - b.w * 0.5, b.z - b.d * 0.5, b.w, b.d);
     if (b.kind === 'cqbhouse') {
@@ -281,8 +299,7 @@ let message = '',
   streakT = 0,
   fallen = null,
   respawnMax = 1;
-const placeName = { Molino: 'EL MOLINO', Aldea: 'LA ALDEA', Antena: 'LA ANTENA' },
-  place = (i) => placeName[points[i].name] || points[i].name.toUpperCase(),
+const place = (i) => pointLabels[i] || points[i].name.toUpperCase(),
   cardinal = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'],
   streakName = ['', 'BAJA', 'DOBLE BAJA', 'TRIPLE BAJA'];
 export function note(text, t = '') {

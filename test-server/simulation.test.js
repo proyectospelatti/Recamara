@@ -1268,3 +1268,39 @@ test('Editor de controles: los botones del editor existen en la página', async 
   assert.ok(ids.size >= 14);
   for (const id of ids) assert.ok(html.includes('id="' + id + '"'), id);
 });
+
+test('Quebrada Roja: los dos bandos llegan a las zonas, es simétrica y se sube a las terrazas', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const { fileURLToPath } = await import('node:url');
+  const root = fileURLToPath(new URL('..', import.meta.url));
+  const code = `
+    const m = await import('./src/map.js'), n = await import('./src/nav.js'), sh = await import('./src/shared.js');
+    const out = { map: m.mapId, far: 0, uneven: 0, homes: 0, climbs: 0, tries: 0, cars: 0 };
+    for (const t of [0, 1]) for (const p of m.points) for (const mode of [0, 1, 2]) {
+      const e = n.findPath(m.bases[t].x, m.bases[t].z, p.x, p.z, t, 20000, mode)?.at(-1);
+      if (!e || Math.hypot(e.x - p.x, e.z - p.z) > 4) out.far++;
+    }
+    for (const v of m.vehicles) if (!sh.clearVehicle({ ...v, id: 0 }, v.x, v.z, v.yaw, [])) out.cars++;
+    const homes = m.objects.filter((o) => o.kind === 'adobe' && o.variant < 3);
+    for (const o of homes) {
+      out.homes++;
+      if (!homes.some((q) => Math.abs(q.x + o.x) < 0.01 && Math.abs(q.z + o.z) < 0.01)) out.uneven++;
+      if (o.variant !== 1) continue;
+      // Sube la escalera de afuera caminando derecho, como un jugador.
+      const steps = o.parts.filter((p) => p.m === 17 && Math.abs(p.w - 1.25) < 0.01).sort((a, b) => a.y + a.h - b.y - b.h);
+      const a = steps[0], b = steps.at(-1), s = Math.sign(b.z - a.z);
+      const p = { x: a.x, z: a.z - s * 1.4, vy: 0, vx: 0, vz: 0, hp: 100, vehicle: -1, ground: true, yaw: 0 };
+      p.y = m.height(p.x, p.z);
+      for (let i = 0; i < 150; i++) sh.stepPlayer(p, { f: 1, s: 0, yaw: s > 0 ? Math.PI : 0, pitch: 0 }, 1 / 30, []);
+      out.tries++;
+      if (p.y > b.y + b.h - 0.1) out.climbs++;
+    }
+    console.log(JSON.stringify(out));`;
+  const out = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', code], { cwd: root, env: { ...process.env, C17_MAPA: 'quebrada' } }).toString());
+  assert.equal(out.map, 'quebrada');
+  assert.equal(out.far, 0, 'hay camino a todas las zonas, a pie y en vehículo');
+  assert.equal(out.cars, 0, 'los vehículos arrancan sin tocar nada');
+  assert.equal(out.uneven, 0, 'cada casa tiene su par en el otro bando');
+  assert.ok(out.homes >= 40, 'casas: ' + out.homes);
+  assert.ok(out.tries > 10 && out.climbs === out.tries, 'terrazas alcanzables: ' + out.climbs + '/' + out.tries);
+});

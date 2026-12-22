@@ -19,7 +19,7 @@ const PAD = 0.46; // radio del soldado (0,38) y un margen
 const STEP = 0.33,
   HEAD = 1.85,
   LOW = 1.25;
-const OVERHEAD = new Set(['houseroof']);
+const OVERHEAD = new Set(['houseroof', 'slab']);
 const TALL = new Set(['tree', 'pole', 'mast', 'radio', 'silo', 'mill', 'steeple', 'tower']);
 
 const key = (i, j) => i * 4096 + j;

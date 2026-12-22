@@ -16,6 +16,12 @@ if not exist "node_modules\ws\package.json" goto :missing_files
 if not exist "public\index.html" goto :missing_files
 if not defined HOST set "HOST=0.0.0.0"
 if not defined PORT set "PORT=8787"
+if defined C17_MAPA goto :run
+echo.
+echo   Elegi el mapa:   1 = Valle Norte    2 = Quebrada Roja
+choice /c 12 /t 12 /d 1 /n /m "  Mapa (en 12 segundos arranca Valle Norte): "
+if errorlevel 2 (set "C17_MAPA=quebrada") else (set "C17_MAPA=valle")
+:run
 echo Abriendo el juego en el navegador: http://127.0.0.1:%PORT%/
 start "" cmd /c "timeout /t 2 /nobreak >nul & start http://127.0.0.1:%PORT%/"
 "%NODE%" "src\server.js"

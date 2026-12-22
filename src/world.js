@@ -1,14 +1,101 @@
 import {stoneVertices} from './stone.js';
 import * as T from 'three';
-import { height, objects, solids, points, bases, vehicles, road, flank, roadDistance, seeded } from './map.js';
+import { height, objects, solids, points, bases, vehicles, road, flank, roadDistance, laneDistance, seeded, desert } from './map.js';
+import { surfaceArray, SURF_PARS, LAYERS } from './materials.js';
 
-// Valle Norte. All surfaces, foliage and sky are synthesized locally.
+// Valle Norte y Quebrada Roja. Superficies, vegetación y cielo se generan acá, sin archivos.
 const { abs, sin, cos, floor, min, max, sqrt, PI } = Math;
 const tau = 2 * PI,
   X = 336,
   Z = 252;
-const skyFog = 0xd9d7c7;
-const lightDir = new T.Vector3(-0.54, 0.58, -0.91).normalize();
+const skyFog = desert ? 0xdcc6a4 : 0xd9d7c7;
+const lightDir = (desert ? new T.Vector3(-0.72, 0.62, -0.58) : new T.Vector3(-0.54, 0.58, -0.91)).normalize();
+// ---------- Superficies compartidas ----------
+// tier: nivel de calidad (0 a 3). Los materiales del mundo leen de acá la textura por capas y la
+// sombra lejana, que se calcula una sola vez para todo el mapa.
+const skinned = [];
+let tier = 2;
+const surfU = { value: null },
+  farU = { value: null },
+  farM = { value: new T.Matrix4() },
+  farOn = { value: 0 };
+const LAYER_OF = { 0: 0, 1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 9: 14, 11: 9, 12: 12, 13: 13, 14: 8, 16: 6, 17: 7, 18: 11, 19: 19, 20: 4, 21: 14, 22: 18, 23: 15 };
+const LIGHTS = T.ShaderChunk.lights_fragment_begin.replace(
+  /(directLight\.color \*= \( directLight\.visible && receiveShadow \) \? getShadow\( directionalShadowMap[^;]*;)/,
+  `$1
+    {
+      // Más allá de la sombra de cerca sigue la del mapa entero.
+      vec3 nearUV=vDirectionalShadowCoord[i].xyz/vDirectionalShadowCoord[i].w;
+      vec2 edge2=abs(nearUV.xy-.5)*2.;
+      float outer=smoothstep(.86,.99,max(edge2.x,edge2.y));
+      if(farOn>.5&&outer>0.){
+        vec3 fc=(farM*vec4(vWp+vWn*.35,1.)).xyz;
+        vec2 px=vec2(1./float(textureSize(farShadow,0).x));
+        float fs=.25*(texture(farShadow,vec3(fc.xy+px*vec2(-.6,-.2),fc.z-.0009))+texture(farShadow,vec3(fc.xy+px*vec2(.2,-.6),fc.z-.0009))+texture(farShadow,vec3(fc.xy+px*vec2(.6,.2),fc.z-.0009))+texture(farShadow,vec3(fc.xy+px*vec2(-.2,.6),fc.z-.0009)));
+        if(fc.x>0.&&fc.x<1.&&fc.y>0.&&fc.y<1.)directLight.color*=mix(1.,fs,outer);
+      }
+    }`,
+);
+const WP_VERT = `
+  {
+    vec4 wp4=vec4(transformed,1.);vec3 wn3=objectNormal;
+    #ifdef USE_INSTANCING
+      wp4=instanceMatrix*wp4;mat3 im3=mat3(instanceMatrix);
+      wn3/=vec3(dot(im3[0],im3[0]),dot(im3[1],im3[1]),dot(im3[2],im3[2]));wn3=im3*wn3;
+    #endif
+    vWp=(modelMatrix*wp4).xyz;vWn=normalize(mat3(modelMatrix)*wn3);
+  }`;
+const FAR_PARS = `
+varying vec3 vWp;varying vec3 vWn;
+#if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
+precision highp sampler2DShadow;
+uniform sampler2DShadow farShadow;uniform mat4 farM;uniform float farOn;
+#endif
+`;
+// Agrega al material la posición en el mundo, la sombra lejana y lo que pida `patch`.
+function skin(mat, name, patch) {
+  const before = mat.onBeforeCompile;
+  mat.onBeforeCompile = (sh, r) => {
+    before?.call(mat, sh, r);
+    Object.assign(sh.uniforms, { surf: surfU, farShadow: farU, farM, farOn });
+    sh.vertexShader = 'varying vec3 vWp;varying vec3 vWn;\n' + sh.vertexShader.replace('#include <project_vertex>', WP_VERT + '\n#include <project_vertex>');
+    if (!sh.vertexShader.includes('beginnormal_vertex')) throw Error('sin normal');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_begin>', LIGHTS);
+    patch?.(sh);
+    sh.fragmentShader = FAR_PARS + SURF_PARS + sh.fragmentShader;
+  };
+  const key = mat.customProgramCacheKey?.bind(mat);
+  mat.customProgramCacheKey = () => name + tier + (key ? key() : '');
+  skinned.push(mat);
+  return mat;
+}
+// Relieve: inclina la normal según la altura guardada en la textura. Solo de cerca.
+const BUMP = `
+  if(surfK>.0){normal=normalize(normal-surfK*(mat3(viewMatrix)*surfT));}
+`;
+// Caras planas (construcciones): el dibujo se apoya en cada pared con medidas reales.
+const PLANAR = `
+vec3 surfT=vec3(0.);float surfK=0.;
+vec4 planar(float layer,vec3 p,vec3 n){
+  int li=int(layer+.5);
+  vec3 U=abs(n.y)>.97?vec3(1.,0.,0.):normalize(cross(vec3(0.,1.,0.),n)),V=cross(n,U);
+  vec2 q=vec2(dot(p,U),dot(p,V))/SURF_SIZE[li];
+  vec4 a=texture(surf,vec3(q,layer));
+  float far=distance(p,cameraPosition);
+  #if TIER > 0
+    float near=1.-smoothstep(16.,48.,far);
+    if(near>.0){
+      float e=1./512.;
+      float hx=texture(surf,vec3(q+vec2(e,0.),layer)).a-a.a,hy=texture(surf,vec3(q+vec2(0.,e),layer)).a-a.a;
+      surfT=U*hx+V*hy;surfK=near*(li==2||li==3||li==14||li==11?7.:5.);
+    }
+  #endif
+  // Manchas grandes para que no se note que se repite.
+  float big=texture(surf,vec3(q*.171+.37,0.)).r*.6+texture(surf,vec3(q.yx*.083+.11,1.)).g*.4;
+  a.rgb=surfLin(a.rgb)*(.55+.55*big)*mix(.72,1.08,a.a);
+  return a;
+}
+`;
 const clamp = (x) => max(0, min(1, x));
 const smooth = (x) => ((x = clamp(x)), x * x * (3 - 2 * x));
 const mix = (a, b, t) => a + (b - a) * t;
@@ -96,14 +183,14 @@ function sky(scene) {
         vec3 v=normalize(ray);
         float y=max(.0,v.y);
         float s=max(.0,dot(v,sunDir));
-        vec3 c=mix(vec3(.80,.805,.76),vec3(.113,.302,.53),smoothstep(-.1,.66,pow(y,.74)));
+        vec3 c=mix(${desert ? 'vec3(.86,.70,.48)' : 'vec3(.80,.805,.76)'},${desert ? 'vec3(.16,.33,.50)' : 'vec3(.113,.302,.53)'},smoothstep(-.1,${desert ? '.52' : '.66'},pow(y,.74)));
         c+=vec3(.34,.20,.073)*pow(s,6.)+vec3(.056,.028,0.)*pow(1.-y,5.);
         vec2 uv=v.xz/(.065+y)*.117+vec2(time*.0008,-time*.00019);
         float f=texture2D(clouds,uv).r;
         float b=texture2D(clouds,uv*3.69+.14).r;
         float a=texture2D(clouds,uv*10.+.24).r;
         float cc=f*.7+b*.22+a*.08;
-        float cloud=smoothstep(.49,.64,cc)*smoothstep(.02,.16,y);
+        float cloud=smoothstep(${desert ? '.56,.74' : '.49,.64'},cc)*smoothstep(.02,.16,y);
         vec3 cumulus=mix(vec3(1.,.965,.88),vec3(.49,.552,.62),smoothstep(.52,.77,cc));
         cumulus+=vec3(.38,.21,.09)*pow(s,4.);
         c=mix(c,cumulus,cloud*.93);
@@ -195,6 +282,11 @@ function landTexture() {
       const grain = C - 0.5 + (F - 0.5) * 0.32;
       const edge = min(s - 2.45, t - 1.39) + grain * 0.8 + (B - 0.5) * 0.93;
       let dirt = 1 - smooth((edge + 0.25) * 0.68);
+      if (desert) {
+        // Calles del pueblo: tierra apisonada entre las casas, que se pierde hacia los médanos.
+        const town = 1 - smooth((Math.hypot(x * 0.8, z * 1.25) - 88 + grain * 22) / 26);
+        dirt = max(dirt, 1 - smooth((laneDistance(x, z) - 2.1 + grain * 1.6) * 0.6), town * 0.78);
+      }
       if (dirt < 1)
         for (let u = 0; u < yards.length; u++) {
           const p = yards[u],
@@ -214,6 +306,14 @@ function landTexture() {
       data[k] = mix(mix(99 + 61 * straw, 88, lush * 0.75) * f, 163 * dry * ruts * pebble, dirt);
       data[k + 1] = mix(mix(113 + 27 * straw, 112, lush * 0.75) * f, 132 * dry * ruts * pebble, dirt);
       data[k + 2] = mix(mix(51 + 21 * straw, 50, lush * 0.75) * f, 96 * dry * ruts * pebble, dirt);
+      if (desert) {
+        const red = smooth((noise(x * 0.013 + 9, z * 0.013 + 4) * 0.8 + B * 0.35 - 0.52) * 2.6),
+          v = 0.9 + (A - 0.5) * 0.22 + (B - 0.5) * 0.16 + grain * 0.1,
+          q = (0.92 + 0.14 * B + grain * 0.12) * ruts * pebble;
+        data[k] = mix(mix(214, 196, red) * v, 186 * q, dirt);
+        data[k + 1] = mix(mix(168, 131, red) * v, 150 * q, dirt);
+        data[k + 2] = mix(mix(115, 84, red) * v, 112 * q, dirt);
+      }
       data[k + 3] = 255 * dirt;
     }
   }
@@ -239,30 +339,53 @@ function landTexture() {
   }
   const tex = dataTexture(new Uint8Array(data.buffer), w, h, false);
   tex.colorSpace = T.SRGBColorSpace;
-  tex.anisotropy = 2;
+  tex.anisotropy = 4;
   return tex;
 }
 function ground(scene) {
-  const mat = new T.MeshLambertMaterial({ map: landTexture() });
-  const detail = soilTexture();
-  mat.onBeforeCompile = (s) => {
-    s.uniforms.detail = { value: detail };
-    s.fragmentShader =
-      'uniform sampler2D detail;\n' +
-      s.fragmentShader.replace(
-        '#include <map_fragment>',
-        `
+  // Tres materiales mezclados por altura: el del lugar (pasto o arena), tierra en caminos y patios
+  // y roca en las laderas. Cada uno con su grano, su relieve y dos escalas para que no se repita.
+  const mat = skin(new T.MeshLambertMaterial({ map: landTexture() }), 'suelo', (sh) => {
+    sh.fragmentShader =
+      `#define TIER ${tier}
+      vec3 surfT=vec3(0.);float surfK=0.;
+      vec4 lay(vec2 q,float l){vec4 a=texture(surf,vec3(q,l));vec3 m=surfLin(textureLod(surf,vec3(.5,.5,l),9.).rgb);a.rgb=surfLin(a.rgb)/max(m,vec3(.02));return a;}
+      ` +
+      sh.fragmentShader
+        .replace(
+          '#include <map_fragment>',
+          `
       vec4 biome=texture2D(map,vMapUv,-1.1);
-      vec2 tile=vMapUv*vec2(140.,105.);
-      vec3 grains=texture2D(detail,tile,-.8).rgb;
-      vec3 patches=texture2D(detail,tile.yx*.17,-.65).rgb;
-      vec3 fine=texture2D(detail,tile.yx*3.52).rgb;
-      float intensity=mix(grains.r,grains.g,biome.a);
-      float brightness=.97+((intensity-.5)*1.72+.86*(fine.b-.5))*(1.-.38*biome.a)+.72*(patches.r-.5);
-      diffuseColor.rgb*=biome.rgb*max(.14,brightness);
+      vec2 gp=vWp.xz;float far=distance(vWp,cameraPosition);
+      const float LA=${desert ? '10.' : '15.'};
+      vec2 qa=gp/SURF_SIZE[${desert ? 10 : 15}],qb=gp.yx/SURF_SIZE[16]+.31,qc=gp/SURF_SIZE[17];
+      vec4 A=lay(qa,LA),B=lay(qb,16.);
+      ${desert ? 'float plaza=1.-smoothstep(13.5,17.,length(gp)+1.6*(biome.r-.4));if(plaza>0.){vec4 P=lay(gp/SURF_SIZE[11],11.);P.rgb*=1.12;B=mix(B,P,smoothstep(.2,.6,plaza*.9+.5*(P.a-.5)));}' : ''}
+      float slope=smoothstep(.80,.62,vWn.y);
+      float kb=clamp((biome.a-.5)*2.4+.5+(B.a-A.a)*1.1,0.,1.);
+      vec3 det=mix(A.rgb,B.rgb,kb);
+      // Variación grande, para que el dibujo no se note repetido.
+      vec3 wide=vec3(mix(.72,1.3,texture(surf,vec3(gp*.043+.4,0.)).a*1.35-.18))*mix(vec3(.9),vec3(1.1),texture(surf,vec3(gp.yx*.017,1.)).g);
+      det*=wide;
+      // Lejos el grano fino se promedia solo: queda el dibujo grande.
+      det=mix(det,wide,smoothstep(55.,130.,far));
+      vec3 land=biome.rgb*clamp(det,.18,2.4);
+      if(slope>.0){vec4 C=lay(qc,17.);vec4 C2=lay(vec2(vWp.x+vWp.z,vWp.y*1.6)/7.,17.);float ks=smoothstep(.25,.75,slope*1.3+(C.a-A.a)*.6);land=mix(land,${desert ? 'vec3(.40,.235,.13)' : 'vec3(.235,.215,.175)'}*mix(C.rgb,C2.rgb,.6),ks);}
+      diffuseColor.rgb*=land;
+      #if TIER > 1
+        float near=1.-smoothstep(9.,34.,far);
+        if(near>0.){
+          float e=1./512.;
+          vec2 g1=vec2(texture(surf,vec3(qa+vec2(e,0.),LA)).a,texture(surf,vec3(qa+vec2(0.,e),LA)).a)-A.a;
+          vec2 g2=vec2(texture(surf,vec3(qb+vec2(0.,e),16.)).a,texture(surf,vec3(qb+vec2(e,0.),16.)).a)-texture(surf,vec3(qb,16.)).a;
+          vec2 g3=mix(g1*${desert ? '4.' : '2.6'},g2*5.,kb);
+          surfT=vec3(g3.x,0.,g3.y);surfK=near;
+        }
+      #endif
     `,
-      );
-  };
+        )
+        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + BUMP);
+  });
   for (let i = -X; i < X; i += 168)
     for (let j = -Z; j < Z; j += 168) {
       const geo = new T.PlaneGeometry(168, 168, 48, 48);
@@ -308,10 +431,17 @@ function hills(scene) {
       const foothills = smooth(out / 160) * (59 * n1 + 27 * n2 + 12 * n3 - 12);
       const range = smooth((out - 145) / 435);
       const ridge = 1 - abs(2 * noise(x * 0.004, z * 0.004) - 1);
-      const y = rolling + foothills + range * (70 + ridge * 107 + 34 * n2 + n3 * 28);
+      let y = rolling + foothills + range * (70 + ridge * 107 + 34 * n2 + n3 * 28);
+      if (desert) {
+        // Mesetas de paredes a pique y techo plano, con médanos al pie.
+        const mesa = smooth((noise(x * 0.0052 + 3, z * 0.0052 + 8) - 0.47 + 0.05 * n2) * 9),
+          back = smooth((out - 120) / 380);
+        y = rolling + smooth(out / 150) * (16 * n1 + 9 * n2) + mesa * smooth((out - 40) / 90) * (44 + 34 * n1 + 5 * n3) + back * (26 + 70 * ridge * n1 + 12 * n2);
+      }
       p.push(x, y - (k === 0 ? 0.26 : 0), z);
       const c = new T.Color(0x707646).lerp(new T.Color(0x223b2f), smooth(out / 85) * (0.34 + n3 * 0.56));
       c.lerp(new T.Color(0x566376), range).multiplyScalar(0.69 + n1 * 0.77);
+      if (desert) c.set(0xc08a5c).lerp(new T.Color(0x9a5a3c), n2 * 0.9).multiplyScalar(0.8 + n1 * 0.35);
       col.push(c.r, c.g, c.b);
       if (k < K) {
         const j = k * N + i,
@@ -348,13 +478,14 @@ function hills(scene) {
       float crags=texture2D(slopes,uvHill).r;
       float ridge=texture2D(slopes,uvHill*4.1).r;
       diffuseColor.rgb*=.45+.67*ridge+.51*crags;
+      ${desert ? 'float bands=texture2D(slopes,vec2(location.y*.021+crags*.12,.37)).r;diffuseColor.rgb*=mix(vec3(.72,.62,.58),vec3(1.18,1.1,1.),smoothstep(.35,.6,bands));' : ''}
     `,
         )
         .replace(
           '#include <fog_fragment>',
           `
       float haze=1.-exp(-max(.0,vFogDepth-30.)*.00225);
-      vec3 distant=mix(fogColor,vec3(.72,.78,.83),smoothstep(200.,760.,vFogDepth));
+      vec3 distant=mix(fogColor,${desert ? 'vec3(.78,.68,.56)' : 'vec3(.72,.78,.83)'},smoothstep(200.,760.,vFogDepth));
       gl_FragColor.rgb=mix(gl_FragColor.rgb,distant,haze);
     `,
         );
@@ -426,6 +557,7 @@ export function vehicleSurface(x, y, z) {
   if (y > height(x, z) + 0.25) return 'asfalto';
   const s = abs(z - road(x)),
     t = min(abs(z - flank(x, -1)), abs(z - flank(x, 1)));
+  if (desert) return laneDistance(x, z) < 3 || s < 3 || Math.hypot(x * 0.8, z * 1.25) < 88 ? 'tierra' : 'tierra';
   if (s < 2.9) return 'piedra';
   if (t < 1.9) return 'tierra';
   for (const p of bases.concat(points, vehicles)) if (Math.hypot(x - p.x, z - p.z) < 10) return 'tierra';
@@ -436,19 +568,18 @@ export function vehicleSurface(x, y, z) {
   const lush = smooth((noise(x * 0.011 + 31, z * 0.011 - 7) * 0.8 + B * 0.3 - 0.6) * 3.2) * (1 - straw * 0.7);
   return lush > 0.72 ? 'barro' : 'cesped';
 }
-export function makeWorld(scene, renderer) {
+export function makeWorld(scene, renderer, quality = 2) {
+  tier = quality;
   scene.background = new T.Color(skyFog);
-  scene.fog = new T.FogExp2(0xc5c8be, 0.00216);
-  const ambient = new T.HemisphereLight(0xe1edff, 0xb5a07f, 1.77);
-  const sun = new T.DirectionalLight(0xffe2b1, 3.05);
+  scene.fog = new T.FogExp2(desert ? 0xd8bf9b : 0xc5c8be, desert ? 0.00235 : 0.00216);
+  const ambient = desert ? new T.HemisphereLight(0xcfe0f5, 0xc79a68, 1.55) : new T.HemisphereLight(0xe1edff, 0xb5a07f, 1.77);
+  const sun = new T.DirectionalLight(desert ? 0xffd9a0 : 0xffe2b1, desert ? 3.35 : 3.05);
   const mobile = matchMedia('(pointer: coarse)').matches;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = T.PCFSoftShadowMap;
   sun.castShadow = true;
-  const pixels = mobile ? 1024 : 2048;
-  sun.shadow.mapSize.set(pixels, pixels);
-  Object.assign(sun.shadow.camera, { left: -39, right: 39, top: 39, bottom: -39, near: 5, far: 205 });
-  sun.shadow.camera.updateProjectionMatrix();
+  let pixels = 1024;
+  surfU.value = surfaceArray(renderer, mobile ? 512 : 1024);
   sun.shadow.bias = -0.00034;
   sun.shadow.normalBias = 0.057;
   scene.add(ambient, sun, sun.target);
@@ -461,7 +592,26 @@ export function makeWorld(scene, renderer) {
   const look = vec(0, 0, 0);
   const sx = vec(0, 1, 0).cross(lightDir).normalize(),
     sy = lightDir.clone().cross(sx);
-  const unit = 78 / pixels;
+  // Calidad: tamaño y alcance de la sombra de cerca, sombra lejana, relieve y pasto.
+  let unit = 0.05;
+  const setTier = (q) => {
+    tier = q;
+    const reach = [30, 39, 44, 58][q];
+    pixels = [1024, mobile ? 1024 : 2048, 2048, 4096][q];
+    Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 5, far: 205 });
+    sun.shadow.camera.updateProjectionMatrix();
+    if (sun.shadow.mapSize.x !== pixels) {
+      sun.shadow.mapSize.set(pixels, pixels);
+      sun.shadow.map?.dispose();
+      sun.shadow.map = null;
+    }
+    unit = (2 * reach) / pixels;
+    farOn.value = q > 0 && farU.value ? 1 : 0;
+    grass.setTier(q);
+    for (const m of skinned) m.needsUpdate = true;
+  };
+  farU.value = farShadow(scene, renderer, mobile ? 2048 : 4096);
+  setTier(quality);
   const follow = (camera) => {
     camera.getWorldDirection(look);
     const x = camera.position.x + look.x * 15,
@@ -475,6 +625,11 @@ export function makeWorld(scene, renderer) {
   };
   sun.position.copy(lightDir).multiplyScalar(105);
   return {
+    // Vista del menú: dónde se para la cámara en cada mapa.
+    view: desert ? { x: -31, z: 9.4, up: 3.1, yaw: -1.22 } : { x: -68, z: 37, up: 4.65, yaw: -0.65 },
+    setTier,
+    sun,
+    lightDir,
     update(t, dt, camera, owners) {
       follow(camera);
       horizon(t, camera.position);
@@ -484,11 +639,59 @@ export function makeWorld(scene, renderer) {
     },
   };
 }
+// Sombra de todo lo fijo, vista desde el sol una sola vez: casas, árboles y rocas la proyectan
+// también a cientos de metros, donde no llega la sombra que se recalcula en cada cuadro.
+function farShadow(scene, renderer, size) {
+  const depth = new T.DepthTexture(size, size, T.UnsignedIntType);
+  depth.compareFunction = T.LessEqualCompare;
+  depth.minFilter = depth.magFilter = T.LinearFilter;
+  const rt = new T.WebGLRenderTarget(size, size, { depthTexture: depth, depthBuffer: true, minFilter: T.NearestFilter, magFilter: T.NearestFilter, generateMipmaps: false });
+  const cam = new T.OrthographicCamera(-1, 1, 1, -1, 1, 1200);
+  cam.position.copy(lightDir).multiplyScalar(600);
+  cam.lookAt(0, 0, 0);
+  cam.updateMatrixWorld();
+  // Encuadre justo del mapa visto desde el sol.
+  const box = new T.Box3(),
+    v = new T.Vector3();
+  for (const x of [-304, 304]) for (const z of [-214, 214]) for (const y of [-6, 34]) box.expandByPoint(v.set(x, y, z).applyMatrix4(cam.matrixWorldInverse));
+  Object.assign(cam, { left: box.min.x, right: box.max.x, bottom: box.min.y, top: box.max.y, near: -box.max.z - 5, far: -box.min.z + 5 });
+  cam.updateProjectionMatrix();
+  const stage = new T.Scene(),
+    plain = new T.MeshBasicMaterial({ colorWrite: false, side: T.DoubleSide });
+  scene.updateMatrixWorld(true);
+  scene.traverse((o) => {
+    if (!o.isMesh || !o.castShadow || !o.userData.fixed) return;
+    const cut = o.material.alphaTest > 0,
+      m = cut ? new T.MeshBasicMaterial({ map: o.material.map, alphaTest: 0.45, side: T.DoubleSide, colorWrite: false }) : plain;
+    let c;
+    if (o.isInstancedMesh) {
+      c = new T.InstancedMesh(o.geometry, m, o.count);
+      c.instanceMatrix = o.instanceMatrix;
+    } else c = new T.Mesh(o.geometry, m);
+    c.frustumCulled = false;
+    c.matrixAutoUpdate = false;
+    c.matrix.copy(o.matrixWorld);
+    stage.add(c);
+  });
+  const was = renderer.getRenderTarget(),
+    auto = renderer.shadowMap.autoUpdate;
+  renderer.shadowMap.autoUpdate = false;
+  renderer.setRenderTarget(rt);
+  renderer.clear();
+  renderer.render(stage, cam);
+  renderer.setRenderTarget(was);
+  renderer.shadowMap.autoUpdate = auto;
+  farM.value.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse);
+  return depth;
+}
 // A single atlas keeps the chapel, farmhouses, utility poles, military
 // hardware and windmill in just a handful of spatially batched meshes.
 function architecture() {
-  const c = paint(1024),
+  // Puertas, ventanas y cajones con letras van en este atlas; el resto usa las capas repetidas.
+  const K = matchMedia('(pointer: coarse)').matches ? 1 : 2,
+    c = paint(1024 * K),
     rand = seeded(25177);
+  c.scale(K, K);
   const box = (s, x, y, w, h) => {
     c.fillStyle = s;
     c.fillRect(x, y, w, h);
@@ -760,19 +963,51 @@ function architecture() {
     }
     c.restore();
   }
-  const im = c.getImageData(0, 0, 1024, 1024);
-  for (let y = 0, k = 0; y < 1024; y++)
-    for (let x = 0; x < 1024; x++, k += 4) {
+  const side = 1024 * K,
+    im = c.getImageData(0, 0, side, side);
+  for (let y = 0, k = 0; y < side; y++)
+    for (let x = 0; x < side; x++, k += 4) {
       const u =
-        (rand() - 0.5) * 43 + (noise(x * 0.23, y * 0.23) - 0.5) * 21 + (noise(x * 0.04, y * 0.04) - 0.5) * 30;
+        (rand() - 0.5) * 26 + (noise((x * 0.23) / K, (y * 0.23) / K) - 0.5) * 18 + (noise((x * 0.04) / K, (y * 0.04) / K) - 0.5) * 26;
       im.data[k] += u;
       im.data[k + 1] += u;
       im.data[k + 2] += u;
     }
   c.putImageData(im, 0, 0);
   const atlas = texture(c);
-  atlas.anisotropy = 2;
-  return new T.MeshLambertMaterial({ map: atlas, vertexColors: true });
+  atlas.anisotropy = 8;
+  return skin(new T.MeshLambertMaterial({ map: atlas, vertexColors: true }), 'casas', (sh) => {
+    // aSkin: capa del material (-1: atlas) y altura del piso donde se apoya.
+    sh.vertexShader = 'attribute vec2 aSkin;varying vec2 vSkin;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvSkin=aSkin;');
+    sh.fragmentShader =
+      `#define TIER ${tier}
+varying vec2 vSkin;
+` +
+      sh.fragmentShader
+        .replace('#include <common>', '#include <common>\n' + PLANAR)
+        .replace(
+          '#include <map_fragment>',
+          `
+        vec3 gn=normalize(vWn);
+        if(vSkin.x<-.5){
+          vec4 at=texture2D(map,vMapUv);diffuseColor*=at;
+          #if TIER > 0
+            // Relieve sacado del propio dibujo: marcos y vidrios con profundidad.
+            float ad=1.-smoothstep(8.,30.,distance(vWp,cameraPosition));
+            if(ad>0.){vec2 e=vec2(1./1024.,0.);float g0=dot(at.rgb,vec3(.33));
+              vec3 U=abs(gn.y)>.97?vec3(1.,0.,0.):normalize(cross(vec3(0.,1.,0.),gn)),V=cross(gn,U);
+              surfT=U*(dot(texture2D(map,vMapUv+e.xy).rgb,vec3(.33))-g0)+V*(dot(texture2D(map,vMapUv+e.yx).rgb,vec3(.33))-g0);surfK=ad*1.6;}
+          #endif
+        }else{
+          vec4 pl=planar(vSkin.x,vWp,gn);diffuseColor.rgb*=pl.rgb;
+        }
+        // Salpicadura de barro y humedad al pie, y techo de sombra bajo las salientes.
+        float foot=vWp.y-vSkin.y;
+        if(abs(gn.y)<.6)diffuseColor.rgb*=mix(${desert ? 'vec3(.80,.66,.52)' : 'vec3(.62,.60,.50)'},vec3(1.),smoothstep(-.05,.75,foot+.25*sin(vWp.x*1.7+vWp.z*2.3)*sin(vWp.x*.6-vWp.z*.9)));
+      `,
+        )
+        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + BUMP);
+  });
 }
 
 // Texturas PBR dedicadas (512×512) para pisos interiores de casas CQB:
@@ -805,7 +1040,7 @@ function houseFloorMat(variant, fw, fd) {
         const offset = Math.floor(rnd() * N);
         const segs = 2;
         const sw = N / segs;
-        for (let s = -1; s <= segs; s++) {
+        for (let s = -segs; s <= segs; s++) {
           const x = s * sw + offset;
           const tone = 0.8 + rnd() * 0.34;
           const red = Math.round(138 * tone),
@@ -959,15 +1194,23 @@ function batch(material) {
     col = [],
     index = [],
     uv = [],
+    skinA = [],
     color = new T.Color();
+  let floorY = 0;
+  // Tapas y vigas toman el material del cuerpo en vez de quedar lisas.
+  const WHOLE = new Set([1, 3, 5, 9, 16, 17, 18, 22]);
   function face(a, b, c, d, t = 0, tint = 0xffffff) {
+    if (t === 0 && tint === 0x513c29) t = 5;
     const i = pos.length / 3,
       l = (t % 4) * 0.25 + 0.004,
       bottom = 0.754 - floor(t / 4) * 0.25;
     color.set(tint);
     pos.push(...a, ...b, ...c);
     uv.push(l, bottom, l + 0.242, bottom, l + (d ? 0.242 : 0.121), bottom + 0.242);
-    for (let j = 0; j < (d ? 4 : 3); j++) col.push(color.r, color.g, color.b);
+    for (let j = 0; j < (d ? 4 : 3); j++) {
+      col.push(color.r, color.g, color.b);
+      skinA.push(LAYER_OF[t] ?? -1, floorY);
+    }
     index.push(i, i + 1, i + 2);
     if (d) {
       pos.push(...d);
@@ -976,6 +1219,7 @@ function batch(material) {
     }
   }
   function box(x, y, z, w, h, d, tint, t = 0, top = 0, end = t) {
+    if (!top && WHOLE.has(t)) top = t;
     const u = x - w / 2,
       v = x + w / 2,
       j = z - d / 2,
@@ -1019,14 +1263,16 @@ function batch(material) {
     g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
     g.setAttribute('color', new T.Float32BufferAttribute(col, 3));
     g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
+    g.setAttribute('aSkin', new T.Float32BufferAttribute(skinA, 2));
     g.setIndex(index);
     g.computeVertexNormals();
     const m = new T.Mesh(g, material);
+    m.userData.fixed = true;
     m.castShadow = true;
     m.receiveShadow = true;
     return m;
   }
-  return { face, box, rod, mesh };
+  return { face, box, rod, mesh, base: (y) => (floorY = y) };
 }
 function buildVillage(scene) {
   const material = architecture(),
@@ -1050,7 +1296,8 @@ function buildVillage(scene) {
       H = y + h;
     const key = floor((x + 300) / 125) + 10 * floor((z + 195) / 142);
     if (!cells.has(key)) cells.set(key, batch(material));
-    const { box, rod, face } = cells.get(key);
+    const { box, rod, face, base } = cells.get(key);
+    base(kind === 'cqbhouse' ? o.floorTop - 0.2 : (o.base ?? min(height(u, j), height(a, k), height(u, k), height(a, j))));
     const beam = (A, B, r = 0.062, color = metal, n = 4) => rod(A, B, r, r, color, 0, n);
     const front = (px, py, pz, fw, fh, t, s = 1, color = 0xffffff) => {
       face(
@@ -1072,6 +1319,19 @@ function buildVillage(scene) {
         color,
       );
     };
+    if (kind === 'adobe') {
+      for (const p of o.parts) {
+        if (p.m === 24) {
+          // Tambor: cilindro con sus dos aros.
+          rod([p.x, p.y, p.z], [p.x, p.y + p.h, p.z], p.w / 2, p.w / 2, p.c, 0, 14, true);
+          for (const q of [0.02, 0.33, 0.66, 0.97]) rod([p.x, p.y + p.h * q - 0.02, p.z], [p.x, p.y + p.h * q + 0.02, p.z], p.w * 0.525, p.w * 0.525, 0x57534a, 0, 14, true);
+        } else if (p.m === 11) {
+          // Tronco acostado.
+          rod([p.x - p.w / 2, p.y + p.h / 2, p.z], [p.x + p.w / 2, p.y + p.h / 2, p.z], p.h / 2, p.h / 2, p.c, 11, 9, true);
+        } else box(p.x, p.y, p.z, p.w, p.h, p.d, p.c || 0xffffff, p.m, p.m === 10 ? 10 : 0);
+      }
+      continue;
+    }
     if (kind === 'house' || kind === 'barn' || kind === 'hangar') {
       const home = kind === 'house',
         barn = kind === 'barn';
@@ -1116,6 +1376,12 @@ function buildVillage(scene) {
               } else {
                 front(cx, b, pz + s * 0.042, 1.75, 1.48, 6, s);
                 box(cx, b - 0.08, pz + s * 0.07, 1.5, 0.09, 0.18, trim);
+                if ((l * 7 + floor * 3 + floors + Math.round(abs(x))) % 5 < 2) {
+                  // Cantero con flores bajo la ventana.
+                  box(cx, b - 0.02, pz + s * 0.2, 1.05, 0.17, 0.2, 0x7b4a31, 5);
+                  for (const q of [-0.38, -0.13, 0.13, 0.38]) box(cx + q, b + 0.13, pz + s * 0.2, 0.2, 0.15 + 0.06 * abs(q), 0.2, 0x5f7d35, 23);
+                  for (const q of [-0.3, 0.02, 0.31]) box(cx + q, b + 0.27, pz + s * 0.23, 0.09, 0.08, 0.09, [0xc8402f, 0xe0b23c, 0xd8d2c2][l % 3]);
+                }
               }
             }
             for (let q of [-1, 1]) side(px + s * 0.048, b, z + q * d * 0.223, 1.65, 1.49, 6, s);
@@ -1272,8 +1538,8 @@ function buildVillage(scene) {
           vertical ? w : span,
           hi - y,
           vertical ? span : d,
-          stone ? 0xddd6bf : bag ? 0xf3e2c8 : 0x999b95,
-          bag ? 9 : stone ? 3 : 0,
+          stone ? (desert ? 0xe2bd8f : 0xddd6bf) : bag ? 0xf3e2c8 : 0xb4b5ae,
+          bag ? 9 : stone ? (desert ? 16 : 3) : 17,
           bag ? 9 : 0,
         );
         if (!bag)
@@ -1284,11 +1550,11 @@ function buildVillage(scene) {
             vertical ? w + 0.07 : span,
             0.11,
             vertical ? span : d + 0.07,
-            stone ? 0xb9af9d : 0x757967,
-            stone ? 0 : 15,
+            stone ? (desert ? 0xc9a57c : 0xb9af9d) : 0x757967,
+            stone ? (desert ? 16 : 3) : 15,
           );
         if (kind === 'concrete')
-          box(X, y, Z, vertical ? w + 0.24 : span, 0.37, vertical ? span : d + 0.24, 0x777d73);
+          box(X, y, Z, vertical ? w + 0.24 : span, 0.37, vertical ? span : d + 0.24, 0x9ea199, 17);
       }
     } else if (kind === 'container') {
       box(x, y, z, w, h, d, tin[v], 4, 4);
@@ -1347,7 +1613,7 @@ function buildVillage(scene) {
       rotor.rotation.y = axis;
       scene.add(rotor);
     } else if (kind === 'steeple') {
-      box(x, y, z, w, h, d, 0xe3d2b3, 1);
+      box(x, y, z, w, h, d, desert ? 0xe0b98a : 0xe3d2b3, desert ? 16 : 1);
       box(x, H, z, w + 0.47, 0.35, d + 0.47, trim);
       box(x, H - 4.2, z, w + 0.27, 0.36, d + 0.27, trim);
       for (const s of [-1, 1]) {
@@ -1384,7 +1650,7 @@ function buildVillage(scene) {
       box(x, H + 2.32, z, 0.41, 0.53, 0.41, red);
       if (kind === 'mast') box(x, H - 1.13, z, 0.37, 1.26, 0.37, accent[v]);
     } else if (kind === 'pole') {
-      rod([x, y, z], [x, H, z], 0.19, 0.115, white, 11, 7);
+      rod([x, y, z], [x, H, z], 0.19, 0.115, 0x8d7a64, 5, 9);
       box(x, H - 0.54, z, 0.16, 0.18, 2.08, wood);
       for (const s of [-1, 1]) {
         box(x, H - 0.37, z + s * 0.83, 0.19, 0.34, 0.18, metal);
@@ -1611,7 +1877,7 @@ function cards(count, spread = false) {
   g.computeVertexNormals();
   return g;
 }
-function plants(tex, time, sway = 0) {
+function plants(tex, time, sway = 0, span = { value: 9999 }) {
   const m = new T.MeshLambertMaterial({ map: tex, alphaTest: 0.405, side: T.DoubleSide, vertexColors: true });
   m.onBeforeCompile = (s) => {
     s.fragmentShader = s.fragmentShader.replace(
@@ -1651,21 +1917,110 @@ function plants(tex, time, sway = 0) {
       );
     } else if (!sway) {
       s.uniforms.tuftTime = time;
+      s.uniforms.span = span;
       s.vertexShader =
-        'uniform float tuftTime;\n' +
+        'uniform float tuftTime;uniform float span;\n' +
         s.vertexShader.replace(
           '#include <begin_vertex>',
           `
         #include <begin_vertex>
         vec2 delta=instanceMatrix[3].xz-cameraPosition.xz;
-        transformed.y*=1.-smoothstep(11.,19.,length(delta));
+        transformed.y*=1.-smoothstep(span*.58,span,length(delta));
         transformed.x+=.061*transformed.y*sin(tuftTime*1.7+dot(instanceMatrix[3].xz,vec2(.61,.44)));
       `,
         );
     }
   };
   m.customProgramCacheKey = () => (sway ? 'leaf' + sway : time ? 'grass' : 'leaf');
-  return m;
+  return time && !sway ? m : skin(m, 'hoja');
+}
+// Troncos y rocas: el mismo material repetido desde los tres ejes, con relieve de cerca.
+function triplanar(mat, name, layer, scale, gain) {
+  return skin(mat, name, (sh) => {
+    sh.fragmentShader =
+      `#define TIER ${tier}
+      vec3 surfT=vec3(0.);float surfK=0.;
+      vec4 tri(vec3 p,vec3 w){return texture(surf,vec3(p.zy,${layer}.))*w.x+texture(surf,vec3(p.xz,${layer}.))*w.y+texture(surf,vec3(p.xy,${layer}.))*w.z;}
+      ` +
+      sh.fragmentShader
+        .replace(
+          '#include <map_fragment>',
+          `
+        vec3 gn=normalize(vWn),bw=pow(abs(gn),vec3(5.));bw/=bw.x+bw.y+bw.z;
+        vec3 tp=vWp/${scale.toFixed(2)};
+        vec4 tc=tri(tp,bw);vec4 tw=tri(tp*.27+.3,bw);
+        diffuseColor.rgb*=surfLin(tc.rgb)*mix(.6,1.5,tw.r)*mix(.6,1.12,tc.a)*${gain.toFixed(2)};
+        ${name === 'roca' ? 'diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*' + (desert ? 'vec3(1.12,1.02,.9)' : 'vec3(.82,.95,.62)') + ',smoothstep(.55,.95,gn.y));' : ''}
+        #if TIER > 0
+          float near=1.-smoothstep(10.,34.,distance(vWp,cameraPosition));
+          if(near>0.){float e=.004;float dx=tri(tp+vec3(e,0.,0.),bw).a-tc.a,dy=tri(tp+vec3(0.,e,0.),bw).a-tc.a,dz=tri(tp+vec3(0.,0.,e),bw).a-tc.a;surfT=vec3(dx,dy,dz);surfT-=gn*dot(gn,surfT);surfK=near*3.2;}
+        #endif
+      `,
+        )
+        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + BUMP);
+  });
+}
+// Copa de palmera: hojas largas que salen del centro, se arquean y caen. Medidas de 0 a 1 de ancho.
+function palmCrown() {
+  const p = [],
+    uv = [],
+    ind = [],
+    col = [],
+    rnd = seeded(4127);
+  for (let i = 0; i < 19; i++) {
+    const a = i * 2.39996,
+      up = 0.95 - (i / 19) * 1.25,
+      len = 0.44 + rnd() * 0.08,
+      side = [cos(a + PI / 2), sin(a + PI / 2)];
+    for (let k = 0; k <= 5; k++) {
+      const t = k / 5,
+        r = len * sin(min(1, t * 1.02) * 1.45),
+        y = 0.1 + up * t * 1.5 - 2.6 * t * t * (0.62 + 0.25 * (i / 19)),
+        w = 0.085 * (0.45 + sin(PI * min(1, t * 0.9 + 0.12)));
+      for (const s of [-1, 1]) {
+        p.push(cos(a) * r + side[0] * w * s, y - 0.12 * abs(s) * t, sin(a) * r + side[1] * w * s);
+        uv.push(s < 0 ? 0 : 1, t);
+        const l = 0.72 + 0.4 * t + (up > 0.4 ? 0.12 : -0.08);
+        col.push(l, l, l * 0.94);
+      }
+      if (k < 5) {
+        const b = p.length / 3 - 2;
+        ind.push(b, b + 1, b + 3, b, b + 3, b + 2);
+      }
+    }
+  }
+  const g = new T.BufferGeometry();
+  g.setAttribute('position', new T.Float32BufferAttribute(p, 3));
+  g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
+  g.setAttribute('color', new T.Float32BufferAttribute(col, 3));
+  g.setIndex(ind);
+  g.computeVertexNormals();
+  return g;
+}
+function frondTexture() {
+  const c = paint(256, 512),
+    rnd = seeded(771);
+  for (let i = 0; i < 74; i++) {
+    const y = 508 - i * 6.7,
+      t = i / 74,
+      l = 124 * sin(PI * min(1, 0.16 + t * 0.86)) ** 0.7;
+    for (const s of [-1, 1]) {
+      const dry = rnd() < 0.09;
+      c.strokeStyle = dry ? '#a58d4e' : ['#4f6a2c', '#5f7c34', '#6f8c3e', '#435c28'][(rnd() * 4) | 0];
+      c.lineWidth = 4.6 - t * 1.6;
+      c.beginPath();
+      c.moveTo(128, y);
+      c.quadraticCurveTo(128 + s * l * 0.55, y - 16 - rnd() * 6, 128 + s * l * (0.9 + rnd() * 0.1), y - 40 - rnd() * 14);
+      c.stroke();
+    }
+  }
+  c.strokeStyle = '#9a8a4c';
+  c.lineWidth = 7;
+  c.beginPath();
+  c.moveTo(128, 512);
+  c.lineTo(128, 14);
+  c.stroke();
+  return texture(c);
 }
 function vegetation(scene, mobile) {
   const rnd = seeded(1948),
@@ -1680,35 +2035,34 @@ function vegetation(scene, mobile) {
     dummy.updateMatrix();
     inst.setMatrixAt(i, dummy.matrix);
   }
-  const geoTrunk = new T.CylinderGeometry(0.31, 0.57, 1, 7).translate(0, 0.5, 0);
-  const bark = paint(128);
-  bark.fillStyle = '#564531';
-  bark.fillRect(0, 0, 128, 128);
-  for (let i = 0; i < 950; i++) {
-    bark.fillStyle = rnd() > 0.5 ? '#211a1563' : '#9c8b6448';
-    bark.fillRect(rnd() * 128, rnd() * 128, 1 + rnd() * 3, rnd() * 19);
+  const geoTrunk = new T.CylinderGeometry(desert ? 0.4 : 0.31, 0.57, 1, 9, desert ? 1 : 3).translate(0, 0.5, 0);
+  // Raíces: la base del tronco se ensancha contra el suelo.
+  if (!desert) {
+    const q = geoTrunk.attributes.position;
+    for (let i = 0; i < q.count; i++) if (q.getY(i) < 0.01) q.setXYZ(i, q.getX(i) * 1.32, q.getY(i), q.getZ(i) * 1.32);
   }
+  const TRUNK = desert ? 0.9 : 0.59;
   const trees = objects.filter((o) => o.kind === 'tree');
   const trunks = new T.InstancedMesh(
     geoTrunk,
-    new T.MeshLambertMaterial({ map: texture(bark) }),
+    triplanar(new T.MeshLambertMaterial(), 'tronco', 9, desert ? 0.62 : 1.5, desert ? 2.0 : 1.7),
     trees.length,
   );
   const treeRecs = [];
   trees.forEach((o, i) => {
     const { x, z, y, w, h, variant: k } = o;
-    instance(trunks, i, x, y - 0.2, z, w, h * 0.59, w, o.phase * 3);
-    const gk = k === 0 && i % 2 ? 5 : k;
+    instance(trunks, i, x, y - 0.2, z, w, h * TRUNK, w, o.phase * 3);
+    const gk = k === 4 ? 0 : k === 0 && i % 2 ? 5 : k;
     const solid = solids.find((s) => s.kind === 'tree' && abs(s.x - x) < 0.01 && abs(s.z - z) < 0.01);
     const rec = { x, z, y, w, h, k: gk, ti: i, ci: groups[gk].length, ry: o.phase * 3, solid, fall: 0, stand: null, cw: 0, stem: 0, cry: 0 };
     groups[gk].push(rec);
     treeRecs.push(rec);
   });
-  trunks.castShadow = trunks.receiveShadow = true;
+  trunks.castShadow = trunks.receiveShadow = trunks.userData.fixed = true;
   trunks.instanceMatrix.setUsage(T.DynamicDrawUsage);
   scene.add(trunks);
   // A belt of forest on the unplayable slopes, without extra colliders.
-  for (let i = 0; i < 1050; i++) {
+  if (!desert) for (let i = 0; i < 1050; i++) {
     let x = rnd() * 660 - 330,
       z = (rnd() > 0.5 ? 1 : -1) * (210 + 38 * rnd());
     if (i % 3 === 0) {
@@ -1717,7 +2071,7 @@ function vegetation(scene, mobile) {
     }
     forest.push({ x, z, h: 8 + rnd() * 13, y: height(x, z) - 2.4 });
   }
-  for (let i = 0; i < 815; i++) {
+  for (let i = 0; i < (desert ? 620 : 815); i++) {
     const x = rnd() * 608 - 304,
       z = rnd() * 422 - 211;
     if (
@@ -1725,7 +2079,8 @@ function vegetation(scene, mobile) {
       bases.concat(points, vehicles).some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < 60)
     )
       continue;
-    const h = 0.54 + rnd() ** 2 * 1.37;
+    if (desert && (Math.hypot(x * 0.8, z * 1.25) < 70 ? solids.some((b) => abs(b.x - x) < b.w / 2 + 0.7 && abs(b.z - z) < b.d / 2 + 0.7) || rnd() < 0.62 : rnd() < 0.3)) continue;
+    const h = (0.54 + rnd() ** 2 * 1.37) * (desert ? 0.62 : 1);
     groups[3].push({ x, z, h, y: height(x, z) - 0.15 });
     if (i % 3 === 0) {
       for (let k = 0; k < 3; k++) {
@@ -1742,16 +2097,18 @@ function vegetation(scene, mobile) {
     pine = leaves(1),
     slim = cards(3);
   for (const [k, group] of groups.entries()) {
-    const shape = k === 0 || k === 5 ? green : k >= 3 ? low : slim;
-    const tex = k === 1 || k === 4 ? pine : k === 5 ? leaves(0, 832) : leaves(k);
+    if (!group.length) continue;
+    const palms = desert && k === 0;
+    const shape = palms ? palmCrown() : k === 0 || k === 5 ? green : k >= 3 ? low : slim;
+    const tex = palms ? frondTexture() : k === 1 || k === 4 ? pine : k === 5 ? leaves(0, 832) : leaves(k);
     // Árboles y arbustos cercanos se mecen; el cinturón lejano de bosque queda quieto (más barato).
-    const stand = new T.InstancedMesh(shape, plants(tex, time, [0.05, 0.03, 0.045, 0.07, 0, 0.05][k]), group.length);
+    const stand = new T.InstancedMesh(shape, plants(tex, time, palms ? 0.02 : [0.05, 0.03, 0.045, 0.07, 0, 0.05][k]), group.length);
     if (k < 3 || k === 5) stand.instanceMatrix.setUsage(T.DynamicDrawUsage);
     group.forEach((tree, i) => {
       const { x, z, y, h } = tree;
       const w =
-        [1.055, 0.51, 0.266, 1.53, 0.62, 1.18][k] * h * (0.83 + tree.x * 0.00024 + 0.14 * sin(z * 0.85));
-      const stem = [0.185, 0.055, 0.098, 0, 0, 0.12][k] * h;
+        (palms ? 0.72 : [1.055, 0.51, 0.266, 1.53, 0.62, 1.18][k]) * h * (0.83 + tree.x * 0.00024 + 0.14 * sin(z * 0.85));
+      const stem = (palms ? 0.86 : [0.185, 0.055, 0.098, 0, 0, 0.12][k]) * h;
       const cry = rnd() * tau;
       instance(stand, i, x, y + stem, z, w, h - stem, w, cry);
       if (tree.solid !== undefined) {
@@ -1762,8 +2119,10 @@ function vegetation(scene, mobile) {
       }
       const shade = rnd() * 0.24 + 0.79;
       tint.setRGB(shade * (0.88 + rnd() * 0.41), shade, shade * (0.69 + rnd() * 0.4));
+      if (desert && k === 3) tint.setRGB(shade * 1.5, shade * 1.22, shade * 0.86);
       stand.setColorAt(i, tint);
     });
+    stand.userData.fixed = k < 3 || k === 5;
     stand.castShadow = k < 3 || k === 5;
     stand.receiveShadow = k !== 4;
     scene.add(stand);
@@ -1771,33 +2130,31 @@ function vegetation(scene, mobile) {
   const stones = objects.filter((o) => o.kind === 'rock'),
     boulder = new T.BufferGeometry();
   boulder.setAttribute('position',new T.Float32BufferAttribute(stoneVertices,3));boulder.computeVertexNormals();
-  const stone = paint(256);
-  for (let i = 0; i < 256; i++)
-    for (let j = 0; j < 256; j++) {
-      const q = 100 + floor(91 * noise(i / 21, j / 21) + rnd() * 33 + 26 * noise(i / 4, j / 4));
-      stone.fillStyle = 'rgb(' + q + ',' + (q - 7) + ',' + (q - 18) + ')';
-      stone.fillRect(i, j, 1, 1);
-    }
   const rock = new T.InstancedMesh(
     boulder,
-    new T.MeshLambertMaterial({ map: texture(stone) }),
+    triplanar(new T.MeshLambertMaterial(), 'roca', 17, 2.6, desert ? 1.45 : 1.0),
     stones.length,
   );
   stones.forEach(({ x, y, z, w, h, d, phase }, i) => {
     instance(rock, i, x, y + h * 0.27, z, w * 0.53, h, d * 0.55, phase * 0.93 - 0.46);
-    rock.setColorAt(i, tint.setScalar(0.42 + phase * 0.36));
+    desert ? tint.setRGB(0.92, 0.6, 0.4).multiplyScalar(0.62 + phase * 0.45) : tint.setScalar(0.55 + phase * 0.36);
+    rock.setColorAt(i, tint);
   });
-  rock.castShadow = rock.receiveShadow = true;
+  rock.castShadow = rock.receiveShadow = rock.userData.fixed = true;
   scene.add(rock);
 
-  const N = mobile ? 23 : 29,
-    step = 20 / N;
-  const tufts = new T.InstancedMesh(low, plants(tuftTexture(), time), 4 * N * N);
+  // Radio del pasto según la calidad; la separación entre matas no cambia.
+  const step = 0.69,
+    MAXN = mobile ? 34 : 50;
+  let N = 29,
+    reach = 22;
+  const span = { value: 19 };
+  const tufts = new T.InstancedMesh(low, plants(tuftTexture(), time, 0, span), 4 * MAXN * MAXN);
   tufts.receiveShadow = true;
   tufts.frustumCulled = false;
   tufts.instanceMatrix.setUsage(T.DynamicDrawUsage);
   scene.add(tufts);
-  const flowers = new T.InstancedMesh(low, plants(flowerTexture(), time), N * N);
+  const flowers = new T.InstancedMesh(low, plants(flowerTexture(), time, 0, span), MAXN * MAXN);
   flowers.frustumCulled = false;
   flowers.instanceMatrix.setUsage(T.DynamicDrawUsage);
   scene.add(flowers);
@@ -1810,7 +2167,7 @@ function vegetation(scene, mobile) {
     _tTilt = new T.Matrix4();
   let lastT = 0;
   let lastX, lastZ;
-  return (t, p) => {
+  const update = (t, p) => {
     const dt = lastT ? min(0.1, max(0, t - lastT)) : 0.016;
     lastT = t;
     time.value = t;
@@ -1827,7 +2184,7 @@ function vegetation(scene, mobile) {
         _tBase.makeTranslation(tr.x, tr.y, tr.z);
         _tTilt.makeRotationFromQuaternion(_tq.setFromEuler(_te.set(ang, yaw, 0, 'YXZ')));
         _tBase.multiply(_tTilt);
-        _tf.compose(_tp.set(0, -0.2, 0), _tq.setFromEuler(_te.set(0, tr.ry, 0)), _ts.set(tr.w, tr.h * 0.59, tr.w));
+        _tf.compose(_tp.set(0, -0.2, 0), _tq.setFromEuler(_te.set(0, tr.ry, 0)), _ts.set(tr.w, tr.h * TRUNK, tr.w));
         trunks.setMatrixAt(tr.ti, _tTilt.multiplyMatrices(_tBase, _tf));
         trunkDirty = true;
         if (tr.stand) {
@@ -1856,7 +2213,7 @@ function vegetation(scene, mobile) {
           _tBase.makeTranslation(tr.x, tr.y - fade * 1.1, tr.z);
           _tTilt.makeRotationFromQuaternion(_tq.setFromEuler(_te.set(1.5, yaw, 0, 'YXZ')));
           _tBase.multiply(_tTilt);
-          _tf.compose(_tp.set(0, -0.2, 0), _tq.setFromEuler(_te.set(0, tr.ry, 0)), _ts.set(tr.w * sc, tr.h * 0.59 * sc, tr.w * sc));
+          _tf.compose(_tp.set(0, -0.2, 0), _tq.setFromEuler(_te.set(0, tr.ry, 0)), _ts.set(tr.w * sc, tr.h * TRUNK * sc, tr.w * sc));
           trunks.setMatrixAt(tr.ti, _tTilt.multiplyMatrices(_tBase, _tf));
           trunkDirty = true;
           if (tr.stand) {
@@ -1882,7 +2239,9 @@ function vegetation(scene, mobile) {
         const x = (i + field[seed]) * step,
           z = (j + field[seed ^ 4111]) * step;
         const dist = roadDistance(x, z);
-        if (dist < 2.93 || (x - p.x) ** 2 + (z - p.z) ** 2 > 22 * 22) continue;
+        if (dist < 2.93 || (x - p.x) ** 2 + (z - p.z) ** 2 > reach * reach) continue;
+        // En la quebrada solo hay matas secas, salteadas y en manchones fuera de las calles.
+        if (desert && (noise(x * 0.09 + 3, z * 0.09) < 0.6 || field[seed ^ 2731] < 0.62 || laneDistance(x, z) < 3.4)) continue;
         if (abs(z) < 55 && (abs(x) > 242 || abs(x) < 149)) {
           if (
             bases.some((b) => (b.x - x) ** 2 + z * z < 152) ||
@@ -1899,9 +2258,11 @@ function vegetation(scene, mobile) {
         // Matas más verdes donde el prado es húmedo, más secas en las lomas.
         const wet = smooth((noise(x * 0.011 + 31, z * 0.011 - 7) - 0.45) * 3);
         tint.setRGB((0.68 + a * 0.41) * (1 - 0.22 * wet), (0.75 + a * 0.37) * (1 + 0.05 * wet), (0.69 + b * 0.44) * (1 - 0.25 * wet));
+        if (desert) tint.setRGB(1.75 + a * 0.5, 1.12 + a * 0.3, 0.72 + b * 0.2);
+        if (n >= tufts.instanceMatrix.count) continue;
         tufts.setColorAt(n++, tint);
         // Manchones de flores en algunas zonas del prado.
-        if (m < N * N && dist > 4.5 && noise(x * 0.07 - 5, z * 0.07 + 9) > 0.66 && field[seed ^ 2731] > 0.62) {
+        if (!desert && m < MAXN * MAXN && dist > 4.5 && noise(x * 0.07 - 5, z * 0.07 + 9) > 0.66 && field[seed ^ 2731] > 0.62) {
           const f = 0.28 + field[seed ^ 913] * 0.22;
           instance(flowers, m, x + 0.4, height(x, z) - 0.05, z - 0.3, f * 1.1, f, f * 1.1, a * 9);
           flowers.setColorAt(m++, tint.setScalar(0.9 + b * 0.2));
@@ -1914,4 +2275,11 @@ function vegetation(scene, mobile) {
     tufts.instanceMatrix.needsUpdate = true;
     if (tufts.instanceColor) tufts.instanceColor.needsUpdate = true;
   };
+  update.setTier = (q) => {
+    N = min(MAXN, [18, 26, 32, 46][q]);
+    reach = N * step + 1.4;
+    span.value = N * step - 1;
+    lastX = undefined;
+  };
+  return update;
 }

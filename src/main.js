@@ -6,7 +6,7 @@ import * as T from 'three';
 import { makeSoldier } from './soldier.js';
 import { fling, drop, updateRagdolls, ragdollOf } from './ragdoll.js';
 import { makeWorld, vehicleSurface } from './world.js';
-import { height, bases, vehicles as garages, roadDistance } from './map.js';
+import { height, bases, vehicles as garages, roadDistance, mapId, MAPS, desert } from './map.js';
 import { stepVehicle, stepPlayer, braking, eyeHeight, DT, gunKit, loadoutOf, cleanLoadout, velocity, WEAPONS, aimTurret, CANNON, AUTOCANNON, COAX, knockTrees, isQuad, lightArmor, kindOf } from './shared.js';
 import { V, shadow, applyEnv } from './parts.js';
 import { rifle, firstPerson } from './rifle.js';
@@ -24,6 +24,7 @@ import { armorEffects } from './armorfx.js';
 import { makeWrecks } from './wreck.js';
 import { makeRockets } from './rocket.js';
 import { settings, onChange, buildPanel } from './settings.js';
+import { makePost } from './post.js';
 import { watchLayout } from './layout.js';
 import { readMessage } from './codec.js';
 import { SUPP, LASER, SCOPE, fitKit, laserOn, makeLasers, loadKit, saveKit, loadLoadout, saveLoadout, scopeFov } from './kit.js';
@@ -102,8 +103,12 @@ try {
 }
 renderer.autoClear = false;
 const scene = new T.Scene(),
-  cam = new T.PerspectiveCamera(70, 1, 0.06, 1800),
-  world = makeWorld(scene, renderer);
+  cam = new T.PerspectiveCamera(70, 1, 0.06, 1800);
+// Sin elección propia: MEDIA en el celular y ALTA en la PC (baja sola si no llega).
+let autoTier = touch ? 1 : 2;
+let tier = settings.quality >= 0 ? settings.quality : autoTier;
+const world = makeWorld(scene, renderer, tier);
+let post = null;
 applyEnv(scene, renderer, false);
 const fx = makeFx(scene);
 const onPlate = armorEffects(fx, () => ({ id, car }));
@@ -131,7 +136,7 @@ const crashSpeed = [],
   crashPos = [],
   smokeAt = [];
 // Superficie bajo los pies: sobre una estructura es piso duro; si no, camino o pasto.
-const surfaceAt = (x, y, z) => (y > height(x, z) + 0.2 ? 'hard' : roadDistance(x, z) < 3.2 ? 'gravel' : 'grass');
+const surfaceAt = (x, y, z) => (y > height(x, z) + 0.2 ? 'hard' : desert || roadDistance(x, z) < 3.2 ? 'gravel' : 'grass');
 // Ruidos de piezas que la animación del arma dispara en su momento justo.
 function gunStage(slot, at, dry) {
   if (slot === 7 && at === 0.13) audio.mech('lidUp');
@@ -153,7 +158,7 @@ function resize() {
   cam.aspect = aspect;
   cam.updateProjectionMatrix();
   renderer.setPixelRatio(
-    Math.min(devicePixelRatio || 1, Math.sqrt((touch ? 1.08e6 : 2.24e6) / (innerWidth * innerHeight))) *
+    Math.min(devicePixelRatio || 1, Math.sqrt((touch ? [0.8e6, 1.08e6, 1.4e6, 1.8e6] : [1.1e6, 1.8e6, 2.24e6, 3.8e6])[tier] / (innerWidth * innerHeight))) *
       detail *
       settings.scale,
   );
@@ -161,6 +166,25 @@ function resize() {
 }
 window.addEventListener('resize', resize);
 resize();
+// Cambia la calidad en el momento, sin recargar.
+function setTier(q) {
+  if (q === tier) return;
+  tier = q;
+  world.setTier(q);
+  resize();
+}
+const canvasSize = new T.Vector2();
+// La escena, con postproceso en PC desde ALTA.
+function drawScene() {
+  if (touch || tier < 2) return renderer.render(scene, cam);
+  post ??= makePost(renderer);
+  post.setTier(tier);
+  renderer.getDrawingBufferSize(canvasSize);
+  post.begin(canvasSize.x, canvasSize.y);
+  renderer.clear();
+  renderer.render(scene, cam);
+  post.end(cam, world.lightDir);
+}
 const cover = new T.Scene(),
   heroGun = rifle(true),
   hero = makeSoldier(1, heroGun),
@@ -182,15 +206,14 @@ key.shadow.mapSize.set(1024, 1024);
 key.shadow.bias = -0.00025;
 key.shadow.normalBias = 0.0028;
 function menuScene(t, dt) {
-  const x = -68,
-    z = 37;
-  cam.position.set(x, height(x, z) + 4.65, z);
-  cam.rotation.set(-0.047, -0.65 + 0.031 * sin(t * 0.115), 0, 'YXZ');
+  const { x, z, up, yaw } = world.view;
+  cam.position.set(x, height(x, z) + up, z);
+  cam.rotation.set(-0.047, yaw + 0.031 * sin(t * 0.115), 0, 'YXZ');
   cam.fov = 47;
   cam.updateProjectionMatrix();
   world.update(t, dt, cam, [-1, -1, -1]);
   renderer.clear();
-  renderer.render(scene, cam);
+  drawScene();
   portrait.aspect = aspect;
   portrait.position.set(0, 1.39, 1.98);
   portrait.lookAt(0, 1.36, 0);
@@ -482,6 +505,7 @@ buildPanel($('settings'), touch, () => {
 $('gear').onclick = $('openSettings').onclick = openSettings;
 onChange((s, key) => {
   if (!key || key === 'scale') resize();
+  if (key === 'quality' || key === 'sens') setTier(s.quality >= 0 ? s.quality : autoTier);
   if (!key || key === 'shadows') {
     if (renderer.shadowMap.enabled !== s.shadows) {
       renderer.shadowMap.enabled = s.shadows;
@@ -514,7 +538,7 @@ if(window.cotaPC){
     menu.replaceChildren();
     for(const mode of ['online','lan'])button(mode==='online'?'CREAR POR INTERNET':'CREAR EN LAN',async()=>{
       menu.replaceChildren();$('status').textContent='Abriendo sala…';
-      const room=await pc.host(mode);
+      const room=await pc.host(mode, mapId);
       if(room.error){$('status').textContent=room.error;resetRoom();return}
       $('server').value=room.local;
       const copy=async()=>{await pc.copy(0);$('status').textContent='Invitación copiada. Compartila con tu equipo.'};
@@ -540,8 +564,31 @@ $('join').onsubmit = (e) => {e.preventDefault(); connect(false)};
 // Práctica: primero se eligen las tropas y la dificultad de los bots.
 $('practice').onclick=()=>{
   if (!$('name').value.trim()) { $('status').textContent = 'Escribí un indicativo.'; return; }
-  openPracticeSetup((bots)=>connect(true,bots));
+  openPracticeSetup((bots)=>bots.map && bots.map!==mapId ? changeMap(bots.map,{name:$('name').value.trim(),bots}) : connect(true,bots));
 };
+// Cambiar de mapa recarga la página; `then` dice qué hacer al volver (práctica o reconectar).
+function changeMap(map, then) {
+  write('map', map);
+  try {
+    then ? sessionStorage.setItem('c17.then', JSON.stringify(then)) : sessionStorage.removeItem('c17.then');
+  } catch {}
+  $('boot').hidden = false;
+  setTimeout(() => location.reload(), 60);
+}
+function resumeAfterMap() {
+  let then = null;
+  try {
+    then = JSON.parse(sessionStorage.getItem('c17.then') || 'null');
+    sessionStorage.removeItem('c17.then');
+  } catch {}
+  if (!then) return;
+  $('name').value = then.name || $('name').value;
+  if (then.addr !== undefined) $('server').value = then.addr;
+  connect(!!then.bots, then.bots);
+}
+$('mapName').textContent = MAPS[mapId].title;
+document.querySelector('.mapfooter').firstChild.data = MAPS[mapId].title + ' \u00a0 / \u00a0 600 × 420 m \u00a0 · \u00a0 TOCÁ PARA CERRAR';
+$('mapSwap').onclick = () => changeMap(Object.keys(MAPS).find((k) => k !== mapId));
 function connect(solo,bots){
   if (ws) return;
   let name = $('name').value.trim(),
@@ -573,6 +620,11 @@ function connect(solo,bots){
     }
     if (!m) return;
     window.__hook?.(m);
+    if (m.t === 'welcome' && !solo && m.map && m.map !== mapId && MAPS[m.map]) {
+      // La sala usa otro mapa: se carga ese y se vuelve a entrar solo.
+      $('status').textContent = 'Cargando ' + MAPS[m.map].title + '…';
+      return changeMap(m.map, { name, addr });
+    }
     if (m.t === 'welcome') {
       id = m.id;
       write('name', name);
@@ -1626,7 +1678,7 @@ function match(t, dt) {
   wrecks.update(dt);
   rockets.update(dt, cam);
   renderer.clear();
-  renderer.render(scene, cam);
+  drawScene();
   // Mira 2×: una segunda cámara con el doble de aumento que el punto rojo se dibuja en una
   // textura que se ve solo dentro del ocular. Las sombras ya están calculadas en este cuadro.
   scopeView = scoped && shoot ? T.MathUtils.smoothstep(zoom, 0.45, 0.92) : 0;
@@ -1775,6 +1827,7 @@ function match(t, dt) {
 
 }
 let frames = 0,
+  slow = 0,
   since = 0;
 function frame(now) {
   requestAnimationFrame(frame);
@@ -1793,6 +1846,19 @@ function frame(now) {
       if (fps < 27 && detail > 0.63) {
         detail *= 0.83;
         resize();
+      } else if (fps < 27 && settings.quality < 0 && autoTier > 0) setTier(--autoTier);
+      frames = 0;
+      since = t;
+    }
+  } else if (!touch && state && settings.quality < 0 && autoTier > 0 && document.hasFocus()) {
+    // Calidad automática en PC: si dos tramos seguidos no llegan a 40 cuadros, baja un nivel.
+    if (!since) since = t;
+    frames++;
+    if (t - since > 4) {
+      slow = frames / (t - since) < 40 ? slow + 1 : 0;
+      if (slow >= 2) {
+        slow = 0;
+        setTier(--autoTier);
       }
       frames = 0;
       since = t;
@@ -1802,4 +1868,5 @@ function frame(now) {
   }
 }
 leave();
+resumeAfterMap();
 requestAnimationFrame(frame);

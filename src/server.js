@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { Match, MAX_PLAYERS, say } from './match.js';
 import { DT } from './shared.js';
+import { mapId, MAPS } from './map.js';
 export { Match, soldierHit, vehicleHit } from './match.js';
 const { min } = Math;
 
@@ -30,6 +31,7 @@ export function createGameServer({ticket='',servePage=true}={}) {
       res.end(
         JSON.stringify({
           ok: true,
+          map: mapId,
           players: match.clients.size,
           maxPlayers: MAX_PLAYERS,
           phase: match.phase,
@@ -158,7 +160,7 @@ export function lanAddresses(host, interfaces = networkInterfaces()) {
 function showAddress(host, port) {
   const pc =
     host === '0.0.0.0' ? '127.0.0.1' : host === '::' ? '[::1]' : host.includes(':') ? '[' + host + ']' : host;
-  console.log('\n  COTA 17   /   VALLE NORTE   /   Servidor activo');
+  console.log('\n  COTA 17   /   ' + MAPS[mapId].title + '   /   Servidor activo');
   console.log('\n  En esta PC, abrí http://' + pc + ':' + port + '/');
   if (process.platform === 'win32' && host !== '127.0.0.1' && host !== 'localhost') {
     const ips = lanAddresses(host);

@@ -330,6 +330,25 @@ function radioShapes(b) {
 
 const shapes = [];
 export const shapesOf = new Map();
+const houses = new Map();
+// Caja que envuelve a un grupo de formas: si el rayo no la toca, no se prueba ninguna.
+function group(of, list) {
+  let x0 = Infinity,
+    x1 = -Infinity,
+    y0 = Infinity,
+    y1 = -Infinity,
+    z0 = Infinity,
+    z1 = -Infinity;
+  for (const s of list) {
+    x0 = min(x0, s.x - s.w / 2);
+    x1 = max(x1, s.x + s.w / 2);
+    y0 = min(y0, s.y);
+    y1 = max(y1, s.y + s.h);
+    z0 = min(z0, s.z - s.d / 2);
+    z1 = max(z1, s.z + s.d / 2);
+  }
+  return { kind: 'group', of, list, x: (x0 + x1) / 2, z: (z0 + z1) / 2, y: y0, h: y1 - y0, w: x1 - x0, d: z1 - z0 };
+}
 for (const b of solids) {
   const { kind, w, h, d, x, y, z } = b,
     H = y + h,
@@ -390,24 +409,13 @@ for (const b of solids) {
   }
   shapesOf.set(b, list);
   // Las piezas sueltas (antena) se agrupan detrás de una caja que las contiene.
-  if (list.length > 12) {
-    let x0 = Infinity,
-      x1 = -Infinity,
-      y0 = Infinity,
-      y1 = -Infinity,
-      z0 = Infinity,
-      z1 = -Infinity;
-    for (const s of list) {
-      x0 = min(x0, s.x - s.w / 2);
-      x1 = max(x1, s.x + s.w / 2);
-      y0 = min(y0, s.y);
-      y1 = max(y1, s.y + s.h);
-      z0 = min(z0, s.z - s.d / 2);
-      z1 = max(z1, s.z + s.d / 2);
-    }
-    shapes.push({ kind: 'group', of: b, list, x: (x0 + x1) / 2, z: (z0 + z1) / 2, y: y0, h: y1 - y0, w: x1 - x0, d: z1 - z0 });
-  } else shapes.push(...list);
+  if (b.house) {
+    // Paredes, escalones y muebles de una misma construcción van juntos.
+    if (!houses.has(b.house)) houses.set(b.house, []);
+    houses.get(b.house).push(...list);
+  } else shapes.push(...(list.length > 12 ? [group(b, list)] : list));
 }
+for (const list of houses.values()) shapes.push(...(list.length > 3 ? [group(null, list)] : list));
 
 // Distancia del rayo a una forma (Infinity si no la toca). Deja la parte tocada en `part`.
 function castShape(b, x, y, z, dx, dy, dz, range, drop) {
