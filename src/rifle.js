@@ -1,4 +1,4 @@
-import {glove,CUFF,CUFF_OUT} from './gloves.js';
+import {glove,CUFF, CUFF_R, CUFF_R_OUT,CUFF_OUT} from './gloves.js';
 import {sleeve} from './sleeve.js';
 import * as T from 'three';
 import { parts, label, group, rad, V, applyEnv } from './parts.js';
@@ -292,6 +292,9 @@ export function rifle(detail = false) {
   if (!detail) small = root;
   return root;
 }
+// Agarre del cuchillo: inclinación del mango en el puño, centro del puño y pose de guardia.
+const SHOULDER_R = new T.Vector3(0.23, -0.27, 0.08);
+export const KNIFE = { tilt: 0.95, grip: new T.Vector3(0.004, 0, 0), rest: [0.1, 0.45, -0.05, -0.03, 0, 0] };
 export function firstPerson() {
   let scene = new T.Scene(),
     cam = new T.PerspectiveCamera(60, 2, 0.01, 4),
@@ -307,6 +310,10 @@ export function firstPerson() {
   const arm=sleeve(reach.material);
   arm.visible=false;
   scene.add(arm);
+  // El del cuchillo: también con codo, así el tajo nunca muestra dónde termina la manga.
+  const armR=sleeve(reach.material);
+  armR.visible=false;
+  scene.add(armR);
   scene.add(rig, new T.HemisphereLight(0xfff8eb, 0xb8ae97, 1.68));
   let sun = new T.DirectionalLight(0xffe4b9, 2.5);
   sun.position.set(-2, 4, 1);
@@ -660,7 +667,10 @@ export function firstPerson() {
       if(u>=0&&u<1){
         const c=cutPose(load.cut,u);
         rig.position.x+=c[0];rig.position.y+=c[1];rig.position.z+=c[2];
-        rig.rotation.x+=c[3];rig.rotation.y+=c[4];rig.rotation.z+=c[5];
+        // La hoja se tiende hacia adelante y barre de lado a lado; el puntazo va de frente.
+        const swing=Math.sin(Math.PI*Math.min(1,u*1.25)),stab=load.cut%3===2;
+        rig.rotation.x+=c[3]-(stab?.95:.6)*swing;rig.rotation.y+=c[4];rig.rotation.z-=c[5]*(stab?.3:.85);
+        rig.position.y+=.05*swing;
       }
     }
     rig.rotation.z += 0.004 * bx - lagY * 0.35;
@@ -731,6 +741,18 @@ export function firstPerson() {
     blade.visible = isKnife;
     trigger.visible = !isKnife;
     rh.position.set(0, isKnife ? 0.086 : 0, isKnife ? 0.012 : 0);
+    if (isKnife) {
+      // El mango pasa por dentro del puño, en diagonal por la palma: la hoja sale por el lado del
+      // índice, con el filo hacia adelante. El arma gira respecto de la mano, no al revés.
+      gun.quaternion.setFromAxisAngle(tmpA.set(1, 0, 0), KNIFE.tilt);
+      gun.position.copy(KNIFE.grip).add(rh.position).sub(tmpA.set(0, 0.094, 0.03).applyQuaternion(gun.quaternion));
+      rig.rotation.x += KNIFE.rest[0];
+      rig.rotation.y += KNIFE.rest[1];
+      rig.rotation.z += KNIFE.rest[2];
+      rig.position.x += KNIFE.rest[3];
+      rig.position.y += KNIFE.rest[4];
+      rig.position.z += KNIFE.rest[5];
+    } else if (gun.position.lengthSq() > 0) gun.position.set(0, 0, 0), gun.quaternion.identity();
     if (tubeHand) {
       lh.position.copy(tubeHand.hp);
       lh.quaternion.copy(tubeHand.hq);
@@ -804,6 +826,12 @@ export function firstPerson() {
     star.material.opacity = Math.min(1, (fire - 0.62) * 4);
     blaze.position.set(rig.position.x, rig.position.y + 0.05, rig.position.z - 0.55);
     blaze.intensity = fire > 0.55 ? (quiet ? 0.25 : 1.6) * fire * fire : 0;
+    armR.visible=isKnife;
+    if(isKnife){
+      _qa.copy(rig.quaternion).multiply(rh.quaternion);
+      _a.copy(CUFF_R).applyQuaternion(_qa).add(_b.copy(rh.position).applyQuaternion(rig.quaternion)).add(rig.position);
+      armR.userData.pose(_a,_b.copy(CUFF_R_OUT).applyQuaternion(_qa),SHOULDER_R,1);
+    }
     arm.visible=!!tubeHand;
     if(tubeHand){
       _qa.copy(rig.quaternion).multiply(lh.quaternion);

@@ -1674,6 +1674,15 @@ export function makeSoldier(team, rifle, role = 0) {
     hands[1].visible=lod.levels[0].object.visible && !open;
     hands[2].visible=lod.levels[0].object.visible && slot!==5;
     hands[3].visible=lod.levels[0].object.visible && slot===5;
+    if(slot===5&&!rifle.userData.knifeSet){
+      // Mismo agarre que en primera persona: el mango por dentro del puño, en diagonal.
+      const item=rifle.getObjectByName('variant5');
+      if(item){
+        item.rotation.set(.95,0,0);
+        item.position.set(.023,.002,.006).sub(point.set(0,.094,.03).applyQuaternion(item.quaternion));
+        rifle.userData.knifeSet=true;
+      }
+    }
     dead = sat(dead);
     prone = seated ? 0 : prone * (1 - max(dead, sat(tumble))); crouch = sat(crouch)*(1-prone);
     pitch = max(-1.12, min(1.12, pitch));
@@ -2030,6 +2039,11 @@ export function makeSoldier(team, rifle, role = 0) {
           arm.add(hg);
         }
         hg.visible = toss > 0.02 && toss < 0.72 && !seated && fall < 0.1;
+      }
+      if (i === 0 && slot === 5) {
+        // Cuchillo: la izquierda queda libre, en guardia delante del pecho.
+        target.set(-0.17, 0.3 - 0.12 * low, -0.27).applyQuaternion(chest.quaternion).add(chest.position);
+        arm.position.copy(target);
       }
       if (i === 0 && haul > 0) {
         // La mano izquierda va abajo y adelante, agarrada de la correa del chaleco del herido.
