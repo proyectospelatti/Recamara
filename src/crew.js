@@ -12,7 +12,7 @@
 // de lugar cada tanto y cuando le pegan.
 // Transportes: dejan a la gente en un lugar tapado y hacen zigzag si les están tirando.
 // Todo sale de lo que ven, de por dónde les pegan y de lo que avisa el equipo por radio.
-import { DT, CANNON, HMG, GUNNER, LAUNCHER, hmgFloor, HMG_UP, inBase, kindOf, isQuad, isTruck, lightArmor } from './shared.js';
+import { DT, CANNON, HMG, GUNNER, HATCH, LAUNCHER, HMG_UP, AP, HE, shellsOf, gunFloor, gunYaw, gunPitch, onHatch, inBase, kindOf, isQuad, isTruck, lightArmor, heavyArmor } from './shared.js';
 import { points, bases, height } from './map.js';
 import { nearestFree, carFree } from './nav.js';
 
@@ -187,20 +187,25 @@ export const crewBrain = {
     if (!(plan >= 0)) plan = human ? this.nearestPoint(human.p) : 1;
     return v.kind === 1 ? this.driveArmor(c, b, v, out, plan, human) : this.driveLight(c, b, v, out, plan, human);
   },
+  // ¿Viene corriendo el que va a la ametralladora? Se lo espera, salvo que les estén pegando.
+  awaitMate(b, v, seat, secs) {
+    const time = this.m.time;
+    if (v.seats[seat] !== null || time - b.hitAt < 2) return false;
+    const mate = this.list.find((o) => o.bot.ride?.id === v.id && o.bot.ride.seat === seat && o.p.hp > 0 && o.p.vehicle < 0);
+    if (!mate || time - mate.bot.ride.at > secs || dist(mate.p, v) > 45) return false;
+    b.carStuckAt = time;
+    (b.carX = v.x), (b.carZ = v.z), (b.carStuck = 0);
+    return true;
+  },
   driveLight(c, b, v, out, plan, human) {
     const p = c.p,
       time = this.m.time,
       k = kindOf(v),
       threat = b.threat;
     // La camioneta espera un momento al artillero que viene corriendo: sin él no pelea.
-    if (isTruck(v) && !human && v.seats[GUNNER] === null && time - b.hitAt > 2) {
-      const mate = this.list.find((o) => o.bot.ride?.id === v.id && o.bot.ride.seat === GUNNER && o.p.hp > 0 && o.p.vehicle < 0);
-      if (mate && time - mate.bot.ride.at < 22 && dist(mate.p, v) < 45) {
-        this.brakeCar(v, out);
-        b.carStuckAt = time;
-        (b.carX = v.x), (b.carZ = v.z), (b.carStuck = 0);
-        return out;
-      }
+    if (isTruck(v) && !human && this.awaitMate(b, v, GUNNER, 22)) {
+      this.brakeCar(v, out);
+      return out;
     }
     // Muy dañado: frenar y bajarse.
     if ((!human && v.hp < k.hp * 0.28) || b.carStuck > 6) {
@@ -265,6 +270,25 @@ export const crewBrain = {
     if (!human && (left < 0.14 || (left < 0.26 && hot))) {
       this.brakeCar(v, out);
       if (abs(v.speed) < 4) (out.use = true), (b.restAt = time + 20);
+      return out;
+    }
+    if (!human && heavyArmor(v) && this.awaitMate(b, v, HATCH, 14)) {
+      this.brakeCar(v, out);
+      this.gunnery(c, b, v, out, plan, b.threat || { ...at, guess: true });
+      return out;
+    }
+    // Casi sin proyectiles: vuelve a la base y se queda hasta cargar.
+    const store = shellsOf(v).kinds,
+      filled = min(...store.map((q, i) => v.shells[i] / q.stock));
+    if (!human) b.restock = b.restock ? filled < 0.8 : v.shells[0] + v.shells[1] < (light ? 9 : 4);
+    if (b.restock && !human) {
+      if (dist(v, own) > 13) this.steerCar(c, b, v, out, this.carRoute(c, b, v, own.x, own.z, 2), dist(v, own), 2, light ? 15 : 11);
+      else {
+        this.brakeCar(v, out);
+        b.carStuckAt = time;
+        (b.carX = v.x), (b.carZ = v.z), (b.carStuck = 0), (b.nest = null);
+      }
+      this.gunnery(c, b, v, out, plan, b.threat || { ...at, guess: true });
       return out;
     }
     // Quién lo amenaza; si no ve a nadie, lo que avisan por radio o de dónde debería venir.
@@ -352,13 +376,14 @@ export const crewBrain = {
     return out;
   },
 
-  // Artillero de la camioneta: ráfagas con pausas para que no se recaliente, primero al del
+  // Artillero de la camioneta o de la escotilla del tanque: ráfagas con pausas para que no se recaliente, primero al del
   // lanzacohetes, después a la infantería y a los vehículos que la bala puede lastimar.
   manGun(c, b, out) {
     const p = c.p,
       v = this.m.vehicles[p.vehicle],
       lvl = this.lvl,
-      time = this.m.time;
+      time = this.m.time,
+      heat = (v.kind ? v.top : v) || {};
     this.senseHull(c, b, v);
     const man = b.target && b.vis ? b.target.p : null,
       car = b.vehicle && b.vehicle.hp > 0 && (b.vehicle.kind !== 1 || lightArmor(b.vehicle)) ? b.vehicle : null;
@@ -392,23 +417,36 @@ export const crewBrain = {
     b.pitch += clamp((pitch - b.pitch) * min(1, lvl.snap * DT * 1.6), -lim, lim);
     b.eY *= exp(-DT / lvl.settle);
     b.eP *= exp(-DT / lvl.settle);
-    const wob = lvl.floor * (1.1 + abs(v.speed) * 0.16) * (1 + (v.heat || 0)),
+    const wob = lvl.floor * (1.1 + abs(v.speed) * 0.16) * (1 + (heat.heat || 0)),
       ph = b.phase * 20;
     out.yaw = wrap(b.yaw + b.eY * 0.7 + wob * sin(time * 2.3 + ph));
     out.pitch = b.pitch + b.eP * 0.5 + wob * 0.8 * sin(time * 3.1 + ph);
-    // Si el caño no baja lo suficiente (la cabina en el medio) no gasta balas en el techo.
+    // Si el caño no baja lo suficiente (la cabina o el techo en el medio) no gasta balas en el techo.
     const rel = wrap(yaw - v.yaw);
-    if (time < b.fireAfter || pitch < hmgFloor(rel) - 0.02 || pitch > HMG_UP || v.hot) return out;
-    const off = hypot(wrap(v.yaw + (v.ty || 0) - yaw), (v.tp || 0) - pitch);
+    if (time < b.fireAfter || pitch < gunFloor(v, rel) - 0.02 || pitch > HMG_UP || heat.hot) return out;
+    const off = hypot(wrap(gunYaw(v) - yaw), gunPitch(v) - pitch);
     if (off > max(0.012, (car && at.y === car.y + 0.95 ? 1.5 : 0.7) / d) * lvl.loose || this.allyInLine(c, at, d)) return out;
     if (time > b.coaxUntil && time > b.coaxRest) {
       b.coaxUntil = time + rand(0.6, 1.4);
-      b.coaxRest = b.coaxUntil + rand(0.45, 1.1) * (lvl.recoil > 1.2 ? 1.5 : 1) * ((v.heat || 0) > 0.55 ? 2.2 : 1);
+      b.coaxRest = b.coaxUntil + rand(0.45, 1.1) * (lvl.recoil > 1.2 ? 1.5 : 1) * ((heat.heat || 0) > 0.55 ? 2.2 : 1);
     }
     if (time < b.coaxUntil) out.fire = true;
     return out;
   },
 
+  // Munición según el blanco: perforante contra blindados, explosiva contra lo demás. Cambiarla
+  // cuesta una recarga corta, así que no la cambia a cada rato ni con un tiro ya listo y el blanco
+  // encima (la que tiene puesta algo hace).
+  pickRound(b, v, out, want, d) {
+    const time = this.m.time;
+    if (v.shell === want || !(v.shells[want] > 0)) return void (b.roundAt = 0);
+    b.roundAt ||= time;
+    const ready = v.cool <= 0;
+    if (time - (b.roundSwap ?? -9) < 4 || time - b.roundAt < (ready ? 0.5 : 0.15)) return;
+    if (ready && want === HE && d < 14) return;
+    b.roundSwap = time;
+    out.shell = want;
+  },
   // Torreta: a quién, a qué parte y cuándo.
   gunnery(c, b, v, out, plan, from) {
     const lvl = this.lvl,
@@ -419,7 +457,8 @@ export const crewBrain = {
       vel = { x: 0, z: 0 },
       infantry = false,
       blind = false;
-    const man = b.target && b.vis ? b.target.p : null,
+    // Al que asoma por la escotilla de un tanque no se le apunta a él, sino al tanque.
+    const man = b.target && b.vis && !onHatch(b.target.p) ? b.target.p : null,
       car = b.vehicle && b.vehicle.hp > 0 ? b.vehicle : null;
     // El del lanzacohetes primero, después los vehículos y después el resto.
     if (man && (!car || man.gun === LAUNCHER || (car.kind !== 1 && dist(v, man) < 35))) {
@@ -439,6 +478,7 @@ export const crewBrain = {
       at = { x: b.lost.x, y: b.lost.y + 0.6, z: b.lost.z };
       infantry = blind = true;
     }
+    if (at) this.pickRound(b, v, out, infantry || car?.kind !== 1 ? HE : AP, dist(v, at));
     if (!at) {
       // Sin blanco: vigila por donde vino el tiro, el aviso o por donde debería venir el rival.
       const a = b.alert && time - b.alert.t < 3 ? b.alert : from || points[plan];

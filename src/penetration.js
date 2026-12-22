@@ -14,6 +14,9 @@ const unit = (x, y, z) => {
 // Proyectil del cañón: perforación a quemarropa, lo que pierde por metro y la ventana de rebote
 // (entre esos dos ángulos contra la normal de la placa la chance de rebotar va de 0 a 1).
 export const SHELL = { pen: 165, loss: 0.04, ricochet: [64, 80] };
+// La explosiva detona al tocar la chapa: casi nunca rebota y rara vez llega a la munición. mul
+// ajusta la perforación de cada munición (SHELLS en shared.js).
+export const shellSpec = (kind, he) => (he ? { ...SHELL, mul: kind.pen, ricochet: [82, 90], ammo: 0.25 } : { ...SHELL, mul: kind.pen });
 
 // Placas en coordenadas del casco (frente hacia -Z) o de la torreta. n es la normal hacia
 // afuera; side: la normal mira al costado del impacto. dmg multiplica el daño al perforar,
@@ -100,7 +103,7 @@ export function armorHit(v, hit, dir, range, rand = Math.random, lightGun = fals
   const c = -(d[0] * n[0] + d[1] * n[1] + d[2] * n[2]),
     angle = c <= 0.02 ? 89 : (acos(min(1, c)) * 180) / PI,
     eff = Math.round(mm / max(c, 0.05)),
-    pen = Math.round(max(40, shell.pen - (shell.loss || 0) * range) * (lightGun ? LIGHT.pen : 1) * (0.93 + 0.14 * rand()));
+    pen = Math.round(max(40, shell.pen - (shell.loss || 0) * range) * (lightGun ? LIGHT.pen : 1) * (shell.mul ?? 1) * (0.93 + 0.14 * rand()));
   const [a, b] = shell.ricochet,
     chance = min(1, max(0, (angle - a) / (b - a)));
   let result = rand() < chance ? RICOCHET : eff <= pen ? PIERCED : BLOCKED;

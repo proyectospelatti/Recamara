@@ -74,7 +74,7 @@ test('Hay una camioneta por bando, con tres asientos, y viaja entera por la red'
   assert.deepEqual(got.seats, [driver.p.id, gunner.p.id, null]);
   assert.ok(Math.abs(got.ty + 2.1) < 0.01 && Math.abs(got.tp - 0.3) < 0.01);
   // Los demás no cambiaron de cantidad de asientos.
-  assert.deepEqual(d.map((w) => w.seats.length), [4, 4, 4, 4, 2, 2, 2, 2, 2, 2, 3, 3]);
+  assert.deepEqual(d.map((w) => w.seats.length), [4, 4, 4, 4, 3, 3, 2, 2, 2, 2, 3, 3]);
 });
 
 test('La pesada pega donde marca el alza, en todo el giro', () => {

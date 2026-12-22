@@ -1557,11 +1557,41 @@ function synthGrenade(pos) {
 }
 // Cañón del blindado: la grabación del tanque, en primera persona si lo dispara uno y en
 // 3D para los demás, con retraso por distancia. Si todavía no cargó, el sintetizado.
-export function cannon(pos, own,light=false) {
+// (la perforante sale más seca y aguda; la explosiva, más grave)
+// Lo que hace cada munición al pegar: la perforante es un latigazo metálico y corto; la explosiva,
+// el estampido entero con la metralla que zumba y la tierra que cae.
+export function shellHit(pos, he, light) {
+  if (he) {
+    explosion(pos);
+    voice({ pos, tone: true, dur: light ? 0.7 : 1.2, freq: light ? 82 : 54, to: 20, vol: light ? 0.7 : 1.1, ref: 30, wet: 0.4 });
+    for (let i = 0; i < 8; i++) voice({ pos, at: rnd(0.02, 0.2), dur: rnd(0.12, 0.3), freq: rnd(2600, 5200), sweep: rnd(900, 1700), q: 5, vol: rnd(0.08, 0.2), ref: 12, wet: 0.2 });
+    for (let i = 0; i < 10; i++) voice({ pos, at: rnd(0.5, 1.9), dur: rnd(0.03, 0.08), freq: rnd(500, 1500), filter: 'lowpass', vol: rnd(0.05, 0.14), ref: 10 });
+    return;
+  }
+  lastCombat = a ? a.currentTime : 0;
+  const v = light ? 0.7 : 1;
+  impact('metal', pos);
+  voice({ pos, dur: 0.035, freq: 3200, filter: 'highpass', vol: 1.5 * v, ref: 24, wet: 0.25 });
+  voice({ pos, tone: true, type: 'triangle', dur: 0.34, freq: 1750, to: 640, vol: 0.32 * v, ref: 18, wet: 0.3 });
+  voice({ pos, tone: true, dur: 0.22, freq: 150, to: 48, vol: 1.1 * v, ref: 24, wet: 0.2 });
+  if (random() < 0.5) ricochet(pos);
+}
+// Cambio de munición, adentro de la torreta: sale la que estaba, un instante de manos, y entra la otra
+// hasta el cierre, justo cuando el cañón queda listo.
+export function swapShell(secs, he) {
+  voice({ dur: 0.05, freq: 2100, q: 2, vol: 0.32, wet: 0.05 });
+  voice({ at: 0.05, dur: 0.1, freq: 520, filter: 'lowpass', vol: 0.4, wet: 0.05 });
+  voice({ at: secs * 0.28, tone: true, type: 'triangle', dur: 0.2, freq: he ? 560 : 860, to: he ? 480 : 720, vol: 0.12, wet: 0.05 });
+  const quick = secs < 1.5 ? 1.6 : 1.1;
+  if (sample(tankReload, null, 0.6, quick, 5, { at: Math.max(0, secs - 1.5 / quick), wet: 0.04 }) !== null) return;
+  voice({ at: secs - 0.12, dur: 0.05, freq: 2400, q: 2, vol: 0.4, wet: 0.05 });
+  voice({ at: secs - 0.06, dur: 0.08, freq: 600, filter: 'lowpass', vol: 0.45, wet: 0.05 });
+}
+export function cannon(pos, own, light = false, he = 0) {
   lastCombat = a ? a.currentTime : 0;
   const p = own ? null : pos,
     v = own ? 1 : 1.3;
-  const played = sample(tankShot, p, (own ? 0.95 : 1.2) * rnd(0.92, 1.04), rnd(0.96, 1.04), 30, { wet: own ? 0.12 : 0.25, priority: own, important: true });
+  const played = sample(tankShot, p, (own ? 0.95 : 1.2) * rnd(0.92, 1.04), (he ? 0.95 : 1.06) * (light ? 1.12 : 1) * rnd(0.97, 1.03), 30, { wet: own ? 0.12 : 0.25, priority: own, important: true });
   if (played === null) synthCannon(p, v);
   if (played === false) return;
   voice({ at: rnd(0.5, 0.8), dur: 1.4, freq: 420, filter: 'lowpass', vol: 0.3, pan: rnd(-0.8, 0.8), wet: 0.9 });

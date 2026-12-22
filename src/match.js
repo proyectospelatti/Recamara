@@ -31,12 +31,22 @@ import {
   garageKind,
   cleanGarage,
   GUNNER,
+  HATCH,
+  gunSeat,
+  seatOrder,
+  freeSeat,
+  onHatch,
+  mans,
+  heavyArmor,
   HMG,
   aimHmg,
   hmgSight,
   seatCount,
   CANNON,
-  AUTOCANNON,
+  HE,
+  shellsOf,
+  loadShells,
+  pickShell,
   ROCKET,
   LAUNCHER,
   COAX,
@@ -86,15 +96,20 @@ const newVehicle = (g, id) => ({
   tp: 0,
   cool: 0,
   dents: [0, 0, 0, 0], // abolladuras: frente, cola, izquierda, derecha (0 a 1)
+  // Blindados: munición en la recámara, proyectiles que quedan de cada tipo, golpes en la torreta y
+  // hacia dónde apunta la ametralladora de la escotilla.
+  ...(g.kind === 1 ? { shell: 0, shells: loadShells({ ...g, id }), scar: 0, gy: 0, gp: 0 } : {}),
   seats: Array(seatCount({ kind: g.kind || 0, id, quad: g.quad, truck: g.truck })).fill(null),
   respawn: 0,
 });
+// Calor y cadencia de la ametralladora pesada. En el tanque van aparte: los de v son de la coaxial.
+const gunState = (v) => (v.kind ? (v.top ??= {}) : v);
 const newPoint = () => ({ owner: -1, progress: 0, contested: false });
 const avatar = (id, name, team) => ({ id, name, team, kills: 0, deaths: 0, seq: -1, kit: 0, beam: false });
 
 // Intersección rayo-caja, en el sistema de coordenadas de la caja.
-import {soldierHit,vehicleHit,looseHit} from './targets.js';
-import { armorHit, wreckFate, PLATES, RICOCHET, PIERCED } from './penetration.js';
+import {soldierHit,vehicleHit,looseHit,guardHit} from './targets.js';
+import { armorHit, shellSpec, wreckFate, PLATES, RICOCHET, PIERCED } from './penetration.js';
 export {soldierHit,vehicleHit};
 const r2 = (v) => Math.round(v * 100) / 100;
 export class Match {
@@ -185,7 +200,7 @@ export class Match {
       players: new Map(
         [...this.clients.values()].map(({ p }) => [p.id, { x: p.x, y: p.y, z: p.z, yaw:p.yaw,prone:p.prone,pose:p.pose, crouch: p.crouch, vehicle: p.vehicle }]),
       ),
-      vehicles: this.vehicles.map((v) => ({ x: v.x, y: v.y, z: v.z, yaw: v.yaw,ty:v.ty })),
+      vehicles: this.vehicles.map((v) => ({ x: v.x, y: v.y, z: v.z, yaw: v.yaw,ty:v.ty,gy:v.gy })),
     });
     while (this.history.length && this.history[0].time < this.time - REWIND - 0.1) this.history.shift();
   }
@@ -498,6 +513,7 @@ export class Match {
       fire: m.fire === true,
       coax: m.coax === true,
       hand: m.hand === true,
+      shell: m.shell === 0 || m.shell === 1 ? m.shell : null,
       toss: m.toss === true,
       soft: m.soft === true,
       // Momento del servidor que el jugador veía en pantalla (para rebobinar al disparar).
@@ -509,6 +525,7 @@ export class Match {
         next = c.queue[0];
       for (const k of ['jump', 'reload', 'use', 'swap', 'drag', 'bandage', 'fire', 'toss', 'giveup']) next[k] ||= old[k];
       if (old.toss) next.soft = old.soft;
+      next.shell ??= old.shell;
     }
   }
   unseat(p) {
@@ -581,7 +598,7 @@ export class Match {
     if (d > 0 && obstacleDistance(p.x, p.y + 1, p.z, (near.x - p.x) / d, 0, (near.z - p.z) / d, d) < d)
       return;
     p.vehicle = near.id;
-    p.seat = near.seats.indexOf(null);
+    p.seat = freeSeat(near);
     near.seats[p.seat] = p.id;
     // Con las manos ocupadas (volante, blindado, ametralladora) la recarga a medias se corta sin
     // sumar balas; el acompañante la termina sentado.
@@ -591,7 +608,7 @@ export class Match {
   }
   busyHands(p) {
     const v = this.vehicles[p.vehicle];
-    return !!v && (p.seat === 0 || v.kind === 1 || (p.seat === GUNNER && isTruck(v)));
+    return !!v && (p.seat === 0 || v.kind === 1 || p.seat === gunSeat(v));
   }
   // Pasa al asiento siguiente del mismo vehículo, sin bajarse, si está libre o si va un bot
   // (que le deja el lugar y toma el suyo). El volante solo se suelta despacio, para no dejar un
@@ -601,7 +618,8 @@ export class Match {
       v = this.vehicles[p.vehicle];
     if (!v || v.hp <= 0 || c.use > 0 || p.hp <= 0) return;
     if (p.seat === 0 && abs(v.speed) > 4) return;
-    const next = v.seats.map((_, i) => (p.seat + 1 + i) % v.seats.length).slice(0, -1),
+    const order = seatOrder(v),
+      next = order.map((_, i) => order[(order.indexOf(p.seat) + 1 + i) % order.length]).slice(0, -1),
       mate = (i) => this.clients.get(v.seats[i]);
     const to = next.find((i) => v.seats[i] === null || mate(i)?.bot);
     if (to !== undefined) {
@@ -708,13 +726,13 @@ export class Match {
       c.pending = false;
       return;
     }
+    if (ride && p.seat === gunSeat(ride)) {
+      c.pending = false;
+      return this.heavy(c, ride);
+    }
     if (ride?.kind === 1) {
       if (p.seat === 0) this.cannon(c, ride);
       return;
-    }
-    if (isTruck(ride) && p.seat === GUNNER) {
-      c.pending = false;
-      return this.heavy(c, ride);
     }
     if (!p.ammo || p.reload > 0 || p.seat === 0 || (WEAPON.rocket && p.vehicle >= 0)) {
       c.pending = false;
@@ -780,11 +798,13 @@ export class Match {
       const g = looseHit(v, x, y, z, dx, dy, dz, DROP);
       if (g.i >= 0 && g.t <= range + (car === now ? 0.4 : 0)) (item = [now, g.i]), (range = min(range, g.t));
       else if (car === now) item = null;
+      const s = guardHit(v, x, y, z, dx, dy, dz, DROP);
+      if (s < range) (range = s), (car = now), (item = null);
     }
     for (const other of this.clients.values()) {
       const q = then?.players.has(other.p.id) ? { ...other.p, ...then.players.get(other.p.id) } : other.p;
       if (q.hp <= 0 || other.p === p || (p.vehicle >= 0 && q.vehicle === p.vehicle)) continue;
-      if (this.vehicles[q.vehicle]?.kind === 1) continue; // dentro del blindado
+      if (this.vehicles[q.vehicle]?.kind === 1 && !onHatch(q)) continue; // dentro del blindado
       const {body,face}=soldierHit(q,x,y,z,dx,dy,dz,DROP);
       if (min(body, face) < range) {
         range = min(body, face);
@@ -875,7 +895,7 @@ export class Match {
     }
     for (const other of this.clients.values()) {
       const q = then?.players.has(other.p.id) ? { ...other.p, ...then.players.get(other.p.id) } : other.p;
-      if (q.hp <= 0 || other.p === p || this.vehicles[q.vehicle]?.kind === 1) continue;
+      if (q.hp <= 0 || other.p === p || (this.vehicles[q.vehicle]?.kind === 1 && !onHatch(q))) continue;
       const { face, body } = soldierHit(q, x, y, z, dx, dy, dz, drop);
       const t = min(face, body);
       if (t < range) (range = t), (target = other), (car = seen = null);
@@ -1098,8 +1118,20 @@ export class Match {
   // Cañón del blindado: proyectil rápido con caída, explota al impactar.
   cannon(c, v) {
     if (v.cool > 0 || v.hp <= 0) return;
-    v.cool = lightArmor(v) ? AUTOCANNON.reload : CANNON.reload;
     const p = c.p;
+    // Se terminó lo que estaba cargado: el cargador pasa solo a la otra munición, si queda.
+    if (!(v.shells[v.shell] > 0)) {
+      if (!pickShell(v, 1 - v.shell) && this.time - (v.dryAt ?? -9) > 1.2) {
+        v.dryAt = this.time;
+        say(c.ws, { t: 'event', kind: 'dry' });
+      }
+      return;
+    }
+    const shells = shellsOf(v),
+      kind = v.shell,
+      load = shells.kinds[kind];
+    v.shells[kind]--;
+    v.cool = shells.reload;
     p.protect = 0;
     c.lastFire = this.time;
     const yaw = v.yaw + (v.ty || 0),
@@ -1137,33 +1169,33 @@ export class Match {
     // La placa se decide con el tanque donde estaba en la pantalla del tirador, que es donde
     // está el punto de impacto; con el de ahora, un tanque en marcha cambiaba de placa.
     if (car?.kind === 1 && car.hp > 0 && car.team !== p.team) {
-      const hit = armorHit(seen, { x: tx, y: ty, z: tz }, { x: dx, y: dy - 2 * drop * range, z: dz }, range, Math.random, lightArmor(v));
+      const hit = armorHit(seen, { x: tx, y: ty, z: tz }, { x: dx, y: dy - 2 * drop * range, z: dz }, range, Math.random, false, shellSpec(load, kind === HE));
       armor = { target: car.id, shooter: p.id, res: hit.result, plate: hit.plate, angle: hit.angle, eff: hit.eff, pen: hit.pen, ammo: hit.ammo };
       if (hit.ricochet) Object.assign(armor, { rx: hit.ricochet.x, ry: hit.ricochet.y, rz: hit.ricochet.z });
     }
     const penetrated = armor?.res !== RICOCHET;
     this.shatter(crossed(x, y, z, dx, dy, dz, range, drop), x, y, z);
-    this.event('cannon', { bounce:!penetrated, id: p.id, vehicle: v.id, x, y, z, tx, ty, tz });
+    this.event('cannon', { bounce:!penetrated, shell: kind, id: p.id, vehicle: v.id, x, y, z, tx, ty, tz });
     if (this.phase !== 'playing') return;
     this.flight(range/CANNON.speed,()=>{
     let hits = 0,
       kills = 0;
     if (car && car.hp > 0 && car.team !== p.team && !inBase(car, car.team)) {
-      const light=lightArmor(v);
       // Contra 4×4 y cuatriciclo: el pesado los destruye de un tiro; el del IFV necesita dos
-      // para el 4×4 y uno para el cuatriciclo (con 0,42 le dejaba 2 de vida al cuatriciclo).
-      let amount = (light ? CANNON.lightSoft : 1) * CANNON.jeep;
+      // para el 4×4 y uno para el cuatriciclo, con cualquiera de las dos municiones.
+      let amount = load.jeep;
       if (armor) {
-        this.event('plate', { x: tx, y: ty, z: tz, id: p.id, zone: PLATES[armor.plate].name, angle: armor.angle, penetrated: armor.res === PIERCED, dx, dy: dy - 2 * drop * range, dz, ...armor });
+        this.event('plate', { x: tx, y: ty, z: tz, id: p.id, zone: PLATES[armor.plate].name, angle: armor.angle, penetrated: armor.res === PIERCED, shell: kind, dx, dy: dy - 2 * drop * range, dz, ...armor });
         // Perforación: daño según la zona (la munición detonada lo destruye de una). Sin
         // perforar, solo el golpe y las esquirlas de adentro; el rebote apenas raspa.
-        const base = (light ? 0.42 : 1) * CANNON.direct;
+        const base = load.direct;
         amount =
           armor.res === PIERCED
             ? armor.ammo
               ? car.hp
               : base * PLATES[armor.plate].dmg * (0.9 + 0.2 * Math.random())
-            : base * (armor.res === RICOCHET ? 0.03 : 0.1);
+            : base * (armor.res === RICOCHET ? 0.03 : load.blocked);
+        this.mark(car, seen, armor.plate, tx, tz, amount);
       }
       const r = this.hurtVehicle(car, amount, p, armor?.res === PIERCED ? armor.plate : -1, !!armor?.ammo);
       hits++;
@@ -1181,22 +1213,31 @@ export class Match {
       hits++;
       kills++;
     }
-    const he = lightArmor(v) ? AUTOCANNON : { radius: CANNON.radius, damage: CANNON.damage, carRadius: 4.5, carDamage: 160 };
-    const r = this.explode(tx, ty, tz, p.id, p.team, he.radius, he.damage, he.carRadius, he.carDamage, car);
+    const r = this.explode(tx, ty, tz, p.id, p.team, load.radius, load.damage, load.carRadius, load.carDamage, car, 2);
     hits += r.hits;
     kills += r.kills;
     if (hits) say(c.ws, { t: 'event', kind: 'hit', id: p.id, target: -1, damage: 0, head: false, kill: kills > 0 });
     });
   }
-  // Ametralladora pesada de la camioneta: sale por la línea de mira del artillero, así pega donde
+  // Golpe de un proyectil en el blindaje: queda anotado en la zona, para la pantalla del tanque.
+  mark(car, seen, plate, x, z, amount) {
+    const add = min(1, amount / kindOf(car).hp * 1.6 + 0.06),
+      lx = (x - seen.x) * cos(seen.yaw) - (z - seen.z) * sin(seen.yaw),
+      lz = (x - seen.x) * sin(seen.yaw) + (z - seen.z) * cos(seen.yaw);
+    if (plate >= 5) return void (car.scar = min(1, (car.scar || 0) + add));
+    const zone = plate === 2 ? (lx < 0 ? 2 : 3) : plate === 3 || (plate === 4 && lz > 0) ? 1 : 0;
+    car.dents[zone] = min(1, car.dents[zone] + add);
+  }
+  // Ametralladora pesada de la camioneta o de la escotilla del tanque: sale por la línea de mira del artillero, así pega donde
   // marca el alza a cualquier distancia (la caída se compensa como en un arma puesta en cero a 150 m).
   heavy(c, v) {
-    const p = c.p;
-    if (v.hp <= 0 || v.hot || this.time < (v.mgAt || 0)) return;
+    const p = c.p,
+      g = gunState(v);
+    if (v.hp <= 0 || g.hot || this.time < (g.mgAt || 0)) return;
     // La cadencia no cae en pasos exactos del servidor: el resto se arrastra al tiro siguiente.
-    v.mgAt = max(v.mgAt || 0, this.time - DT) + 60 / HMG.rpm - 1e-6;
-    v.heat = min(1, (v.heat || 0) + HMG.heat);
-    if (v.heat >= 1) v.hot = true;
+    g.mgAt = max(g.mgAt || 0, this.time - DT) + 60 / HMG.rpm - 1e-6;
+    g.heat = min(1, (g.heat || 0) + HMG.heat);
+    if (g.heat >= 1) g.hot = true;
     p.protect = 0;
     c.lastFire = this.time;
     const s = hmgSight(v),
@@ -1278,11 +1319,13 @@ export class Match {
       const g = looseHit(w, x, y, z, dx, dy, dz, drop);
       if (g.i >= 0 && g.t <= range + (car === now ? 0.4 : 0)) (item = [now, g.i]), (range = min(range, g.t));
       else if (car === now) item = null;
+      const s = guardHit(w, x, y, z, dx, dy, dz, drop);
+      if (s < range) (range = s), (car = now), (item = null);
     }
     for (const other of this.clients.values()) {
       const q = then?.players.has(other.p.id) ? { ...other.p, ...then.players.get(other.p.id) } : other.p;
       if (q.hp <= 0 || other.p === p || q.vehicle === v.id) continue;
-      if (this.vehicles[q.vehicle]?.kind === 1) continue; // dentro del blindado
+      if (this.vehicles[q.vehicle]?.kind === 1 && !onHatch(q)) continue; // dentro del blindado
       const {body,face}=soldierHit(q,x,y,z,dx,dy,dz,drop);
       if (min(body, face) < range) {
         range = min(body, face);
@@ -1364,7 +1407,7 @@ export class Match {
       }
     tickDoors(bots, list, DT * 3, (d, open) => this.event('door', { i: d.i, open }));
   }
-  explode(gx, gy, gz, ownerId, team, radius, power, carRadius, carPower, skip = null) {
+  explode(gx, gy, gz, ownerId, team, radius, power, carRadius, carPower, skip = null, weapon = 1) {
     this.shatter(nearPanes(gx, gy + 0.3, gz, radius * 1.15), gx, gy, gz);
     const g = { x: gx, y: gy, z: gz, owner: ownerId, team };
     const owner = this.clients.get(g.owner),
@@ -1373,10 +1416,13 @@ export class Match {
       kills = 0;
     for (const target of [...this.clients.values()]) {
       const q = target.p;
-      if (q.hp <= 0 || q.protect > 0 || q.vehicle >= 0) continue;
+      // Adentro de un vehículo la chapa cubre, pero el que asoma por la escotilla del tanque no: le
+      // llega lo que le pega de la cintura para arriba.
+      const hatch = onHatch(q);
+      if (q.hp <= 0 || q.protect > 0 || (q.vehicle >= 0 && !hatch)) continue;
       const self = q.id === g.owner;
       if (q.team === g.team && !self) continue;
-      const cy = q.y + (q.prone ? 0.25 : q.crouch ? 0.6 : 1),
+      const cy = q.y + (hatch ? 1.35 : q.prone ? 0.25 : q.crouch ? 0.6 : 1),
         d = hypot(q.x - g.x, cy - g.y, q.z - g.z);
       if (d >= radius) continue;
       const ux = (q.x - g.x) / (d || 1),
@@ -1384,7 +1430,7 @@ export class Match {
         uz = (q.z - g.z) / (d || 1);
       const cover = obstacleDistance(g.x, g.y + 0.25, g.z, ux, uy, uz, d) < d - 0.3 ? 0.15 : 1;
       // Fuerza de la onda en ese punto (0 a 1): de ella sale el daño y, si mata, cuánto vuela.
-      const wave = (1 - d / radius) ** 1.3 * cover;
+      const wave = (1 - d / radius) ** 1.3 * cover * (hatch ? 0.6 : 1);
       const damage = min(q.hp, Math.round(power * wave * (self ? 0.6 : 1)));
       if (damage <= 0) continue;
       q.hp -= damage;
@@ -1395,7 +1441,7 @@ export class Match {
       if (!self) hits++;
       if (q.hp <= 0) {
         if (!self) kills++;
-        this.kill(target, self ? { ...attacker, kills: 0, team: 1 - q.team } : attacker, 1);
+        this.kill(target, self ? { ...attacker, kills: 0, team: 1 - q.team } : attacker, weapon);
         // Onda fuerte: vuela y queda muerto. Si apenas lo remata, cae herido y se puede reanimar.
         if (wave >= BLOWN) this.fling(target, g.x, g.y, g.z, wave);
       }
@@ -1698,24 +1744,36 @@ export class Match {
       this.event('win', { team: this.winner });
     }
   }
+  // Parado en la base, el camión de munición repone proyectiles de los dos tipos.
+  rearm(v) {
+    const { kinds, supply } = shellsOf(v);
+    if (abs(v.speed) > 2 || !inBase(v, v.team) || kinds.every((k, i) => v.shells[i] >= k.stock)) return void (v.fill = 0);
+    for (v.fill = (v.fill || 0) + supply * DT; v.fill >= 1; v.fill--) kinds.forEach((k, i) => (v.shells[i] = min(k.stock, v.shells[i] + 1)));
+  }
   updateVehicle(v) {
     if (v.absent) return;
     if (v.respawn > 0) v.respawn = countdown(v.respawn);
     const driver = this.clients.get(v.seats[0]),
-      truck = isTruck(v),
-      shooter = truck ? this.clients.get(v.seats[GUNNER]) : driver,
-      gun = truck ? HMG : COAX;
+      gunner = this.clients.get(v.seats[gunSeat(v)]);
     v.cool = countdown(v.cool || 0);
-    if (v.heat > 0) {
-      v.heat = max(0, v.heat - gun.cool * DT);
-      if (v.hot && v.heat <= gun.resume) v.hot = false;
-      // El tirador ve el calor de la coaxial en la mira (unas 8 veces por segundo).
-      if (shooter && (v.hot !== v.sentHot || (this.tickCount || 0) % 4 === 0))
-        say(shooter.ws, { t: 'event', kind: 'coaxHeat', heat: Math.round(v.heat * 100) / 100, hot: !!v.hot });
-      v.sentHot = !!v.hot;
+    const chill = (g, gun, shooter) => {
+      if (!(g?.heat > 0)) return;
+      g.heat = max(0, g.heat - gun.cool * DT);
+      if (g.hot && g.heat <= gun.resume) g.hot = false;
+      // El tirador ve el calor de su ametralladora en la mira (unas 8 veces por segundo).
+      if (shooter && (g.hot !== g.sentHot || (this.tickCount || 0) % 4 === 0))
+        say(shooter.ws, { t: 'event', kind: 'coaxHeat', heat: Math.round(g.heat * 100) / 100, hot: !!g.hot });
+      g.sentHot = !!g.hot;
+    };
+    if (isTruck(v)) chill(v, HMG, gunner);
+    else chill(v, COAX, driver), chill(v.top, HMG, gunner);
+    if (v.kind === 1 && driver && v.hp > 0) {
+      aimTurret(v, driver.input.yaw, driver.input.pitch, DT);
+      pickShell(v, driver.input.shell);
+      this.rearm(v);
     }
-    if (truck && shooter && v.hp > 0) aimHmg(v, shooter.input.yaw, shooter.input.pitch, DT);
-    if (v.kind === 1 && driver && v.hp > 0) aimTurret(v, driver.input.yaw, driver.input.pitch, DT);
+    // Después de la torreta: el afuste viaja con ella y el arma vuelve a buscar la mira.
+    if (gunner && v.hp > 0) aimHmg(v, gunner.input.yaw, gunner.input.pitch, DT);
     if (driver || v.seats.some((id, i) => i > 0 && id !== null) || (v.hp === kindOf(v).hp && dist(v, garages[v.id]) < 0.2))
       this.parked[v.id] = 0;
     else this.parked[v.id] += DT;
@@ -1840,6 +1898,7 @@ export class Match {
       } else if (!(p.ko > 0) && (input.reload || p.ammo === 0) && p.ammo < WEAPON.mag && p.reserve > 0 && !c.wrap && !this.busyHands(p)) {
         p.reload = WEAPON.reload;
       }
+      input.shell = null;
       input.drag = input.bandage = input.jump = input.use = input.swap = input.reload = input.toss = false;
     }
     this.openings();

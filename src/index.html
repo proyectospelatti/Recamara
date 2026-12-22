@@ -15,6 +15,8 @@
  <symbol id="rocketIcon" viewBox="0 0 24 24"><path d="M2 14.5h14l2-1.5-2-1.5H2zM16 13h5M4.5 11.5v3M13 11.5v3M7 14.5l-1 3h3l1-3M20 10.5l2 2.5-2 2.5"/></symbol>
  <symbol id="handIcon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.2"/><path d="M10.2 15.4V8.6h2.4a2 2 0 0 1 0 4h-2.4M4.6 6.8a9 9 0 0 0 0 10.4M19.4 6.8a9 9 0 0 1 0 10.4"/></symbol>
  <symbol id="coaxIcon" viewBox="0 0 24 24"><path d="M3 9.5h11l3 2.5-3 2.5H3zM6 9.5v5M10 9.5v5M19 12h3M18.5 8.5l2.5-2M18.5 15.5l2.5 2"/></symbol>
+ <symbol id="apIcon" viewBox="0 0 34 14"><path d="M1 2.5h9.5v9H1zM10.5 4.4h7.3v5.2h-7.3M17.8 5.6L33 7 17.8 8.4zM3.4 2.5v9M13 3.4v7.2"/></symbol>
+ <symbol id="heIcon" viewBox="0 0 34 14"><path d="M1 2.5h9.5v9H1zM10.5 2.6h11.2c4.6 0 7.6 2.2 9.3 4.4-1.7 2.2-4.7 4.4-9.3 4.4H10.5zM3.4 2.5v9M13.5 2.6v8.8M24.5 3v8M31 7h2"/></symbol>
  <symbol id="seatIcon" viewBox="0 0 24 24"><path d="M8 3v9h7l2 7M8 12l-2 7M4 21h15M13 6h7m-3-3 3 3-3 3"/></symbol>
  <symbol id="heavyIcon" viewBox="0 0 32 24"><path d="M2 8v6M2 11h4M6 8h11v6H6zM17 10h13M27 8.5v5M11 14l-3 7M13 14l3 7M8 8V5h6v3"/></symbol>
  <symbol id="reloadIcon" viewBox="0 0 24 24"><path d="M5 8a8 8 0 1 1-1 8M5 3v6h6"/></symbol>
@@ -78,6 +80,7 @@
   <button id="ads" aria-label="Apuntar"><svg><use href="#target"/></svg></button>
   <button id="shoot" aria-label="Disparar"><svg><use href="#bullet"/></svg></button>
   <button id="coax" aria-label="Ametralladora coaxial"><svg><use href="#coaxIcon"/></svg></button>
+  <button id="shellBtn" aria-label="Cambiar munición del cañón"><svg viewBox="0 0 34 14" class="ap"><use href="#apIcon"/></svg><svg viewBox="0 0 34 14" class="he"><use href="#heIcon"/></svg><span></span></button>
   <button id="hand" aria-label="Freno de mano"><svg><use href="#handIcon"/></svg><span>FRENO</span></button>
   <button id="reload" aria-label="Recargar"><svg><use href="#reloadIcon"/></svg></button>
   <button id="jump" aria-label="Saltar"><svg><use href="#jumpIcon"/></svg></button>
@@ -97,9 +100,10 @@
   <div id="health"><svg><use href="#medIcon"/></svg><b id="hpNum">100</b><div class="hpcol"><small id="hpTag">AZUL</small><span id="kits"><svg><use href="#bandIcon"/></svg><b>3</b></span><div class="seg" id="hpBar"><s></s><i></i></div></div></div>
   <div id="ammo">
    <div id="gunBox"><div class="gcol"><small id="gunName">AR-4</small><span id="nades"><svg><use href="#grenadeIcon"/></svg><b>2</b></span></div><b id="mag">30</b><span id="res">/ 120</span><div id="pips"><i></i></div><div id="reloadBar"><i></i><span>RECARGANDO</span></div></div>
-   <div id="carBox" hidden><div id="gauge"><b id="kmh">0</b><small>KM/H</small></div><div class="ccol"><small id="carName">4×4</small><div class="seg" id="hullBar"><s></s><i></i></div><span id="cannon"></span></div><span id="handLamp" hidden><svg><use href="#handIcon"/></svg>FRENO DE MANO</span></div>
+   <div id="carBox" hidden><div id="gauge"><b id="kmh">0</b><small>KM/H</small></div><div class="ccol"><small id="carName">4×4</small><div class="seg" id="hullBar"><s></s><i></i></div></div><span id="handLamp" hidden><svg><use href="#handIcon"/></svg>FRENO DE MANO</span></div>
   </div>
  </div>
+ <div id="tankScreen" hidden></div>
  <div id="tip"></div>
  <div id="pace" hidden aria-live="polite"></div>
  <div id="mapPanel" hidden><div id="board"><div><canvas width="1200" height="840" id="map"></canvas><div class="mapfooter">VALLE NORTE &nbsp; / &nbsp; 820 × 574 m &nbsp; · &nbsp; TOCÁ PARA CERRAR</div></div><div id="list"></div></div></div>
@@ -151,6 +155,7 @@
     <div class="ctlRow"><span class="keys"><kbd>Espacio</kbd></span><b>Freno de mano (al conducir)</b></div>
     <div class="ctlRow"><span class="keys"><kbd>V</kbd></span><b>Visor del blindado / 3ª persona</b></div>
     <div class="ctlRow"><span class="keys"><kbd>F</kbd></span><b>Abrir puertas / cambiar de asiento</b></div>
+    <div class="ctlRow"><span class="keys"><kbd>1</kbd><kbd>2</kbd><kbd>Q</kbd></span><b>Munición del cañón: perforante o explosiva</b></div>
     <div class="ctlRow"><span class="keys"><kbd>M</kbd></span><b>Mapa y marcador</b></div>
     <div class="ctlRow"><span class="keys"><kbd>Esc</kbd></span><b>Liberar mouse / menú</b></div>
    </div>
@@ -175,6 +180,7 @@
     <div class="ctlRow"><span class="keys"><kbd>VENDARTE</kbd></span><b>Cortar el sangrado, propio o de un compañero</b></div>
     <div class="ctlRow"><span class="keys"><kbd>ARRASTRAR</kbd></span><b>Llevar a un herido a cubierto</b></div>
     <div class="ctlRow"><span class="keys"><kbd>SUBIR / BAJAR</kbd></span><b>Usar vehículo</b></div>
+    <div class="ctlRow"><span class="keys"><kbd>Proyectil</kbd></span><b>Cambiar la munición del cañón</b></div>
     <div class="ctlRow"><span class="keys"><kbd>FRENO</kbd></span><b>Freno de mano (mantener)</b></div>
     <div class="ctlRow"><span class="keys"><kbd>Asiento</kbd></span><b>Pasar al volante o a la ametralladora</b></div>
    </div>

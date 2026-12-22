@@ -5,7 +5,7 @@ import { $, touch, ctl, handHeld } from './controls.js';
 import { desert, pointLabels, points, bases, height } from './map.js';
 import { plate, SHEET } from './carto.js';
 import { doorNear } from './openings.js';
-import { CAPTURE_RADIUS, MATCH_TIME, USE_RADIUS, JEEP_HP, kindOf, isQuad, isTruck, GUNNER, ROLES, MEDIC, DRAG } from './shared.js';
+import { CAPTURE_RADIUS, MATCH_TIME, USE_RADIUS, JEEP_HP, kindOf, isQuad, isTruck, GUNNER, ROLES, MEDIC, DRAG, gunSeat, heavyArmor } from './shared.js';
 // Rivales marcados por un tirador del equipo: id -> hasta cuándo (ms).
 const marks = new Map();
 export const spotted = (id, dur) => marks.set(id, performance.now() + dur * 1000);
@@ -538,7 +538,8 @@ export function hud(state, p, cam, ping, ads) {
   const hpFrac = clamp(p.hp / 100);
   cls(game, 'wounded', live && p.hp < 35);
   // Mira: se abre al moverse y al disparar, se cierra agachado o cuerpo a tierra.
-  const armored = vehicle?.kind === 1;
+  const mg = !!vehicle && p.seat === gunSeat(vehicle),
+    armored = vehicle?.kind === 1 && !mg;
   if (last) {
     const speed = Math.hypot(p.x - last.x, p.z - last.z) / Math.max(dt, 0.001);
     const base = clamp(speed / 7) * (p.crouch ? 0.45 : p.prone ? 0.2 : 0.75);
@@ -546,8 +547,7 @@ export function hud(state, p, cam, ping, ads) {
   }
   last = { x: p.x, z: p.z };
   prop($('aim'), '--spread', spread.toFixed(3));
-  // El artillero de la camioneta apunta con el alza de la propia ametralladora.
-  const mg = isTruck(vehicle) && p.seat === GUNNER;
+  // El artillero apunta con el alza de la propia ametralladora.
   show($('aim'), !(mg || driver || armored || !live || ads > 0.48 || p.reload > 0 || p.sprint));
   // Caída, victoria o derrota.
   const deathEl = $('death'),
@@ -622,28 +622,27 @@ export function hud(state, p, cam, ping, ads) {
   // Munición o tablero del vehículo.
   const inCar = driver || armored || mg,
     quadV = isQuad(vehicle);
+  // En el tanque todo esto va en su propia pantalla (tankhud.js).
+  const tank = vehicle?.kind === 1;
+  show($('ammo'), !tank);
   show($('gunBox'), !inCar);
   show($('carBox'), inCar);
-  if (inCar) {
+  if (tank);
+  else if (inCar) {
     const kmh = Math.round(Math.abs(vehicle?.speed || 0) * 3.6),
-      top = armored ? 65 : quadV ? 95 : 110,
+      top = quadV ? 95 : 110,
       hull = clamp((vehicle?.hp || 0) / kindOf(vehicle).hp);
     txt($('kmh'), kmh);
     prop($('gauge'), '--spd', clamp(kmh / top).toFixed(3));
     txt(
       $('carName'),
-      armored ? (vehicle.id >= 6 ? (vehicle.team ? 'B-2  ·  IFV' : 'M-2  ·  IFV') : 'BLINDADO') + (driver ? '' : '  ·  PASAJERO') : quadV ? 'CUATRICICLO' : isTruck(vehicle) ? (mg ? 'PESADA 12,7' : 'CAMIONETA') : '4×4',
+      quadV ? 'CUATRICICLO' : isTruck(vehicle) ? (mg ? 'PESADA 12,7' : 'CAMIONETA') : '4×4',
     );
     prop($('hullBar'), '--hp', hull.toFixed(3));
     prop($('hullBar'), '--ghost', hull.toFixed(3));
     cls($('carBox'), 'low', hull < 0.3);
-    const ready = !(vehicle?.cool > 0.05),
-      cannon = $('cannon');
-    show(cannon, armored && driver);
     // Testigo del freno de mano: el propio al instante; el de otro conductor, por la red.
     show($('handLamp'), !!(driver ? handHeld() : vehicle?.hand));
-    txt(cannon, ready ? 'CAÑÓN LISTO' : 'CARGANDO');
-    cls(cannon, 'ready', ready);
   } else {
     const w = built(p.gun || 0, p.kit),
       knife = p.gun === 5;
@@ -718,7 +717,7 @@ export function hud(state, p, cam, ping, ads) {
   txt(
     $('use'),
     (touch ? '' : 'E  ·  ') +
-      (vehicle ? 'BAJAR' : near?.seats[0] ? (isTruck(near) && near.seats[GUNNER] === null ? 'SUBIR · AMETRALLADORA' : 'SUBIR · PASAJERO') : near?.kind === 1 ? 'TOMAR EL BLINDADO' : isQuad(near) ? 'SUBIR AL CUATRICICLO' : isTruck(near) ? 'CONDUCIR LA CAMIONETA' : 'CONDUCIR 4×4'),
+      (vehicle ? 'BAJAR' : near?.seats[0] ? (gunSeat(near) > 0 && near.seats[gunSeat(near)] === null ? 'SUBIR · AMETRALLADORA' : 'SUBIR · PASAJERO') : near?.kind === 1 ? (heavyArmor(near) ? 'TOMAR EL TANQUE' : 'TOMAR EL BLINDADO') : isQuad(near) ? 'SUBIR AL CUATRICICLO' : isTruck(near) ? 'CONDUCIR LA CAMIONETA' : 'CONDUCIR 4×4'),
   );
   cls($('touch'), 'driving', driver);
   cls($('touch'), 'armor', armored && driver);
@@ -727,7 +726,7 @@ export function hud(state, p, cam, ping, ads) {
   let tip = '';
   if (!touch && !document.pointerLockElement) tip = 'CLIC PARA TOMAR EL CONTROL';
   else if (armored && driver)
-    tip = touch ? 'JOYSTICK CONDUCE  ·  CAÑÓN Y AMETRALLADORA A LA DERECHA' : 'V VISOR  ·  CLIC CAÑÓN  ·  DERECHO COAXIAL  ·  ESPACIO FRENO';
+    tip = touch ? 'JOYSTICK CONDUCE  ·  CAÑÓN, COAXIAL Y MUNICIÓN A LA DERECHA' : 'V VISOR  ·  CLIC CAÑÓN  ·  DERECHO COAXIAL  ·  1 / 2 MUNICIÓN  ·  ESPACIO FRENO';
   else if (armored) tip = 'PASAJERO PROTEGIDO';
   else if (mg) tip = touch ? 'DISPARÁ EN RÁFAGAS CORTAS PARA NO RECALENTARLA' : 'CLIC DISPARA  ·  DERECHO APUNTA  ·  F CAMBIA DE ASIENTO  ·  E BAJA';
   else if (driver && isTruck(vehicle) && !touch) tip = 'WASD PARA CONDUCIR  ·  ESPACIO FRENO  ·  F PASAR A LA AMETRALLADORA';
