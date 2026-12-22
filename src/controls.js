@@ -170,7 +170,7 @@ export function bind(pause) {
     keys[e.code] = true;
     if (!e.repeat) {
       if(/^Digit[1-4]$/.test(e.code))ctl.changeGun?.(+e.code.slice(-1)-1);
-      let k = { KeyZ:'prone',KeyV:'viewTank',KeyC: 'crouch', Space: 'jump', KeyR: 'reload', KeyE: 'use', KeyG: 'toss', KeyL: 'laser', KeyF: 'swap' }[e.code];
+      let k = { KeyZ:'prone',KeyV:'viewTank',KeyC: 'crouch', Space: 'jump', KeyR: 'reload', KeyE: 'use', KeyG: 'toss', KeyL: 'laser', KeyF: 'swap', KeyX: 'drag' }[e.code];
       // Caído: R es rendirse. Médico con un caído al lado: E se mantiene para reanimar.
       if (ctl.downed) k = e.code === 'KeyR' ? 'giveup' : null;
       else if (k === 'use' && ctl.canRevive) k = null;

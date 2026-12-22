@@ -1655,7 +1655,11 @@ export function makeSoldier(team, rifle, role = 0) {
     wounded = 0,
     // Artillero de la camioneta: parado, con las manos en las empuñaduras de la ametralladora.
     mount = false,
+    // Arrastrando a un caído (haul) o siendo arrastrado (hauled), de 0 a 1.
+    haul = 0,
+    hauled = 0,
   } = {}) => {
+    if (haul > 0) (low = max(low, haul)), (crouch = max(crouch, 0.34 * haul)), (reload = toss = 0);
     if (mount) speed = crouch = prone = low = reload = toss = strafe = 0;
     if (seated) {
       speed = 0;
@@ -2026,6 +2030,11 @@ export function makeSoldier(team, rifle, role = 0) {
           arm.add(hg);
         }
         hg.visible = toss > 0.02 && toss < 0.72 && !seated && fall < 0.1;
+      }
+      if (i === 0 && haul > 0) {
+        // La mano izquierda va abajo y adelante, agarrada de la correa del chaleco del herido.
+        target.set(-0.13, 0.52 + 0.02 * sin(phase * 2) * gait, -0.52);
+        arm.position.lerp(target, smoothStep(haul));
       }
       if (i === 0) arm.position.lerp(hint.set(-0.523, 0.101, 0.302), fall);
       arm.quaternion.copy(rifle.quaternion);

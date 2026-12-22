@@ -8,7 +8,7 @@ import {
   USE_RADIUS,
   CAPTURE_RADIUS,
   gunKit, lightArmor, velocity, WEAPONS, SECONDARIES, allowedGun, cleanPrimary, cleanSecondary, cleanLoadout,
-  ROLES, cleanRole, MEDIC, SUPPORT, SPOT,
+  ROLES, cleanRole, MEDIC, DRAG, SUPPORT, SPOT,
   JEEP_W,
   JEEP_D,
   JEEP_HP,
@@ -212,6 +212,7 @@ export class Match {
     c.role=cleanRole(c.nextRole);
     c.primary=cleanPrimary(c.nextPrimary,c.role);
     c.secondary=cleanSecondary(c.nextSecondary);
+    this.letGo(c);c.p.hauled=c.p.drag=false;
     c.p.role=c.role;c.reviving=0;c.p.down=false;c.p.revive=0;c.p.stun=0;c.helping=null;c.p.blown=false;
     const { p } = c,
       gun = c.primary,
@@ -401,6 +402,7 @@ export class Match {
       reload: m.reload === true,
       use: m.use === true,
       swap: m.swap === true,
+      drag: m.drag === true,
       // Mantener apretado REANIMAR (médico) y rendirse estando caído.
       revive: m.revive === true,
       giveup: m.giveup === true,
@@ -415,7 +417,7 @@ export class Match {
     while (c.queue.length > 3) {
       const old = c.queue.shift(),
         next = c.queue[0];
-      for (const k of ['jump', 'reload', 'use', 'swap', 'fire', 'toss', 'giveup']) next[k] ||= old[k];
+      for (const k of ['jump', 'reload', 'use', 'swap', 'drag', 'fire', 'toss', 'giveup']) next[k] ||= old[k];
     }
   }
   unseat(p) {
@@ -490,7 +492,15 @@ export class Match {
     p.vehicle = near.id;
     p.seat = near.seats.indexOf(null);
     near.seats[p.seat] = p.id;
+    // Con las manos ocupadas (volante, blindado, ametralladora) la recarga a medias se corta sin
+    // sumar balas; el acompañante la termina sentado.
+    if (this.busyHands(p)) p.reload = 0;
+    c.pending = false;
     seatPlayer(p, near);
+  }
+  busyHands(p) {
+    const v = this.vehicles[p.vehicle];
+    return !!v && (p.seat === 0 || v.kind === 1 || (p.seat === GUNNER && isTruck(v)));
   }
   // Pasa al asiento siguiente del mismo vehículo, sin bajarse, si está libre o si va un bot
   // (que le deja el lugar y toma el suyo). El volante solo se suelta despacio, para no dejar un
@@ -524,7 +534,9 @@ export class Match {
   kill(c, attacker, weapon) {
     const p = c.p;
     this.unseat(p);
+    this.letGo(c);
     p.hp = 0;
+    p.hauled = false;
     p.deaths++;
     // Queda caído: se arrastra y se desangra hasta que un médico lo levante o se rinda.
     p.respawn = MEDIC.bleed;
@@ -571,7 +583,7 @@ export class Match {
     const WEAPON=WEAPONS[c.p.gun], speed=velocity(c.p.gun,c.p.kit & KIT.SUPP), DROP=9.81/(2*speed**2);
     const p = c.p,
       ride = this.vehicles[p.vehicle];
-    if (p.ragdoll > 0) {
+    if (p.ragdoll > 0 || p.drag) {
       c.pending = false;
       return;
     }
@@ -1210,6 +1222,62 @@ export class Match {
     for (const { p, ws } of this.clients.values())
       if (p.team === by.team) say(ws, { t: 'event', kind: 'spot', id: q.id, by: by.id, dur: SPOT });
   }
+  // Agarrar o soltar a un compañero caído. Cualquiera puede arrastrar; reanimar, solo el médico.
+  grab(c) {
+    if (c.hauling) return this.letGo(c);
+    const p = c.p;
+    if (p.hp <= 0 || p.vehicle >= 0 || p.ragdoll > 0 || !p.ground || p.reload > 0) return;
+    let best = null,
+      bd = DRAG.reach;
+    for (const o of this.clients.values()) {
+      const q = o.p,
+        d = dist(q, p);
+      if (o !== c && q.team === p.team && q.hp <= 0 && q.down && !q.blown && q.respawn > 0.3 && !q.hauled && abs(q.y - p.y) < 1 && d < bd) (bd = d), (best = o);
+    }
+    if (!best) return;
+    c.hauling = best;
+    p.drag = best.p.hauled = true;
+    this.event('grab', { id: p.id, to: best.p.id });
+  }
+  letGo(c) {
+    if (!c.hauling) return;
+    c.hauling.p.hauled = false;
+    c.hauling = null;
+    c.p.drag = false;
+  }
+  haul() {
+    for (const c of this.clients.values()) {
+      if (c.hauling === undefined || c.hauling === null) {
+        c.p.drag = false;
+        continue;
+      }
+      const p = c.p,
+        o = c.hauling,
+        q = o.p;
+      if (p.hp <= 0 || p.vehicle >= 0 || p.ragdoll > 0 || c.input.revive || q.hp > 0 || !q.down || !this.clients.has(q.id) || q.respawn <= 0.05) {
+        this.letGo(c);
+        continue;
+      }
+      const dx = p.x - q.x,
+        dz = p.z - q.z,
+        d = hypot(dx, dz);
+      if (d > DRAG.lose || abs(p.y - q.y) > 1.6) {
+        this.letGo(c);
+        continue;
+      }
+      if (d > DRAG.length) {
+        // Tira del cuerpo; las paredes lo frenan como a cualquier otro.
+        const k = min(d - DRAG.length, DRAG.speed * 1.6 * DT) / d;
+        q.x += dx * k;
+        q.z += dz * k;
+        const rest = q.respawn;
+        stepPlayer(q, { ...idle(q), prone: true }, DT, this.vehicles);
+        q.respawn = rest;
+      }
+      // Boca arriba, con la cabeza del lado de quien lo arrastra.
+      q.yaw = Math.atan2(dx, dz);
+    }
+  }
   // Lo que hacen las clases cada paso: el médico cura y reanima, el apoyo reparte munición.
   roles() {
     if (this.phase !== 'playing') {
@@ -1424,12 +1492,15 @@ export class Match {
           c.input.giveup = false;
         }
         // Mientras un médico lo reanima, la cuenta para reaparecer espera.
-        if (!(c.reviving > 0 && p.respawn <= DT * 2)) p.respawn = countdown(p.respawn);
+        // Arrastrado, un compañero le aprieta la herida: se desangra más lento.
+        if (p.hauled) p.respawn = max(DT, p.respawn - DT * DRAG.bleed);
+        else if (!(c.reviving > 0 && p.respawn <= DT * 2)) p.respawn = countdown(p.respawn);
         if (!p.respawn) this.spawn(c);
         continue;
       }
       c.shot = countdown(c.shot);
       c.use = countdown(c.use);
+      if (c.input.drag) this.grab(c);
       if (c.input.use) this.useJeep(c);
       else if (c.input.swap) this.swapSeat(c);
     }
@@ -1439,7 +1510,7 @@ export class Match {
       if (c.spawned === this.time) continue;
       if (p.hp <= 0) {
         // Caído: se arrastra (y deja de arrastrarse mientras lo reanima un médico).
-        if (p.down && p.respawn > 0) stepPlayer(p, input, DT, this.vehicles);
+        if (p.down && p.respawn > 0 && !p.hauled) stepPlayer(p, input, DT, this.vehicles);
         continue;
       }
       // Médico reanimando: agachado y quieto mientras mantiene apretado.
@@ -1468,7 +1539,7 @@ export class Match {
       }
       c.toss = countdown(c.toss);
       p.throwing = countdown(p.throwing);
-      if (input.toss && c.toss <= 0 && p.grenades > 0 && p.vehicle < 0 && p.reload <= 0) this.toss(c);
+      if (input.toss && !p.drag && c.toss <= 0 && p.grenades > 0 && p.vehicle < 0 && p.reload <= 0) this.toss(c);
       if (p.reload > 0) {
         p.reload = countdown(p.reload);
         if (!p.reload) {
@@ -1476,12 +1547,13 @@ export class Match {
           p.ammo += add;
           p.reserve -= add;
         }
-      } else if ((input.reload || p.ammo === 0) && p.ammo < WEAPON.mag && p.reserve > 0 && p.seat !== 0 && !(p.seat === GUNNER && isTruck(this.vehicles[p.vehicle]))) {
+      } else if ((input.reload || p.ammo === 0) && p.ammo < WEAPON.mag && p.reserve > 0 && !this.busyHands(p)) {
         p.reload = WEAPON.reload;
       }
-      input.jump = input.use = input.swap = input.reload = input.toss = false;
+      input.drag = input.jump = input.use = input.swap = input.reload = input.toss = false;
     }
     this.openings();
+    this.haul();
     this.roles();
     for (const c of this.clients.values()) if (c.p.hp > 0 && (c.input.fire || c.pending)) this.fire(c);
     for (const c of this.clients.values()) if (c.p.hp > 0 && c.input.coax) this.coax(c);

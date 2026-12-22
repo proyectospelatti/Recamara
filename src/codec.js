@@ -119,7 +119,7 @@ export function encodeState(s) {
   }
   for(const p of s.players) d.setUint8(o++,p.squad??0);
   // Clase de cada jugador (0 asalto, 1 médico, 2 apoyo, 3 tirador).
-  for(const p of s.players) d.setUint8(o++,p.role??0);
+  for(const p of s.players) d.setUint8(o++,(p.role??0)|(p.drag?16:0)|(p.hauled?32:0));
   // Caído (bit 7) y avance de la reanimación (0 a 100); pasos de aturdimiento que le quedan.
   for (const p of s.players) d.setUint8(o++, (p.down ? 128 : 0) | Math.min(100, Math.round((p.revive || 0) * 100)));
   for (const p of s.players) d.setUint8(o++, Math.min(255, Math.round((p.stun || 0) * 30)));
@@ -217,7 +217,7 @@ export function decodeState(buf, roster) {
   for (let i = 0, ng = d.getUint8(19); i < ng; i++, o += GRENADE)
     grenades.push({ id: d.getUint16(o), x: d.getInt16(o + 2) / POS, y: d.getInt16(o + 4) / POS, z: d.getInt16(o + 6) / POS, fuse: d.getUint8(o + 8) / 40 });
   if(d.byteLength>=o+np) for(const p of players) p.squad=d.getUint8(o++);
-  if(d.byteLength>=o+np) for(const p of players) p.role=d.getUint8(o++);
+  if(d.byteLength>=o+np) for(const p of players){const b=d.getUint8(o++);p.role=b&15;p.drag=!!(b&16);p.hauled=!!(b&32);}
   if (d.byteLength >= o + np) for (const p of players) { const b = d.getUint8(o++); p.down = !!(b & 128); p.revive = (b & 127) / 100; }
   if (d.byteLength >= o + np) for (const p of players) p.stun = d.getUint8(o++) / 30;
   if (d.byteLength >= o + nv * 4)

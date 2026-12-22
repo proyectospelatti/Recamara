@@ -2,7 +2,7 @@ import { WEAPONS } from './shared.js';
 import * as T from 'three';
 import { $, touch, ctl, handHeld } from './controls.js';
 import { desert, lanes, pointLabels, points, bases, height, bounds, objects, road, flank, outer } from './map.js';
-import { CAPTURE_RADIUS, GOAL, USE_RADIUS, JEEP_HP, kindOf, isQuad, isTruck, GUNNER, ROLES, MEDIC } from './shared.js';
+import { CAPTURE_RADIUS, GOAL, USE_RADIUS, JEEP_HP, kindOf, isQuad, isTruck, GUNNER, ROLES, MEDIC, DRAG } from './shared.js';
 // Rivales marcados por un tirador del equipo: id -> hasta cuándo (ms).
 const marks = new Map();
 export const spotted = (id, dur) => marks.set(id, performance.now() + dur * 1000);
@@ -602,7 +602,7 @@ export function hud(state, p, cam, ping, ads) {
       let medic = Infinity;
       for (const q of state.players)
         if (q.team === p.team && q.id !== p.id && q.hp > 0 && (q.role ?? 0) === 1) medic = Math.min(medic, dist(q, p));
-      txt($('medicNear'), reviving ? 'NO TE MUEVAS' : medic < 120 ? 'MÉDICO A ' + Math.round(medic) + ' m  ·  ARRASTRATE A CUBIERTO' : 'NINGÚN MÉDICO CERCA');
+      txt($('medicNear'), p.hauled ? 'TE LLEVAN A CUBIERTO' : reviving ? 'NO TE MUEVAS' : medic < 120 ? 'MÉDICO A ' + Math.round(medic) + ' m  ·  ARRASTRATE A CUBIERTO' : 'NINGÚN MÉDICO CERCA');
       cls($('medicNear'), 'far', !reviving && medic >= 120);
       const wait = Math.ceil(MEDIC.minRespawn - (MEDIC.bleed - left));
       const gu = $('giveup');
@@ -677,6 +677,17 @@ export function hud(state, p, cam, ping, ads) {
         fallenMate = q;
         break;
       }
+  // Cualquiera puede agarrar a un compañero caído y llevarlo a cubierto.
+  let limp = null;
+  if (live && !vehicle && !p.drag && !(p.reload > 0))
+    for (const q of state.players)
+      if (q.team === p.team && q.id !== p.id && q.hp <= 0 && q.down && !q.hauled && q.respawn > 0.3 && dist(q, p) <= DRAG.reach && (!limp || dist(q, p) < dist(limp, p))) limp = q;
+  const db = $('dragBtn');
+  if (db) {
+    show(db, !!(live && (limp || p.drag)) && !(fallenMate?.revive > 0));
+    cls(db, 'active', !!p.drag);
+    txt(db.lastElementChild, (touch ? '' : 'X  ·  ') + (p.drag ? 'SOLTAR' : 'ARRASTRAR'));
+  }
   ctl.canRevive = !!fallenMate;
   const rb = $('reviveBtn');
   if (rb) {

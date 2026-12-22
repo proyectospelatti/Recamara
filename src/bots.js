@@ -964,6 +964,15 @@ export class Bots {
     const m = this.m,
       p = c.p,
       time = m.time;
+    // Llevando a un caído: hasta la cobertura, y ahí lo suelta.
+    if (p.drag) {
+      const s = b.shelter;
+      if (!s || dist(p, s) < 0.8 || time > (b.haulEnd ?? 0)) out.drag = true;
+      else setMove(this.route(c, b, s.x, s.z, 'cubierto'));
+      setSprint(false);
+      this.lookAround(c, b, setLook, b.alert);
+      return;
+    }
     // Médico: reanimar primero.
     const down = this.duty(c, b);
     if (down) {
@@ -973,8 +982,20 @@ export class Bots {
         setSprint(d > 8);
       } else {
         out.crouch = true;
-        // Caído: mantiene apretado REANIMAR hasta levantarlo.
-        if (down.hp <= 0) out.revive = true;
+        // Caído a la vista del rival: primero lo arrastra a cubierto, después lo levanta.
+        const mate = m.clients.get(down.id),
+          foe = b.alert && time - b.alert.t < 7 ? b.alert : null;
+        if (down.hp <= 0 && !p.drag && foe && b.hauled !== mate?.downAt && dist(p, down) < 1.8 && !(down.revive > 0)) {
+          b.hauled = mate.downAt; // un solo intento por caída
+          const y = height(down.x, down.z) + 0.6,
+            d = dist(foe, down);
+          if (d > 4 && this.visible(foe.x, height(foe.x, foe.z) + 1.5, foe.z, down.x, y, down.z, d, 0.4)) {
+            b.shelter = this.findCover(c, foe.x, foe.z, 11, down.x, down.z);
+            if (b.shelter) (out.drag = true), (b.haulEnd = time + 8);
+          }
+        }
+        // Mantiene apretado REANIMAR hasta levantarlo.
+        if (down.hp <= 0 && !out.drag) out.revive = true;
       }
       this.lookAround(c, b, setLook, b.alert);
       return;

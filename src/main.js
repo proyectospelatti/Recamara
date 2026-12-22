@@ -1,6 +1,7 @@
 import {practice} from './practice.js';
 import {obstacleDistance} from './collision.js';
 import { load } from './openings.js';
+import { haulArms } from './haul.js';
 import { panes, doors } from './map.js';
 import {soldierHit,vehicleHit} from './targets.js';
 import {equip} from './variants.js';
@@ -1262,7 +1263,7 @@ function animatePlayers(t, dt) {
       v = carState[p.vehicle];
     // Caído: primero se desploma y, al rato, queda cuerpo a tierra arrastrándose.
     o.downT = p.hp === 0 && p.down ? (o.downT || 0) + dt : 0;
-    o.dead = p.hp === 0 ? (o.downT > 1.3 && p.respawn > 0.3 ? max(0, o.dead - dt * 1.4) : min(1, o.dead + dt * 1.65)) : 0;
+    o.dead = p.hauled ? min(1, o.dead + dt * 2.2) : p.hp === 0 ? (o.downT > 1.3 && p.respawn > 0.3 ? max(0, o.dead - dt * 1.4) : min(1, o.dead + dt * 1.65)) : 0;
     o.fire = max(0, o.fire - dt * 10);
     // Cuerpo despedido por una explosión: lo mueve la física (ragdoll.js) hasta que reaparece.
     if (ragdollOf(root)) {
@@ -1276,7 +1277,7 @@ function animatePlayers(t, dt) {
         continue;
       }
     }
-    o.prone=mix(o.prone||0,+!!(p.prone || o.downT > 1.3),f); o.crouch = mix(o.crouch, +p.crouch, f);
+    o.prone=mix(o.prone||0,+!!((p.prone || o.downT > 1.3) && !p.hauled),f); o.crouch = mix(o.crouch, +p.crouch, f);
     root.visible = dist(me, p) < 465 && (!o.dead || p.respawn > 2) && !(v && v.kind === 1);
     if (!root.visible) continue;
     let strafe = 0,
@@ -1359,7 +1360,8 @@ function animatePlayers(t, dt) {
       vy: p.vy || 0,
       turn: v || !(dt > 0) ? 0 : turnRate(o, ip.yaw, dt),
       jolt: o.jolt || null,
-      wounded: p.hp === 0 && p.down ? sat01((o.downT - 1.3) * 1.5) : 0,
+      haul: (o.haul = mix(o.haul || 0, p.drag ? 1 : 0, 1 - Math.exp(-dt * 7))) > 0.01 ? o.haul : 0,
+      wounded: p.hp === 0 && p.down && !p.hauled ? sat01((o.downT - 1.3) * 1.5) : 0,
     });
     o.jolt = null;
     if (p.ground || v) o.airT = 0;
@@ -1503,7 +1505,7 @@ function match(t, dt) {
     run = me.sprint && moving,
     armored = car?.kind === 1,
     mg = manning(),
-    shoot = me.hp > 0 && me.seat !== 0 && !armored && !mg && !(me.ragdoll > 0);
+    shoot = me.hp > 0 && me.seat !== 0 && !armored && !mg && !me.drag && !(me.ragdoll > 0);
   if (mg) ctl.gunner = false;
   gunnerHands(mg ? vehicles[car.id] : null, mg);
   // Cambio de arma con animación (guardar y desenfundar) y equipo montado al punto medio.
@@ -1817,6 +1819,9 @@ function match(t, dt) {
   wrecks.update(dt);
   rockets.update(dt, cam);
   renderer.clear();
+  // Arrastrando: las manos van al chaleco del herido más cercano que llevo.
+  const load0 = me.drag && me.hp > 0 ? state.players.filter((q) => q.hauled && q.team === me.team).sort((a, b) => dist(a, me) - dist(b, me))[0] : null;
+  haulArms(scene, cam, load0 ? others.get(load0.id)?.root.position ?? load0 : null, dt, t, moving);
   drawScene();
   // Mira 2×: una segunda cámara con el doble de aumento que el punto rojo se dibuja en una
   // textura que se ve solo dentro del ocular. Las sombras ya están calculadas en este cuadro.

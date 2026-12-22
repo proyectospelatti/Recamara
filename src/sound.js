@@ -1103,13 +1103,13 @@ export function glass(pos) {
 export function woodDoor(pos, open) {
   if (pos && far(pos) > 40) return;
   if (open) {
-    voice({ pos, dur: 0.03, freq: 2300, q: 2.5, vol: 0.2, ref: 3, wet: 0.08 });
-    voice({ pos, at: 0.02, dur: 0.09, freq: 260, filter: 'lowpass', vol: 0.45, ref: 3, wet: 0.1 });
-    for (let i = 0; i < 4; i++) voice({ pos, tone: true, type: 'sawtooth', at: 0.05 + i * 0.055 + rnd(0, 0.02), dur: 0.05, freq: 310 + i * 42 + rnd(-20, 20), to: 350 + i * 50, vol: 0.016, ref: 3, wet: 0.1, range: 25 });
+    voice({ pos, dur: 0.03, freq: 2300, q: 2.5, vol: 0.64, ref: 3, wet: 0.08 });
+    voice({ pos, at: 0.02, dur: 0.09, freq: 260, filter: 'lowpass', vol: 1.44, ref: 3, wet: 0.1 });
+    for (let i = 0; i < 4; i++) voice({ pos, tone: true, type: 'sawtooth', at: 0.05 + i * 0.055 + rnd(0, 0.02), dur: 0.05, freq: 310 + i * 42 + rnd(-20, 20), to: 350 + i * 50, vol: 0.0512, ref: 3, wet: 0.1, range: 25 });
   } else {
-    voice({ pos, at: 0.38, dur: 0.12, freq: 190, filter: 'lowpass', vol: 0.75, ref: 3.5, wet: 0.14 });
-    voice({ pos, at: 0.385, dur: 0.04, freq: 1500, q: 1.4, vol: 0.2, ref: 3, wet: 0.1 });
-    voice({ pos, at: 0.42, dur: 0.025, freq: 3100, q: 3, vol: 0.12, ref: 3, wet: 0.06 });
+    voice({ pos, at: 0.38, dur: 0.12, freq: 190, filter: 'lowpass', vol: 2.4, ref: 3.5, wet: 0.14 });
+    voice({ pos, at: 0.385, dur: 0.04, freq: 1500, q: 1.4, vol: 0.64, ref: 3, wet: 0.1 });
+    voice({ pos, at: 0.42, dur: 0.025, freq: 3100, q: 3, vol: 0.384, ref: 3, wet: 0.06 });
   }
 }
 // ---------- Ruidos y gritos de combate ----------

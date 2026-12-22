@@ -55,6 +55,9 @@ export const cleanRole = (r) => (Number.isInteger(r) && ROLES[r] ? r : 0);
 // Reanimar: el médico mantiene apretado REANIMAR agachado al lado (revive s). El caído se
 // arrastra despacio (crawl m/s) y se desangra en bleed s; puede rendirse y reaparecer, pero no
 // antes de minRespawn s desde que cayó. Se levanta aturdido (stun s) y sin protección.
+// Arrastrar a un compañero caído: quien lo agarra camina despacio y no dispara; el cuerpo lo
+// sigue a length metros y se desangra a mitad de ritmo mientras tanto.
+export const DRAG = { reach: 1.9, speed: 1.95, length: 1.2, lose: 2.7, bleed: 0.5 };
 export const MEDIC = { radius: 6, heal: 7, calm: 1.5, reach: 2.6, revive: 2.5, reviveHp: 35, selfRest: 4, bleed: 20, minRespawn: 6, crawl: 0.5, stun: 2.5 };
 // Apoyo: los aliados cerca (y él mismo) recuperan munición, granadas y cohetes con el tiempo.
 export const SUPPORT = { radius: 8, every: 3.5, grenadeEvery: 3, rocketEvery: 3 };
@@ -322,6 +325,8 @@ export function stepPlayer(p, input, dt, vehicles = []) {
   p.stun = p.stun > dt + 1e-8 ? p.stun - dt : 0;
   p.yaw = input.yaw ?? p.yaw;
   p.pitch = input.pitch ?? p.pitch;
+  // Arrastrando a un herido: sin correr, saltar, apuntar ni tirarse al piso.
+  if (p.drag && !down) input = { ...input, sprint: false, jump: false, ads: false, prone: false, fire: false };
   p.ads = !!input.ads && p.seat !== 0;
   if (p.vehicle >= 0) {
     const v = vehicles.find((v) => v.id === p.vehicle);
@@ -394,7 +399,7 @@ export function stepPlayer(p, input, dt, vehicles = []) {
   // Al soltar la carrera (por frenar, apuntar, disparar, agacharse o tirarse) se abre la ventana
   // de inercia; volver a correr la cierra.
   p.brake = p.sprint ? 0 : was ? BRAKE.time : tick(p.brake || 0);
-  const speed = (down ? MEDIC.crawl : (p.prone ? 0.92 : p.crouch ? 2.15 : p.sprint ? 7.4 : p.ads ? 2.4 : 4.4) * (p.stun > 0 ? 0.6 : 1)) / max(1, mag);
+  const speed = (down ? MEDIC.crawl : p.drag ? DRAG.speed : (p.prone ? 0.92 : p.crouch ? 2.15 : p.sprint ? 7.4 : p.ads ? 2.4 : 4.4) * (p.stun > 0 ? 0.6 : 1)) / max(1, mag);
   const inDx = (-sin(p.yaw) * f + cos(p.yaw) * s) * speed;
   const inDz = (-cos(p.yaw) * f - sin(p.yaw) * s) * speed;
   let dx, dz;

@@ -3133,6 +3133,38 @@ article p {
   0%, 100% { opacity: 0.82; }
   50% { opacity: 1; }
 }
+/* ARRASTRAR: agarra o suelta a un compañero caído. Va justo encima de REANIMAR. */
+#game #dragBtn {
+  right: calc(50% - 15.4rem);
+  bottom: 15rem;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.55rem 1.2rem 0.55rem 0.6rem;
+  background: #1c1a10e8;
+  color: #f0c35c;
+  border: 1.5px solid currentColor;
+  font: 700 1.1rem Narrow;
+  letter-spacing: 0.08em;
+  animation: rise 0.3s ease both;
+}
+#game #dragBtn[hidden] {
+  display: none;
+}
+#dragBtn b {
+  width: 2.3rem;
+  height: 2.3rem;
+  display: grid;
+  place-items: center;
+}
+#dragBtn svg {
+  width: 2rem;
+  height: 2rem;
+}
+#game #dragBtn.active {
+  background: #f0c35c;
+  color: #1c1a10;
+}
 /* REANIMAR: se mantiene apretado; el anillo muestra el avance. */
 #game #reviveBtn {
   right: calc(50% - 15.4rem);
@@ -3185,7 +3217,8 @@ article p {
   50% { box-shadow: 0 0 0 0.55rem rgba(168, 238, 145, 0); }
 }
 @media (max-width: 900px) {
-  #game #reviveBtn {
+  #game #reviveBtn,
+  #game #dragBtn {
     right: 24vw;
   }
 }

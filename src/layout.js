@@ -35,7 +35,7 @@ const strip = (el) => {
 const modeNow = () => ($('touch').classList.contains('driving') ? 'car' : 'foot');
 export function applyLayout() {
   const mode = modeNow();
-  for (const id of new Set([...SETS.foot, ...SETS.car, 'reviveBtn'])) {
+  for (const id of new Set([...SETS.foot, ...SETS.car, 'reviveBtn', 'dragBtn'])) {
     const el = $(id),
       v = saved[mode][id === 'reviveBtn' ? 'use' : id]; // van en el mismo lugar, nunca a la vez
     if (!el) continue;
