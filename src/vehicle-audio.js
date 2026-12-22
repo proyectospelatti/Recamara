@@ -45,6 +45,9 @@ const listener = { x: 0, y: 0, z: 0, vx: 0, vz: 0, t: 0 };
 // configuración; los que falten o no se puedan leer quedan en silencio (con un aviso).
 export function initVehicles(c) {
   core = c;
+  // Con una salida nueva el reloj arranca de cero; los sonidos ya leídos sirven igual.
+  listener.t = 0;
+  if (clips.size) return;
   const wanted = new Set(),
     loops = new Set();
   const add = (p, loop) => {

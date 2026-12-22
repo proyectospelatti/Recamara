@@ -310,7 +310,16 @@ function buildMaster() {
       // como antes; en fuego continuo el limitador baja apenas unos dB en cada tiro.
       head.gain.value = 1.6;
       guard = new AudioWorkletNode(a, 'cota-limitador', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2] });
-      guard.port.onmessage = () => buildVerb();
+      // Aviso de valores inválidos: primero se rehace el eco; si siguen llegando, la mezcla entera.
+      guard.port.onmessage = () => {
+        const now = performance.now();
+        care.bad = now - care.badAt < 2600 ? care.bad + 1 : 1;
+        care.badAt = now;
+        if (care.bad > 1) {
+          care.bad = 0;
+          rebuildMix();
+        } else buildVerb();
+      };
       out.connect(head).connect(guard).connect(a.destination);
       if (probe) guard.connect(probe);
       return;
@@ -345,6 +354,110 @@ function buildVerb() {
   verb.buffer = verbBuf;
   wet.connect(verb).connect(out);
 }
+// Mezcla: buses por categoría, eco y viento. Va aparte del arranque porque se puede rehacer entera.
+let windSrc = null;
+function buildMix() {
+  dry = a.createGain();
+  dry.connect(out);
+  wet = a.createGain();
+  wet.gain.value = 0.55;
+  buildVerb();
+  for (const k of ['combat', 'ambient', 'ui']) {
+    bus[k] = { dry: a.createGain(), wet: a.createGain() };
+    bus[k].dry.gain.value = bus[k].wet.gain.value = vol[k];
+    bus[k].dry.connect(dry);
+    bus[k].wet.connect(wet);
+  }
+  // Viento con ráfagas
+  windSrc = a.createBufferSource();
+  windSrc.buffer = noiseBuf;
+  windSrc.loop = true;
+  windFilter = a.createBiquadFilter();
+  windFilter.frequency.value = 420;
+  windFilter.Q.value = 0.6;
+  wind = a.createGain();
+  wind.gain.value = 0.045;
+  windSrc.connect(windFilter).connect(wind).connect(bus.ambient.dry);
+  windSrc.start();
+}
+// ---------- Guardián contra el silencio ----------
+// Formas en que el juego quedaba mudo hasta reiniciarlo:
+//  - un valor inválido atrapado en un filtro que vive siempre (motor, viento, equipo): el
+//    limitador lo convierte en cero, y con él toda la mezcla. Se rehace la mezcla completa.
+//  - el sistema traba o cierra la salida (auriculares, llamada, otra app): el reloj del audio
+//    deja de avanzar o no se puede reanudar. Se abre una salida nueva con los sonidos ya leídos.
+const care = { bad: 0, badAt: -1e9, clock: 0, clockAt: 0, stopped: 0, quiet: 0, last: -1e9, fixes: 0 };
+export const soundFixes = () => care.fixes;
+function dropLoops() {
+  silenceVehicles();
+  for (const g of gears.values()) for (const l of g.layers) try { l.src.stop(); } catch {}
+  gears.clear();
+  try {
+    windSrc?.stop();
+  } catch {}
+}
+function rebuildMix() {
+  const now = performance.now();
+  if (!a || !out || now - care.last < 900) return;
+  care.last = now;
+  care.fixes++;
+  dropLoops();
+  for (const n of [dry, wet, verb, wind, ...Object.values(bus).flatMap((b) => [b.dry, b.wet])])
+    try {
+      n?.disconnect();
+    } catch {}
+  buildMix();
+  buildMaster();
+}
+function reopen() {
+  const now = performance.now();
+  if (now - care.last < 6000) return;
+  care.last = now;
+  care.fixes++;
+  const old = a;
+  try {
+    dropLoops();
+  } catch {}
+  // Todo lo que recuerda horas del reloj viejo vuelve a cero: el nuevo arranca de nuevo.
+  a = null;
+  limiterReady = limiterAsked = false;
+  limiterFail = '';
+  voices = 0;
+  lastCombat = lastEcho = lastEchoOther = -99;
+  lastAim = -1;
+  nextGust = nextBird = nextBeat = nextCrack = nextWhiz = 0;
+  effort = breath = ric = blastAt = 0;
+  lastOwn = ownReload = lastCoax = null;
+  hrtfUntil.length = 0;
+  lastBy.clear();
+  layeredBy.clear();
+  for (const m of [shoutAt, heard]) for (const k of Object.keys(m)) m === heard ? (m[k] = NaN) : delete m[k];
+  care.clock = care.stopped = care.quiet = care.bad = 0;
+  care.clockAt = now;
+  bootSound();
+  try {
+    old?.close()?.catch?.(() => {});
+  } catch {}
+}
+function guardSound(now) {
+  if (!active || document.hidden) {
+    care.clockAt = now;
+    care.stopped = care.quiet = 0;
+    return;
+  }
+  if (a.state !== 'running') {
+    // Se intenta reanudar siempre; si en 4 s no quiso (o se cerró), salida nueva.
+    care.stopped ||= now;
+    care.clockAt = now;
+    if (a.state === 'closed' || now - care.stopped > 4000) reopen();
+    return;
+  }
+  care.stopped = 0;
+  if (a.currentTime !== care.clock) {
+    care.clock = a.currentTime;
+    care.clockAt = now;
+  } else if (now - care.clockAt > 1800) reopen();
+}
 export function bootSound() {
   try {
     if (a) {
@@ -370,45 +483,26 @@ export function bootSound() {
     }
     buildMaster();
     loadLimiter();
-    const resumeNow = () => {
-      if (a && active && a.state !== 'running' && a.state !== 'closed' && !document.hidden) {
-        a.resume().catch(() => {});
-      }
-    };
-    document.addEventListener('visibilitychange', resumeNow);
-    window.addEventListener('focus', resumeNow);
-    dry = a.createGain();
-    dry.connect(out);
-    verbBuf = impulse(mobile ? 1.6 : 2.6);
-    wet = a.createGain();
-    wet.gain.value = 0.55;
-    buildVerb();
-    for (const k of ['combat', 'ambient', 'ui']) {
-      bus[k] = { dry: a.createGain(), wet: a.createGain() };
-      bus[k].dry.gain.value = bus[k].wet.gain.value = vol[k];
-      bus[k].dry.connect(dry);
-      bus[k].wet.connect(wet);
+    if (!care.wired) {
+      care.wired = true;
+      const wake = () => a && active && a.state !== 'running' && a.state !== 'closed' && !document.hidden && a.resume().catch(() => {});
+      document.addEventListener('visibilitychange', wake);
+      window.addEventListener('focus', wake);
+      // En el celu, después de una llamada u otra app, a veces solo se reanuda con un toque.
+      window.addEventListener('pointerdown', wake, true);
+      navigator.mediaDevices?.addEventListener?.('devicechange', wake);
     }
+    verbBuf = impulse(mobile ? 1.6 : 2.6);
     noiseBuf = a.createBuffer(1, a.sampleRate * 2, a.sampleRate);
     const data = noiseBuf.getChannelData(0);
     for (let i = 0; i < data.length; i++) data[i] = random() * 2 - 1;
+    buildMix();
     loadSamples();
     loadKitSamples();
     extraClips.forEach(decodeClip);
     const l = a.listener;
     if (l.positionX) listenerK = kRate(l.positionX, l.positionY, l.positionZ, l.forwardX, l.forwardY, l.forwardZ, l.upX, l.upY, l.upZ);
     initVehicles({ a, bus, L, mobile, isOn: () => active, kRate });
-    // Viento con ráfagas
-    const src = a.createBufferSource();
-    src.buffer = noiseBuf;
-    src.loop = true;
-    windFilter = a.createBiquadFilter();
-    windFilter.frequency.value = 420;
-    windFilter.Q.value = 0.6;
-    wind = a.createGain();
-    wind.gain.value = 0.045;
-    src.connect(windFilter).connect(wind).connect(bus.ambient.dry);
-    src.start();
   } catch {}
 }
 export function toggle() {
@@ -931,12 +1025,22 @@ export function stand(pos = null) {
   sample(standSound, pos, pos ? rnd(0.5, 0.6) : rnd(0.38, 0.46), rnd(1.02, 1.1), 2, { wet: 0.03 });
 }
 // Bala que pasa cerca: chasquido supersónico y silbido. pos = punto más cercano, at = cuándo pasa.
+let nextCrack = 0,
+  nextWhiz = 0;
 export function flyby(pos, at, closeness) {
-  lastCombat = a ? a.currentTime : 0;
-  const v = 0.35 + 0.65 * closeness;
-  if(kitClips.fly)setTimeout(()=>clip(kitClips.fly,pos,0.83*v,rnd(.96,1.16),4,10,0.12,{important:true}),1000*at);
-  voice({ pos, at, dur: 0.028, freq: 3800, filter: 'highpass', vol: 1.1 * v, wet: 0.08, ref: 3 });
-  voice({ pos, at, dur: 0.2, freq: 3400, sweep: 1100, q: 5, vol: 0.45 * v, wet: 0.05, ref: 3, attack: 0.01 });
+  if (!a) return;
+  lastCombat = a.currentTime;
+  // En una ráfaga todas las balas pasan cerca: un chasquido suave cada tanto alcanza para saber
+  // que te tiran. El silbido queda para las que rozan de verdad, y nunca dos seguidos.
+  const t = a.currentTime + at;
+  if (t < nextCrack) return;
+  nextCrack = t + rnd(0.15, 0.24);
+  const v = 0.3 + 0.7 * closeness * closeness;
+  voice({ pos, at, dur: 0.03, freq: rnd(2300, 2900), filter: 'highpass', q: 0.5, vol: 0.42 * v, wet: 0.08, ref: 3 });
+  voice({ pos, at, dur: 0.07, freq: rnd(700, 950), sweep: 420, q: 0.8, vol: 0.24 * v, wet: 0.06, ref: 3 });
+  if (closeness < 0.55 || t < nextWhiz) return;
+  nextWhiz = t + rnd(1.4, 2.6);
+  if (kitClips.fly) setTimeout(() => clip(kitClips.fly, pos, 0.3 * v, rnd(0.8, 0.95), 3, 10, 0.1), 1000 * at);
 }
 export function grenadeDrop(pos){if(!clip(kitClips.drop,pos,.74,rnd(.92,1.08),4,55))casing('metal',pos)}
 export function bounce(pos){if(!clip(kitClips.bounce,pos,1,rnd(.94,1.06),12,400))impact('metal',pos)}
@@ -1187,6 +1291,16 @@ export function door(pos, heavy) {
 export function crash(pos, power, heavy) {
   crashSound(pos, power, heavy);
 }
+// Atropello: golpe sordo contra la chapa y el cuerpo que cae.
+export function runOver(pos, power) {
+  if (!a) return;
+  lastCombat = a.currentTime;
+  const v = 0.45 + 0.55 * power;
+  voice({ pos, tone: true, dur: 0.16, freq: 105, to: 42, vol: 0.95 * v, ref: 6, wet: 0.08, priority: true });
+  voice({ pos, dur: 0.09, freq: 900, sweep: 260, filter: 'lowpass', q: 0.8, vol: 0.8 * v, ref: 5, wet: 0.1, priority: true });
+  voice({ pos, at: 0.03, dur: 0.14, freq: rnd(1500, 1900), sweep: 700, q: 1.2, vol: 0.22 * v, ref: 5, wet: 0.12 });
+  voice({ pos, at: 0.28 + 0.25 * power, dur: 0.13, freq: 420, filter: 'lowpass', q: 0.7, vol: 0.4 * v, ref: 4, wet: 0.06 });
+}
 export function land() {
   if (clip(kitClips.land, null, 0.58, rnd(0.95, 1.05), 1, 10, 0.03, { priority: true })) return;
   voice({ dur: 0.12, freq: 600, filter: 'lowpass', vol: 0.5, wet: 0.03 });
@@ -1427,6 +1541,8 @@ let nextResume = 0;
 export function update() {
   if (!a || !wind) return;
   const nowMs = performance.now();
+  guardSound(nowMs);
+  if (!a || !wind) return;
   if (active && a.state !== 'running' && a.state !== 'closed' && nowMs >= nextResume) {
     nextResume = nowMs + 500;
     a.resume().catch(() => {});
@@ -1439,9 +1555,19 @@ export function update() {
     const nan = (n) => typeof n?.reduction === 'number' && !Number.isFinite(n.reduction);
     let bad = nan(comp) || nan(limit);
     for (let i = 0; i < probeBuf.length && !bad; i++) bad = !Number.isFinite(probeBuf[i]);
-    if (bad) {
-      buildVerb();
-      buildMaster();
+    if (bad) rebuildMix();
+    // El viento no para nunca: si la salida es cero exacto un rato, algo se rompió.
+    if (level() > 0 && vol.ambient > 0.02) {
+      let sum = 0;
+      for (let i = 0; i < probeBuf.length; i++) sum += abs(probeBuf[i]);
+      if (sum > 1e-7) care.quiet = 0;
+      else if (!care.quiet) care.quiet = nowMs;
+      else if (nowMs - care.quiet > 1500) {
+        care.quiet = 0;
+        care.tries = nowMs - (care.quietAt ?? -1e9) < 15000 ? (care.tries || 0) + 1 : 1;
+        care.quietAt = nowMs;
+        care.tries > 1 ? reopen() : rebuildMix();
+      }
     }
   }
   const t = a.currentTime;
@@ -1472,8 +1598,8 @@ export function report(distance, pan, blast = false) {
 let breath=0,effort=0,ric=0,blastAt=0;
 export function ricochet(pos){
   if(!a||!active||far(pos)>42||a.currentTime<ric)return;
-  ric=a.currentTime+.28;
-  voice({pos,at:.02,dur:.25,freq:rnd(2700,3900),sweep:720,q:10,vol:.19,ref:5,wet:.22});
+  ric=a.currentTime+rnd(.7,1.3);
+  voice({pos,at:.02,dur:.2,freq:rnd(2100,3000),sweep:700,q:3.5,vol:.12,ref:4,wet:.2});
 }
 function pressure(pos){
   if(!a||!active||far(pos)>=18||a.currentTime<blastAt)return;

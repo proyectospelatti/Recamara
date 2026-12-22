@@ -3218,3 +3218,146 @@ article p {
 #death.bleed:not(.reviving) .count small {
   display: none;
 }
+
+/* ---------- Editor de controles táctiles (layout.js) ---------- */
+#layoutEdit {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: radial-gradient(ellipse at 50% 40%, #15211df5, #070c0afa);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  animation: veil 0.25s both;
+}
+#layoutEdit .leGrid {
+  position: absolute;
+  inset: 0;
+  opacity: 0.16;
+  background:
+    repeating-linear-gradient(0deg, #eef0e4 0 1px, transparent 1px 10vh),
+    repeating-linear-gradient(90deg, #eef0e4 0 1px, transparent 1px 10vh);
+  mask: radial-gradient(ellipse at center, #0004, #000);
+  -webkit-mask: radial-gradient(ellipse at center, #0004, #000);
+  transition: opacity 0.2s;
+}
+#layoutEdit.moving .leGrid { opacity: 0.32; }
+#layoutEdit .leZones div {
+  position: absolute;
+  border: 1px dashed #eef0e44d;
+  background: repeating-linear-gradient(135deg, #eef0e40f 0 4px, transparent 4px 9px);
+}
+#layoutEdit .leGuide {
+  position: absolute;
+  opacity: 0;
+  background: var(--gold);
+  box-shadow: 0 0 8px var(--gold);
+  pointer-events: none;
+}
+#layoutEdit .leGuide.v { top: 0; bottom: 0; width: 1px; }
+#layoutEdit .leGuide.h { left: 0; right: 0; height: 1px; }
+#layoutEdit .lePad { position: absolute; inset: 0; }
+#layoutEdit .leKey {
+  position: absolute;
+  translate: -50% -50%;
+  display: grid;
+  place-items: center;
+  color: #f6f5ec;
+  font-family: Narrow, sans-serif;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  border: 1.5px solid #eef0e4a6;
+  background: radial-gradient(circle, #0a100e80 55%, #0a100ecc);
+  animation: leIn 0.38s var(--d, 0s) cubic-bezier(0.2, 1.4, 0.4, 1) backwards;
+  transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
+}
+#layoutEdit .leKey.round, #layoutEdit .leKey.joy { border-radius: 50%; }
+#layoutEdit .leKey.wide { border-radius: 0.7rem; }
+#layoutEdit .leKey.joy { border-style: dashed; }
+#layoutEdit .leKey.joy div {
+  width: 45%;
+  height: 45%;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  background: radial-gradient(circle at 40% 35%, #eef0e473, #eef0e426);
+}
+#layoutEdit .leKey svg { width: 54%; height: 54%; pointer-events: none; }
+#layoutEdit .leKey.on {
+  color: var(--gold);
+  border-color: var(--gold);
+  box-shadow: 0 0 1rem #efb85c66, inset 0 0 1rem #efb85c33;
+}
+#layoutEdit .leKey.bad {
+  color: #ffb0a2;
+  border-color: #ff5a3c;
+  background: radial-gradient(circle, #5a160c8c 55%, #5a160ccc);
+}
+#layoutEdit .leKey.held { box-shadow: 0 0.7rem 1.6rem #000c, 0 0 0 5px #efb85c33; }
+@keyframes leIn {
+  from { opacity: 0; transform: scale(0.6); }
+}
+#layoutEdit .lePanel {
+  position: absolute;
+  left: 50%;
+  top: 9%;
+  translate: -50% 0;
+  width: min(44vw, 31rem);
+  padding: 0.8rem 1.1rem 1rem;
+  background: #0d1714f2;
+  border: 1px solid #eef0e433;
+  border-top: 2px solid var(--gold);
+  box-shadow: 0 1rem 2.6rem #000a;
+  transition: opacity 0.18s;
+  animation: rise 0.3s both;
+}
+#layoutEdit.moving .lePanel { opacity: 0.14; pointer-events: none; }
+#layoutEdit .leGrip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem;
+  cursor: grab;
+}
+#layoutEdit .leGrip b { font: 800 1.5rem Narrow; letter-spacing: 0.12em; }
+#layoutEdit button {
+  min-height: 2.9rem;
+  padding: 0 0.8rem;
+  font: 700 1.1rem Narrow;
+  letter-spacing: 0.06em;
+  color: #eef0e4;
+  background: #eef0e414;
+  border: 1px solid #eef0e440;
+}
+#layoutEdit button:active { background: #eef0e440; }
+#layoutEdit .leTabs { display: flex; }
+#layoutEdit .leTabs .on, #layoutEdit button.cta { color: #14100a; background: var(--gold); border-color: var(--gold); }
+#layoutEdit .leHint {
+  margin: 0.6rem 0;
+  min-height: 2.5em;
+  font: 500 1.08rem/1.25 Barlow, sans-serif;
+  color: #eef0e4c7;
+}
+#layoutEdit .leHint.warn { color: #ffb0a2; }
+#layoutEdit .leSize { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 0.4rem 0.6rem; }
+#layoutEdit .leSize {
+  grid-template-columns: 2.9rem 1fr 2.9rem 3.4rem;
+}
+#layoutEdit .leSize span { grid-column: 1 / -1; font: 700 1.2rem Narrow; color: var(--gold); }
+#layoutEdit .leSize button { padding: 0; font-size: 1.6rem; }
+#layoutEdit .leSize input { width: 100%; accent-color: var(--gold); }
+#layoutEdit .leSize output { text-align: right; font: 700 1.2rem Narrow; }
+#layoutEdit .leRow { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.45rem; margin-top: 0.8rem; }
+#layoutEdit .leRow button { padding: 0 0.2rem; font-size: 1rem; }
+.setting .openEdit {
+  min-height: 2.8rem;
+  padding: 0 1.3rem;
+  font: 800 1.1rem Narrow;
+  letter-spacing: 0.1em;
+  color: var(--gold);
+  background: #efb85c1f;
+  border: 1px solid var(--gold);
+  justify-self: end;
+}
+@media (prefers-reduced-motion: reduce) {
+  #layoutEdit, #layoutEdit * { animation: none !important; }
+}

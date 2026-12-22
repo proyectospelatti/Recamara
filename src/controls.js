@@ -121,7 +121,9 @@ function moveJoy(e) {
   x /= d;
   y /= d;
   joy = [Math.abs(x) < 0.12 ? 0 : x, Math.abs(y) < 0.12 ? 0 : -y];
-  j.firstElementChild.style.transform = 'translate(' + x * r * 0.83 + 'px,' + y * r * 0.83 + 'px)';
+  // La perilla se mueve en las medidas propias del joystick, aunque esté agrandado.
+  const own = j.offsetWidth * 0.4 * 0.83;
+  j.firstElementChild.style.transform = 'translate(' + x * own + 'px,' + y * own + 'px)';
 }
 // El navegador no emite pointerdown/pointerup al apretar un segundo botón del mouse (acorde):
 // solo un pointermove con e.buttons cambiado. Por eso se lee siempre la máscara completa.

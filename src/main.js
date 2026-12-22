@@ -24,6 +24,7 @@ import { armorEffects } from './armorfx.js';
 import { makeWrecks } from './wreck.js';
 import { makeRockets } from './rocket.js';
 import { settings, onChange, buildPanel } from './settings.js';
+import { watchLayout } from './layout.js';
 import { readMessage } from './codec.js';
 import { SUPP, LASER, SCOPE, fitKit, laserOn, makeLasers, loadKit, saveKit, loadLoadout, saveLoadout, scopeFov } from './kit.js';
 import { buildArmory } from './armory.js';
@@ -473,6 +474,7 @@ function openSettings() {
     setTimeout(() => (mode.textContent = audio.audioMode()), 700);
   }
 }
+if (touch) watchLayout();
 buildPanel($('settings'), touch, () => {
   audio.uiClick();
   $('settings').hidden = true;
@@ -670,8 +672,21 @@ function onEvent(m) {
     setTimeout(() => ws && onEvent({ ...m, late: true }), INTERP * 1000);
     return;
   }
-  if(m.kind==='blood')return fx.blood(m,cam);
+  if(m.kind==='blood'){
+    // El soldado al que le pegaron acusa el golpe hacia donde iba la bala.
+    let who=null,near=1.3;
+    for(const o of others.values()){const d=Math.hypot(o.root.position.x-m.x,o.root.position.z-m.z);if(d<near)(near=d),(who=o)}
+    if(who){const y=who.root.rotation.y,k=m.head?1.5:1;who.jolt={x:(m.dx*cos(y)-m.dz*sin(y))*k,z:(m.dx*sin(y)+m.dz*cos(y))*k}}
+    return fx.blood(m,cam);
+  }
   if(m.kind==='drop')return audio.grenadeDrop(m);
+  if (m.kind === 'runover') {
+    audio.runOver(m.id === id ? null : { x: m.x, y: m.y + 0.8, z: m.z }, m.s);
+    // Lo siente el que lo recibe y, más leve, el que maneja.
+    if (m.id === id) shake = max(shake, 0.6 + m.s);
+    else if (me?.vehicle === m.vehicle) shake = max(shake, 0.18 + 0.3 * m.s);
+    return;
+  }
   // Impacto del cañón contra un blindado: rebote, sin perforar o perforación, con su sonido y aviso.
   if(m.kind==='plate')return onPlate(m);
   // Cohete del lanzacohetes: sale de la boca del tubo (la de la pantalla si es mío).
@@ -939,6 +954,7 @@ function sync(s) {
         root.add(shade);
         shade.name = 'shade';
       }
+      root.userData.setQuirk?.(q.id);
       root.userData.setRole?.(q.role || 0);
       scene.add(root);
       root.position.set(q.x, q.y, q.z);
@@ -1190,7 +1206,14 @@ function animatePlayers(t, dt) {
       twist,
       surge: v ? 0 : push.f,
       sway: v ? 0 : push.s,
+      air: !v && !p.ground && p.hp > 0 && (o.airT = (o.airT || 0) + dt) > 0.07,
+      vy: p.vy || 0,
+      turn: v || !(dt > 0) ? 0 : turnRate(o, ip.yaw, dt),
+      jolt: o.jolt || null,
+      wounded: p.hp === 0 && p.down ? sat01((o.downT - 1.3) * 1.5) : 0,
     });
+    o.jolt = null;
+    if (p.ground || v) o.airT = 0;
     if (root.userData.footfall) {
       if (p.ground && near < 45) {
         const kind = p.sprint ? 2 : p.crouch ? 0 : 1,
@@ -1226,6 +1249,13 @@ function animatePlayers(t, dt) {
       if (beam) beamOf(gun, ip, o, p);
     }
   }
+}
+const sat01 = (x) => Math.max(0, Math.min(1, x));
+// Velocidad de giro del cuerpo de otro jugador, suavizada.
+function turnRate(o, yaw, dt) {
+  const d = o.lastYaw === undefined ? 0 : Math.atan2(sin(yaw - o.lastYaw), cos(yaw - o.lastYaw)) / dt;
+  o.lastYaw = yaw;
+  return (o.turn = mix(o.turn || 0, Math.max(-9, Math.min(9, d)), 1 - Math.exp(-dt * 14)));
 }
 const eyeAt = V(),
   gunDir = V(),

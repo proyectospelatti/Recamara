@@ -179,3 +179,29 @@ test('Bots: si el jugador sube de acompañante, un bot maneja', () => {
     restore();
   }
 });
+
+test('Bots: el blindado tocado busca un lugar tapado del que le tiró', () => {
+  const restore = seed(31);
+  try {
+    const { m } = practice(8, 2);
+    const run = (n) => {
+      for (let i = 0; i < n; i++) m.tick();
+    };
+    const tank = m.vehicles.find((v) => v.kind === 1 && v.team === 1 && !v.light),
+      c = [...m.clients.values()].find((o) => o.bot && o.p.team === 1);
+    m.unseat(c.p);
+    Object.assign(tank, { x: 60, z: 10, y: height(60, 10), hp: 1700, seats: [c.p.id, null] });
+    Object.assign(c.p, { vehicle: tank.id, seat: 0 });
+    run(2);
+    tank.hp -= 300;
+    let found = null;
+    for (let i = 0; i < 90 && !found; i++) {
+      m.tick();
+      if (c.bot.nest && !c.bot.nest.open) found = c.bot.nest;
+    }
+    assert.ok(found, 'encontró reparo');
+    assert.ok(!m.bots.clearTo(found.from.x, height(found.from.x, found.from.z) + 2.1, found.from.z, found.x, height(found.x, found.z) + 0.9, found.z), 'el casco queda tapado');
+  } finally {
+    restore();
+  }
+});

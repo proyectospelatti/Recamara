@@ -20,6 +20,7 @@ import {
   GRENADE,
   stepGrenade,
   kindOf,
+  isQuad,
   seatCount,
   CANNON,
   AUTOCANNON,
@@ -739,7 +740,7 @@ export class Match {
         hits++;
         kills++;
       }
-      this.event('blast', { id: p.id, x: tx, y: ty, z: tz, rocket: true });
+      this.event('blast', { id: p.id, x: tx, y: ty, z: tz, rocket: true, dx, dy: ddy, dz });
       const r = this.explode(tx, ty, tz, p.id, p.team, ROCKET.radius, ROCKET.damage, ROCKET.carRadius, ROCKET.carDamage, car);
       hits += r.hits;
       kills += r.kills;
@@ -792,6 +793,44 @@ export class Match {
         say(c.ws, { t: 'event', kind: 'hurt', id: -1, damage: hurt, x: v.x, z: v.z });
         if (!c.p.hp) this.kill(c, { id: c.p.id, team: 1 - c.p.team, kills: 0 }, -2);
       }
+  }
+  // Atropello: el rival a pie que agarra de frente (o marcha atrás). El daño crece con la velocidad
+  // a la que se le viene encima y con el peso: el tanque aplasta casi parado, el 4×4 mata desde
+  // unos 35 km/h y el cuatriciclo necesita ir fuerte. A los compañeros solo los empuja.
+  runOver(v, driver) {
+    const k = kindOf(v),
+      dir = v.speed > 0 ? 1 : -1,
+      fx = -sin(v.yaw) * dir,
+      fz = -cos(v.yaw) * dir,
+      armor = v.kind === 1,
+      [from, per] = armor ? [1.5, 48] : isQuad(v) ? [4, 9] : [3, 15];
+    if (!v.ran) v.ran = new Map();
+    for (const c of this.clients.values()) {
+      const p = c.p;
+      if (p.team === v.team || p.hp <= 0 || p.vehicle >= 0 || p.protect > 0) continue;
+      const rx = p.x - v.x,
+        rz = p.z - v.z,
+        along = rx * fx + rz * fz;
+      if (along < k.d * 0.3 || along > k.d + 0.75 || abs(rx * fz - rz * fx) > k.w + 0.3) continue;
+      if (p.y > v.y + k.h - 0.35 || p.y + 1 < v.y) continue;
+      // Cuenta a cuánto se le acerca: el que corre en la misma dirección recibe menos.
+      const speed = abs(v.speed) - ((p.vx || 0) * fx + (p.vz || 0) * fz);
+      if (speed < from || this.time - (v.ran.get(p.id) ?? -9) < 0.7) continue;
+      v.ran.set(p.id, this.time);
+      const damage = min(p.hp, Math.round((speed - from) * per + 12));
+      p.hp -= damage;
+      c.rest = 0;
+      say(c.ws, { t: 'event', kind: 'hurt', id: driver.p.id, damage, x: v.x, z: v.z });
+      this.event('blood', { x: p.x, y: p.y + (p.prone ? 0.3 : 0.9), z: p.z, dx: fx, dy: 0.15, dz: fz, head: false });
+      this.event('runover', { id: p.id, vehicle: v.id, x: p.x, y: p.y, z: p.z, s: Math.round(min(1, speed / 16) * 100) / 100 });
+      say(driver.ws, { t: 'event', kind: 'hit', id: driver.p.id, target: p.id, damage, head: false, kill: p.hp <= 0 });
+      if (p.hp <= 0) {
+        this.kill(c, driver.p, -3);
+        // El golpe lo despide hacia adelante; el tanque lento lo pasa por arriba y queda ahí.
+        if (speed > 6) this.fling(c, p.x - fx * 1.6, p.y + 0.3, p.z - fz * 1.6, clamp(speed / 17, 0.35, 0.95));
+      }
+      if (!armor) v.speed *= isQuad(v) ? 0.78 : 0.92;
+    }
   }
   // Marca la abolladura del lado por donde llegó una explosión.
   dent(v, x, z, amount) {
@@ -1258,6 +1297,7 @@ export class Match {
       // Choque: la velocidad cae de golpe porque algo frenó al vehículo.
       const drop = abs(before) - abs(v.speed);
       if (abs(before) > 5 && drop > 4) this.crash(v, drop, before > 0 ? 0 : 1, driver);
+      if (driver && abs(v.speed) > 1.5) this.runOver(v, driver);
     }
   }
   tick() {

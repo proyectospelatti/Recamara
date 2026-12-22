@@ -298,6 +298,7 @@ function weaponOf(m, state) {
   if (m.weapon === 4) return ['rocketIcon', 'LC-90'];
   if (m.weapon === -1) return ['boomIcon', 'VEHÍCULO'];
   if (m.weapon === -2) return ['crashIcon', 'CHOQUE'];
+  if (m.weapon === -3) return ['crashIcon', 'ATROPELLO'];
   const g = state?.players.find((q) => q.id === m.killer)?.gun ?? 0;
   return [g === 5 ? 'knifeIcon' : g === 4 ? 'pistolIcon' : 'rifleIcon', WEAPONS[g]?.name || ''];
 }

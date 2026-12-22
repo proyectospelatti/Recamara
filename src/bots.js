@@ -16,6 +16,7 @@
 import { DT, WEAPONS, ROLES, CAPTURE_RADIUS, GRENADE, ROCKET, LAUNCHER, SNIPER, LMG, CANNON, eyeHeight, inBase, stepGrenade, kindOf, cleanKit, isQuad, lightArmor } from './shared.js';
 import { points, bases, height, vehicles as garages } from './map.js';
 import { obstacleDistance } from './collision.js';
+import { crewBrain } from './crew.js';
 import { findPath, lineClear, blockedAt, coversNear, nearestFree, carFree } from './nav.js';
 
 const { sin, cos, atan2, hypot, min, max, abs, sqrt, exp, PI } = Math;
@@ -44,7 +45,6 @@ const NAMES = [
 const RANKS = ['Sdo.', 'Sdo.', 'Cbo.', 'Cbo.', 'Sgto.'];
 // Clases que va sumando cada bando: asaltos, médicos, apoyos y algún tirador.
 const ROLE_ORDER = [0, 1, 2, 0, 3, 1, 0, 2, 0, 1, 3, 0, 2, 1, 0, 2];
-const ARMOR_DROP = 9.81 / (2 * CANNON.speed ** 2);
 const RECOIL = { 0: 0.006, 1: 0.009, 2: 0.004, 3: 0.012, 4: 0.03, 7: 0.004, 8: 0.05 };
 const AUTO = new Set([0, 1, 2, 7]);
 // Alto del pecho y de la cabeza respecto de los pies (como el cuerpo en targets.js).
@@ -59,6 +59,9 @@ export class Bots {
     this.plans = [new Map(), new Map()];
     this.planAt = 0;
     this.intel = [[], []];
+    // Vehículos rivales avistados por cada equipo: id → dónde y cuándo.
+    this.radio = [new Map(), new Map()];
+    this.looks = 0;
     this.paths = 0;
     this.spots = new Map();
     // Las grillas de los vehículos se arman al empezar, no en medio de la partida.
@@ -120,6 +123,7 @@ export class Bots {
   step() {
     const m = this.m,
       time = m.time;
+    this.looks = 1; // un vehículo buscando reparo por paso
     this.paths = 2; // caminos A* por paso como máximo (el resto espera al siguiente)
     if (time >= this.planAt) {
       this.plan();
@@ -181,7 +185,7 @@ export class Bots {
       spot: null, holdAt: 0, burst: 0, pauseUntil: 0, fireAfter: 0, nade: null, nadeAt: this.m.time + rand(4, 9),
       stuckAt: this.m.time, stuckX: p.x, stuckZ: p.z, stuck: 0, unstickUntil: 0, strafe: random() < 0.5 ? 1 : -1, strafeUntil: 0,
       peekUntil: 0, crouchUntil: 0, glanceAt: 0, glance: 0, dodged: new Set(), rocketBack: 0, vehicle: null, ammoSeen: p.ammo,
-      hurtAt: -9, pistol: false, stanceAt: 0, ride: null, post: null, suppressAt: -9, coaxUntil: 0, coaxRest: 0, stopAt: 0, revUntil: 0, carStuck: 0, carStuckAt: 0, carX: 0, carZ: 0, coverSince: 0, pathAt: -99, directAt: 0, directKey: "", flankUntil: 0, flank: 0, boundAt: 0, peeking: false, vis: false, lowOK: false, proneOK: false,
+      hurtAt: -9, pistol: false, stanceAt: 0, ride: null, post: null, suppressAt: -9, coaxUntil: 0, coaxRest: 0, stopAt: 0, revUntil: 0, carStuck: 0, carStuckAt: 0, carX: 0, carZ: 0, coverSince: 0, hull: -1, threat: null, nest: null, search: null, hitAt: -99, peekOut: false, parked: false, pathAt: -99, directAt: 0, directKey: "", flankUntil: 0, flank: 0, boundAt: 0, peeking: false, vis: false, lowOK: false, proneOK: false,
     });
   }
 
@@ -287,7 +291,8 @@ export class Bots {
       p = c.p,
       lvl = this.lvl,
       time = m.time,
-      eye = p.y + eyeHeight(p);
+      ride = p.vehicle >= 0 ? m.vehicles[p.vehicle] : null,
+      eye = ride?.kind === 1 ? ride.y + CANNON.pivot + 0.15 : p.y + eyeHeight(p);
     const sniper = p.gun === SNIPER;
     const sight = lvl.sight * (sniper ? 1.45 : 1);
     const cands = [];
@@ -372,14 +377,19 @@ export class Bots {
         bd = antiTank ? 140 : p.vehicle >= 0 ? 220 : 70;
       for (const v of m.vehicles) {
         if (v.hp <= 0 || v.team === p.team || !v.seats.some((s) => s !== null) || inBase(v, v.team)) continue;
-        const d = dist(p, v);
-        if (d < bd && this.visible(p.x, eye, p.z, v.x, v.y + 1.1, v.z, d, 1.5)) (bd = d), (best = v);
+        // Desde un blindado importa más el otro blindado, y el que ya está tocado.
+        const far = dist(p, v),
+          d = far * (ride?.kind === 1 ? (v.kind === 1 ? 0.6 : 1) * (v.hp < kindOf(v).hp * 0.35 ? 0.8 : 1) : 1);
+        if (d >= bd) continue;
+        const top = v.y + (v.kind === 1 ? 1.9 : 1.1);
+        if (this.visible(p.x, eye, p.z, v.x, v.y + 1.1, v.z, far, 1.5) || (v.kind === 1 && this.visible(p.x, eye, p.z, v.x, top, v.z, far, 1.5))) (bd = d), (best = v);
       }
       if (best) {
         const prev = b.vehicleSeen;
         b.vehicleVel = prev && prev.id === best.id && time > prev.t ? { x: (best.x - prev.x) / (time - prev.t), z: (best.z - prev.z) / (time - prev.t) } : { x: 0, z: 0 };
         b.vehicleSeen = { id: best.id, x: best.x, z: best.z, t: time };
         b.vehicle = best;
+        this.radio[p.team].set(best.id, { id: best.id, x: best.x, z: best.z, yaw: best.yaw, t: time, armor: best.kind === 1, heavy: best.kind === 1 && !lightArmor(best) });
       }
     }
     // Avisos de los compañeros y marcas del tirador.
@@ -427,7 +437,13 @@ export class Bots {
       const r = (RECOIL[p.gun] ?? 0.008) * lvl.recoil * fired;
       b.eP += r * rand(0.6, 1.1);
       b.eY += r * rand(-0.7, 0.7);
-      if (p.gun === LAUNCHER) b.rocketBack = time + 0.9;
+      if (p.gun === LAUNCHER) {
+        b.rocketBack = time + 0.9;
+        // El humo lo delata: cambia de lugar.
+        b.cover = null;
+        b.coverAt = 0;
+        b.suppressAt = time;
+      }
     }
     const out = { f: 0, s: 0, yaw: b.yaw, pitch: b.pitch, sprint: false, crouch: false, prone: false, ads: false, jump: false, reload: false, use: false, fire: false, coax: false, toss: false };
     // Al volante (o al mando del blindado): manejar y, en el blindado, tirar con la torreta.
@@ -441,7 +457,7 @@ export class Bots {
     let aimPoint = null;
     let sprint = false;
     // 1. Granadas cerca: correr.
-    const danger = p.vehicle < 0 && this.grenadeDanger(c, b);
+    const danger = p.vehicle < 0 && (this.grenadeDanger(c, b) || this.carDanger(c, b));
     if (danger) {
       move = danger;
       sprint = true;
@@ -622,7 +638,9 @@ export class Bots {
       d = hypot(at.x - p.x, at.z - p.z);
     if (time < b.fireAfter || p.reload > 0 || p.throwing > 0 || !p.ammo) return;
     // Solo si desde esta postura lo ve (si se acaba de agachar, espera a mirar de nuevo).
-    if (!at.vehicle && (!b.vis || b.visKey !== stance(p))) return;
+    // El apoyo sigue tirando un momento a donde se escondió, para que no asome.
+    const pin = !at.vehicle && !b.vis && p.gun === LMG && time - (b.seenAt ?? -9) < 1.8 && p.ammo > 25;
+    if (!at.vehicle && !pin && (!b.vis || b.visKey !== stance(p))) return;
     // Apuntar: de lejos, y siempre con el rifle de cerrojo y el cohete.
     const longGun = p.gun === SNIPER || p.gun === LAUNCHER;
     out.ads = longGun || (d > (lvl.recoil > 1.2 ? 30 : 18) && !(out.f > 0.6));
@@ -704,7 +722,8 @@ export class Bots {
       }
       if (time > b.flankUntil) {
         b.flankUntil = time + rand(2.5, 4);
-        b.flank = (random() < 0.5 ? -1 : 1) * rand(0.35, 0.8);
+        // Cada uno por su lado, para cruzar el fuego.
+        b.flank = ((c.p.id + (p.squad ?? 0)) % 2 ? -1 : 1) * rand(0.35, 0.85);
         b.cover = null;
       }
       const l = b.lost,
@@ -780,6 +799,14 @@ export class Bots {
   findCover(c, fx, fz, radius, ox = c.p.x, oz = c.p.z) {
     const p = c.p,
       list = coversNear(ox, oz, radius);
+    // Un vehículo propio parado (o un resto) tapa tan bien como un muro.
+    for (const v of this.m.vehicles)
+      if (abs(v.speed || 0) < 0.6 && (v.team === p.team || v.hp <= 0) && (v.kind === 1 || v.hp > 0) && hypot(v.x - ox, v.z - oz) < radius + 3) {
+        const k = kindOf(v),
+          cs = abs(cos(v.yaw)),
+          sn = abs(sin(v.yaw));
+        list.push({ x: v.x, z: v.z, w: 2 * (k.w * cs + k.d * sn), d: 2 * (k.w * sn + k.d * cs), navTop: 1.5, car: true });
+      }
     if (!list.length) return null;
     list.sort((a, b) => hypot(a.x - ox, a.z - oz) - hypot(b.x - ox, b.z - oz));
     let tests = 0;
@@ -800,7 +827,7 @@ export class Bots {
       if (d < 4) continue;
       // Cubre al agacharse: el rival (de pie) no ve la cabeza agachada.
       const fy = height(fx, fz) + 1.5;
-      if (!this.visible(fx, fy, fz, x, y + 1.0, z, d, 0.4))
+      if (s.car || !this.visible(fx, fy, fz, x, y + 1.0, z, d, 0.4))
         return { x, z, low: s.navTop < 1.6, solid: s };
     }
     return null;
@@ -877,6 +904,25 @@ export class Bots {
     for (const o of this.m.clients.values())
       if (o.p.team === p.team && o.p.hp > 0 && hypot(o.p.x - g.x, o.p.z - g.z) < GRENADE.radius - 1) return null;
     return { yaw, pitch };
+  }
+  // Un vehículo rival que se le viene encima: saltar al costado (los novatos lo ven tarde).
+  carDanger(c, b) {
+    const p = c.p;
+    for (const v of this.m.vehicles) {
+      if (v.hp <= 0 || v.team === p.team || abs(v.speed) < 3) continue;
+      const s = v.speed > 0 ? 1 : -1,
+        fx = -sin(v.yaw) * s,
+        fz = -cos(v.yaw) * s,
+        rx = p.x - v.x,
+        rz = p.z - v.z,
+        along = rx * fx + rz * fz,
+        side = rx * fz - rz * fx;
+      if (along < 0 || along > 4 + abs(v.speed) * (0.35 + this.lvl.dodge) || abs(side) > kindOf(v).w + 1.1) continue;
+      const k = side >= 0 ? 1 : -1;
+      b.cover = null;
+      return { x: fz * k + fx * 0.2, z: -fx * k + fz * 0.2 };
+    }
+    return null;
   }
   grenadeDanger(c, b) {
     const p = c.p;
@@ -1100,95 +1146,7 @@ export class Bots {
     // En el blindado el acompañante no tira: baja apenas paran en la zona.
     return zone && still > (driver.bot ? 0.8 : 2.5);
   }
-  // Chofer o comandante. Los 4×4 y el cuatriciclo llevan a la gente cerca de la zona y la bajan;
-  // los blindados se ponen a tiro de la zona, del lado propio, y pelean desde ahí.
-  drive(c, b, out) {
-    const m = this.m,
-      p = c.p,
-      time = m.time,
-      v = m.vehicles[p.vehicle],
-      k = kindOf(v),
-      armor = v.kind === 1,
-      mode = armor ? 2 : 1;
-    out.yaw = v.yaw;
-    out.pitch = 0;
-    const brake = () => {
-      out.f = v.speed > 0.4 ? -1 : v.speed < -0.4 ? 1 : 0;
-      out.s = 0;
-    };
-    // Muy dañado: frenar y bajarse.
-    if (v.hp < k.hp * 0.28) {
-      brake();
-      if (abs(v.speed) < 4) out.use = true;
-      return out;
-    }
-    // Adónde: la zona del escuadrón (o la del jugador que lleva de acompañante).
-    const human = v.seats.map((id) => m.clients.get(id)).find((o) => o && !o.bot);
-    let plan = this.plans[p.team].get((human?.p ?? p).squad ?? 0);
-    if (!(plan >= 0)) plan = human ? this.nearestPoint(human.p) : 1;
-    if (!b.post || b.post.point !== plan || b.post.mode !== mode) {
-      const at = points[plan],
-        own = bases[p.team],
-        a = atan2(own.z - at.z, own.x - at.x) + rand(-0.5, 0.5),
-        r = armor ? rand(30, 42) : rand(14, 22);
-      const f = nearestFree(at.x + cos(a) * r, at.z + sin(a) * r, 6, mode) || { x: at.x, z: at.z };
-      b.post = { x: f.x, z: f.z, point: plan, mode };
-    }
-    const goal = b.post,
-      remain = dist(v, goal);
-    let steer = null;
-    if (remain > 5) steer = this.carRoute(c, b, v, goal.x, goal.z, mode);
-    // Retroceder para destrabarse.
-    if (time < b.revUntil) {
-      out.f = -1;
-      out.s = b.revS;
-    } else if (steer) {
-      const a = wrap(yawTo(steer.x - v.x, steer.z - v.z) - v.yaw),
-        top = armor ? (lightArmor(v) ? 15 : 11) : isQuad(v) ? 20 : 17;
-      let want = min(top, max(3, top - abs(a) * 13), remain * 0.6 + 2);
-      if (!armor && abs(a) > 1.3) want = 4;
-      // Algo adelante que no se ve en el camino (un vehículo, una esquina): bajar la velocidad.
-      if (!armor && v.speed > 6) {
-        const fx = -sin(v.yaw),
-          fz = -cos(v.yaw),
-          reach = 3 + v.speed * 0.55;
-        for (const o of this.m.vehicles)
-          if (o !== v && o.hp > 0 && hypot(o.x - v.x - fx * reach * 0.6, o.z - v.z - fz * reach * 0.6) < reach * 0.6 + 2) want = min(want, 5);
-        if (!this.carLine(v.x, v.z, v.x + fx * reach, v.z + fz * reach, mode)) want = min(want, 6);
-      }
-      if (armor && abs(a) > 0.7) want = 1.5; // el blindado gira sobre sí
-      out.s = clamp(-a * (armor ? 2.6 : 2), -1, 1);
-      out.f = v.speed < want - 0.8 ? 1 : v.speed > want + 1.5 ? -0.7 : 0.1;
-      // Trabado contra algo: atrás y con el volante al revés.
-      if (time - b.carStuckAt > 1.4) {
-        const moved = hypot(v.x - b.carX, v.z - b.carZ);
-        if (moved < 0.8 && want > 2.5) {
-          b.carStuck++;
-          b.revUntil = time + rand(1.1, 1.6);
-          b.revS = -Math.sign(out.s || (random() < 0.5 ? 1 : -1));
-          if (b.carStuck % 3 === 0) b.carPathAt = -99;
-        } else if (moved > 3) b.carStuck = 0;
-        b.carStuckAt = time;
-        b.carX = v.x;
-        b.carZ = v.z;
-      }
-      // Un 4×4 que no sale de ahí: se bajan y siguen a pie.
-      if (!armor && b.carStuck > 6) {
-        brake();
-        if (abs(v.speed) < 3) out.use = true;
-      }
-    } else {
-      brake();
-      // Llegó: el 4×4 deja a la gente; el blindado se queda peleando.
-      if (!armor && abs(v.speed) < 1.2 && !human) out.use = true;
-    }
-    if (armor) this.gunnery(c, b, v, out, plan);
-    else if (b.target) {
-      const q = b.target.p;
-      out.yaw = yawTo(q.x - p.x, q.z - p.z);
-    }
-    return out;
-  }
+  // Manejo, reparo y torreta: en crew.js.
   nearestPoint(p) {
     let best = 0;
     for (let i = 1; i < points.length; i++) if (dist(p, points[i]) < dist(p, points[best])) best = i;
@@ -1222,59 +1180,6 @@ export class Bots {
     for (let i = 1; i <= n; i++) if (!carFree(ax + ((bx - ax) * i) / n, az + ((bz - az) * i) / n, mode)) return false;
     return true;
   }
-  // Torreta del blindado: cañón contra vehículos y grupos, coaxial contra la infantería.
-  gunnery(c, b, v, out, plan) {
-    const p = c.p,
-      lvl = this.lvl,
-      time = this.m.time;
-    const pivot = v.y + CANNON.pivot;
-    let at = null,
-      vel = { x: 0, z: 0 },
-      infantry = false;
-    if (b.vehicle && b.vehicle.hp > 0) {
-      at = { x: b.vehicle.x, y: b.vehicle.y + 1, z: b.vehicle.z };
-      vel = b.vehicleVel || vel;
-    } else if (b.target && b.vis) {
-      const q = b.target.p;
-      at = { x: q.x, y: q.y + 0.9, z: q.z };
-      vel = { x: q.vx || 0, z: q.vz || 0 };
-      infantry = true;
-    }
-    if (!at) {
-      // Sin blanco: la torreta mira hacia la zona o hacia adelante.
-      const z = points[plan] ?? points[1],
-        far = dist(v, z) > 20;
-      const yaw = far && b.alert && time - b.alert.t < 3 ? yawTo(b.alert.x - v.x, b.alert.z - v.z) : far ? yawTo(z.x - v.x, z.z - v.z) : v.yaw;
-      out.yaw = wrap(yaw + 0.5 * sin(time * 0.4 + b.phase * 7));
-      out.pitch = 0;
-      return;
-    }
-    const d = max(1, hypot(at.x - v.x, at.z - v.z)),
-      fly = d / CANNON.speed,
-      lead = lvl.recoil < 1 ? 1 : lvl.recoil < 1.2 ? 0.7 : 0.35;
-    const x = at.x + vel.x * fly * lead,
-      z = at.z + vel.z * fly * lead;
-    const desYaw = yawTo(x - v.x, z - v.z),
-      desPitch = atan2(at.y - pivot + ARMOR_DROP * d * d, d);
-    // Un poco de error del artillero, que se cierra, y el temblor de la mano en los mandos.
-    b.eY *= exp(-DT / lvl.settle);
-    const wob = lvl.floor * 1.8,
-      ph = b.phase * 20;
-    out.yaw = wrap(desYaw + b.eY * 0.4 + wob * sin(time * 1.9 + ph));
-    out.pitch = clamp(desPitch + wob * 0.6 * sin(time * 2.6 + ph), -0.14, 0.36);
-    const err = abs(wrap(v.yaw + (v.ty || 0) - desYaw)) + abs((v.tp || 0) - out.pitch);
-    const tol = max(0.006, (infantry ? 1.6 : 1.1) / d) * lvl.loose;
-    if (time < b.fireAfter) return;
-    if (err < tol && v.cool <= 0 && (!infantry || d > 10)) out.fire = true;
-    // Coaxial en ráfagas cortas, con pausas (y sin recalentarla).
-    if (!infantry || d > 150 || v.hot || (v.heat || 0) > 0.6) return;
-    if (time > b.coaxUntil && time > b.coaxRest) {
-      b.coaxUntil = time + rand(0.35, 0.8);
-      b.coaxRest = b.coaxUntil + rand(0.7, 1.4) * (lvl.recoil > 1.2 ? 1.4 : 1);
-    }
-    if (time < b.coaxUntil && err < max(0.012, 0.9 / d) * lvl.loose) out.coax = true;
-  }
-
   // ---------- Caminar: A* + atajos + destrabarse ----------
   route(c, b, x, z, key) {
     const p = c.p,
@@ -1413,3 +1318,4 @@ export class Bots {
     return { x, z };
   }
 }
+Object.assign(Bots.prototype, crewBrain);

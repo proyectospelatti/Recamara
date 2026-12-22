@@ -6,6 +6,7 @@ import { kindOf } from './shared.js';
 import { surfaceAt, rockTop } from './collision.js';
 import { touch } from './controls.js';
 import * as audio from './sound.js';
+import { makeBoom } from './boom.js';
 
 const { random, min, max, sin, cos, abs, hypot, PI } = Math;
 const rnd = (a, b) => a + random() * (b - a);
@@ -542,7 +543,8 @@ export function makeFx(scene) {
     dust = new System(scene, map, Math.round(700 * budget), false),
     shells = new Shells(scene, touch ? 30 : 60),
     holes = new Holes(scene, touch ? 60 : 120),
-    marks = new Marks(scene, touch ? 180 : 420);
+    marks = new Marks(scene, touch ? 180 : 420),
+    boom = makeBoom(scene, touch);
   // Última huella de cada rueda que está derrapando (clave: vehículo y rueda).
   const tracks = new Map();
   const TONE = {
@@ -559,7 +561,8 @@ export function makeFx(scene) {
   let lightLife = 0,
     lightPeak = 0,
     lightDur = 1;
-  const pending = [];
+  const pending = [],
+    fires = [];
   const many = (k) => Math.max(1, Math.round(k * budget));
 
   function flashLight(pos, power, dur) {
@@ -661,10 +664,7 @@ export function makeFx(scene) {
   }
   function impact(p, dir, hit, camPos) {
     if (hit.kind === 'shell') {
-      grenade(p);
-      flashLight(p.clone().add(V(0, 1, 0)), 600, 0.25);
-      for (let i = 0; i < many(8); i++)
-        glow.add({ pos: p.clone().add(V(rnd(-0.6, 0.6), rnd(0.3, 1.4), rnd(-0.6, 0.6))), vel: V(rnd(-3, 3), rnd(2, 5), rnd(-3, 3)), life: rnd(0.4, 0.7), size: [1, 2.6], color: 0xff8a2a, alpha: 0.85, frame: SMOKE, drag: 2.5, curve: 1.4 });
+      shellHit(p, dir);
       return;
     }
     audio.impact(hit.kind, hit.kind === 'dirt' ? { x: p.x, y: hit.y??p.y, z: p.z } : p);
@@ -713,92 +713,61 @@ export function makeFx(scene) {
         dust.add({ pos: p, vel: cone(dir, 0.6).multiplyScalar(rnd(1, 3)), life: rnd(0.3, 0.5), size: [0.02, 0.012], color: 0x5a120d, alpha: 0.9, frame: SMOKE, grav: 9.8, curve: 0.5 });
     }
   }
+  // Destello, chispas y brasas comunes a toda explosión. k: tamaño (1 = granada).
+  function spray(p, k, sparks, embers) {
+    const c = p.clone().add(V(0, 0.5 * k, 0));
+    glow.add({ pos: c, life: 0.07, size: [2.6 * k, 5.2 * k], color: 0xffffff, alpha: 1, frame: GLOW, curve: 0.8 });
+    glow.add({ pos: c, life: 0.1, size: [1.7 * k, 3.4 * k], color: 0xffe9c0, alpha: 1, frame: STAR });
+    glow.add({ pos: c, life: 0.34, size: [2.6 * k, 5.6 * k], color: 0xff9440, alpha: 0.42, frame: GLOW, curve: 1.6 });
+    for (let i = 0; i < many(sparks); i++)
+      glow.add({ pos: c, vel: V(rnd(-1, 1), rnd(-0.05, 1.1), rnd(-1, 1)).normalize().multiplyScalar(rnd(11, 34) * Math.sqrt(k)), life: rnd(0.2, 0.75), size: [0.028, 0.012], stretch: 0.6, color: i % 3 ? 0xffc878 : 0xfff1cc, frame: STREAK, grav: 9.8, bounce: 0.3, cool: 1, drag: 1.2 });
+    // Brasas que suben con el aire caliente y se apagan de a poco.
+    for (let i = 0; i < many(embers); i++)
+      glow.add({ pos: p.clone().add(V(rnd(-0.8, 0.8) * k, rnd(0.3, 1.4) * k, rnd(-0.8, 0.8) * k)), vel: V(rnd(-1.6, 1.6), rnd(1.8, 5.5), rnd(-1.6, 1.6)), delay: rnd(0.05, 0.5), life: rnd(1.2, 2.8), size: [0.03, 0.012], color: 0xff9a3a, alpha: 0.95, frame: GLOW, drag: 0.9, grav: 0.8, cool: 0.7 });
+  }
+  function scorch(p, size) {
+    holes.add(V(p.x, height(p.x, p.z), p.z), UP, size, 0.8);
+    holes.add(V(p.x + rnd(-0.3, 0.3), height(p.x, p.z), p.z + rnd(-0.3, 0.3)), UP, size * 0.55, 0.5);
+  }
+  // Vehículo que vuela: bola de fuego de combustible, columna negra, chapa al rojo y charcos ardiendo.
   function explosion(p, camPos, silent = false) {
-    const near = p.distanceTo(camPos);
-    flashLight(p.clone().add(V(0, 1.8, 0)), 1100, 0.55);
-    glow.add({ pos: p.clone().add(V(0, 1.1, 0)), life: 0.14, size: [2.2, 6.5], color: 0xffffff, alpha: 1, frame: GLOW, curve: 1.6 });
-    glow.add({ pos: p.clone().add(V(0, 1.0, 0)), life: 0.28, size: [2.4, 8.2], color: 0xffe4a0, alpha: 0.95, frame: GLOW, curve: 1.4 });
-    // Onda expansiva rasante de polvo
-    for (let i = 0; i < many(22); i++) {
-      const a = (i / 22) * PI * 2 + rnd(-0.08, 0.08);
-      dust.add({ pos: p.clone().add(V(0, 0.35, 0)), vel: V(cos(a), 0.04, sin(a)).multiplyScalar(rnd(14, 21)), life: rnd(0.85, 1.4), size: [0.65, rnd(2.8, 4.2)], color: 0xa49070, alpha: 0.55, frame: SMOKE, drag: 2.8, spin: rnd(-1.2, 1.2) });
+    flashLight(p.clone().add(V(0, 1.8, 0)), 1300, 0.7);
+    spray(p, 2.1, 46, 26);
+    boom.burst(p.clone().add(V(0, 0.6, 0)), { k: 2.2, fuel: 1, smoke: 1, soil: 0.35, chunks: 22, chunk: 0x3a3d34, hot: 0.9 });
+    // Segundo golpe: el tanque de combustible, un instante después y corrido.
+    pending.push({ at: rnd(0.16, 0.26), run: () => boom.burst(p.clone().add(V(rnd(-0.9, 0.9), 1.3, rnd(-0.9, 0.9))), { k: 1.5, fuel: 1, smoke: 0.35, soil: 0, chunks: 5, hot: 1, air: true }) });
+    for (let i = 0; i < many(5); i++) {
+      const a = rnd(0, PI * 2),
+        r = rnd(1.6, 4),
+        x = p.x + cos(a) * r,
+        z = p.z + sin(a) * r;
+      fires.push({ p: V(x, height(x, z) + 0.1, z), s: rnd(0.35, 0.75), left: rnd(3, 7), next: rnd(0.1, 0.4) });
     }
-    for (let i = 0; i < many(16); i++)
-      glow.add({
-        pos: p.clone().add(V(rnd(-1.1, 1.1), rnd(0.4, 1.8), rnd(-1.5, 1.5))),
-        vel: V(rnd(-3.5, 3.5), rnd(2.5, 7), rnd(-3.5, 3.5)),
-        life: rnd(0.55, 1.15),
-        size: [rnd(0.9, 1.5), rnd(2.4, 3.8)],
-        color: random() < 0.5 ? 0xff7e20 : 0xffb347,
-        alpha: 0.88,
-        frame: SMOKE,
-        drag: 2.4,
-        spin: rnd(-2, 2),
-        curve: 1.4,
-      });
-    // Brasas calientes subiendo después de la explosión
-    for (let i = 0; i < many(18); i++)
-      glow.add({
-        pos: p.clone().add(V(rnd(-1.5, 1.5), rnd(0.4, 2.2), rnd(-1.5, 1.5))),
-        vel: V(rnd(-2.2, 2.2), rnd(3.5, 8.5), rnd(-2.2, 2.2)),
-        delay: rnd(0.1, 0.7),
-        life: rnd(1.5, 3.2),
-        size: [0.055, 0.02],
-        color: 0xffa840,
-        alpha: 0.95,
-        frame: GLOW,
-        drag: 0.7,
-        cool: 0.7,
-      });
-    for (let i = 0; i < many(28); i++)
-      dust.add({
-        pos: p.clone().add(V(rnd(-1.2, 1.2), rnd(0.5, 2), rnd(-1.5, 1.5))),
-        vel: V(rnd(-1.5, 1.5), rnd(2.8, 6.8), rnd(-1.5, 1.5)),
-        delay: rnd(0, 0.65),
-        life: rnd(3.6, 6.8),
-        size: [rnd(1.0, 1.6), rnd(4.2, 7.0)],
-        color: random() < 0.6 ? 0x2e2824 : 0x4f473f,
-        alpha: 0.52,
-        frame: SMOKE,
-        drag: 0.88,
-        spin: rnd(-0.5, 0.5),
-        fadeIn: 0.22,
-      });
-    for (let i = 0; i < many(34); i++)
-      glow.add({ pos: p.clone().add(V(0, 1, 0)), vel: V(rnd(-1, 1), rnd(0.3, 1.3), rnd(-1, 1)).normalize().multiplyScalar(rnd(9, 25)), life: rnd(0.5, 1.45), size: [0.032, 0.02], stretch: 0.55, color: 0xffd698, frame: STREAK, grav: 9.8, bounce: 0.32, cool: 1, drag: 0.6 });
-    for (let i = 0; i < many(24); i++)
-      dust.add({ pos: p.clone().add(V(0, 1, 0)), vel: V(rnd(-1, 1), rnd(0.4, 1.4), rnd(-1, 1)).normalize().multiplyScalar(rnd(4.5, 14)), life: rnd(1.2, 2.5), size: [rnd(0.06, 0.17), 0.06], color: 0x1d1b18, alpha: 1, frame: SMOKE, grav: 9.8, bounce: 0.3, spin: rnd(-8, 8), curve: 0.2 });
-    holes.add(V(p.x, height(p.x, p.z), p.z), UP, 5.5, 0.85);
+    scorch(p, 6);
     // Los vehículos suenan con sus grabaciones (wreck.js); el sintetizado queda de respaldo.
     if (!silent) audio.explosion(p);
   }
 
-  // Granada: más seca que la del 4×4, con tierra que salta, onda rasante y esquirlas.
+  // Granada: seca y con poco fuego; lo que manda es la tierra que salta y la onda rasante.
   function grenade(p) {
     const ground = height(p.x, p.z);
     p = V(p.x, max(p.y, ground), p.z);
-    flashLight(p.clone().add(V(0, 0.85, 0)), 440, 0.24);
-    glow.add({ pos: p.clone().add(V(0, 0.45, 0)), life: 0.08, size: [1.4, 3.2], color: 0xffffff, alpha: 1, frame: GLOW, curve: 1.5 });
-    glow.add({ pos: p.clone().add(V(0, 0.4, 0)), life: 0.14, size: [1.3, 4.0], color: 0xfff0c0, alpha: 0.95, frame: GLOW, curve: 1.6 });
-    glow.add({ pos: p.clone().add(V(0, 0.3, 0)), life: 0.09, size: [1.6, 3.2], color: 0xffd9a0, alpha: 0.92, frame: STAR });
-    for (let i = 0; i < many(8); i++)
-      glow.add({ pos: p.clone().add(V(rnd(-0.4, 0.4), rnd(0.2, 0.8), rnd(-0.4, 0.4))), vel: V(rnd(-2.2, 2.2), rnd(1.2, 4.5), rnd(-2.2, 2.2)), life: rnd(0.25, 0.5), size: [0.65, 1.75], color: 0xff9a3c, alpha: 0.82, frame: SMOKE, drag: 3, curve: 1.5 });
-    // Columna de tierra y nube de polvo
-    for (let i = 0; i < many(16); i++)
-      dust.add({ pos: p.clone().add(V(rnd(-0.5, 0.5), 0.2, rnd(-0.5, 0.5))), vel: V(rnd(-2.0, 2.0), rnd(4.5, 12), rnd(-2.0, 2.0)), life: rnd(1.3, 2.3), size: [0.7, rnd(2.5, 3.8)], color: 0x86704f, alpha: 0.85, frame: SMOKE, drag: 2, grav: 3, spin: rnd(-1, 1) });
-    // Onda de polvo al ras del suelo
-    for (let i = 0; i < many(20); i++) {
-      const a = (i / 20) * PI * 2 + rnd(-0.1, 0.1);
-      dust.add({ pos: p.clone().add(V(0, 0.25, 0)), vel: V(cos(a), 0.05, sin(a)).multiplyScalar(rnd(10, 14.5)), life: rnd(0.9, 1.45), size: [0.42, rnd(1.7, 2.6)], color: 0x9c8664, alpha: 0.58, frame: SMOKE, drag: 3.1, spin: rnd(-1, 1) });
-    }
-    for (let i = 0; i < many(14); i++)
-      dust.add({ pos: p.clone().add(V(0, 0.3, 0)), vel: V(rnd(-1, 1), rnd(0.1, 0.6), rnd(-1, 1)).normalize().multiplyScalar(rnd(3, 7)), delay: rnd(0, 0.1), life: rnd(2.2, 3.6), size: [0.8, rnd(2.6, 3.8)], color: random() < 0.5 ? 0x7a6a55 : 0x5c5248, alpha: 0.45, frame: SMOKE, drag: 1.6, spin: rnd(-0.5, 0.5), fadeIn: 0.1 });
-    for (let i = 0; i < many(18); i++)
-      dust.add({ pos: p.clone().add(V(0, 0.3, 0)), vel: V(rnd(-1, 1), rnd(0.5, 1.6), rnd(-1, 1)).normalize().multiplyScalar(rnd(4, 12)), life: rnd(0.8, 1.65), size: [rnd(0.05, 0.11), 0.04], color: 0x3e3326, alpha: 1, frame: SMOKE, grav: 9.8, bounce: 0.25, spin: rnd(-6, 6), curve: 0.3 });
-    // Esquirlas: estelas rápidas y bajas
-    for (let i = 0; i < many(28); i++)
-      glow.add({ pos: p.clone().add(V(0, 0.35, 0)), vel: V(rnd(-1, 1), rnd(-0.1, 0.5), rnd(-1, 1)).normalize().multiplyScalar(rnd(19, 42)), life: rnd(0.12, 0.32), size: [0.022, 0.012], stretch: 0.48, color: 0xffd090, frame: STREAK, grav: 6, cool: 1 });
-    holes.add(V(p.x, ground, p.z), UP, 2.6, 0.8);
+    flashLight(p.clone().add(V(0, 0.85, 0)), 520, 0.22);
+    spray(p, 1, 34, 8);
+    boom.burst(p, { k: 1, fuel: 0.28, smoke: 0.4, soil: 1, chunks: 16 });
+    scorch(p, 2.8);
+    audio.grenade(p);
+  }
+  // Proyectil de cañón o cohete: más fuego que una granada y un cono de tierra hacia donde venía.
+  function shellHit(p, dir) {
+    const ground = height(p.x, p.z);
+    p = V(p.x, max(p.y, ground), p.z);
+    flashLight(p.clone().add(V(0, 1, 0)), 850, 0.32);
+    spray(p, 1.5, 40, 16);
+    boom.burst(p, { k: 1.5, fuel: 0.62, smoke: 0.6, soil: p.y - ground < 0.8 ? 1.2 : 0.2, chunks: 20, hot: 0.5, air: p.y - ground > 1.6 });
+    for (let i = 0; i < many(6); i++)
+      boom.puff({ pos: p, vel: V(dir.x * rnd(3, 9) + rnd(-2, 2), rnd(2, 6), dir.z * rnd(3, 9) + rnd(-2, 2)), life: rnd(0.9, 1.7), size: [0.4, rnd(1.4, 2.1)], heat: 0.8, cool: 0.3, color: 0x57493a, alpha: 0.85, drag: 2.4, rise: -1.5 });
+    scorch(p, 4);
     audio.grenade(p);
   }
 
@@ -815,21 +784,20 @@ export function makeFx(scene) {
       const d = cone(dir, 0.1);
       glow.add({ pos: a.clone().addScaledVector(d, 1.2 + i * 0.4), dir: d, life: 0.07, size: [0.22, 0.3], stretch: rnd(1.1, 1.8), color: 0xffc070, alpha: 0.95, frame: STREAK });
     }
-    // Freno de boca: chorros de humo y fuego hacia los costados
+    // Freno de boca: chorros de fuego y humo hacia los costados, y una lengua hacia adelante
     for (const s of [-1, 1]) {
       glow.add({ pos: a.clone().addScaledVector(side, s * 0.4), vel: side.clone().multiplyScalar(s * 10), life: 0.1, size: [0.6, 1.4], color: 0xffa050, alpha: 0.8, frame: GLOW, drag: 6 });
-      for (let i = 0; i < many(6); i++)
-        dust.add({ pos: a.clone().addScaledVector(side, s * 0.3), vel: side.clone().multiplyScalar(s * rnd(6, 11)).addScaledVector(dir, rnd(-1, 2)).add(V(0, rnd(0.2, 1), 0)), life: rnd(1.4, 2.4), size: [0.4, rnd(1.6, 2.4)], color: 0xb7b0a2, alpha: 0.5, frame: SMOKE, drag: 2.4, spin: rnd(-1, 1), fadeIn: 0.04 });
+      for (let i = 0; i < many(5); i++)
+        boom.puff({ pos: a.clone().addScaledVector(side, s * 0.3), vel: side.clone().multiplyScalar(s * rnd(6, 13)).addScaledVector(dir, rnd(-1, 2)).add(V(0, rnd(0.2, 1), 0)), life: rnd(1.1, 2), size: [0.3, rnd(1.1, 1.7)], heat: 0.9, cool: rnd(0.08, 0.16), color: 0xa9a294, alpha: 0.75, drag: 3.2, rise: 0.4 });
     }
-    // Anillo de humo hacia adelante
-    for (let i = 0; i < many(12); i++)
-      dust.add({ pos: a.clone().addScaledVector(dir, rnd(0.8, 3)), vel: dir.clone().multiplyScalar(rnd(3, 9)).add(cone(UP, 1).multiplyScalar(rnd(0.5, 1.5))), life: rnd(1.6, 2.8), size: [0.6, rnd(2.2, 3.2)], color: 0xc4beb0, alpha: 0.42, frame: SMOKE, drag: 1.8, spin: rnd(-0.6, 0.6), fadeIn: 0.05 });
+    for (let i = 0; i < many(11); i++)
+      boom.puff({ pos: a.clone().addScaledVector(dir, rnd(0.6, 2.4)), vel: dir.clone().multiplyScalar(rnd(4, 14)).add(cone(UP, 1).multiplyScalar(rnd(0.3, 1.3))), life: rnd(1.3, 2.6), size: [0.4, rnd(1.5, 2.4)], heat: i < 6 ? 1 : 0.5, cool: rnd(0.1, 0.2), color: 0xb4ad9f, alpha: 0.7, drag: 2.6, rise: 0.4 });
     // La onda levanta polvo del suelo alrededor del cañón
     const g = V(a.x, height(a.x, a.z) + 0.2, a.z);
-    for (let i = 0; i < many(16); i++) {
-      const ang = (i / 16) * PI * 2;
+    for (let i = 0, R = many(14); i < R; i++) {
+      const ang = (i / R) * PI * 2;
       const o = V(cos(ang), 0, sin(ang));
-      dust.add({ pos: g.clone().addScaledVector(o, rnd(0.5, 2.5)), vel: o.multiplyScalar(rnd(5, 9)).add(V(0, rnd(0.3, 1.2), 0)), life: rnd(1, 1.8), size: [0.5, rnd(1.6, 2.6)], color: 0x9f8a68, alpha: 0.5, frame: SMOKE, drag: 2.8, spin: rnd(-1, 1) });
+      boom.puff({ pos: g.clone().addScaledVector(o, rnd(0.5, 2.5)), vel: o.multiplyScalar(rnd(5, 9)).add(V(0, rnd(0.2, 0.8), 0)), life: rnd(1, 1.8), size: [0.35, rnd(1.1, 1.8)], color: 0x9f8a68, alpha: 0.6, drag: 2.8, rise: 0.2 });
     }
     // Proyectil trazador
     const len = a.distanceTo(b);
@@ -841,9 +809,8 @@ export function makeFx(scene) {
 
   // Motor dañado: humo que sube (más negro cuanto peor) y llamas al final.
   function damaged(p, k) {
-    dust.add({ pos: p.clone().add(V(rnd(-0.2, 0.2), 0, rnd(-0.2, 0.2))), vel: V(rnd(-0.3, 0.3), rnd(1.4, 2.4), rnd(-0.3, 0.3)), life: rnd(1.8, 3), size: [0.3, rnd(1.4, 2.4)], color: k > 0.6 ? 0x2a2622 : 0x6a655c, alpha: 0.25 + 0.3 * k, frame: SMOKE, drag: 0.8, spin: rnd(-0.6, 0.6), fadeIn: 0.15 });
-    if (k > 0.75)
-      glow.add({ pos: p.clone().add(V(rnd(-0.25, 0.25), rnd(0, 0.2), rnd(-0.25, 0.25))), vel: V(0, rnd(1, 2), 0), life: rnd(0.25, 0.45), size: [0.35, 0.7], color: random() < 0.5 ? 0xff8a2a : 0xffb347, alpha: 0.85, frame: SMOKE, curve: 1.2, spin: rnd(-2, 2) });
+    boom.haze(p.clone().add(V(rnd(-0.2, 0.2), 0, rnd(-0.2, 0.2))), 0.75 + 0.35 * k, k > 0.6 ? 0x24201d : 0x6a655c, 0.35 + 0.4 * k, 1.5 + k);
+    if (k > 0.75) boom.flame(p, 0.85, false);
   }
   // Choque: chispas de chapa, vidrio y tierra.
   function crash(p, power) {
@@ -937,7 +904,9 @@ export function makeFx(scene) {
       }
     },
     blast(m) {
-      grenade(V(m.x, m.y, m.z));
+      // El cohete pega más fuerte que una granada: bola de fuego y polvo como el cañón.
+      if (m.rocket) shellHit(V(m.x, m.y, m.z), V(m.dx || 0, m.dy ?? -1, m.dz || 0));
+      else grenade(V(m.x, m.y, m.z));
     },
     // m: evento 'shot'. own: es mi disparo. muzzlePos: dónde dibujar la boca del cañón.
     shot(m, own, muzzlePos, cam, players, vehicles, eject, quiet = false) {
@@ -978,24 +947,37 @@ export function makeFx(scene) {
         const e = pending[i];
         e.at -= dt;
         if (e.at <= 0) {
-          impact(e.p, e.dir, e.hit, cam.position);
+          e.run ? e.run() : impact(e.p, e.dir, e.hit, cam.position);
           pending.splice(i, 1);
         }
       }
+      for (let i = fires.length - 1; i >= 0; i--) {
+        const f = fires[i];
+        f.left -= dt;
+        f.next -= dt;
+        if (f.left <= 0) fires.splice(i, 1);
+        else if (f.next <= 0) {
+          f.next = 0.09 / budget;
+          boom.flame(f.p, f.s * min(1, f.left / 1.5), f.s > 0.5);
+        }
+      }
+      boom.update(dt, cam);
       glow.update(dt);
       dust.update(dt);
       shells.update(dt);
       lightLife = max(0, lightLife - dt);
       light.intensity = lightPeak * (lightLife / lightDur) ** 2;
     },
-    debug: { glow, dust, holes, shells, pending },
+    boom,
+    debug: { glow, dust, holes, shells, pending, boom },
     // Para efectos de otros módulos (blindaje, restos): mismas partículas y la misma luz.
     flash(p, power, dur) {
       flashLight(p, power, dur);
     },
     many,
     clear() {
-      pending.length = 0;
+      pending.length = fires.length = 0;
+      boom.clear();
       glow.p.length = dust.p.length = shells.list.length = 0;
       marks.clear();
       tracks.clear();

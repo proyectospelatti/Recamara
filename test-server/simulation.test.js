@@ -1231,3 +1231,40 @@ test('ningún id repetido en la página (dejaba el contador de balas clavado en 
   const ids = [...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual(ids.filter((id, i) => ids.indexOf(id) !== i), []);
 });
+
+test('Atropello: mata a velocidad, lastima despacio, y no toca a compañeros ni a protegidos', () => {
+  const run = (id, speed, { team = 1, protect = 0 } = {}) => {
+    const m = new Match();
+    m.practice = true;
+    const peer = () => ({ readyState: 1, bufferedAmount: 0, send() {}, close() {} });
+    const a = m.join(peer(), 'Chofer', 0, {}, 0),
+      b = m.join(peer(), 'Peatón', 0, {}, team);
+    m.phase = 'playing';
+    const v = m.vehicles[id];
+    Object.assign(v, { x: 60, z: -60, y: 0, yaw: 0, speed });
+    v.seats[0] = a.p.id;
+    a.p.vehicle = id;
+    a.p.seat = 0;
+    Object.assign(b.p, { hp: 100, x: 60, z: -60 - kindOf(v).d - 0.5, y: v.y, protect, vehicle: -1 });
+    m.runOver(v, a);
+    return b.p.hp;
+  };
+  const jeep = 0,
+    tank = new Match().vehicles.find((v) => v.kind === 1 && v.team === 0 && !v.light).id;
+  assert.equal(run(jeep, 12), 0, '4×4 rápido mata');
+  assert.ok(run(jeep, 5) > 40 && run(jeep, 5) < 100, '4×4 lento lastima');
+  assert.equal(run(jeep, 2), 100, 'casi parado no hace nada');
+  assert.equal(run(tank, 5), 0, 'el tanque aplasta');
+  assert.equal(run(jeep, 12, { team: 0 }), 100, 'no lastima a compañeros');
+  assert.equal(run(jeep, 12, { protect: 3 }), 100, 'no lastima al recién aparecido');
+});
+
+test('Editor de controles: los botones del editor existen en la página', async () => {
+  const { readFileSync } = await import('node:fs');
+  const html = readFileSync(new URL('../src/index.html', import.meta.url), 'utf8'),
+    code = readFileSync(new URL('../src/layout.js', import.meta.url), 'utf8');
+  const sets = code.slice(code.indexOf('const SETS'), code.indexOf('};', code.indexOf('const SETS')));
+  const ids = new Set([...sets.matchAll(/'(\w+)'/g)].map((m) => m[1]));
+  assert.ok(ids.size >= 14);
+  for (const id of ids) assert.ok(html.includes('id="' + id + '"'), id);
+});

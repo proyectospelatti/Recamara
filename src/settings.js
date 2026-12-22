@@ -1,4 +1,5 @@
 // Ajustes del jugador: se guardan en el dispositivo y se aplican al instante.
+import { editLayout } from './layout.js';
 const KEY = 'c17.settings';
 export const defaults = {
   sens: 1,
@@ -49,6 +50,7 @@ const groups = [
       { key: 'invert', label: 'Invertir eje vertical', type: 'toggle' },
       { key: 'joy', label: 'Tamaño del joystick', min: 0.75, max: 1.4, step: 0.05, fmt: (v) => Math.round(v * 100) + '%', touch: true },
       { key: 'buttons', label: 'Opacidad de botones', min: 0.3, max: 1, step: 0.05, fmt: (v) => Math.round(v * 100) + '%', touch: true },
+      { key: 'layout', label: 'Posición y tamaño de los botones', type: 'action', text: 'EDITAR', touch: true, run: editLayout },
     ],
   },
   {
@@ -81,13 +83,25 @@ export function buildPanel(panel, touch, onClose) {
     box.innerHTML = '<h3>' + g.title + '</h3>';
     for (const it of g.items) {
       if ((it.touch && !touch) || (it.desk && touch)) continue;
+      // Mover botones usa propiedades que los navegadores de antes de 2022 no tienen.
+      if (it.key === 'layout' && !window.CSS?.supports?.('translate', '1px')) continue;
       const row = document.createElement('label');
       row.className = 'setting';
       row.style.setProperty('--d', (delay += 0.025) + 's');
       const name = document.createElement('span');
       name.textContent = it.label;
       row.append(name);
-      if (it.type === 'toggle') {
+      if (it.type === 'action') {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'openEdit';
+        b.textContent = it.text;
+        b.onclick = (e) => {
+          e.preventDefault();
+          it.run();
+        };
+        row.append(b);
+      } else if (it.type === 'toggle') {
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 'toggle';
