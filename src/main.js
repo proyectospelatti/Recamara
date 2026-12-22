@@ -11,7 +11,7 @@ import * as T from 'three';
 import { blenderModel } from './modelos.js';
 import { makeSoldier } from './soldier.js';
 import { fling, slump, drop, updateRagdolls, ragdollOf } from './ragdoll.js';
-import { lies } from './caidos.js';
+import { layDown } from './heridos.js';
 import { rideWrap } from './vendaje.js';
 import { makeWorld, vehicleSurface } from './world.js';
 import { height, bases, vehicles as garages, roadDistance, mapId, MAPS, desert } from './map.js';
@@ -415,26 +415,6 @@ let selfBody = null,
   selfBodyAt = 0,
   blownSince = 0;
 const deathCam = { pos: V(), look: V(), back: V(), ready: false };
-// Inclina un cuerpo tendido con la pendiente, así apoya entero en vez de quedar mitad enterrado.
-const slopeN = V(),
-  slopeQ = new T.Quaternion(),
-  flatQ = new T.Quaternion(),
-  UPWARD = V(0, 1, 0);
-function layDown(root, p, k) {
-  if (!(k > 0) || !lies(p)) return;
-  const yaw = p.yaw || 0,
-    a = sin(yaw),
-    b = cos(yaw),
-    at = (f, s) => height(p.x + a * f + b * s, p.z + b * f - a * s),
-    back = at(0.7, 0),
-    front = at(-0.7, 0),
-    gz = (back - front) / 1.4,
-    gx = (at(0, 0.35) - at(0, -0.35)) / 0.7;
-  slopeN.set(-gz * a - gx * b, 1, -gz * b + gx * a).normalize();
-  root.quaternion.premultiply(slopeQ.setFromUnitVectors(UPWARD, slopeN).slerp(flatQ, 1 - k));
-  // En una loma o un pozo, a mitad de camino entre el centro y las puntas.
-  root.position.y += k * Math.max(0, (back + front) / 2 - height(p.x, p.z));
-}
 // Cómo estaba tirado mi cuerpo hace un instante, para que lo que venga siga desde ahí.
 const lastLying = { at: -1e9, k: 0, fall: 0, yaw: 0 };
 // m: explosión (fling) o remate (finish, con la dirección del tiro).

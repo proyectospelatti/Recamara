@@ -2,7 +2,7 @@
 // y el arma caída, en el sistema del soldado; soldier.js resuelve codos y rodillas y las mezcla con
 // lo que estaba haciendo, así pasa de estar parado a caer sin saltos.
 import * as T from 'three';
-import { BACK, ELBOW, SIDE, SIT, CRAWL, LEG, kindOfFall, sideOfFall, wallOfFall, SEAT_BACK } from './caidos.js';
+import { slopeOf, BACK, ELBOW, SIDE, SIT, CRAWL, LEG, kindOfFall, sideOfFall, wallOfFall, SEAT_BACK } from './caidos.js';
 const { sin, cos, max } = Math;
 const V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z),
   AX = V(1, 0, 0),
@@ -147,4 +147,15 @@ export function fallPose(fall, t, quirk, out, pack = 0) {
     }
   }
   return out;
+}
+// Inclina un cuerpo tendido con la pendiente, así apoya entero en vez de quedar mitad enterrado.
+const slopeN = V(),
+  slopeQ = new T.Quaternion(),
+  flatQ = new T.Quaternion(),
+  UPWARD = V(0, 1, 0);
+export function layDown(root, p, k) {
+  if (!(k > 0)) return;
+  const n = slopeOf(p);
+  root.quaternion.premultiply(slopeQ.setFromUnitVectors(UPWARD, slopeN.set(n.x, n.y, n.z)).slerp(flatQ, 1 - k));
+  root.position.y += k * n.up;
 }

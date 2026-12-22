@@ -6,7 +6,7 @@ import { height, solids } from '../src/map.js';
 import { obstacleDistance } from '../src/collision.js';
 import { soldierHit } from '../src/targets.js';
 import { FINISH, MEDIC, DT, eyeHeight } from '../src/shared.js';
-import { chooseFall, kindOfFall, wallOfFall, sideOfFall, PARTS, SIT, packFall } from '../src/caidos.js';
+import { chooseFall, kindOfFall, wallOfFall, sideOfFall, PARTS, partAt, SIT, packFall } from '../src/caidos.js';
 
 const mock = () => ({ readyState: 1, bufferedAmount: 0, events: [], send(d) { if (typeof d === 'string') this.events.push(JSON.parse(d)); }, close() {} });
 const X = 86, Z = -100;
@@ -28,10 +28,8 @@ function scene() {
   };
   // Apunta a una parte del cuerpo del caído.
   const aim = (part) => {
-    const [px, py, pz] = PARTS[kindOfFall(b.p.fall)][part],
-      sx = px * sideOfFall(b.p.fall),
-      tx = b.p.x + sx, tz = b.p.z + pz, ty = b.p.y + py + height(tx, tz) - height(b.p.x, b.p.z);
-    const dx = tx - a.p.x, dy = ty - a.p.y - eyeHeight(a.p), dz = tz - a.p.z;
+    const at = partAt(b.p, part),
+      dx = at.x - a.p.x, dy = at.y - a.p.y - eyeHeight(a.p), dz = at.z - a.p.z;
     return { yaw: Math.atan2(-dx, -dz), pitch: Math.atan2(dy, Math.hypot(dx, dz)), ads: true };
   };
   const kinds = (c, k) => c.ws.events.filter((e) => e.kind === k);
@@ -121,10 +119,9 @@ test('El tiro pega donde se ve el cuerpo tendido, no donde estaba parado', () =>
   for (let k = 0; k < PARTS.length; k++)
     for (const side of [0, 1]) {
       const q = { hp: 0, down: true, vehicle: -1, x: X, y, z: Z, yaw: 0, fall: packFall(k, side) },
-        [hx, hy, hz] = PARTS[k][0],
-        cx = X + hx * (side ? -1 : 1), cz = Z + hz;
+        { x: cx, y: cy, z: cz, r } = { ...partAt(q, 0) };
       const top = soldierHit(q, cx, y + 5, cz, 0, -1, 0, 0);
-      assert.ok(top.face < top.body && Math.abs(5 - top.face - hy - 0.16 - (height(cx, cz) - y)) < 0.03, 'cabeza en la postura ' + k);
+      assert.ok(top.face < top.body && Math.abs(y + 5 - top.face - cy - r) < 0.01, 'cabeza en la postura ' + k);
       assert.equal(soldierHit(q, X + 3, y + 1.5, Z, -1, 0, 0, 0).body, Infinity, 'a la altura del pecho de uno parado no hay nada');
     }
 });
