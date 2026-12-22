@@ -80,6 +80,7 @@
   <button id="toss" aria-label="Granada"><svg><use href="#grenadeIcon"/></svg><b id="tossCount"></b></button>
  </div>
  <button id="use" hidden>SUBIR AL 4×4</button>
+ <button id="reviveBtn" hidden><svg viewBox="0 0 40 40"><circle class="ring" cx="20" cy="20" r="17"/></svg><b>✚</b><span>REANIMAR</span></button>
  <div id="vitals">
   <div id="squad"></div>
   <div id="health"><svg><use href="#medIcon"/></svg><b id="hpNum">100</b><div class="hpcol"><small id="hpTag">AZUL</small><div class="seg" id="hpBar"><s></s><i></i></div></div></div>
@@ -91,7 +92,7 @@
  <div id="tip"></div>
  <div id="pace" hidden aria-live="polite"></div>
  <div id="mapPanel" hidden><div id="board"><div><canvas width="1200" height="840" id="map"></canvas><div class="mapfooter">VALLE NORTE &nbsp; / &nbsp; 600 × 420 m &nbsp; · &nbsp; TOCÁ PARA CERRAR</div></div><div id="list"></div></div></div>
- <div id="death" hidden><h2></h2><p></p><div class="count"><b></b><small></small></div></div>
+ <div id="death" hidden><h2></h2><p></p><div class="count"><b></b><small></small></div><div class="downInfo"><span id="medicNear"></span><button id="giveup" type="button"></button></div></div>
 </section>
 <section id="dialog" hidden>
  <article>

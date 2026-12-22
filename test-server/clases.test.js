@@ -17,6 +17,14 @@ const mock = () => ({
 const run = (m, n) => {
   for (let i = 0; i < n; i++) m.tick();
 };
+// n pasos con una entrada fija (por ejemplo, mantener REANIMAR).
+let holdSeq = 1e6;
+const hold = (m, c, n, extra) => {
+  for (let i = 0; i < n; i++) {
+    m.input(c, { seq: ++holdSeq, f: 0, s: 0, yaw: c.p.yaw, pitch: 0, ...extra });
+    m.tick();
+  }
+};
 // Soldado a pie, lejos de las bases, sin protección.
 const put = (c, x, z, extra = {}) =>
   Object.assign(c.p, { x, z, y: height(x, z), vehicle: -1, seat: -1, protect: 0, ragdoll: 0, rise: 0, reload: 0, ...extra });
@@ -68,7 +76,7 @@ test('Clases: cambiar de clase en la base se aplica al momento', () => {
   m.setKit(b, 0, { role: 2 });
   assert.equal(b.p.role, 0);
   m.kill(b, a.p, 0);
-  run(m, 200);
+  run(m, Math.round(MEDIC.bleed * 30) + 10);
   assert.equal(b.p.role, 2);
   assert.equal(b.p.gun, LMG);
 });
@@ -94,27 +102,63 @@ test('Médico: cura a los aliados cerca y reanima a los caídos', () => {
   ally.rest = MEDIC.calm;
   run(m, 30);
   assert.ok(ally.p.hp < 42);
-  // Caído al lado del médico: lo levanta antes de que reaparezca en la base.
+  // Caído al lado del médico: si el médico no mantiene REANIMAR, no pasa nada.
   put(ally, 12, -60);
   m.kill(ally, foe.p, 0);
+  assert.equal(ally.p.down, true);
+  assert.equal(ally.p.respawn, MEDIC.bleed);
+  run(m, Math.ceil(MEDIC.revive * 30) + 5);
+  assert.equal(ally.p.hp, 0, 'quedarse parado al lado ya no reanima');
+  // Manteniendo REANIMAR lo levanta: poca vida, aturdido y sin protección.
   const score = m.scores[ally.p.team];
-  run(m, Math.ceil(MEDIC.revive * 30) + 3);
+  hold(m, medic, Math.ceil(MEDIC.revive * 30) + 3, { revive: true });
   assert.equal(ally.p.hp, MEDIC.reviveHp);
+  assert.equal(ally.p.down, false);
+  assert.ok(ally.p.stun > 0, 'se levanta aturdido');
+  assert.equal(ally.p.protect, 0, 'sin protección al levantarse');
   assert.ok(Math.hypot(ally.p.x - 12, ally.p.z + 60) < 0.5, 'se levanta donde cayó');
   assert.equal(m.scores[ally.p.team] >= score + 1, true);
   assert.ok(ally.ws.events.some((e) => e.kind === 'revive' && e.to === ally.p.id));
-  // Si el médico se va a mitad de camino, la cuenta sigue y reaparece en la base.
+  // El aturdimiento pasa y no deja correr mientras dura.
+  run(m, Math.ceil(MEDIC.stun * 30) + 2);
+  assert.equal(ally.p.stun, 0);
+  // Si suelta a mitad de camino, se corta y hay que empezar de nuevo.
   put(ally, 12, -60);
   m.kill(ally, foe.p, 0);
-  run(m, 15);
+  hold(m, medic, 30, { revive: true });
+  assert.ok(ally.p.revive > 0.3 && ally.p.hp === 0);
+  hold(m, medic, 2, {});
+  assert.equal(ally.p.revive, 0, 'al soltar se corta');
+  assert.ok(kinds(ally, 'reviveStop').length > 0);
+  // Mientras lo reanima, el médico queda agachado y quieto aunque quiera moverse.
+  const mx = medic.p.x;
+  hold(m, medic, 20, { revive: true, f: 1 });
+  assert.equal(medic.p.crouch, true);
+  assert.ok(Math.abs(medic.p.x - mx) < 0.05, 'el médico no se mueve mientras reanima');
+  hold(m, medic, 2, {});
+  // El caído se arrastra despacio.
   put(medic, 80, -60);
-  run(m, 6 * 30 + 3);
-  assert.equal(ally.p.hp, 100);
-  put(medic, 10, -60);
-  // Sin médico cerca reaparece en la base como siempre.
+  run(m, 2);
+  const ax = ally.p.x, az = ally.p.z;
+  hold(m, ally, 60, { f: 1, yaw: 0 });
+  const crawl = Math.hypot(ally.p.x - ax, ally.p.z - az);
+  assert.ok(crawl > 0.6 && crawl < MEDIC.crawl * 2 + 0.2, 'se arrastra unos centímetros por segundo: ' + crawl);
+  assert.equal(ally.p.prone, true);
+  // Rendirse: no antes de minRespawn desde que cayó; después reaparece en la base.
   put(ally, 70, -60);
   m.kill(ally, foe.p, 0);
-  run(m, 6 * 30 + 3);
+  hold(m, ally, 1, { giveup: true });
+  run(m, Math.round((MEDIC.minRespawn - 1) * 30));
+  assert.equal(ally.p.hp, 0, 'todavía no puede reaparecer');
+  run(m, 2 * 30);
+  assert.equal(ally.p.hp, 100);
+  assert.ok(Math.hypot(ally.p.x - 70, ally.p.z + 60) > 20);
+  // Sin médico ni rendirse, se desangra y reaparece en la base.
+  put(ally, 70, -60);
+  m.kill(ally, foe.p, 0);
+  run(m, Math.round(MEDIC.bleed * 30) - 30);
+  assert.equal(ally.p.hp, 0);
+  run(m, 45);
   assert.equal(ally.p.hp, 100);
   assert.ok(Math.hypot(ally.p.x - 70, ally.p.z + 60) > 20);
 });

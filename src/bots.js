@@ -153,6 +153,14 @@ export class Bots {
       if (p.hp <= 0) {
         b.target = b.lost = b.path = b.cover = null;
         inp = { f: 0, s: 0, yaw: p.yaw, pitch: p.pitch };
+        // Caído: espera a un médico de su bando si hay uno cerca; si no, se rinde.
+        if (p.down && !(p.revive > 0)) {
+          const waited = this.m.time - (c.downAt ?? this.m.time);
+          let medic = false;
+          for (const o of this.m.clients.values())
+            if (o !== c && o.p.team === p.team && o.p.hp > 0 && o.role === 1 && dist(o.p, p) < 34) medic = true;
+          if (waited > (medic ? 14 : 6)) inp.giveup = true;
+        }
       } else {
         if (b.spawned !== c.spawned) this.respawned(c, b);
         inp = this.think(c, b);
@@ -915,7 +923,11 @@ export class Bots {
       if (d > (down.hp > 0 ? 3.5 : 1.5)) {
         setMove(this.route(c, b, down.x, down.z, 'revive' + down.id));
         setSprint(d > 8);
-      } else out.crouch = true;
+      } else {
+        out.crouch = true;
+        // Caído: mantiene apretado REANIMAR hasta levantarlo.
+        if (down.hp <= 0) out.revive = true;
+      }
       this.lookAround(c, b, setLook, b.alert);
       return;
     }
