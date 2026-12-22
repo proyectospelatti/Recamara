@@ -386,6 +386,7 @@ export class Match {
       use: m.use === true,
       fire: m.fire === true,
       coax: m.coax === true,
+      hand: m.hand === true,
       toss: m.toss === true,
       // Momento del servidor que el jugador veía en pantalla (para rebobinar al disparar).
       vt: Number.isFinite(m.vt) ? m.vt : null,

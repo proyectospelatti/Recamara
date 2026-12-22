@@ -394,7 +394,8 @@ export function updateJeep(obj, v, dt, steer = 0) {
   for (let m of obj.children) {
     if (m.name === 'wheel') {
       m.rotation.order = 'YXZ';
-      m.rotation.x -= (speed * dt) / 0.46;
+      // Con el freno de mano las traseras (z positivo) quedan trabadas y patinan.
+      if (!(v.hand && m.position.z > 0)) m.rotation.x -= (speed * dt) / 0.46;
       // Las ruedas delanteras (z negativo) doblan con el volante.
       if (m.position.z < 0) m.rotation.y = -steer * 0.5;
     }

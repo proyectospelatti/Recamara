@@ -892,6 +892,8 @@ function tick() {
   // derecho (o el botón de la ametralladora) la coaxial.
   ctl.tank = car?.kind === 1 && me.seat === 0;
   if (ctl.tank) m.coax = !!(ctl.ads || ctl.coax);
+  // El freno de mano solo lo usa quien maneja.
+  if (!car || me.seat !== 0) m.hand = false;
   if (me.seat === 0 || car?.kind === 1) {
     // En el blindado solo dispara el comandante, y con el cañón.
     m.fire = car?.kind === 1 && me.seat === 0 ? m.fire : false;
@@ -908,7 +910,7 @@ function ride() {
   if (!carFrom) return car;
   const a = min(1, lag / DT),
     r = { ...car };
-  for (let k of ['x', 'y', 'z', 'speed', 'steer', 'tp']) r[k] = mix(carFrom[k] || 0, car[k] || 0, a);
+  for (let k of ['x', 'y', 'z', 'speed', 'steer', 'tp', 'slip']) r[k] = mix(carFrom[k] || 0, car[k] || 0, a);
   r.yaw = lerpAngle(carFrom.yaw, car.yaw, a);
   r.ty = lerpAngle(carFrom.ty || 0, car.ty || 0, a);
   return r;
@@ -922,14 +924,15 @@ function animatePlayers(t, dt) {
     if (!driving && s.hp > 0) {
       // Interpolado entre dos estados reales; si voy de acompañante, apenas atrasado.
       const v = sample('v', s.id, car?.id === s.id ? serverNow() - 0.03 : renderTime());
-      if (v) Object.assign(target, { x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, steer: v.steer, ty: v.ty, tp: v.tp });
+      if (v) Object.assign(target, { x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, steer: v.steer, ty: v.ty, tp: v.tp, slip: v.slip, hand: v.hand });
     }
     let d = carState[s.id];
     if (!d || dist(d, target) > 6 || (d.hp <= 0 && s.hp > 0)) d = carState[s.id] = { ...target };
     else {
       // Al conducir se sigue la predicción casi al instante. Las correcciones del servidor se absorben.
       const k = driving ? 1 - Math.exp(-dt * 24) : car?.id === s.id ? 1 - Math.exp(-dt * 20) : f;
-      for (let key of ['x', 'y', 'z', 'speed', 'steer', 'tp']) d[key] = mix(d[key] || 0, target[key] || 0, k);
+      for (let key of ['x', 'y', 'z', 'speed', 'steer', 'tp', 'slip']) d[key] = mix(d[key] || 0, target[key] || 0, k);
+      d.hand = !!target.hand;
       d.yaw = lerpAngle(d.yaw, target.yaw, k);
       d.ty = lerpAngle(d.ty || 0, target.ty || 0, k);
       d.kind = s.kind;
@@ -1439,9 +1442,32 @@ function match(t, dt) {
       on: s.hp > 0 && (occupied || Math.abs(d.speed) > 0.3),
       alive: s.hp > 0,
       throttle: mine ? history.at(-1)?.f || 0 : null,
+      hand: !!d.hand,
+      slip: d.slip || 0,
       seat: car?.id === s.id ? me.seat : -1,
       surface: vehicleSurface(d.x, d.y, d.z),
     });
+    // Freno de mano o derrape: marcas de las ruedas traseras, polvo y goma.
+    if (s.kind !== 1 && s.hp > 0 && dist(d, me) < 160) {
+      const v = Math.abs(d.speed || 0),
+        side = Math.abs(Math.sin(d.slip || 0)),
+        power = Math.min(1, (d.hand && v > 1.5 ? 0.45 + v / 30 : 0) + (v > 3 ? side * 1.6 : 0));
+      const rx = qd ? 0.5 : 0.878,
+        rz = qd ? 0.64 : 1.4,
+        sy = sin(d.yaw),
+        cy = cos(d.yaw),
+        dir = d.yaw + (d.slip || 0),
+        sg = d.speed < 0 ? -1 : 1;
+      const wheels =
+        power > 0.12
+          ? [-1, 1].map((k) => {
+              const x = d.x + cy * rx * k + sy * rz,
+                z = d.z - sy * rx * k + cy * rz;
+              return { x, y: height(x, z), z };
+            })
+          : [];
+      fx.skid(s.id, wheels.length ? wheels : [{}, {}], power > 0.12 ? power : 0, vehicleSurface(d.x, d.y, d.z), { x: -Math.sin(dir) * sg, z: -Math.cos(dir) * sg }, dt);
+    }
     // Choque: la velocidad cae de golpe.
     const prev = crashSpeed[s.id] ?? d.speed,
       jumped = crashPos[s.id] && Math.hypot(crashPos[s.id].x - d.x, crashPos[s.id].z - d.z) > 6;
