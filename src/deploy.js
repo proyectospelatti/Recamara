@@ -13,7 +13,7 @@ const INFO = [
   {
     tag: 'PRIMERA LÍNEA',
     text: 'Toma las posiciones y encabeza el asalto de infantería.',
-    gear: [['FUSIL', 'AR-4 o FAL-7'], ['GRANADAS', '× 2']],
+    gear: [['GRANADAS', '× 2']],
     skill: ['VERSÁTIL', 'Equilibrado para pelear de cerca o a media distancia y sostener la línea con sus dos granadas.'],
     stats: [7, 6, 8, 3],
   },
@@ -34,7 +34,7 @@ const INFO = [
   {
     tag: 'OJOS DEL EQUIPO',
     text: 'Elimina de lejos y deja a los rivales a la vista de todos.',
-    gear: [['MIRA 4×', 'Fija'], ['GRANADA', '× 1']],
+    gear: [['TP-8', 'Mira 4× fija'], ['GRANADA', '× 1']],
     skill: ['MARCA', 'Cada rival que impactás aparece en el mapa de tu equipo durante 8 s. A la cabeza, cae de un tiro.'],
     stats: [9, 10, 5, 5],
   },

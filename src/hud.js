@@ -716,6 +716,7 @@ export function hud(state, p, cam, ping, ads) {
   else if (mg) tip = touch ? 'DISPARÁ EN RÁFAGAS CORTAS PARA NO RECALENTARLA' : 'CLIC DISPARA  ·  DERECHO APUNTA  ·  F CAMBIA DE ASIENTO  ·  E BAJA';
   else if (driver && isTruck(vehicle) && !touch) tip = 'WASD PARA CONDUCIR  ·  ESPACIO FRENO  ·  F PASAR A LA AMETRALLADORA';
   else if (driver) tip = touch ? 'JOYSTICK PARA CONDUCIR  ·  FRENO A LA DERECHA' : 'WASD PARA CONDUCIR  ·  ESPACIO FRENO DE MANO  ·  V CÁMARA';
+  else if (ctl.nade) tip = ctl.soft ? 'TIRO CORTO · SOLTÁ PARA LANZAR' : touch ? 'SOLTÁ PARA LANZAR · MIRA: TIRO CORTO' : 'SOLTÁ G PARA LANZAR · CLIC DER.: TIRO CORTO';
   else if (p.reload > 0) tip = '';
   else if (!p.ammo && p.gun !== 5) tip = p.reserve ? 'SIN BALAS  ·  RECARGÁ' : 'SIN MUNICIÓN  ·  VOLVÉ A TU BASE';
   else if (p.protect > 0) tip = 'PROTECCIÓN DE BASE';

@@ -7,6 +7,8 @@ import { height } from '../src/map.js';
 import { WEAPONS, KIT, ROLES, SECONDARIES, cleanKit, gunKit, weaponOf, familyOf, isShort, SHOTGUN, REVOLVER, RP60, LMG, SNIPER } from '../src/shared.js';
 import { hasReload, reloadPose, magName } from '../src/gunplay.js';
 import { rifle } from '../src/rifle.js';
+import { launch, preview } from '../src/throw.js';
+import { eyeHeight } from '../src/shared.js';
 import { fitKit } from '../src/kit.js';
 import { equip } from '../src/variants.js';
 
@@ -89,4 +91,39 @@ test('los modelos se arman con su cargador y muestran el ampliado', () => {
     if (slot !== REVOLVER) assert.equal(v.getObjectByName('ext').visible, false);
     assert.equal(isShort(slot), slot >= 15);
   }
+});
+test('el tiempo de recarga viaja completo, aun en las armas lentas', () => {
+  const m = new Match(), a = m.join(mock(), 'A', KIT.EXT, { role: 2 }, 0);
+  for (const g of ALL) {
+    const total = weaponOf(g, gunKit(g, KIT.EXT)).reload;
+    a.p.gun = g;
+    let last = 9;
+    for (let left = total; left > 0; left -= 1 / 15) {
+      a.p.reload = left;
+      const got = decodeState(encodeState(m.state())).players[0].reload;
+      assert.ok(Math.abs(got - left) < 0.026, WEAPONS[g].name + ': ' + left + ' llegó como ' + got);
+      assert.ok(got < last);
+      last = got;
+    }
+  }
+});
+test('granada: cae donde muestra la trayectoria, la corta queda cerca y si muere se le cae', () => {
+  const land = (soft, die) => {
+    const m = new Match(), a = m.join(mock(), 'A', 0, { role: 0 }, 0);
+    m.phase = 'playing';
+    Object.assign(a.p, { x: 86, z: 0, y: height(86, 0), protect: 0, yaw: 0, pitch: 0.12, ground: true });
+    const path = preview(launch({ x: a.p.x, y: a.p.y + eyeHeight(a.p), z: a.p.z }, 0, 0.12, soft, a.p), []);
+    m.toss(a, soft);
+    if (die) (a.p.hp = 0), (a.p.respawn = 5);
+    let g;
+    for (let i = 0; i < 88; i++) { m.tick(); g = m.grenades[0] ?? g; }
+    return [path.end, g];
+  };
+  const [end, far] = land(false);
+  assert.ok(Math.hypot(end[0] - far.x, end[2] - far.z) < 0.6, 'coincide con lo dibujado: ' + Math.hypot(end[0] - far.x, end[2] - far.z));
+  assert.ok(-far.z > 14, 'larga: ' + -far.z);
+  const [, near] = land(true);
+  assert.ok(-near.z > 3 && -near.z < 12, 'corta: ' + -near.z);
+  const [, dropped] = land(false, true);
+  assert.ok(Math.hypot(dropped.x - 86, dropped.z) < 2.5, 'se le cae a los pies');
 });

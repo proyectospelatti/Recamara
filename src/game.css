@@ -1525,6 +1525,38 @@ article p {
 @keyframes down {
   0%, 30% { background: #ff7a5c; }
 }
+/* Estadísticas sobre el banco, debajo del arma: siempre a la vista mientras se elige. */
+.bench .stats {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.28rem 1.4rem;
+  margin: 0;
+  padding: 1.6rem 1.2rem 1rem;
+  border: 0;
+  background: linear-gradient(0deg, #0a1012f2 55%, #0a101200);
+  pointer-events: none;
+}
+.bench .stat {
+  grid-template-columns: 7.4rem 1fr;
+  font-size: 0.7rem;
+  letter-spacing: 0.1em;
+}
+.bench .bar {
+  height: 0.42rem;
+}
+.bench .benchHint {
+  top: 1rem;
+  bottom: auto;
+}
+/* Se desvanece abajo: avisa que hay más opciones para deslizar. */
+.loadout {
+  -webkit-mask: linear-gradient(0deg, transparent, #000 2.2rem);
+  mask: linear-gradient(0deg, transparent, #000 2.2rem);
+  padding-bottom: 2.2rem;
+}
 @media (pointer: coarse), (max-height: 560px) {
   .armoryCard {
     padding: 0.9rem 1.4rem 0.9rem;

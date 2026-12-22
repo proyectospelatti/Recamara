@@ -1,3 +1,4 @@
+import { reshaped } from './lejos.js';
 import * as T from 'three';
 import { parts, group, rad, shadow, label, camoFor } from './parts.js';
 import { height } from './map.js';
@@ -560,8 +561,10 @@ export function deformJeep(obj, dents) {
   obj.userData.dentKey = key;
   // La carrocería y sus piezas chicas se hunden juntas.
   for (const name of ['body', 'detail']) dent(obj.getObjectByName(name), dents);
+  obj.userData.detailNow = -1;
 }
 function dent(body, dents) {
+  if (body?.userData.fullGeo) body.geometry = body.userData.fullGeo;
   if (!body?.geometry?.attributes?.position || !body?.geometry?.attributes?.color) return;
   if (!body.userData.base) {
     // Cada vehículo necesita su propia copia para deformarse por separado.
@@ -607,6 +610,7 @@ function dent(body, dents) {
   }
   P.needsUpdate = C.needsUpdate = true;
   body.geometry.computeVertexNormals();
+  reshaped(body);
 }
 
 // Restos quemados: oscurece el material de cada pieza (sin tocar los colores de las abolladuras),

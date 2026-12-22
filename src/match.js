@@ -1,3 +1,4 @@
+import { launch, THROW } from './throw.js';
 import {rayBox,obstacleDistance} from './collision.js';
 // Servidor autoritativo. Sólo los clientes conectados crean soldados.
 import { crossed, nearPanes, bumped, tickDoors, restore, snapshot } from './openings.js';
@@ -208,7 +209,7 @@ export class Match {
     c.pending=false;c.shot=max(c.shot||0,.33);c.switchAt=this.time+.33;
   }
   spawn(c) {
-    c.inventory=[];c.switchAt=0;c.mounted=c.nextKit||0;
+    c.tossing=null;c.inventory=[];c.switchAt=0;c.mounted=c.nextKit||0;
     c.role=cleanRole(c.nextRole);
     c.primary=cleanPrimary(c.nextPrimary,c.role);
     c.secondary=cleanSecondary(c.nextSecondary);
@@ -413,6 +414,7 @@ export class Match {
       coax: m.coax === true,
       hand: m.hand === true,
       toss: m.toss === true,
+      soft: m.soft === true,
       // Momento del servidor que el jugador veía en pantalla (para rebobinar al disparar).
       vt: Number.isFinite(m.vt) ? m.vt : null,
     });
@@ -421,6 +423,7 @@ export class Match {
       const old = c.queue.shift(),
         next = c.queue[0];
       for (const k of ['jump', 'reload', 'use', 'swap', 'drag', 'fire', 'toss', 'giveup']) next[k] ||= old[k];
+      if (old.toss) next.soft = old.soft;
     }
   }
   unseat(p) {
@@ -822,30 +825,25 @@ export class Match {
     });
   }
   // Lanza una granada en la dirección de la mira, con un poco de elevación.
-  toss(c) {
+  // Al soltar, la granada sale de la mano un instante después, cuando el brazo pasa adelante.
+  toss(c, soft = false) {
     const p = c.p;
     c.toss = 1.6;
     p.grenades--;
-    p.throwing = 1.05;
+    p.throwing = THROW.from;
     p.protect = 0;
     c.lastFire = this.time;
-    const dx = -sin(p.yaw) * cos(p.pitch),
-      dy = sin(p.pitch),
-      dz = -cos(p.yaw) * cos(p.pitch);
-    const y = p.y + eyeHeight(p) - 0.1,
-      reach = max(0, min(0.5, obstacleDistance(p.x, y, p.z, dx, dy, dz, 0.6) - 0.1));
-    this.grenades.push({
-      id: this.nextGrenade++ % 65535 || 1,
-      owner: p.id,
-      team: p.team,
-      x: p.x + dx * reach,
-      y: y + dy * reach,
-      z: p.z + dz * reach,
-      vx: dx * GRENADE.speed,
-      vy: dy * GRENADE.speed + 2.6,
-      vz: dz * GRENADE.speed,
-      fuse: GRENADE.fuse,
-    });
+    c.tossing = { at: this.time + THROW.leave, yaw: p.yaw, pitch: p.pitch, soft };
+  }
+  release(c) {
+    const p = c.p,
+      { yaw, pitch, soft } = c.tossing;
+    c.tossing = null;
+    // Los bots calculan el tiro como si estuvieran quietos.
+    const g = launch({ x: p.x, y: p.y + eyeHeight(p), z: p.z }, yaw, pitch, soft, c.bot ? null : p);
+    // Lo bajaron con la granada en la mano: se le cae.
+    if (p.hp <= 0) Object.assign(g, { x: p.x, y: p.y + 0.9, z: p.z, vx: g.vx * 0.06, vy: 0.4, vz: g.vz * 0.06 });
+    this.grenades.push({ id: this.nextGrenade++ % 65535 || 1, owner: p.id, team: p.team, ...g, fuse: GRENADE.fuse });
   }
   // Choque contra una pared u otro vehículo: el 4×4 pierde vida y se abolla en la zona del golpe.
   crash(v, drop, zone, driver) {
@@ -1557,7 +1555,7 @@ export class Match {
       }
       c.toss = countdown(c.toss);
       p.throwing = countdown(p.throwing);
-      if (input.toss && !p.drag && c.toss <= 0 && p.grenades > 0 && p.vehicle < 0 && p.reload <= 0) this.toss(c);
+      if (input.toss && !p.drag && c.toss <= 0 && p.grenades > 0 && p.vehicle < 0 && p.reload <= 0) this.toss(c, input.soft === true);
       if (p.reload > 0) {
         p.reload = countdown(p.reload);
         if (!p.reload) {
@@ -1575,6 +1573,7 @@ export class Match {
     this.roles();
     for (const c of this.clients.values()) if (c.p.hp > 0 && (c.input.fire || c.pending)) this.fire(c);
     for (const c of this.clients.values()) if (c.p.hp > 0 && c.input.coax) this.coax(c);
+    for (const c of this.clients.values()) if (c.tossing && (this.time >= c.tossing.at || c.p.hp <= 0)) this.release(c);
     for (const g of this.grenades) {
       const before=g.bounced||0;
       stepGrenade(g, DT, this.vehicles);

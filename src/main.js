@@ -5,6 +5,7 @@ import { haulArms } from './haul.js';
 import { panes, doors } from './map.js';
 import {soldierHit,vehicleHit} from './targets.js';
 import {equip} from './variants.js';
+import { vehicleDetail } from './lejos.js';
 import * as T from 'three';
 import { makeSoldier } from './soldier.js';
 import { fling, drop, updateRagdolls, ragdollOf } from './ragdoll.js';
@@ -19,7 +20,7 @@ import { cloth } from './gloves.js';
 import { jeep, drivingHands, hideHands, handsShown, updateJeep, deformJeep, trimDetail } from './jeep.js';
 import { quad, updateQuad } from './quad.js';
 import { armor, updateArmor, fireArmor } from './armor.js';
-import { $, ctl, touch, bind, controlPacket, rest, lock } from './controls.js';
+import { cancelNade, $, ctl, touch, bind, controlPacket, rest, lock } from './controls.js';
 import { hud, events, wipe, note, dist, spotted } from './hud.js';
 import { buildDeploy } from './deploy.js';
 import { openPracticeSetup } from './practice-setup.js';
@@ -35,6 +36,8 @@ import { watchLayout } from './layout.js';
 import { readMessage } from './codec.js';
 import { SUPP, LASER, SCOPE, fitKit, laserOn, makeLasers, loadKit, saveKit, loadLoadout, saveLoadout, scopeFov } from './kit.js';
 import { buildArmory } from './armory.js';
+import { launch, preview } from './throw.js';
+import { makeArc } from './arc.js';
 // Los demás se dibujan un poco en el pasado, entre dos estados reales del servidor.
 const INTERP = 0.1;
 const roster = new Map(),
@@ -45,16 +48,27 @@ const renderTime = () => serverNow() - INTERP;
 // Recarga y lanzamiento de granada: el servidor manda el tiempo que falta solo 15 veces por
 // segundo, y dibujar ese valor tal cual hacía que la animación avanzara a saltos. Se guarda en
 // qué momento del reloj del servidor termina cada una y el avance se calcula en cada cuadro.
-const ends = new Map();
+const ends = new Map(),
+  furthest = new Map();
 function track(key, left, time) {
-  if (left > 0) ends.set(key, time + left);
+  // El dato viene redondeado: solo se corrige si la diferencia es real, así no tiembla.
+  if (left > 0) {
+    if (Math.abs((ends.get(key) ?? -9) - time - left) > 0.045) ends.set(key, time + left);
+  }
   // Si se cortó antes de tiempo (muerte, subir a un vehículo) se olvida; si terminó sola, la
   // animación llega al final por su cuenta.
   else if ((ends.get(key) ?? 0) > time + 0.1) ends.delete(key);
 }
 function progress(key, total, now) {
   const left = (ends.get(key) ?? 0) - now;
-  return left > 0 && left < total ? 1 - left / total : 0;
+  // Apenas empieza, el reloj puede ir unos milésimos atrás: arranca de cero sin cortarse.
+  if (!(left > 0 && left < total + 0.4)) return furthest.delete(key), 0;
+  // Con la red a los saltos el reloj se corrige: la animación espera, nunca vuelve atrás.
+  const u = Math.max(0.0005, 1 - left / total),
+    was = furthest.get(key) ?? 0;
+  if (u < was && was - u < 0.4) return was;
+  furthest.set(key, u);
+  return u;
 }
 // Posición interpolada de un jugador o vehículo para el momento rt.
 function sample(kind, key, rt) {
@@ -138,6 +152,14 @@ const grenadeModel = (() => {
   return g;
 })();
 const grenadeMeshes = new Map();
+const arc = makeArc(scene),
+  arcPath = [];
+// ¿Puede sacar una granada ahora?
+ctl.canToss = () => {
+  const ok = !!me && me.hp > 0 && me.grenades > 0 && me.vehicle < 0 && !(me.reload > 0) && !me.drag && !(me.throwing > 0);
+  if (ok) audio.pin();
+  return ok;
+};
 const crashSpeed = [],
   crashPos = [],
   smokeAt = [];
@@ -1252,6 +1274,8 @@ function animatePlayers(t, dt) {
       if (s.dents) deformJeep(vObj, s.hp > 0 ? s.dents : s.dents.map((x, k) => Math.max(x, [0.45, 0.3, 0.35, 0.4][k])));
     }
     if (s.kind !== 1) trimDetail(vObj, cam.position.distanceTo(vObj.position), touch ? 38 : 85);
+    // Detalle según la distancia y la calidad; con mira de aumento se acerca lo que se ve.
+    vehicleDetail(vObj, cam.position.distanceTo(vObj.position) * (me?.ads && me.kit & 28 ? 0.4 : 1), [0.55, 0.85, 1.4, 2.2][tier] ?? 1);
     // Restos: piezas sueltas, torreta despedida y munición que se cocina.
     wrecks.vehicle(s, vObj, dt);
     // Motor dañado: humo y, al final, fuego.
@@ -1565,7 +1589,7 @@ function match(t, dt) {
   }
   const scoped = !!(worn & SCOPE);
   // Con la mira 2× subir el arma tarda un poco más; durante el cambio se suelta el apuntado.
-  zoom = mix(zoom, +(ctl.ads && ((mg && me.hp > 0) || (shoot && shownGun !== 5 && !me.reload && swapT >= 0.85))), 1 - Math.exp(-dt * (scoped ? 10.5 : 16)));
+  zoom = mix(zoom, +(ctl.ads && !ctl.nade && ((mg && me.hp > 0) || (shoot && shownGun !== 5 && !me.reload && swapT >= 0.85))), 1 - Math.exp(-dt * (scoped ? 10.5 : 16)));
   const optic=armored && me.seat===0 && ctl.gunner;
   const jeepThird = car && !armored && ctl.gunner;
   const vt = $('viewTank');
@@ -1813,7 +1837,13 @@ function match(t, dt) {
     shake *= Math.exp(-dt * 5);
   }
   // Lanzamiento propio: sonido del seguro y contador en el botón.
-  if (me.throwing > wasThrowing + 0.05) audio.pin();
+  if (me.throwing > wasThrowing + 0.05) audio.hurl(ctl.soft);
+  // Preparada: trayectoria y punto de caída con los mismos rebotes que calcula el servidor.
+  const armed = ctl.nade && me.hp > 0 && me.vehicle < 0;
+  if (ctl.nade && !armed) cancelNade();
+  arc.show(armed && performance.now() - ctl.nade > 140 ? preview(launch(cam.position, ctl.yaw, ctl.pitch, ctl.soft, me), arcPath) : null, cam, t);
+  drawGun.nade = armed ? 1 : 0;
+  drawGun.soft = ctl.soft;
   wasThrowing = me.throwing || 0;
   $('tossCount').textContent = me.grenades ?? 0;
   $('toss').classList.toggle('empty', !me.grenades);

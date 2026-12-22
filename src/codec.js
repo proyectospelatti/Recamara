@@ -61,7 +61,8 @@ export function encodeState(s) {
     d.setUint8(o + 16, u8(p.hp));
     d.setUint8(o + 17, u8(p.ammo));
     d.setUint8(o + 18, u8(p.reserve));
-    d.setUint8(o + 19, u8(p.reload, 100));
+    // Hasta 6,3 s: las ametralladoras tardan más de 5 en recargar. Nunca llega como 0 si falta algo.
+    d.setUint8(o + 19, p.reload > 0 ? Math.max(1, u8(p.reload, 40)) : 0);
     // Hasta 31 s (el caído se desangra en 20 s), de a 1/8 s.
     d.setUint8(o + 20, u8(p.respawn, 8));
     d.setUint8(o + 21, u8(p.protect, 40));
@@ -173,7 +174,7 @@ export function decodeState(buf, roster) {
       hp: d.getUint8(o + 16),
       ammo: d.getUint8(o + 17),
       reserve: d.getUint8(o + 18),
-      reload: d.getUint8(o + 19) / 100,
+      reload: d.getUint8(o + 19) / 40,
       respawn: d.getUint8(o + 20) / 8,
       protect: d.getUint8(o + 21) / 40,
       vehicle: Math.max(-1, d.getInt8(o + 22)),

@@ -562,6 +562,8 @@ test('Granadas: rebotan, explotan a los 3 s, dañan con la distancia y la pared 
   controls(m, a, { toss: true, yaw: 0, pitch: 0.05 });
   m.tick();
   assert.equal(a.p.grenades, 1);
+  assert.equal(m.grenades.length, 0, 'sigue en la mano');
+  while (!m.grenades.length && m.time < 9) m.tick();
   assert.equal(m.grenades.length, 1);
   const g = m.grenades[0];
   let rested = false;

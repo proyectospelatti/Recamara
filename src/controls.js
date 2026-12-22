@@ -44,10 +44,28 @@ function action(k) {
   } else tap[k] = true;
 }
 // ¿Está apretado el freno de mano? (barra espaciadora o el botón táctil)
+// Granada: mantener apretado la prepara y muestra dónde cae; al soltar se lanza. Apuntar mientras
+// tanto alterna entre el tiro largo y el corto, y disparar la guarda.
+function prime() {
+  if (ctl.nade || (ctl.canToss && !ctl.canToss())) return;
+  ctl.nade = performance.now();
+  ctl.soft = false;
+  aimed = ctl.ads;
+  $('toss').classList.add('active');
+}
+function unprime(go) {
+  if (!ctl.nade) return;
+  ctl.nade = 0;
+  $('toss').classList.remove('active');
+  if (go) (tap.toss = true), (tap.soft = !!ctl.soft);
+}
+let aimed = false;
+export const cancelNade = () => unprime(false);
 export const handHeld = () => !!(keys.Space || ctl.hand);
 export function rest() {
   ctl.look = ctl.lift = 0;
   ctl.fire = ctl.ads = ctl.coax = ctl.hand = ctl.prone = ctl.crouch = right = false;
+  unprime(false);
   keys = {};
   tap = {};
   drag.clear();
@@ -88,6 +106,11 @@ function showPace() {
 }
 export function controlPacket(seq) {
   if (!allow()) rest();
+  if (ctl.nade) {
+    if (ctl.ads && !aimed) ctl.soft = !ctl.soft;
+    aimed = ctl.ads;
+    if (ctl.fire) unprime(false), (ctl.fire = tap.fire = false);
+  }
   // Con Mayús se corre a fondo; si no, el teclado camina al paso elegido con la rueda.
   const walk = keys.ShiftLeft || keys.ShiftRight ? 1 : PACES[gait];
   let m = {
@@ -99,7 +122,7 @@ export function controlPacket(seq) {
     f: Math.max(-1, Math.min(1, joy[1] + walk * (+!!keys.KeyW - +!!keys.KeyS))),
     s: Math.max(-1, Math.min(1, joy[0] + walk * (+!!keys.KeyD - +!!keys.KeyA))),
     sprint: !!(keys.ShiftLeft || keys.ShiftRight || (dash = joy[1] > (dash ? 0.82 : 0.94))),
-    ads: ctl.ads,
+    ads: ctl.ads && !ctl.nade,
     // Freno de mano: barra espaciadora o el botón táctil, mientras se mantenga apretado.
     hand: !!(keys.Space || ctl.hand),
     prone: !!ctl.prone, crouch: ctl.crouch,
@@ -170,14 +193,18 @@ export function bind(pause) {
     keys[e.code] = true;
     if (!e.repeat) {
       if(/^Digit[1-4]$/.test(e.code))ctl.changeGun?.(+e.code.slice(-1)-1);
-      let k = { KeyZ:'prone',KeyV:'viewTank',KeyC: 'crouch', Space: 'jump', KeyR: 'reload', KeyE: 'use', KeyG: 'toss', KeyL: 'laser', KeyF: 'swap', KeyX: 'drag' }[e.code];
+      let k = { KeyZ:'prone',KeyV:'viewTank',KeyC: 'crouch', Space: 'jump', KeyR: 'reload', KeyE: 'use', KeyL: 'laser', KeyF: 'swap', KeyX: 'drag' }[e.code];
       // Caído: R es rendirse. Médico con un caído al lado: E se mantiene para reanimar.
       if (ctl.downed) k = e.code === 'KeyR' ? 'giveup' : null;
       else if (k === 'use' && ctl.canRevive) k = null;
       if (k) action(k);
+      if (e.code === 'KeyG' && !ctl.downed) prime();
     }
   });
-  document.addEventListener('keyup', (e) => (keys[e.code] = false));
+  document.addEventListener('keyup', (e) => {
+    keys[e.code] = false;
+    if (e.code === 'KeyG') unprime(true);
+  });
   // Rueda arriba: más rápido. Rueda abajo: más lento. Se acumula para que un touchpad no
   // salte varios pasos de una.
   document.addEventListener(
@@ -217,6 +244,10 @@ export function bind(pause) {
       ctl.revive = true;
       drag.set(id, { x: e.clientX, y: e.clientY, revive: true });
       $('reviveBtn').classList.add('active');
+    } else if (button === 'toss') {
+      // Se mantiene y se arrastra para apuntar la trayectoria.
+      prime();
+      drag.set(id, { x: e.clientX, y: e.clientY, nade: true });
     } else if (button === 'hand') {
       // Freno de mano: se mantiene apretado; no mueve la cámara.
       ctl.hand = true;
@@ -272,6 +303,7 @@ export function bind(pause) {
       ctl.coax = false;
       $('coax').classList.remove('active');
     }
+    if (p?.nade) unprime(e.type === 'pointerup');
     if (p?.revive) {
       ctl.revive = false;
       $('reviveBtn')?.classList.remove('active');

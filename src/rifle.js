@@ -4,7 +4,7 @@ import * as T from 'three';
 import { parts, label, group, rad, V, applyEnv } from './parts.js';
 import { fitKit, scopeLensMaterial, SUPP, LASER, SCOPE } from './kit.js';
 import { rocketModel } from './rocket-model.js';
-import { reloadPose, reloadHits, hasReload, magName, carryPose, cutPose, KICK } from './gunplay.js';
+import { track, reloadPose, reloadHits, hasReload, magName, carryPose, cutPose, KICK } from './gunplay.js';
 import { isShort, REVOLVER } from './shared.js';
 import { setBipod } from './kit.js';
 const k = 0x1a1d1c,
@@ -297,6 +297,88 @@ export function rifle(detail = false) {
 // Agarre del cuchillo: inclinación del mango en el puño, centro del puño y pose de guardia.
 const SHOULDER_R = new T.Vector3(0.23, -0.27, 0.08);
 export const KNIFE = { tilt: 0.95, grip: new T.Vector3(0.004, 0, 0), rest: [0.1, 0.45, -0.05, -0.03, 0, 0] };
+// Poses de la mano izquierda (espacio de la cámara): [x, y, z, giro x, giro y, giro z].
+const HOLD_NADE = [-0.15, -0.135, -0.44, 0.35, 0.35, 0.25],
+  REST_NADE = [-0.28, -0.56, -0.3, 0.2, 0.5, 0.2],
+  OVER = [[0, ...HOLD_NADE], [0.13, -0.27, 0.0, -0.2, 1.0, 0.25, 0.55], [0.26, -0.13, 0.05, -0.56, 0.1, 0.1, 0.1], [0.42, -0.02, -0.12, -0.62, -0.32, -0.1, -0.15], [0.66, -0.08, -0.46, -0.44, -0.2, 0.1, 0], [1, ...REST_NADE]],
+  UNDER_ARM = [[0, ...HOLD_NADE], [0.13, -0.25, -0.4, -0.16, 0.9, 0.2, 0.2], [0.26, -0.15, -0.2, -0.56, -0.1, 0.1, 0.05], [0.42, -0.12, -0.06, -0.62, -0.5, 0, 0], [0.66, -0.16, -0.42, -0.46, -0.3, 0.1, 0], [1, ...REST_NADE]];
+const LEAVE = 0.2 / 0.78;
+function buildThrow(material) {
+  const root = group(),
+    hand = group(),
+    arm = sleeve(material),
+    bomb = group(),
+    ring = group(),
+    { rod, ring: hoop, b, e, end } = parts();
+  hand.add(glove('support', true));
+  e(0x4b5236, [0, 0, 0], [0.026, 0.033, 0.026], null, 22);
+  for (const y of [-0.014, 0, 0.014]) hoop(0x3c422b, [0, y, 0], 0.0255 - Math.abs(y) * 0.22, 0.0016, [Math.PI / 2, 0, 0], 22);
+  rod(0xc9a33a, [0, 0.018, 0], [0, 0.022, 0], 0.0215, 0.02, 20);
+  rod(0x7f827a, [0, 0.03, 0], [0, 0.05, 0], 0.0105, 0.0085, 14);
+  b(0x8a8d84, [0.0145, 0.03, 0], [0.004, 0.05, 0.011], [0, 0, 0.16], 0.0015);
+  b(0x8a8d84, [0.004, 0.052, 0], [0.022, 0.004, 0.011], null, 0.0015);
+  bomb.add(end('steel'));
+  const p = parts();
+  p.ring(0xb9bcb4, [-0.02, 0.046, 0], 0.011, 0.0013, [0, 0, 0], 18);
+  p.rod(0xb9bcb4, [-0.009, 0.044, 0], [0.008, 0.044, 0], 0.001, 0.001, 6);
+  ring.add(p.end('steel'));
+  bomb.add(ring);
+  bomb.position.set(0.018, 0.022, -0.004);
+  hand.add(bomb);
+  root.add(hand, arm);
+  root.visible = false;
+  root.traverse((o) => (o.frustumCulled = false));
+  const at = [0, 0, 0, 0, 0, 0],
+    turn = new T.Euler(0, 0, 0, 'YXZ'),
+    clamp = (x) => Math.max(0, Math.min(1, x)),
+    ease = (x) => ((x = clamp(x)), x * x * (3 - 2 * x));
+  let up = 0,
+    from = null,
+    pulled = 0;
+  return {
+    root,
+    // held: preparada; toss: avance del lanzamiento del servidor (0 a 1). Devuelve cuánto baja el arma.
+    update(held, toss, soft, dt, t) {
+      up = toss > 0 ? 1 : up + ((held ? 1 : 0) - up) * (1 - Math.exp(-dt * (held ? 11 : 9)));
+      if (up < 0.02 && !(toss > 0)) {
+        root.visible = false;
+        from = null;
+        pulled = 0;
+        return 0;
+      }
+      root.visible = true;
+      let dip = 0.62 * ease(up);
+      if (toss > 0) {
+        const w = clamp((toss - (1 - 0.78 / 1.05)) / (0.78 / 1.05));
+        track(soft ? UNDER_ARM : OVER, w, at);
+        // Arranca desde donde estaba la mano, sin saltos.
+        from ??= [...HOLD_NADE];
+        bomb.visible = w < LEAVE;
+        dip = w < 0.5 ? 0.62 + 0.3 * ease(w / 0.25) : 0.92 * (1 - ease((w - 0.5) / 0.45));
+        pulled = 1;
+        up = w > 0.97 ? 0 : 1;
+      } else {
+        const k = ease(up);
+        for (let i = 0; i < 6; i++) at[i] = REST_NADE[i] + (HOLD_NADE[i] - REST_NADE[i]) * k;
+        at[1] += 0.004 * Math.sin(t * 2.1) * k;
+        at[0] += 0.002 * Math.sin(t * 1.3) * k;
+        bomb.visible = true;
+        pulled = held && up > 0.86 ? Math.min(1, pulled + dt * 4.5) : held ? pulled : 0;
+        // Tiro corto: la mano espera más abajo, con la palma para arriba.
+        if (soft) (at[1] -= 0.05 * k), (at[5] -= 0.2 * k);
+      }
+      hand.position.set(at[0], at[1], at[2]);
+      hand.quaternion.setFromEuler(turn.set(at[3], at[4], at[5], 'YXZ'));
+      // La anilla sale de un tirón y cae.
+      ring.visible = pulled < 1;
+      ring.position.set(-0.09 * pulled, -0.12 * pulled * pulled, 0.05 * pulled);
+      ring.rotation.z = 3 * pulled;
+      _a.copy(CUFF).applyQuaternion(hand.quaternion).add(hand.position);
+      arm.userData.pose(_a, _b.copy(CUFF_OUT).applyQuaternion(hand.quaternion), SHOULDER);
+      return dip;
+    },
+  };
+}
 export function firstPerson() {
   let scene = new T.Scene(),
     cam = new T.PerspectiveCamera(60, 2, 0.01, 4),
@@ -316,6 +398,9 @@ export function firstPerson() {
   const armR=sleeve(reach.material);
   armR.visible=false;
   scene.add(armR);
+  // Granada en la mano izquierda: brazo propio con codo, y el seguro con su anilla.
+  const throwing = buildThrow(reach.material);
+  scene.add(throwing.root);
   scene.add(rig, new T.HemisphereLight(0xfff8eb, 0xb8ae97, 1.68));
   let sun = new T.DirectionalLight(0xffe4b9, 2.5);
   sun.position.set(-2, 4, 1);
@@ -799,9 +884,10 @@ export function firstPerson() {
       rig.position.z -= 0.06 * k;
     }
     setBipod(gun, draw.braced ? 1 : 0, dt);
-    // Granada: el fusil baja y se inclina mientras la otra mano lanza.
-    if (toss > 0) {
-      const dip = Math.sin(Math.PI * Math.min(1, toss * 1.15));
+    // Granada: el fusil baja y se inclina mientras la otra mano la prepara y la lanza.
+    const dip = throwing.update(draw.nade || 0, toss, !!draw.soft, dt, t);
+    if (dip > 0.35 && !tubeHand) lh.visible = false;
+    if (dip > 0) {
       rig.position.y -= 0.22 * dip;
       rig.position.x += 0.06 * dip;
       rig.rotation.x -= 0.5 * dip;

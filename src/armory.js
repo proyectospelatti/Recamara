@@ -425,7 +425,7 @@ export function buildArmory(panel, deps) {
     zoomIn = Math.max(0, zoomIn - dt * 0.45);
     const supp = !!(deps.get() & SUPP);
     const sh = isShort(previewGun);
-    if (zoomIn <= 0) want.set(0, sh ? 0.035 : 0.09, sh ? (supp ? -0.11 : -0.05) : supp ? -0.25 : -0.17);
+    if (zoomIn <= 0) want.set(0, sh ? -0.005 : 0.0, sh ? (supp ? -0.11 : -0.05) : supp ? -0.25 : -0.17);
     focus.lerp(want, 1 - Math.exp(-dt * 3.5));
     const localCenter = focus.clone().add(gun.position);
     const target = localCenter.applyEuler(pivot.rotation).add(pivot.position);

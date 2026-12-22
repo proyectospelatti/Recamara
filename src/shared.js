@@ -133,7 +133,8 @@ export function gunKit(gun,selection){
   if (isShort(gun)) return k & (KIT.SUPP | KIT.COMP | KIT.EXT);
   // La AL-100, la RP-60 y el TP-8 ya traen bípode; las cortas de hombro no lo admiten.
   const under = [LMG, RP60, SNIPER].includes(gun) ? 0 : [2, SB5, SHOTGUN].includes(gun) ? KIT.GRIP : KIT.GRIP | KIT.BIPOD;
-  const keep = k & (3 | KIT.COMP | KIT.EXT | under);
+  // La caja de 100 de la AL-100 ya es el cargador más grande.
+  const keep = k & (3 | KIT.COMP | (gun === LMG ? 0 : KIT.EXT) | under);
   return gun === SNIPER ? keep | 12 : keep | (k & 28);
 }
 // Arma con sus accesorios puestos: qué cambia cada uno. Es lo que usan el servidor, el tablero y
