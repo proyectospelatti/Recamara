@@ -1,3 +1,4 @@
+import { seatCount } from './shared.js';
 // Formato binario de la red. El estado completo con 32 jugadores ocupa ~1,5 kB
 // (antes ~3,6 kB en JSON). Posiciones con 2 cm de resolución.
 const POS = 50,
@@ -17,7 +18,7 @@ const PLAYER = 36,
 export function encodeState(s) {
   const grenades = s.grenades || [];
   const buf = new ArrayBuffer(
-      HEAD + s.players.length * (PLAYER+4) + s.vehicles.length * VEHICLE + s.points.length * POINT + grenades.length * GRENADE,
+      HEAD + s.players.length * (PLAYER+4) + s.vehicles.length * (VEHICLE + 4) + s.points.length * POINT + grenades.length * GRENADE,
     ),
     d = new DataView(buf);
   let o = 0;
@@ -116,6 +117,12 @@ export function encodeState(s) {
   // Caído (bit 7) y avance de la reanimación (0 a 100); pasos de aturdimiento que le quedan.
   for (const p of s.players) d.setUint8(o++, (p.down ? 128 : 0) | Math.min(100, Math.round((p.revive || 0) * 100)));
   for (const p of s.players) d.setUint8(o++, Math.min(255, Math.round((p.stun || 0) * 30)));
+  // Asientos de atrás (el 4×4 lleva cuatro).
+  for (const v of s.vehicles) {
+    d.setUint16(o, v.seats[2] ?? 0);
+    d.setUint16(o + 2, v.seats[3] ?? 0);
+    o += 4;
+  }
   return buf;
 }
 
@@ -198,6 +205,13 @@ export function decodeState(buf, roster) {
   if(d.byteLength>=o+np) for(const p of players) p.role=d.getUint8(o++);
   if (d.byteLength >= o + np) for (const p of players) { const b = d.getUint8(o++); p.down = !!(b & 128); p.revive = (b & 127) / 100; }
   if (d.byteLength >= o + np) for (const p of players) p.stun = d.getUint8(o++) / 30;
+  if (d.byteLength >= o + nv * 4)
+    for (const v of vehicles) {
+      const c = d.getUint16(o),
+        e = d.getUint16(o + 2);
+      o += 4;
+      if (seatCount(v) > 2) v.seats.push(c || null, e || null);
+    }
   return {
     t: 'state',
     time: d.getFloat64(1),

@@ -102,6 +102,16 @@ export const KINDS = [
 ];
 export const lightArmor=v=>v?.kind===1 && (v.light || v.id===6 || v.id===7);
 export const isQuad = (v) => v?.kind === 0 && (v.quad || v.id === 8 || v.id === 9);
+// Asientos: el 4×4 lleva cuatro (chofer, acompañante y dos atrás, sobre los cajones de las
+// ruedas); el cuatriciclo y los blindados, dos. Posición de cada uno: [costado, hacia atrás].
+export const seatCount = (v) => (v && !v.kind && !isQuad(v) ? 4 : 2);
+const SEAT_AT = [
+  [-0.46, 0.1],
+  [0.46, 0.1],
+  [-0.6, 1.35],
+  [0.6, 1.35],
+];
+export const seatAt = (seat) => SEAT_AT[seat] || SEAT_AT[1];
 const lightKind={...KINDS[1],name:'ifv',w:1.36,d:2.75,hp:900};
 const quadKind = { name: 'quad', w: 0.62, d: 1.05, h: 1.18, hp: 220, use: 3.8, bullet: 26 };
 export const kindOf = (v) => (lightArmor(v) ? lightKind : isQuad(v) ? quadKind : KINDS[v?.kind || 0]);
@@ -202,9 +212,9 @@ export function inBase(p, team, radius = BASE_RADIUS) {
 }
 
 export function seatPlayer(p, v) {
-  const x = p.seat === 0 ? -0.46 : 0.46;
-  p.x = v.x + x * cos(v.yaw) + 0.1 * sin(v.yaw);
-  p.z = v.z - x * sin(v.yaw) + 0.1 * cos(v.yaw);
+  const [x, back] = seatAt(p.seat);
+  p.x = v.x + x * cos(v.yaw) + back * sin(v.yaw);
+  p.z = v.z - x * sin(v.yaw) + back * cos(v.yaw);
   p.y = v.y;
   p.vy = 0;
   p.vx = p.vz = 0;

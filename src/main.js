@@ -16,7 +16,7 @@ import { $, ctl, touch, bind, controlPacket, rest, lock } from './controls.js';
 import { hud, events, wipe, note, dist, spotted } from './hud.js';
 import { buildDeploy } from './deploy.js';
 import { openPracticeSetup } from './practice-setup.js';
-import { ROLES, isShort, MEDIC } from './shared.js';
+import { ROLES, isShort, MEDIC, seatAt } from './shared.js';
 import * as audio from './sound.js';
 import { makeFx } from './fx.js';
 import { armorEffects } from './armorfx.js';
@@ -980,8 +980,9 @@ function animatePlayers(t, dt) {
       back = null;
     if (v) {
       let motor = vehicles[v.id];
+      const [sx, sb] = seatAt(p.seat);
       root.position
-        .set(p.seat ? 0.46 : -0.46, 0, 0.1)
+        .set(sx, 0, sb)
         .applyQuaternion(motor.quaternion)
         .add(motor.position);
       root.rotation.copy(motor.rotation);
@@ -1251,8 +1252,9 @@ function match(t, dt) {
         .applyQuaternion(carObj.quaternion)
         .add(carObj.position);
     } else {
+      const [sx, sb] = seatAt(me.seat);
       cam.position
-        .set(me.seat ? 0.46 : -0.46, 1.63, 0.1)
+        .set(sx, 1.63, sb)
         .applyQuaternion(carObj.quaternion)
         .add(carObj.position);
     }

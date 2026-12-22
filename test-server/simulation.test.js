@@ -8,7 +8,7 @@ import { WebSocket } from 'ws';
 import { Match, createGameServer, lanAddresses } from '../src/server.js';
 import { readMessage, encodeState, decodeState } from '../src/codec.js';
 import { bases, height, points, vehicles as garages, bounds, solids } from '../src/map.js';
-import { DT, RISE, HOLD, GOAL, MEDIC, stepPlayer, stepVehicle, clearVehicle, eyeHeight, inBase } from '../src/shared.js';
+import { DT, RISE, HOLD, GOAL, MEDIC, stepPlayer, stepVehicle, clearVehicle, eyeHeight, inBase, seatCount, isQuad } from '../src/shared.js';
 
 const setAt = (p, x, z) => Object.assign(p, { x, z, y: height(x, z), protect: 0, vy: 0, ground: true });
 const mock = () => ({
@@ -240,7 +240,7 @@ test('Plazas, conducción, salida, colisión, abandono y destrucción del vehíc
     controls(m, p, { use: true });
   }
   m.tick();
-  assert.deepEqual(v.seats, [a.p.id, c.p.id]);
+  assert.deepEqual(v.seats, [a.p.id, c.p.id, null, null]);
   assert.equal(b.p.vehicle, -1);
   controls(m, a, { f: 1, fire: true });
   controls(m, c, { fire: true });
@@ -253,7 +253,7 @@ test('Plazas, conducción, salida, colisión, abandono y destrucción del vehíc
   controls(m, a, { use: true });
   controls(m, c, { use: true });
   m.tick();
-  assert.deepEqual(v.seats, [null, null]);
+  assert.deepEqual(v.seats, [null, null, null, null]);
   assert.equal(a.p.vehicle, -1);
   assert.equal(c.p.vehicle, -1);
   // Con alguien parado en el lugar de reaparición, el 4×4 abandonado espera.
@@ -1154,4 +1154,30 @@ test('Paso al caminar: con el teclado a media marcha el soldado avanza a esa vel
   assert.ok(Math.abs(half - 4.4 * 0.48) < 0.2, 'medio ' + half);
   // Correr va siempre a fondo.
   assert.ok(speedAt(1, { sprint: true }) > 7, 'corriendo');
+});
+
+test('El 4×4 lleva cuatro: chofer, acompañante y dos atrás', () => {
+  const m = new Match();
+  const mockWs = () => ({ readyState: 1, bufferedAmount: 0, events: [], send() {}, close() {} });
+  const crew = [0, 1, 2, 3, 4].map((i) => m.join(mockWs(), 'Soldado ' + i, 0, {}, 0));
+  m.tick();
+  const v = m.vehicles.find((w) => w.team === 0 && seatCount(w) === 4);
+  assert.ok(v, 'hay un 4×4 del equipo');
+  assert.equal(v.seats.length, 4);
+  for (const c of crew) {
+    Object.assign(c.p, { x: v.x + 2.2 * Math.cos(v.yaw), z: v.z - 2.2 * Math.sin(v.yaw), y: v.y, vehicle: -1, seat: -1, protect: 0 });
+    c.use = 0;
+    m.useJeep(c);
+  }
+  assert.deepEqual(v.seats, crew.slice(0, 4).map((c) => c.p.id));
+  assert.notEqual(crew[4].p.vehicle, v.id, 'el quinto no entra en ese 4×4');
+  // Los de atrás van más atrás que los de adelante, del lado de su asiento.
+  const back = (p) => (p.x - v.x) * Math.sin(v.yaw) + (p.z - v.z) * Math.cos(v.yaw);
+  assert.ok(back(crew[2].p) > back(crew[0].p) + 1);
+  assert.ok(back(crew[3].p) > back(crew[1].p) + 1);
+  // El estado lleva los cuatro asientos y el cuatriciclo sigue con dos.
+  const d = decodeState(encodeState(m.state()), new Map());
+  assert.deepEqual(d.vehicles.find((w) => w.id === v.id).seats, crew.slice(0, 4).map((c) => c.p.id));
+  const quad = d.vehicles.find((w) => isQuad(w));
+  if (quad) assert.equal(quad.seats.length, 2);
 });

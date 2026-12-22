@@ -20,6 +20,7 @@ import {
   GRENADE,
   stepGrenade,
   kindOf,
+  seatCount,
   CANNON,
   AUTOCANNON,
   ROCKET,
@@ -68,7 +69,7 @@ const newVehicle = (g, id) => ({
   tp: 0,
   cool: 0,
   dents: [0, 0, 0, 0], // abolladuras: frente, cola, izquierda, derecha (0 a 1)
-  seats: [null, null],
+  seats: Array(seatCount({ kind: g.kind || 0, id, quad: g.quad })).fill(null),
   respawn: 0,
 });
 const newPoint = () => ({ owner: -1, progress: 0, contested: false });
@@ -413,7 +414,8 @@ export class Match {
     if (v) {
       const exitSpeed = abs(v.speed || 0);
       // Preferir la puerta propia. Probar las demás salidas si hay una pared.
-      const side = p.seat === 0 ? -1 : 1,
+      // Asientos pares a la izquierda, impares a la derecha; los de atrás bajan más atrás.
+      const side = p.seat % 2 === 0 ? -1 : 1,
         k = kindOf(v),
         sx = k.w + 1,
         sz = k.d + 1;
@@ -1193,7 +1195,7 @@ export class Match {
       v.sentHot = !!v.hot;
     }
     if (v.kind === 1 && driver && v.hp > 0) aimTurret(v, driver.input.yaw, driver.input.pitch, DT);
-    if (driver || v.seats[1] !== null || (v.hp === kindOf(v).hp && dist(v, garages[v.id]) < 0.2))
+    if (driver || v.seats.some((id, i) => i > 0 && id !== null) || (v.hp === kindOf(v).hp && dist(v, garages[v.id]) < 0.2))
       this.parked[v.id] = 0;
     else this.parked[v.id] += DT;
     // Destruido: espera su tiempo. Abandonado (sano o dañado): vuelve a la base al minuto.
