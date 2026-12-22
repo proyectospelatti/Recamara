@@ -13,12 +13,13 @@ const PLAYER = 41,
   GRENADE = 9,
   VEHICLE = 30,
   POINT = 4,
-  HEAD = 20;
+  HEAD = 20,
+  TANK = 8;
 
 export function encodeState(s) {
   const grenades = s.grenades || [];
   const buf = new ArrayBuffer(
-      HEAD + s.players.length * (PLAYER+9) + s.vehicles.length * (VEHICLE + 7) + 2 + s.points.length * POINT + grenades.length * GRENADE,
+      HEAD + s.players.length * (PLAYER+9) + s.vehicles.length * (VEHICLE + 7) + s.vehicles.filter((v) => v.kind === 1).length * TANK + 2 + s.points.length * POINT + grenades.length * GRENADE,
     ),
     d = new DataView(buf);
   let o = 0;
@@ -151,6 +152,18 @@ export function encodeState(s) {
   for (const v of s.vehicles) d.setUint8(o++, (v.lost || 0) & 255);
   // Postura continua (0 de pie, 1 agachado, 2 cuerpo a tierra).
   for (const p of s.players) d.setUint8(o++, Math.round((p.pose ?? (p.prone ? 2 : p.crouch ? 1 : 0)) * 120));
+  // Blindados: munición cargada, proyectiles de cada tipo, ametralladora de la escotilla y golpes
+  // en la torreta.
+  for (const v of s.vehicles)
+    if (v.kind === 1) {
+      d.setUint8(o, v.shell || 0);
+      d.setUint8(o + 1, u8(v.shells?.[0] || 0));
+      d.setUint8(o + 2, u8(v.shells?.[1] || 0));
+      d.setUint16(o + 3, angle(v.gy || 0));
+      d.setInt16(o + 5, q16(v.gp || 0, 10000));
+      d.setUint8(o + 7, u8(v.scar || 0, 255));
+      o += TANK;
+    }
   return buf;
 }
 
@@ -263,6 +276,17 @@ export function decodeState(buf, roster) {
   if (d.byteLength >= o + 2 + np) for (const p of players) p.ko = d.getUint8(o + 2 + players.indexOf(p)) / 24;
   if (d.byteLength >= o + 2 + np + nv) vehicles.forEach((v, i) => (v.lost = d.getUint8(o + 2 + np + i)));
   if (d.byteLength >= o + 2 + 2 * np + nv) players.forEach((p, i) => (p.pose = d.getUint8(o + 2 + np + nv + i) / 120));
+  o += 2 + 2 * np + nv;
+  for (const v of vehicles)
+    if (v.kind === 1 && d.byteLength >= o + TANK) {
+      const a = (d.getUint16(o + 3) * TAU) / 65535;
+      v.shell = d.getUint8(o);
+      v.shells = [d.getUint8(o + 1), d.getUint8(o + 2)];
+      v.gy = Math.atan2(Math.sin(a), Math.cos(a));
+      v.gp = d.getInt16(o + 5) / 10000;
+      v.scar = d.getUint8(o + 7) / 255;
+      o += TANK;
+    }
   return {
     t: 'state',
     left,

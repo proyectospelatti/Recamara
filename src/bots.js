@@ -13,7 +13,7 @@
 //    costado de cerca, retrocede herido, recarga a cubierto y tira granadas a quien se esconde.
 //  - Puntería humana: tarda en reaccionar, gira con velocidad limitada, arranca con error que se
 //    va cerrando y se abre al moverse, al recibir un tiro y con el retroceso de cada ráfaga.
-import { DT, WEAPONS, weaponOf, ROLES, CAPTURE_RADIUS, GRENADE, ROCKET, LAUNCHER, SNIPER, LMG, CANNON, eyeHeight, inBase, stepGrenade, kindOf, cleanKit, KIT, isQuad, isTruck, mans, lightArmor, WOUND } from './shared.js';
+import { DT, WEAPONS, weaponOf, ROLES, CAPTURE_RADIUS, GRENADE, ROCKET, LAUNCHER, SNIPER, LMG, CANNON, eyeHeight, inBase, stepGrenade, kindOf, cleanKit, KIT, isQuad, isTruck, mans, onHatch, heavyArmor, freeSeat, HATCH, lightArmor, WOUND } from './shared.js';
 import { points, bases, height, crops, vehicles as garages } from './map.js';
 import { obstacleDistance } from './collision.js';
 import { crewBrain } from './crew.js';
@@ -48,7 +48,7 @@ const ROLE_ORDER = [0, 1, 2, 0, 3, 1, 0, 2, 0, 1, 3, 0, 2, 1, 0, 2];
 const RECOIL = { 0: 0.006, 1: 0.009, 2: 0.004, 3: 0.012, 4: 0.03, 7: 0.004, 8: 0.05, 10: 0.009, 11: 0.04, 12: 0.003, 13: 0.02, 14: 0.006, 15: 0.012, 16: 0.05, 17: 0.009 };
 const AUTO = new Set([0, 1, 2, 7, 10, 12, 14, 17]);
 // Alto del pecho y de la cabeza respecto de los pies (como el cuerpo en targets.js).
-const chest = (q) => (q.prone ? 0.24 : q.crouch ? 0.82 : 1.26);
+const chest = (q) => (onHatch(q) ? 1.42 : q.prone ? 0.24 : q.crouch ? 0.82 : 1.26);
 const stance = (p) => (p.prone ? 2 : p.crouch ? 1 : 0);
 
 export class Bots {
@@ -278,9 +278,11 @@ export class Bots {
         human = seated.find((c) => !c.bot),
         coming = mine.filter((c) => c.bot.ride?.id === v.id && c.p.hp > 0 && c.p.vehicle < 0);
       if (human) {
-        if (!v.seats.includes(null) || coming.length || abs(v.speed) > 3 || (v.kind === 1 && v.seats[0] !== null)) return;
+        if (!v.seats.includes(null) || coming.length || abs(v.speed) > 3) return;
         // Primer asiento libre (en el 4×4 entran cuatro: dos adelante y dos atrás).
-        const seat = v.seats.indexOf(null);
+        // Al tanque pesado le falta el de la escotilla; adentro del blindado un bot no hace nada.
+        const seat = freeSeat(v);
+        if (v.kind === 1 && seat === 1) return;
         const pick = mine.filter((c) => free(c, v, 140) && (seat >= 1 || c.role !== 1)).sort((a, b) => (a.p.squad === human.p.squad ? 0 : 20) + dist(a.p, v) - ((b.p.squad === human.p.squad ? 0 : 20) + dist(b.p, v)))[0];
         if (pick) pick.bot.ride = { id: v.id, seat, at: time };
         return;
@@ -294,6 +296,10 @@ export class Bots {
       if (v.kind === 0 && !isQuad(v)) {
         const gunner = near.find((c) => c !== driver);
         if (gunner) gunner.bot.ride = { id: v.id, seat: 1, at: time };
+      } else if (heavyArmor(v) && mine.length >= 5) {
+        // Escotilla del tanque: con equipo de sobra, uno que no lleve lanzacohetes.
+        const gunner = near.find((c) => c !== driver && !ROLES[c.role].launcher);
+        if (gunner) gunner.bot.ride = { id: v.id, seat: HATCH, at: time };
       }
     });
   }
@@ -305,7 +311,7 @@ export class Bots {
       lvl = this.lvl,
       time = m.time,
       ride = p.vehicle >= 0 ? m.vehicles[p.vehicle] : null,
-      eye = ride?.kind === 1 ? ride.y + CANNON.pivot + 0.15 : p.y + eyeHeight(p);
+      eye = ride?.kind === 1 && !mans(p) ? ride.y + CANNON.pivot + 0.15 : p.y + eyeHeight(p);
     const sniper = p.gun === SNIPER;
     const sight = lvl.sight * (sniper ? 1.45 : 1);
     const cands = [];
@@ -315,7 +321,7 @@ export class Bots {
       // Muchos dan por muerto al noqueado y dejan de tirarle; otros lo rematan.
       if (q.ko > 0 && ((o.koSeed || 0) * 7 + p.id * 0.37) % 1 < 0.65) continue;
       const d = dist(p, q);
-      const inArmor = q.vehicle >= 0 && m.vehicles[q.vehicle]?.kind === 1;
+      const inArmor = q.vehicle >= 0 && m.vehicles[q.vehicle]?.kind === 1 && !onHatch(q);
       // Oído: disparos cercanos (los silenciados se oyen mucho menos).
       if (time - (o.lastFire ?? -9) < 0.7 && d < (q.kit & 1 ? 26 : 95) && !(b.target === o)) {
         if (!b.alert || time - b.alert.t > 0.6) b.alert = { x: q.x + rand(-4, 4), z: q.z + rand(-4, 4), t: time };

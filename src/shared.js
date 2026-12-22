@@ -176,6 +176,7 @@ export const KINDS = [
   { name: 'apc', w: 1.55, d: 3.35, h: 2.05, hp: 1800, use: 5.8, bullet: 3 },
 ];
 export const lightArmor=v=>v?.kind===1 && (v.light || v.id===6 || v.id===7);
+export const heavyArmor = (v) => v?.kind === 1 && !lightArmor(v);
 export const isQuad = (v) => v?.kind === 0 && (v.quad || v.id === 8 || v.id === 9);
 // Asientos: el 4×4 lleva cuatro (chofer, acompañante y dos atrás, sobre los cajones de las
 // ruedas); el cuatriciclo y los blindados, dos. Posición de cada uno: [costado, hacia atrás].
@@ -183,8 +184,19 @@ export const isQuad = (v) => v?.kind === 0 && (v.quad || v.id === 8 || v.id === 
 export const isTruck = (v) => v?.kind === 0 && (v.truck || v.id === 10 || v.id === 11);
 export const GUNNER = 1;
 // ¿Este jugador está parado en la ametralladora? (asoma entero: le pueden pegar en el cuerpo)
-export const mans = (p) => (p.vehicle === 10 || p.vehicle === 11) && p.seat === GUNNER;
-export const seatCount = (v) => (!v || v.kind || isQuad(v) ? 2 : isTruck(v) ? 3 : 4);
+// Tanque pesado: el tercer asiento es la escotilla de la torreta, con otra ametralladora pesada.
+export const HATCH = 2;
+export const onHatch = (p) => (p.vehicle === 4 || p.vehicle === 5) && p.seat === HATCH;
+export const mans = (p) => ((p.vehicle === 10 || p.vehicle === 11) && p.seat === GUNNER) || onHatch(p);
+// Asiento de la ametralladora pesada de cada vehículo (-1 si no lleva).
+export const gunSeat = (v) => (isTruck(v) ? GUNNER : heavyArmor(v) ? HATCH : -1);
+export const seatCount = (v) => (!v || lightArmor(v) || isQuad(v) ? 2 : v.kind || isTruck(v) ? 3 : 4);
+// En qué orden se ocupan y se recorren los asientos: en el tanque la ametralladora va antes que el
+// lugar de adentro, que es solo para viajar.
+const SEAT_ORDER = [[0, 1], [0, 1, 2], [0, 1, 2, 3]],
+  HEAVY_ORDER = [0, HATCH, 1];
+export const seatOrder = (v) => (heavyArmor(v) ? HEAVY_ORDER : SEAT_ORDER[v.seats.length - 2]);
+export const freeSeat = (v) => seatOrder(v).find((i) => v.seats[i] === null) ?? -1;
 const SEAT_AT = [
   [-0.46, 0.1],
   [0.46, 0.1],
@@ -235,7 +247,31 @@ export const hmgFloor = (ty) => {
   return a < 0.62 ? -0.1 : a > 1 ? -0.5 : -0.1 - (0.4 * (a - 0.62)) / 0.38;
 };
 export const HMG_UP = 0.85;
+// Ametralladora de la escotilla del tanque. x, z: centro de la escotilla respecto del eje de la
+// torreta; y: altura del muñón sobre el piso del tanque; reach: radio del afuste, que lleva el arma
+// alrededor de la escotilla; floor: cuánto baja el caño antes de tocar el techo. gy y gp: giro
+// respecto de la torreta y elevación (en el mundo). guard: escudo, en el marco del arma.
+export const TOP = { x: -0.45, y: 2.88, z: 0.5, reach: 0.66, floor: -0.42, guard: { z: -0.34, w: 0.47, side: 0.15, low: -0.3, mid: 0.07, high: 0.34 } };
+export const gunFloor = (v, rel) => (v.kind ? TOP.floor : hmgFloor(rel));
+export const gunYaw = (v) => v.yaw + (v.ty || 0) + (v.kind ? v.gy || 0 : 0);
+export const gunPitch = (v) => (v.kind ? v.gp : v.tp) || 0;
+// Muñón del arma en el marco del vehículo.
+export function gunPivot(v) {
+  if (!v.kind) return [0, HMG.y, HMG.z];
+  const a = v.ty || 0,
+    b = a + (v.gy || 0);
+  return [TOP.x * cos(a) + TOP.z * sin(a) - sin(b) * TOP.reach, TOP.y, TOP.z * cos(a) - TOP.x * sin(a) - cos(b) * TOP.reach];
+}
 export function aimHmg(v, yaw, pitch, dt) {
+  if (v.kind) {
+    const base = v.yaw + (v.ty || 0),
+      was = v.gy || 0,
+      d = Math.atan2(sin(yaw - base - was), cos(yaw - base - was)),
+      r = HMG.turn * dt;
+    v.gy = Math.atan2(sin(was + clamp(d, -r, r)), cos(was + clamp(d, -r, r)));
+    v.gp = (v.gp || 0) + clamp(clamp(pitch, TOP.floor, HMG_UP) - (v.gp || 0), -r, r);
+    return v;
+  }
   const ty = v.ty || 0,
     d = Math.atan2(sin(yaw - v.yaw - ty), cos(yaw - v.yaw - ty)),
     r = HMG.turn * dt;
@@ -255,7 +291,7 @@ export function slope(v, half = 1.4) {
 }
 // Un punto del vehículo (marco propio, frente hacia -Z) llevado al mundo con su inclinación.
 export function onCar(v, lx, ly, lz) {
-  const [a, b] = slope(v),
+  const [a, b] = slope(v, v.kind ? 2.6 : 1.4),
     x1 = lx * cos(b) - ly * sin(b),
     y1 = lx * sin(b) + ly * cos(b),
     y2 = y1 * cos(a) - lz * sin(a),
@@ -264,9 +300,9 @@ export function onCar(v, lx, ly, lz) {
 }
 // Ojo del artillero y dirección a la que mira el caño.
 export function hmgSight(v) {
-  const o = onCar(v, 0, HMG.y, HMG.z),
-    yaw = v.yaw + (v.ty || 0),
-    tp = v.tp || 0,
+  const o = onCar(v, ...gunPivot(v)),
+    yaw = gunYaw(v),
+    tp = gunPitch(v),
     d = { x: -sin(yaw) * cos(tp), y: sin(tp), z: -cos(yaw) * cos(tp) },
     u = { x: sin(yaw) * sin(tp), y: cos(tp), z: cos(yaw) * sin(tp) };
   return { x: o.x - d.x * HMG.back + u.x * HMG.up, y: o.y - d.y * HMG.back + u.y * HMG.up, z: o.z - d.z * HMG.back + u.z * HMG.up, d, pivot: o };
@@ -286,6 +322,41 @@ export const CANNON = { reload: 4, speed: 400, radius: 6, damage: 115, direct: 3
 // Cañón automático del blindado liviano (IFV): recarga corta y granada chica. Con la explosión del
 // pesado tiraba casi 3 veces más fuego explosivo contra la infantería que el propio tanque.
 export const AUTOCANNON = { reload: 1.45, radius: 3.8, damage: 80, carRadius: 3, carDamage: 90 };
+// Munición del cañón, elegida por quien maneja. [perforante, explosiva] de cada blindado.
+//  - stock: proyectiles que carga; swap: segundos que cuesta cambiar lo que hay en la recámara;
+//    supply: proyectiles de cada tipo por segundo que repone parado en la base.
+//  - pen multiplica la perforación del proyectil y direct es el daño al perforar; blocked, la parte
+//    que pasa sin perforar. jeep: impacto directo en un vehículo sin blindaje.
+//  - radius, damage: explosión contra la gente; carRadius, carDamage: contra vehículos cercanos.
+// La perforante lleva una carga mínima: hay que pegarle al soldado. La explosiva casi no perfora
+// (salvo una chapa fina de atrás), pero limpia lo que hay alrededor de donde cae.
+export const AP = 0,
+  HE = 1;
+export const SHELLS = {
+  heavy: {
+    reload: CANNON.reload, swap: 2.4, supply: 1.2,
+    kinds: [
+      { name: 'PERFORANTE', stock: 20, pen: 1, direct: 460, blocked: 0.08, jeep: 520, radius: 1.6, damage: 45, carRadius: 1.6, carDamage: 40 },
+      { name: 'EXPLOSIVA', stock: 16, pen: 0.22, direct: 170, blocked: 0.3, jeep: 480, radius: 9.5, damage: 190, carRadius: 5.5, carDamage: 190 },
+    ],
+  },
+  light: {
+    reload: AUTOCANNON.reload, swap: 0.9, supply: 4,
+    kinds: [
+      { name: 'PERFORANTE', stock: 48, pen: 0.65, direct: 175, blocked: 0.1, jeep: 260, radius: 1.1, damage: 28, carRadius: 1.1, carDamage: 20 },
+      { name: 'EXPLOSIVA', stock: 40, pen: 0.15, direct: 55, blocked: 0.3, jeep: 235, radius: 5.4, damage: 112, carRadius: 3.4, carDamage: 95 },
+    ],
+  },
+};
+export const shellsOf = (v) => (lightArmor(v) ? SHELLS.light : SHELLS.heavy);
+export const loadShells = (v) => shellsOf(v).kinds.map((k) => k.stock);
+// Pide otra munición: el cargador saca la que hay y mete la nueva. Devuelve si hubo cambio.
+export function pickShell(v, kind) {
+  if ((kind !== AP && kind !== HE) || v.kind !== 1 || v.shell === kind || !(v.shells?.[kind] > 0)) return false;
+  v.shell = kind;
+  v.cool = Math.max(v.cool || 0, shellsOf(v).swap);
+  return true;
+}
 const RADIUS = 0.38,
   STEP = 0.33;
 const { min, max, abs, cos, sin, hypot } = Math;
@@ -406,10 +477,11 @@ export function braking(p) {
 }
 
 export function seatPlayer(p, v) {
-  if (isTruck(v) && p.seat === GUNNER) {
-    // Parado detrás de la ametralladora: camina alrededor del pedestal al girarla.
-    const o = onCar(v, 0, HMG.y, HMG.z),
-      yaw = v.yaw + (v.ty || 0);
+  if (p.seat === gunSeat(v)) {
+    // Parado detrás de la ametralladora: camina alrededor del pedestal al girarla (en el tanque,
+    // asomado de la escotilla, gira con el afuste).
+    const o = onCar(v, ...gunPivot(v)),
+      yaw = gunYaw(v);
     p.x = o.x + sin(yaw) * HMG.back;
     p.z = o.z + cos(yaw) * HMG.back;
     p.y = o.y + HMG.up - 1.63;

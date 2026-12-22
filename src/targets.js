@@ -1,4 +1,4 @@
-import {kindOf,lightArmor,eyeHeight,isTruck,mans,looseOf} from './shared.js';
+import {kindOf,lightArmor,heavyArmor,eyeHeight,isTruck,mans,looseOf,gunPivot,onCar,gunYaw,TOP} from './shared.js';
 import {rayBox} from './collision.js';
 const {abs,sin,cos,max,min}=Math;
 const clamp=(v,a,b)=>max(a,min(b,v));
@@ -16,6 +16,20 @@ export function soldierHit(q,x,y,z,dx,dy,dz,drop){
     min(part(.37,.06,.25,.43,.39),part(1.01,.03,.205,.26,.37)):
     min(part(.02,hip-.16,.265,eyeHeight(q)-hip+.065,.2),part(.04,.015,.225,hip-.11,q.crouch?.255:.15));
   return {face,body};
+}
+// Escudo de la ametralladora de la escotilla: frena las balas que vienen de frente. Está recortado al
+// medio para el alza, así que de frente asoma la cabeza; de costado y de atrás no cubre nada.
+export function guardHit(v,x,y,z,dx,dy,dz,drop=0){
+  if(!heavyArmor(v)||v.hp<=0)return Infinity;
+  const along=max(0,(v.x-x)*dx+(v.z-z)*dz);
+  if(Math.hypot(x+dx*along-v.x,z+dz*along-v.z)>3)return Infinity;
+  const o=onCar(v,...gunPivot(v)),q=TOP.guard,yaw=gunYaw(v),a=cos(yaw),b=sin(yaw),
+    u=(x-o.x)*a-(z-o.z)*b,w=(x-o.x)*b+(z-o.z)*a,du=dx*a-dz*b,dw=dx*b+dz*a;
+  if(abs(dw)<1e-4)return Infinity;
+  const t=(q.z-w)/dw;
+  if(t<=0)return Infinity;
+  const X=abs(u+du*t),Y=y-o.y+dy*t-drop*t*t;
+  return X<q.w && Y>q.low && Y<(X<q.side?q.mid:q.high)?t:Infinity;
 }
 // Cosa suelta (bidón, rueda de auxilio, planchas...) que toca una bala: la primera que todavía está.
 export function looseHit(v,x,y,z,dx,dy,dz,drop=0){

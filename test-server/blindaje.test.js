@@ -81,6 +81,7 @@ test('Cañón contra blindado: de costado perfora, de frente el glacis lo para y
     mine.ty = 0;
     mine.tp = Math.atan2(foe.y + aimY - (mine.y + 2.12), d - 3.5);
     mine.cool = 0;
+    mine.shells = [9, 9];
     a.ws.events.length = 0;
     b.ws.events.length = 0;
     m.cannon(a, mine);
