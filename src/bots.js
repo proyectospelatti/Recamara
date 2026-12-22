@@ -255,8 +255,9 @@ export class Bots {
         coming = mine.filter((c) => c.bot.ride?.id === v.id && c.p.hp > 0 && c.p.vehicle < 0);
       if (human) {
         if (!v.seats.includes(null) || coming.length || abs(v.speed) > 3 || (v.kind === 1 && v.seats[0] !== null)) return;
-        const seat = v.seats[0] === null ? 0 : 1;
-        const pick = mine.filter((c) => free(c, v, 140) && (seat === 1 || c.role !== 1)).sort((a, b) => (a.p.squad === human.p.squad ? 0 : 20) + dist(a.p, v) - ((b.p.squad === human.p.squad ? 0 : 20) + dist(b.p, v)))[0];
+        // Primer asiento libre (en el 4×4 entran cuatro: dos adelante y dos atrás).
+        const seat = v.seats.indexOf(null);
+        const pick = mine.filter((c) => free(c, v, 140) && (seat >= 1 || c.role !== 1)).sort((a, b) => (a.p.squad === human.p.squad ? 0 : 20) + dist(a.p, v) - ((b.p.squad === human.p.squad ? 0 : 20) + dist(b.p, v)))[0];
         if (pick) pick.bot.ride = { id: v.id, seat, at: time };
         return;
       }
@@ -1053,7 +1054,7 @@ export class Bots {
       d = dist(p, v);
     if (d > k.use - 0.7) {
       // Al costado de su puerta: el chofer a la izquierda, el tirador a la derecha.
-      const side = r.seat === 0 ? -1 : 1,
+      const side = r.seat % 2 === 0 ? -1 : 1,
         reach = k.w + 1.3;
       const x = v.x + side * reach * cos(v.yaw),
         z = v.z - side * reach * sin(v.yaw);
@@ -1061,7 +1062,7 @@ export class Bots {
       setSprint(d > 10);
       return true;
     }
-    if (r.seat === 1 && v.seats[0] === null && time - r.at < 14) return true;
+    if (r.seat >= 1 && v.seats[0] === null && time - r.at < 14) return true;
     out.use = true;
     return true;
   }
