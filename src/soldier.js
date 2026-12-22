@@ -1755,9 +1755,13 @@ export function makeSoldier(team, rifle, role = 0) {
     }
     if (toss > 0) chest.rotation.y += 0.35 * sin(pi * toss) - 0.25 * sat((toss - 0.45) / 0.3);
     if (seated) chest.rotation.set(driver ? -0.15 : -0.185, driver ? 0 : -0.16, 0, 'YXZ');
-    let sideAim = 0;
+    let sideAim = 0,
+      crossed = 0;
     if (seated && !quad && !driver) {
       // Acompañante del 4×4: sentado para adelante, gira cintura y torso hacia donde apunta.
+      // Hacia el lado del conductor no puede cruzarle el arma por la cara: la sube y espera.
+      crossed = smoothStep((twist - 0.22) / 0.4) * (1 - smoothStep((twist - 2.1) / 0.35));
+      twist += (0.12 - twist) * crossed;
       sideAim = twist;
       hip.rotation.set(-0.02, twist * 0.12, 0, 'YXZ');
       chest.rotation.set(-0.15, twist * 0.84 - 0.16 * Math.cos(twist), 0, 'YXZ');
@@ -1817,7 +1821,8 @@ export function makeSoldier(team, rifle, role = 0) {
     rifle.rotation.set(
       (effPitch * (1 - 0.6 * rest) + 0.1 * fire - 0.435 * sprint + 0.182 * exchange - 0.368 * ready - 0.72 * rest - 0.16 * brace) *
         (1 - fall) -
-        0.087 * fall,
+        0.087 * fall +
+        1.12 * crossed,
       0.054 + 0.365 * sprint + 0.223 * exchange + 0.251 * fall + 0.814 * ready + 0.34 * rest + sideAim + 0.07 * sprint * drift - 0.2 * crawl * cos(phase) + 0.45 * crawl * low - 0.3 * jolted.x,
       -0.053 - 0.085 * drift - 0.668 * exchange - 0.195 * sprint + 1.51 * fall - 0.115 * ready,
       'YXZ',

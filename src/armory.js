@@ -783,7 +783,8 @@ export function buildArmory(panel, deps) {
   function frame(t) {
     if (!open) return;
     requestAnimationFrame(frame);
-    step(Math.min(0.05, (t - last) / 1000 || 0.016));
+    // El primer cuadro puede traer una hora anterior a la apertura: nunca hacia atrás.
+    step(Math.min(0.05, Math.max(0, t - last) / 1000 || 0.016));
     last = t;
   }
   function step(dt) {
@@ -795,7 +796,7 @@ export function buildArmory(panel, deps) {
     const sh = isShort(view),
       box = gun.userData.span,
       fw = free.r - free.l,
-      fh = free.b - free.t,
+      fh = Math.max(free.b - free.t, H * 0.25),
       tan = Math.tan(T.MathUtils.degToRad(cam.fov / 2));
     // Punto que se mira y ancho que tiene que entrar en el hueco libre.
     let span;
@@ -814,13 +815,16 @@ export function buildArmory(panel, deps) {
       kr = 1 - Math.exp(-dt * (pointers.size ? 22 : calm ? 30 : 6.5));
     now3.yaw += (aim.yaw - now3.yaw) * kr;
     now3.pitch += (aim.pitch - now3.pitch) * kr;
-    if (!now3.dist) now3.dist = dist * 1.18; // recién abierta: entra desde un poco más lejos
+    // Recién abierta entra desde un poco más lejos. Si el panel todavía no tenía su tamaño, la primera
+    // cuenta da lejísimos y en un equipo lento el arma tardaba segundos en aparecer: se corrige de una.
+    if (!now3.dist || (enter < 1 && !zone && now3.dist > dist * 1.25)) now3.dist = dist * 1.18;
     now3.dist += (dist - now3.dist) * k;
     now3.x += (goal.x - now3.x) * k;
     now3.y += (goal.y - now3.y) * k;
     now3.z += (goal.z - now3.z) * k;
-    now3.ox += (W / 2 - (free.l + free.r) / 2 - now3.ox) * k;
-    now3.oy += (H / 2 - (free.t + free.b) / 2 - now3.oy) * k;
+    const kc = enter < 1 && !zone ? 1 : k; // al abrir, centrado desde el primer cuadro
+    now3.ox += (W / 2 - (free.l + free.r) / 2 - now3.ox) * kc;
+    now3.oy += (H / 2 - (free.t + free.b) / 2 - now3.oy) * kc;
     // Respira apenas, para que se lea como un objeto y no como una foto.
     const sway = calm || pointers.size ? 0 : 1,
       late = 1 - ease(clamp(enter, 0, 1));
