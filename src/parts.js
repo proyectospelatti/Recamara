@@ -495,6 +495,23 @@ export function parts(round = 2) {
   function ring(c, p, R, r, rot = [0, 0, 0], n = 24) {
     add(new T.TorusGeometry(R, r, 7, n), c, p, rot);
   }
+  // Separa las piezas chicas (bulones, costuras, nervios) en una malla aparte, 'detail', que se
+  // deja de dibujar de lejos. Devuelve la malla principal con el detalle colgado al lado.
+  function split(style, size = 0.13) {
+    const all = g,
+      small = [],
+      big = [];
+    for (const geo of all) {
+      geo.computeBoundingSphere();
+      (geo.boundingSphere.radius < size ? small : big).push(geo);
+    }
+    g = small;
+    const fine = end(style);
+    fine.name = 'detail';
+    fine.castShadow = false;
+    g = big;
+    return [end(style), fine];
+  }
   function end(style = false) {
     if (!g.length) return new T.Group();
     let geo = mergeGeometries(g);
@@ -506,7 +523,7 @@ export function parts(round = 2) {
     m.castShadow = true;
     return m;
   }
-  return { b, e, rod, ring, end, add };
+  return { b, e, rod, ring, end, add, split };
 }
 export function label(text, color = '#dbdfc9', font = 'bold 48px monospace') {
   let c = document.createElement('canvas');

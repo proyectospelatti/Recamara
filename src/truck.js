@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { parts, group, rad, shadow, label, camoFor, V } from './parts.js';
 import { rubber, weather, updateJeep } from './jeep.js';
+import { plate, loft, crown, can } from './bodywork.js';
 import { sleeve } from './sleeve.js';
 import { cloth } from './gloves.js';
 import { HMG } from './shared.js';
@@ -14,51 +15,6 @@ const AXLE = 1.575,
   gunmetal = 0x2b2f31,
   parked = 0x3d4240;
 const cache = [];
-
-// Chapa recortada con la silueta lateral (z, y), de espesor t, centrada en x.
-function plate(add, c, x, t, pts, bevel = 0.012, holes = []) {
-  const s = new T.Shape();
-  pts(s);
-  for (const h of holes) {
-    const p = new T.Path();
-    h(p);
-    s.holes.push(p);
-  }
-  const g = new T.ExtrudeGeometry(s, { depth: t - bevel * 2, bevelEnabled: bevel > 0, bevelSize: bevel, bevelThickness: bevel, bevelOffset: -bevel, bevelSegments: 2, curveSegments: 14 });
-  g.rotateY(-rad);
-  g.translate(x + (t - bevel * 2) / 2, 0, 0);
-  add(g, c, [0, 0, 0]);
-}
-// Superficie continua entre secciones: cada una es una z y su perfil de puntos (x, y).
-function loft(add, c, rows) {
-  const n = rows[0].p.length,
-    pos = [],
-    uv = [],
-    idx = [];
-  rows.forEach(({ z, p }) => p.forEach(([x, y, dz = 0]) => (pos.push(x, y, z + dz), uv.push(x * 0.5, z * 0.5))));
-  for (let i = 0; i < rows.length - 1; i++)
-    for (let j = 0; j < n - 1; j++) {
-      const a = i * n + j,
-        b = a + 1,
-        d = a + n,
-        e = d + 1;
-      idx.push(a, d, b, b, d, e);
-    }
-  const g = new T.BufferGeometry();
-  g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
-  g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
-  g.setIndex(idx);
-  g.computeVertexNormals();
-  add(g, c, [0, 0, 0]);
-}
-// Perfil de tapa abovedada: del borde izquierdo al derecho, con esquinas redondeadas.
-const crown = (w, y, r, up, n = 9) =>
-  Array.from({ length: n * 2 + 1 }, (_, i) => {
-    const u = (i - n) / n,
-      x = Math.sign(u) * w * Math.min(1, Math.abs(u) * 1.06),
-      edge = Math.max(0, (Math.abs(x) - (w - r)) / r);
-    return [x, y + up * (1 - (x / w) ** 2) - r * (1 - Math.sqrt(Math.max(0, 1 - edge * edge)))];
-  });
 
 // Ametralladora pesada: cajón de mecanismos, camisa perforada, caño largo con freno de boca, cinta
 // y cajón de munición. Origen en el muñón; el caño va hacia -Z.
@@ -148,7 +104,7 @@ function heavyGun() {
 export function truck(team) {
   if (cache[team]) return cache[team].clone();
   const v = group(),
-    { b, e, rod, ring, end, add } = parts(1),
+    { b, e, rod, ring, end, add, split } = parts(1),
     paint = team ? 0x9a8762 : 0x596049,
     lit = team ? 0xab9871 : 0x687057,
     shade = team ? 0x6d5f45 : 0x3c4233;
@@ -392,9 +348,7 @@ export function truck(team) {
   b(wood, [-0.62, 1.07, 0.72], [0.36, 0.22, 0.4], null, 0.008);
   for (const z of [0.6, 0.84]) b(0x52422c, [-0.62, 1.07, z], [0.37, 0.23, 0.03]);
   for (const x of [0.52, 0.7]) {
-    b(team ? 0x7d6b47 : 0x474e36, [x, 1.2, 0.64], [0.155, 0.46, 0.32], null, 0.03);
-    b(team ? 0x6a5a3b : 0x3b412d, [x, 1.2, 0.803], [0.09, 0.28, 0.012], null, 0.004);
-    b(black, [x, 1.455, 0.64], [0.03, 0.05, 0.2], null, 0.012);
+    can({ b, rod, ring }, team ? 0x7d6b47 : 0x474e36, [x, 1.2, 0.64], 0.32, 0.46, 0.155, rad);
   }
   // Vainas servidas en el piso
   for (let i = 0; i < 22; i++) {
@@ -404,11 +358,13 @@ export function truck(team) {
       z = pz + Math.sin(a) * r;
     rod(0xb98a3c, [x, 0.972, z], [x + 0.075 * Math.cos(i * 1.7), 0.972, z + 0.075 * Math.sin(i * 1.7)], 0.0105, 0.0105, 7);
   }
-  const body = end('paint');
-  weather(body.geometry);
-  body.material = camoFor('paint', team);
+  const [body, fine] = split('paint');
+  for (const m of [body, fine]) {
+    weather(m.geometry);
+    m.material = camoFor('paint', team);
+  }
   body.name = 'body';
-  v.add(body);
+  v.add(body, fine);
   // Lona y red enrolladas (malla mate aparte)
   {
     const { b: cb, rod: cr, end: ce } = parts(1),

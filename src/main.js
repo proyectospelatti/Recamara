@@ -13,7 +13,7 @@ import { rifle, firstPerson } from './rifle.js';
 import { truck, updateTruck, kickTruck, gunnerHands } from './truck.js';
 import { showCabin, hideCabin } from './cabin.js';
 import { cloth } from './gloves.js';
-import { jeep, drivingHands, hideHands, handsShown, updateJeep, deformJeep } from './jeep.js';
+import { jeep, drivingHands, hideHands, handsShown, updateJeep, deformJeep, trimDetail } from './jeep.js';
 import { quad, updateQuad } from './quad.js';
 import { armor, updateArmor, fireArmor } from './armor.js';
 import { $, ctl, touch, bind, controlPacket, rest, lock } from './controls.js';
@@ -1219,6 +1219,7 @@ function animatePlayers(t, dt) {
       // Los restos quedan bien abollados; al reaparecer el 4×4 vuelve sano.
       if (s.dents) deformJeep(vObj, s.hp > 0 ? s.dents : s.dents.map((x, k) => Math.max(x, [0.45, 0.3, 0.35, 0.4][k])));
     }
+    if (s.kind !== 1) trimDetail(vObj, cam.position.distanceTo(vObj.position), touch ? 38 : 85);
     // Restos: piezas sueltas, torreta despedida y munición que se cocina.
     wrecks.vehicle(s, vObj, dt);
     // Motor dañado: humo y, al final, fuego.
