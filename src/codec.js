@@ -18,7 +18,7 @@ const PLAYER = 36,
 export function encodeState(s) {
   const grenades = s.grenades || [];
   const buf = new ArrayBuffer(
-      HEAD + s.players.length * (PLAYER+4) + s.vehicles.length * (VEHICLE + 4) + s.points.length * POINT + grenades.length * GRENADE,
+      HEAD + s.players.length * (PLAYER+4) + s.vehicles.length * (VEHICLE + 6) + s.points.length * POINT + grenades.length * GRENADE,
     ),
     d = new DataView(buf);
   let o = 0;
@@ -123,6 +123,11 @@ export function encodeState(s) {
     d.setUint16(o + 2, v.seats[3] ?? 0);
     o += 4;
   }
+  // Freno de mano y derrape (ángulo entre el casco y el rumbo, 1/80 de radián: hasta ±90°).
+  for (const v of s.vehicles) {
+    d.setInt8(o++, Math.max(-127, Math.min(127, Math.round((v.slip || 0) * 80))));
+    d.setUint8(o++, v.hand ? 1 : 0);
+  }
   return buf;
 }
 
@@ -211,6 +216,11 @@ export function decodeState(buf, roster) {
         e = d.getUint16(o + 2);
       o += 4;
       if (seatCount(v) > 2) v.seats.push(c || null, e || null);
+    }
+  if (d.byteLength >= o + nv * 2)
+    for (const v of vehicles) {
+      v.slip = d.getInt8(o++) / 80;
+      v.hand = !!d.getUint8(o++);
     }
   return {
     t: 'state',

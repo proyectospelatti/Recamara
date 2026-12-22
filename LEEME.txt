@@ -89,10 +89,14 @@ Android      Joystick izquierdo para moverte. Empujalo a fondo hacia adelante pa
              de recarga, el salto y el botón para agacharte. Tocá el minimapa para ver
              zonas y equipos. En el marcador, B son bajas y M son muertes.
              Acercate al 4×4 y usá el botón de interacción. El joystick acelera, dobla,
-             frena y da marcha atrás. BAJAR sale del vehículo.
+             frena y da marcha atrás. FRENO (a la derecha) es el freno de mano: se
+             mantiene apretado. BAJAR sale del vehículo.
 
 PC           WASD para caminar o conducir. Mayús para correr, C para agacharte, Espacio
              para saltar, E para subir o bajar, R para recargar y M para el mapa.
+             Al conducir, Espacio es el freno de mano: traba las ruedas traseras; si se
+             dobla con velocidad la cola se suelta y el vehículo derrapa. En el blindado
+             traba las orugas y lo clava.
              Hacé clic en el mundo para tomar el mouse. Botón izquierdo para disparar,
              derecho para apuntar. Esc libera el mouse. El menú no pausa la partida.
 

@@ -3,7 +3,7 @@ export const $ = (id) => document.getElementById(id),
   touch = matchMedia('(pointer:coarse)').matches;
 // canRevive: el médico tiene un caído al lado (E o el botón REANIMAR se mantienen apretados).
 // downed: el propio jugador está caído (R o el botón REAPARECER lo hacen rendirse).
-export const ctl = { yaw: 0, pitch: 0, ads: false, fire: false, coax: false, tank: false, crouch: false, look: 0, lift: 0, beam: true, zoomSens: 1, onLaser: null, revive: false, canRevive: false, downed: false };
+export const ctl = { yaw: 0, pitch: 0, ads: false, fire: false, coax: false, tank: false, crouch: false, look: 0, lift: 0, beam: true, zoomSens: 1, onLaser: null, hand: false, revive: false, canRevive: false, downed: false };
 let keys = {},
   stick = null,
   drag = new Map(),
@@ -43,9 +43,11 @@ function action(k) {
     $(k).classList.toggle('active', ctl[k]);
   } else tap[k] = true;
 }
+// ¿Está apretado el freno de mano? (barra espaciadora o el botón táctil)
+export const handHeld = () => !!(keys.Space || ctl.hand);
 export function rest() {
   ctl.look = ctl.lift = 0;
-  ctl.fire = ctl.ads = ctl.coax = ctl.prone = ctl.crouch = right = false;
+  ctl.fire = ctl.ads = ctl.coax = ctl.hand = ctl.prone = ctl.crouch = right = false;
   keys = {};
   tap = {};
   drag.clear();
@@ -53,7 +55,7 @@ export function rest() {
   joy = [0, 0];
   dash = false;
   $('joystick').firstElementChild.style.transform = '';
-  for (let k of ['shoot', 'coax', 'ads', 'prone', 'crouch']) $(k).classList.remove('active');
+  for (let k of ['shoot', 'coax', 'hand', 'ads', 'prone', 'crouch']) $(k)?.classList.remove('active');
 }
 // Paso al caminar en PC, con la rueda del mouse (como en Tarkov): de muy lento a normal.
 // Correr con Mayús sigue yendo a fondo. En el celular el stick ya regula la velocidad.
@@ -98,6 +100,8 @@ export function controlPacket(seq) {
     s: Math.max(-1, Math.min(1, joy[0] + walk * (+!!keys.KeyD - +!!keys.KeyA))),
     sprint: !!(keys.ShiftLeft || keys.ShiftRight || (dash = joy[1] > (dash ? 0.82 : 0.94))),
     ads: ctl.ads,
+    // Freno de mano: barra espaciadora o el botón táctil, mientras se mantenga apretado.
+    hand: !!(keys.Space || ctl.hand),
     prone: !!ctl.prone, crouch: ctl.crouch,
     fire: ctl.fire,
     beam: ctl.beam,
@@ -211,6 +215,12 @@ export function bind(pause) {
       ctl.revive = true;
       drag.set(id, { x: e.clientX, y: e.clientY, revive: true });
       $('reviveBtn').classList.add('active');
+    } else if (button === 'hand') {
+      // Freno de mano: se mantiene apretado; no mueve la cámara.
+      ctl.hand = true;
+      drag.set(id, { hand: true });
+      $('hand').classList.add('active');
+      navigator.vibrate?.(12);
     } else if (button && button !== 'shoot' && button !== 'coax') {
       action(button);
     } else if (e.pointerType !== 'mouse') {
@@ -234,7 +244,7 @@ export function bind(pause) {
   document.addEventListener('pointermove', (e) => {
     if (!allow()) return;
     if (e.pointerId === stick) moveJoy(e);
-    else if (drag.has(e.pointerId)) {
+    else if (drag.has(e.pointerId) && !drag.get(e.pointerId).hand) {
       let p = drag.get(e.pointerId);
       look(e.clientX - p.x, e.clientY - p.y);
       p.x = e.clientX;
@@ -263,6 +273,10 @@ export function bind(pause) {
     if (p?.revive) {
       ctl.revive = false;
       $('reviveBtn')?.classList.remove('active');
+    }
+    if (p?.hand) {
+      ctl.hand = false;
+      $('hand').classList.remove('active');
     }
     if (e.pointerType === 'mouse') mouseButtons(e);
     drag.delete(id);

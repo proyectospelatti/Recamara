@@ -13,6 +13,7 @@
  <symbol id="target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 1v6m11 5h-6m-5 11v-6M1 12h6m6 0h-2"/></symbol>
  <symbol id="bullet" viewBox="0 0 24 24"><path d="M8.5 18V8L12 2l3.5 6v10zM8 21h8M9 10h6" transform="rotate(40,12,12)"/></symbol>
  <symbol id="rocketIcon" viewBox="0 0 24 24"><path d="M2 14.5h14l2-1.5-2-1.5H2zM16 13h5M4.5 11.5v3M13 11.5v3M7 14.5l-1 3h3l1-3M20 10.5l2 2.5-2 2.5"/></symbol>
+ <symbol id="handIcon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.2"/><path d="M10.2 15.4V8.6h2.4a2 2 0 0 1 0 4h-2.4M4.6 6.8a9 9 0 0 0 0 10.4M19.4 6.8a9 9 0 0 1 0 10.4"/></symbol>
  <symbol id="coaxIcon" viewBox="0 0 24 24"><path d="M3 9.5h11l3 2.5-3 2.5H3zM6 9.5v5M10 9.5v5M19 12h3M18.5 8.5l2.5-2M18.5 15.5l2.5 2"/></symbol>
  <symbol id="mag" viewBox="0 0 24 24"><path d="M5 8a8 8 0 1 1-1 8M5 3v6h6"/></symbol>
  <symbol id="jumpIcon" viewBox="0 0 24 24"><path d="M12 18V4M6 10l6-6 6 6M5 21h14"/></symbol>
@@ -71,6 +72,7 @@
   <button id="ads" aria-label="Apuntar"><svg><use href="#target"/></svg></button>
   <button id="shoot" aria-label="Disparar"><svg><use href="#bullet"/></svg></button>
   <button id="coax" aria-label="Ametralladora coaxial"><svg><use href="#coaxIcon"/></svg></button>
+  <button id="hand" aria-label="Freno de mano"><svg><use href="#handIcon"/></svg><span>FRENO</span></button>
   <button id="reload" aria-label="Recargar"><svg><use href="#mag"/></svg></button>
   <button id="jump" aria-label="Saltar"><svg><use href="#jumpIcon"/></svg></button>
   <button id="prone" aria-label="Cuerpo a tierra"><svg viewBox="0 0 24 24"><circle cx="17" cy="9" r="2"/><path d="M2 15h7l5-4 3 3h6"/></svg></button>
@@ -86,7 +88,7 @@
   <div id="health"><svg><use href="#medIcon"/></svg><b id="hpNum">100</b><div class="hpcol"><small id="hpTag">AZUL</small><div class="seg" id="hpBar"><s></s><i></i></div></div></div>
   <div id="ammo">
    <div id="gunBox"><div class="gcol"><small id="gunName">AR-4</small><span id="nades"><svg><use href="#grenadeIcon"/></svg><b>2</b></span></div><b id="mag">30</b><span id="res">/ 120</span><div id="pips"><i></i></div><div id="reloadBar"><i></i><span>RECARGANDO</span></div></div>
-   <div id="carBox" hidden><div id="gauge"><b id="kmh">0</b><small>KM/H</small></div><div class="ccol"><small id="carName">4×4</small><div class="seg" id="hullBar"><s></s><i></i></div><span id="cannon"></span></div></div>
+   <div id="carBox" hidden><div id="gauge"><b id="kmh">0</b><small>KM/H</small></div><div class="ccol"><small id="carName">4×4</small><div class="seg" id="hullBar"><s></s><i></i></div><span id="cannon"></span></div><span id="handLamp" hidden><svg><use href="#handIcon"/></svg>FRENO DE MANO</span></div>
   </div>
  </div>
  <div id="tip"></div>
@@ -132,6 +134,7 @@
    <div class="ctlGroup">
     <h4>VEHÍCULOS Y MAPA</h4>
     <div class="ctlRow"><span class="keys"><kbd>E</kbd></span><b>Subir o bajar</b></div>
+    <div class="ctlRow"><span class="keys"><kbd>Espacio</kbd></span><b>Freno de mano (al conducir)</b></div>
     <div class="ctlRow"><span class="keys"><kbd>V</kbd></span><b>Visor del blindado</b></div>
     <div class="ctlRow"><span class="keys"><kbd>M</kbd></span><b>Mapa y marcador</b></div>
     <div class="ctlRow"><span class="keys"><kbd>Esc</kbd></span><b>Liberar mouse / menú</b></div>
@@ -150,6 +153,7 @@
     <div class="ctlRow"><span class="keys"><kbd>Mira</kbd></span><b>Apuntar</b></div>
     <div class="ctlRow"><span class="keys"><kbd>ARMA</kbd></span><b>Cambiar arma</b></div>
     <div class="ctlRow"><span class="keys"><kbd>SUBIR / BAJAR</kbd></span><b>Usar vehículo</b></div>
+    <div class="ctlRow"><span class="keys"><kbd>FRENO</kbd></span><b>Freno de mano (mantener)</b></div>
     <div class="ctlRow"><span class="keys"><kbd>Minimapa</kbd></span><b>Abrir mapa y tabla</b></div>
    </div>
   </div>

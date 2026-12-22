@@ -1,6 +1,6 @@
 import { WEAPONS } from './shared.js';
 import * as T from 'three';
-import { $, touch, ctl } from './controls.js';
+import { $, touch, ctl, handHeld } from './controls.js';
 import { points, bases, height, bounds, objects, road, flank } from './map.js';
 import { CAPTURE_RADIUS, GOAL, USE_RADIUS, JEEP_HP, kindOf, isQuad, ROLES, MEDIC } from './shared.js';
 // Rivales marcados por un tirador del equipo: id -> hasta cuándo (ms).
@@ -622,6 +622,8 @@ export function hud(state, p, cam, ping, ads) {
     const ready = !(vehicle?.cool > 0.05),
       cannon = $('cannon');
     show(cannon, armored && driver);
+    // Testigo del freno de mano: el propio al instante; el de otro conductor, por la red.
+    show($('handLamp'), !!(driver ? handHeld() : vehicle?.hand));
     txt(cannon, ready ? 'CAÑÓN LISTO' : 'CARGANDO');
     cls(cannon, 'ready', ready);
   } else {
@@ -676,9 +678,9 @@ export function hud(state, p, cam, ping, ads) {
   let tip = '';
   if (!touch && !document.pointerLockElement) tip = 'CLIC PARA TOMAR EL CONTROL';
   else if (armored && driver)
-    tip = touch ? 'JOYSTICK CONDUCE  ·  CAÑÓN Y AMETRALLADORA A LA DERECHA' : 'V VISOR  ·  CLIC CAÑÓN  ·  DERECHO COAXIAL';
+    tip = touch ? 'JOYSTICK CONDUCE  ·  CAÑÓN Y AMETRALLADORA A LA DERECHA' : 'V VISOR  ·  CLIC CAÑÓN  ·  DERECHO COAXIAL  ·  ESPACIO FRENO';
   else if (armored) tip = 'PASAJERO PROTEGIDO';
-  else if (driver) tip = touch ? 'JOYSTICK PARA CONDUCIR' : 'WASD PARA CONDUCIR  ·  V CÁMARA';
+  else if (driver) tip = touch ? 'JOYSTICK PARA CONDUCIR  ·  FRENO A LA DERECHA' : 'WASD PARA CONDUCIR  ·  ESPACIO FRENO DE MANO  ·  V CÁMARA';
   else if (p.reload > 0) tip = '';
   else if (!p.ammo && p.gun !== 5) tip = p.reserve ? 'SIN BALAS  ·  RECARGÁ' : 'SIN MUNICIÓN  ·  VOLVÉ A TU BASE';
   else if (p.protect > 0) tip = 'PROTECCIÓN DE BASE';

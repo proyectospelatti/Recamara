@@ -1592,6 +1592,73 @@ article p {
   transform: scale(0.94);
   box-shadow: 0 0 1.2rem #efb85c88;
 }
+/* Freno de mano: bajo el pulgar derecho mientras se conduce, donde va el disparo a pie (en el
+   blindado, a la izquierda del cañón y debajo de la coaxial). Se mantiene apretado. */
+#touch #hand {
+  display: none;
+  width: 6.4rem;
+  height: 4.5rem;
+  right: calc(var(--pad) + 2rem);
+  bottom: 9.8rem;
+  border-radius: 1.5rem;
+  grid-template-rows: auto auto;
+  align-content: center;
+  gap: 0.05rem;
+  color: #ff7d66;
+  border: 1.5px solid #ff6a4ab3;
+  background: linear-gradient(180deg, #2a1614a8, #16212070);
+  box-shadow: 0 0.35rem 0 #0006, inset 0 1px 0 #ffffff1f;
+  transition: transform 0.08s, box-shadow 0.12s, background 0.12s, color 0.12s;
+}
+#touch #hand svg {
+  width: 2.1rem;
+  height: 2.1rem;
+}
+#touch #hand span {
+  font: 800 0.72rem Narrow;
+  letter-spacing: 0.22em;
+  margin-right: -0.22em;
+}
+#touch.driving #hand {
+  display: grid;
+  animation: handIn 0.4s cubic-bezier(0.2, 1.4, 0.4, 1) backwards;
+}
+#touch.driving.armor #hand {
+  right: calc(var(--pad) + 10.6rem);
+  bottom: 5.2rem;
+}
+#touch #hand.active {
+  color: #fff4ee;
+  background: radial-gradient(circle at 50% 40%, #ff5a3c, #b8261a);
+  border-color: #ffb4a3;
+  transform: translateY(0.3rem) scale(0.95);
+  box-shadow: 0 0.05rem 0 #0006, 0 0 1.4rem #ff3a1acc;
+}
+#touch #hand.active::after {
+  content: '';
+  position: absolute;
+  inset: -0.35rem;
+  border-radius: 1.8rem;
+  border: 2px solid #ff5a3c;
+  animation: handRing 0.45s ease-out both;
+  pointer-events: none;
+}
+@keyframes handIn {
+  from {
+    opacity: 0;
+    transform: translateY(1.5rem) scale(0.7);
+  }
+}
+@keyframes handRing {
+  from {
+    opacity: 0.9;
+    transform: scale(0.85);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.25);
+  }
+}
 @keyframes coaxIn {
   from {
     opacity: 0;
@@ -2362,6 +2429,45 @@ article p {
   background: var(--gold);
   animation: readyGlow 1.2s ease-in-out infinite alternate;
   text-shadow: none;
+}
+/* Testigo del freno de mano en el tablero: se prende rojo con un golpe y queda latiendo. */
+#handLamp {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 0.45rem);
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.14rem 0.55rem 0.14rem 0.35rem;
+  font: 800 0.78rem Narrow;
+  letter-spacing: 0.2em;
+  color: #fff1ec;
+  background: linear-gradient(90deg, #d8301e, #ff5a3c);
+  box-shadow: 0 0 0.9rem #ff3a1a99;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 0.5rem) 100%, 0 100%);
+  white-space: nowrap;
+  pointer-events: none;
+  animation: lampOn 0.32s cubic-bezier(0.2, 1.6, 0.4, 1) both, lampPulse 0.9s 0.32s ease-in-out infinite alternate;
+}
+#handLamp svg {
+  width: 1.05rem;
+  height: 1.05rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+@keyframes lampOn {
+  from {
+    opacity: 0;
+    transform: translateX(-0.8rem) scaleX(0.6);
+    filter: brightness(2.2);
+  }
+}
+@keyframes lampPulse {
+  to {
+    box-shadow: 0 0 0.3rem #ff3a1a55;
+    filter: brightness(0.86);
+  }
 }
 @keyframes readyGlow {
   to { box-shadow: 0 0 0.8rem var(--gold); }

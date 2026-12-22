@@ -564,7 +564,10 @@ class Voice {
     if (this.skid) {
       const dr = cfg.derrape;
       const lat = abs(yawRate * v);
-      const slide = sat((lat - dr.umbral) / dr.rango) + (braking && v > 4 ? 0.5 * sat((v - 4) / 8) : 0);
+      // Freno de mano: las traseras trabadas chillan; de costado (slip) chillan más todavía.
+      const locked = s.hand && v > 1.5 ? 0.45 + 0.55 * sat((v - 1.5) / 12) : 0,
+        sideways = v > 3 ? sat(abs(sin(s.slip || 0)) * 2.2) * sat((v - 3) / 6) : 0;
+      const slide = sat((lat - dr.umbral) / dr.rango) + (braking && v > 4 ? 0.5 * sat((v - 4) / 8) : 0) + locked + sideways;
       this.skid.set(dr.volumen * sat(slide) * roll, (0.9 + 0.2 * vf) * dp, t, dt, 0.06);
     }
     if (this.squeal) {
@@ -572,6 +575,9 @@ class Voice {
       this.squeal.set(cfg.chirrido.volumen * sat(turn), (0.95 + 0.1 * vf) * dp, t, dt, 0.1);
     }
     if (braking && v > 5 && cfg.freno) this.once('brake', t, 2, () => shot(cfg.freno.archivos, this.g.rodadura, cfg.freno.volumen * sat(v / 12 + 0.3), rnd(0.95, 1.05)));
+    // Tirón del freno de mano: el golpe de las ruedas al trabarse, una vez por tirón.
+    if (s.hand && !this.handWas && v > 4 && cfg.freno) this.once('hand', t, 0.6, () => shot(cfg.freno.archivos, this.g.rodadura, cfg.freno.volumen * 1.15 * sat(v / 10 + 0.35), rnd(1.02, 1.1)));
+    this.handWas = !!s.hand;
     // Curvatura real del suelo, independiente de la frecuencia de snapshots.
     if(cfg.suspension && !jumped && v>4){
       const dx=sin(s.yaw)*1.5,dz=cos(s.yaw)*1.5;
