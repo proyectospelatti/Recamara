@@ -1237,349 +1237,674 @@ article p {
   letter-spacing: 0.04em;
   white-space: nowrap;
 }
+/* El arma en grande sobre la carta del valle. Todo lo demás son anotaciones: rombos en las piezas,
+   carteles con su línea y el tablero de datos arriba. El dorado marca lo puesto y lo que se toca. */
 #armory {
-  position: absolute;
-  inset: 0;
-  z-index: 21;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: #070c0ed9;
-  backdrop-filter: blur(3px);
+  --ink: #eef0e4;
+  --dim: #a9b2a6;
+  --hair: rgba(238, 240, 228, 0.17);
+  --plate: rgba(9, 15, 14, 0.86);
+  --up: #a8ee91;
+  --down: #ff8468;
+  --hit: max(44px, 3.1rem);
+  --lpad: max(0.9rem, env(safe-area-inset-left));
+  --rpad: max(0.9rem, env(safe-area-inset-right));
+  --small: max(11px, 0.78rem);
+  color: var(--ink);
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse 52% 46% at 50% 50%, #8a83604d, transparent 72%),
+    linear-gradient(180deg, #18221f, #0d1413 62%, #0a100f);
   animation: veil 0.25s ease-out;
 }
-.armoryCard {
-  width: min(70rem, 96vw);
-  max-height: 96dvh;
-  padding: 1.5rem 2rem 1.4rem;
-  animation: rise 0.34s cubic-bezier(0.2, 0.9, 0.25, 1.15);
-  overflow: hidden;
+#armory :where(header, footer, nav, aside, h3, h4, p, b, span) {
+  letter-spacing: 0;
 }
-.armoryCard header {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  color: var(--gold);
-  font: 700 1.1rem Narrow;
-  letter-spacing: 0.18em;
+#armory :where(i, u) {
+  display: block;
+  width: auto;
+  height: auto;
+  opacity: 1;
+  transform: none;
+  background: none;
+  text-decoration: none;
 }
-.armoryCard header svg {
-  width: 2.2rem;
-  height: 1.65rem;
-}
-.armoryCard header i {
-  flex: 1;
-  height: 1px;
-  background: linear-gradient(90deg, #efb85c88, transparent);
-}
-.armoryBody {
-  display: grid;
-  grid-template-columns: 1.08fr 1fr;
-  gap: 1.6rem;
-  margin-top: 0.9rem;
-}
-.bench {
-  position: relative;
-  min-height: 24rem;
-  border: 1px solid #ffffff1c;
-  background:
-    radial-gradient(ellipse 48% 30% at 50% 74%, #00000088, transparent 70%),
-    radial-gradient(circle at 50% 42%, #efb85c24, transparent 58%),
-    repeating-linear-gradient(0deg, #ffffff07 0 1px, transparent 1px 2.2rem),
-    repeating-linear-gradient(90deg, #ffffff07 0 1px, transparent 1px 2.2rem),
-    linear-gradient(180deg, #1c2629, #0d1416);
-  overflow: hidden;
-}
-.bench:before,
-.bench:after {
-  content: '';
-  position: absolute;
-  width: 1.3rem;
-  height: 1.3rem;
-  border: 2px solid var(--gold);
-  pointer-events: none;
-}
-.bench:before {
-  left: 0.6rem;
-  top: 0.6rem;
-  border-right: none;
-  border-bottom: none;
-}
-.bench:after {
-  right: 0.6rem;
-  bottom: 0.6rem;
-  border-left: none;
-  border-top: none;
-}
-#armoryView {
+#armoryMap,
+#armoryView,
+.amLines {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
+}
+#armoryMap {
+  pointer-events: none;
+  -webkit-mask: radial-gradient(ellipse 75% 85% at 50% 50%, #0008, #000);
+  mask: radial-gradient(ellipse 75% 85% at 50% 50%, #0008, #000);
+}
+#armoryView {
   cursor: grab;
-  touch-action: none;
 }
-.bench .scan {
-  position: absolute;
-  left: 0;
-  right: 0;
-  height: 30%;
-  background: linear-gradient(180deg, transparent, #8ad7f30f 85%, #8ad7f340 99%, transparent);
-  animation: scan 3.8s linear infinite;
+#armoryView:active {
+  cursor: grabbing;
+}
+.amLines {
   pointer-events: none;
 }
-.benchName {
+.amLines polyline {
+  fill: none;
+  stroke: #efb85c99;
+  stroke-width: 1.2;
+  vector-effect: non-scaling-stroke;
+  transition: stroke 0.2s;
+}
+.amLines .shut {
+  stroke: #eef0e433;
+  stroke-dasharray: 3 4;
+}
+.amLines .lit {
+  stroke: #ffe0ae;
+}
+.zoomed .amLines polyline {
+  stroke: var(--gold);
+  stroke-dasharray: none;
+}
+/* ---------- Barra de arriba: volver, nombre, datos y listo ---------- */
+.amTop {
   position: absolute;
-  left: 1.3rem;
-  top: 1.1rem;
+  inset: 0 0 auto;
   display: flex;
-  flex-direction: column;
-  pointer-events: none;
+  align-items: stretch;
+  gap: 0.7rem;
+  padding: 0.45rem var(--rpad) 0.45rem var(--lpad);
+  background: linear-gradient(180deg, #0a100ff5, #0a100fd9);
+  border-bottom: 1px solid var(--hair);
 }
-.benchName b {
-  font: 800 2.6rem/0.9 Narrow;
-  color: #f6f5ec;
+#armoryBack {
+  flex: none;
+  width: var(--hit);
+  min-height: var(--hit);
+  background: #eef0e412;
 }
-.benchName span,
-.benchHint {
-  font-size: 0.78rem;
-  letter-spacing: 0.2em;
-  color: #c9cdc3;
+#armoryBack:hover {
+  background: #eef0e426;
 }
-.benchHint {
-  position: absolute;
-  right: 1.3rem;
-  bottom: 1rem;
-  opacity: 0.7;
-  pointer-events: none;
+.amName {
+  flex: none;
+  min-width: max(94px, 8.6rem);
+  align-self: center;
 }
-.loadout {
-  display: flex;
-  flex-direction: column;
-  gap: 0.52rem;
-  max-height: calc(96dvh - 8.5rem);
-  overflow-y: auto;
-  padding-right: 0.35rem;
+.amName b {
+  display: block;
+  font: 800 2.35rem/0.9 Narrow;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
 }
-.slot {
-  opacity: 0;
-  animation: slide 0.4s ease-out forwards;
-  animation-delay: var(--d);
-}
-.slot h4 {
-  margin: 0 0 0.35rem;
-  font: 700 0.95rem Narrow;
-  letter-spacing: 0.16em;
-  color: #dfe2d8;
-  display: flex;
-  gap: 0.5rem;
-  align-items: baseline;
-}
-.slot h4 small {
-  color: var(--gold);
-  font-size: 0.8rem;
-}
-.subcat {
-  margin-top: 0.25rem;
-}
-.subcat h5 {
-  margin: 0 0 0.2rem;
-  font: 700 0.72rem Narrow;
-  letter-spacing: 0.16em;
-  color: #a9b2a8;
-}
-.choices:has(button:only-child) {
-  grid-template-columns: 1fr;
-}
-.choices:has(button:nth-child(3)){grid-template-columns:repeat(3,1fr)}
-.choices {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0.5rem;
-}
-.choices button {
-  position: relative;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: flex-start;
-  gap: 0.1rem;
-  padding: 0.42rem 0.65rem 0.45rem 0.85rem;
-  text-align: left;
-  border: 1px solid #ffffff26;
-  background: #0f1718cc;
-  letter-spacing: 0.03em;
-  overflow: hidden;
-  transition: border-color 0.2s, background 0.2s, transform 0.12s;
-}
-.choices button b {
-  font: 700 1.05rem Narrow;
-  letter-spacing: 0.07em;
-}
-.choices button span {
-  font-size: 0.75rem;
+.amName span {
+  display: block;
+  margin-top: 0.12rem;
+  font-size: var(--small);
   line-height: 1.15;
-  color: #b9bdb3;
+  color: var(--dim);
+  white-space: nowrap;
 }
-.choices button i {
+.amStats {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+.amStat {
+  flex: 1 1 0;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: baseline;
+  column-gap: 0.3rem;
+  padding: 0 0.55rem;
+  border-left: 1px solid var(--hair);
+}
+.amStat span {
+  grid-column: 1 / 3;
+  font: 700 var(--small) / 1.15 Narrow;
+  color: var(--dim);
+  white-space: nowrap;
+}
+.amStat > b {
+  font: 700 max(15px, 1.3rem) / 1.12 Narrow;
+  white-space: nowrap;
+  transition: color 0.25s;
+}
+.amStat em {
+  font: 700 var(--small) / 1 Narrow;
+  white-space: nowrap;
+}
+.amStat.up > b,
+.amStat.up em {
+  color: var(--up);
+}
+.amStat.down > b,
+.amStat.down em {
+  color: var(--down);
+}
+.amStat.up > b,
+.amStat.down > b {
+  animation: amBump 0.36s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+/* La barra muestra lo que queda en común y, en color, el tramo que subió o bajó. */
+.amBar {
+  grid-column: 1 / 3;
+  position: relative;
+  height: 3px;
+  margin-top: 0.2rem;
+  background: #eef0e41f;
+}
+#armory .amBar i,
+#armory .amBar u {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 50%;
+  transition: transform 0.45s cubic-bezier(0.25, 1.2, 0.5, 1);
+}
+#armory .amBar i {
+  background: #eef0e4c0;
+  transform: scaleX(var(--a, 0));
+  z-index: 1;
+}
+#armory .amBar u {
+  transform: scaleX(var(--b, 0));
+}
+#armory .amStat.up .amBar u {
+  background: var(--up);
+}
+#armory .amStat.down .amBar u {
+  background: var(--down);
+}
+#armoryDone {
+  flex: none;
+  min-width: max(76px, 6.6rem);
+  min-height: var(--hit);
+  padding: 0 1rem;
+  font-size: max(15px, 1.25rem);
+}
+/* ---------- Carteles y rombos ---------- */
+.amHots {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.amDot,
+.amTag {
   position: absolute;
   left: 0;
   top: 0;
-  bottom: 0;
-  width: 3px;
-  height: auto;
-  opacity: 1;
-  transform: scaleY(0);
+  pointer-events: auto;
+  background: none;
+}
+.amDot:active,
+.amTag:active {
+  background: none !important;
+}
+.amDot {
+  width: 44px;
+  height: 44px;
+  margin: -22px 0 0 -22px;
+}
+#armory .amDot i {
+  width: 11px;
+  height: 11px;
+  transform: rotate(45deg);
+  border: 2px solid var(--gold);
+  background: #0a100fcc;
+  box-shadow: 0 0 0 3px #0a100f80;
+  transition: transform 0.2s, background 0.2s;
+}
+#armory .amDot.has i {
   background: var(--gold);
-  transition: transform 0.25s cubic-bezier(0.3, 1.4, 0.5, 1);
 }
-.choices button:active {
-  transform: scale(0.97);
+#armory .amDot.shut i {
+  border-color: #eef0e466;
+  background: #0a100fcc;
+  transform: rotate(45deg) scale(0.75);
 }
-.choices button.picked {
-  border-color: var(--gold);
-  background: linear-gradient(100deg, #efb85c2e, #0f1718cc 70%) !important;
+#armory .amDot.lit i {
+  transform: rotate(45deg) scale(1.35);
 }
-.choices button.picked b {
-  color: var(--gold);
+.amDot.back {
+  opacity: 0.35;
 }
-.choices button.picked i {
-  transform: scaleY(1);
+.zoomed .amDot:not(.on),
+.zoomed .amTag {
+  visibility: hidden;
 }
-.choices button.picked:after {
+.zoomed .amDot {
+  pointer-events: none;
+}
+.amTag {
+  min-width: 44px;
+  min-height: 44px;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 0 0.7rem;
+  letter-spacing: 0;
+  text-align: left;
+  white-space: nowrap;
+  animation: amFade 0.3s ease-out var(--d) backwards;
+}
+.amTag:before {
   content: '';
   position: absolute;
-  inset: 0;
-  background: linear-gradient(100deg, transparent 30%, #fff4 50%, transparent 70%);
-  animation: sweep 0.55s ease-out forwards;
+  inset: 4px 0;
+  z-index: -1;
+  background: var(--plate);
+  border-left: 2px solid var(--gold);
+  transition: background 0.2s;
 }
-.stats {
-  display: grid;
-  gap: 0.32rem;
-  margin-top: 0.2rem;
-  padding-top: 0.7rem;
-  border-top: 1px solid #efb85c44;
+.amTag.lit:before,
+.amTag:active:before {
+  background: #3b321dee;
 }
-.stat {
-  display: grid;
-  grid-template-columns: 12.5rem 1fr;
-  align-items: center;
-  font-size: 0.78rem;
-  letter-spacing: 0.15em;
-  color: #c9cdc3;
-  opacity: 0;
-  animation: slide 0.4s ease-out forwards;
-  animation-delay: var(--d);
+.amTag b {
+  font: 700 max(13px, 1rem) / 1.1 Narrow;
 }
-.bar {
-  position: relative;
-  height: 0.55rem;
-  background: #ffffff14;
-  -webkit-mask: repeating-linear-gradient(90deg, #000 0 calc(10% - 3px), transparent calc(10% - 3px) 10%);
-  mask: repeating-linear-gradient(90deg, #000 0 calc(10% - 3px), transparent calc(10% - 3px) 10%);
+.amTag span {
+  font-size: var(--small);
+  line-height: 1.15;
+  color: var(--dim);
 }
-.bar i {
+.amTag.has span {
+  color: var(--gold);
+}
+.amTag.shut:before {
+  border-color: #eef0e440;
+}
+.amTag.shut b {
+  color: var(--dim);
+}
+/* ---------- Tira de armas ---------- */
+.amRack {
   position: absolute;
-  inset: 0 auto 0 0;
-  width: calc(var(--v, 0) * 100%);
-  height: auto;
-  opacity: 1;
-  transform: none;
-  background: var(--gold);
-  transition: width 0.5s cubic-bezier(0.25, 1.3, 0.5, 1);
+  display: block;
+  inset: auto 0 0;
+  padding: 0 var(--rpad) max(0.5rem, env(safe-area-inset-bottom)) var(--lpad);
+  transition: transform 0.32s cubic-bezier(0.3, 0.9, 0.3, 1), opacity 0.2s;
 }
-.stat.up .bar i {
-  animation: up 0.9s ease-out;
+.zoomed .amRack {
+  transform: translateY(110%);
+  opacity: 0;
+  pointer-events: none;
 }
-.stat.down .bar i {
-  animation: down 0.9s ease-out;
+/* A la misma altura que los títulos de la tira: qué se puede hacer y cuándo se monta lo elegido. */
+.amInfo {
+  position: absolute;
+  left: var(--lpad);
+  right: var(--rpad);
+  top: 0;
+  display: grid;
+  gap: 1.1rem;
+  pointer-events: none;
 }
-#armory .row {
-  display: flex;
-  align-items: center;
-  gap: 1.2rem;
-  margin-top: 1rem;
-}
-#armory .row .cta {
-  width: 14rem;
+.amInfo span {
+  min-width: 0;
+  padding-left: 6.2rem;
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--small);
+  line-height: 1.45;
+  color: var(--dim);
 }
 #armoryNote {
-  font-size: 0.85rem;
-  letter-spacing: 0.15em;
   color: #ffe0ae;
+}
+.amGuns {
+  display: flex;
+  gap: 1.1rem;
+}
+.amGroup {
+  flex: var(--n) 1 0;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(var(--n), minmax(0, 1fr));
+  gap: 0.25rem 0.35rem;
+}
+.amGroup h4 {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  margin: 0;
+  font: 700 max(12px, 0.95rem) / 1.2 Narrow;
+}
+.amGroup h4 small {
+  font: 600 var(--small) / 1 Barlow;
+  color: var(--dim);
+}
+.amGun {
+  position: relative;
+  min-width: 0;
+  min-height: max(56px, 5rem);
+  display: grid;
+  grid-template: 1fr auto / auto 1fr;
+  align-items: baseline;
+  gap: 0 0.4rem;
+  padding: 0.3rem 0.5rem 0.35rem;
+  letter-spacing: 0;
+  text-align: left;
+  color: var(--dim);
+  background: var(--plate);
+  border: 1px solid var(--hair);
+  border-bottom: 2px solid #eef0e42e;
+  transition: border-color 0.2s, color 0.2s, background 0.2s;
+}
+#armory .amGun i {
+  grid-column: 1 / 3;
+  align-self: stretch;
+  background: currentColor;
+  -webkit-mask: var(--m, linear-gradient(#0000, #0000)) center / contain no-repeat;
+  mask: var(--m, linear-gradient(#0000, #0000)) center / contain no-repeat;
+}
+.amGun b {
+  font: 700 max(13px, 1.05rem) / 1.1 Narrow;
+  color: var(--ink);
+}
+.amGun span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+  font-size: max(10.5px, 0.72rem);
+  line-height: 1.1;
+}
+.amGun:hover {
+  color: var(--ink);
+}
+.amGun.on {
+  color: #e9d3a6;
+  border-bottom-color: var(--gold);
+}
+.amGun.view {
+  color: var(--gold);
+  background: linear-gradient(0deg, #4a3a1ce6, #171c15e6 80%);
+  border-color: #efb85c80;
+  border-bottom-color: var(--gold);
+}
+.amGun.view b {
+  color: #ffe6bb;
+}
+/* ---------- Panel de la zona ---------- */
+.amPanel {
+  position: absolute;
+  top: calc(var(--hit) + 0.9rem + 1px);
+  right: 0;
+  bottom: 0;
+  width: clamp(300px, 32vw, 27rem);
+  padding: 0.4rem var(--rpad) max(0.5rem, env(safe-area-inset-bottom)) 0.8rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  background: linear-gradient(90deg, #0a100fd9, #0a100ff2 30%);
+  border-left: 1px solid var(--gold);
+  transform: translateX(102%);
+  visibility: hidden;
+  transition: transform 0.34s cubic-bezier(0.2, 0.9, 0.25, 1), visibility 0s 0.34s;
+}
+.zoomed .amPanel {
+  transform: none;
+  visibility: visible;
+  transition-delay: 0s;
+}
+.amHead {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+}
+.amHead h3 {
+  font: 800 max(18px, 1.7rem) / 1 Narrow;
+}
+.amHead p,
+.amFoot {
+  font-size: var(--small);
+  line-height: 1.25;
+  color: var(--dim);
+}
+.amList {
+  flex: 0 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.amList,
+.amList * {
+  touch-action: pan-y;
+}
+.amCard {
+  position: relative;
+  flex: none;
+  min-height: 52px;
+  gap: 0.6rem;
+  justify-content: flex-start;
+  padding: 0.28rem 0.6rem 0.28rem 0.28rem;
+  letter-spacing: 0;
+  text-align: left;
+  background: #eef0e40d;
+  border: 1px solid var(--hair);
+  transition: background 0.2s, border-color 0.2s;
+}
+.zoomed .amCard {
+  animation: amSlide 0.3s cubic-bezier(0.2, 0.9, 0.25, 1) var(--d) backwards;
+}
+.amCard:hover {
+  background: #eef0e41c;
+}
+.amCard > div {
+  flex: 1;
+  min-width: 0;
+}
+#armory .amThumb {
+  flex: none;
+  align-self: stretch;
+  width: max(66px, 6.2rem);
+  min-height: 42px;
+  background: radial-gradient(ellipse at 50% 55%, #7a7d6a66, #1c2522 75%);
+  background: var(--shot, none) center / contain no-repeat, radial-gradient(ellipse at 50% 55%, #7a7d6a66, #1c2522 75%);
+}
+.amCard div > b {
+  display: block;
+  font: 700 max(14px, 1.15rem) / 1.1 Narrow;
+}
+.amDesc {
+  display: block;
+  font-size: var(--small);
+  line-height: 1.2;
+  color: #c6cbbf;
+}
+.amCard p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.6rem;
+  margin-top: 0.1rem;
+  font: 700 var(--small) / 1.2 Narrow;
+  color: var(--dim);
+}
+.amCard em {
+  font-style: normal;
+}
+.amCard em.up b {
+  color: var(--up);
+}
+.amCard em.down b {
+  color: var(--down);
+}
+.amCard em b {
+  font: inherit;
+  color: var(--ink);
+}
+.amCard em.is {
+  color: var(--gold);
+}
+.amCard.on {
+  background: linear-gradient(90deg, #4a3a1ce0, #2a2416c0);
+  border-color: var(--gold);
+}
+.amCard.shut,
+.amCard.locked {
+  cursor: not-allowed;
+  border-style: dashed;
+  background: none;
+}
+.amCard.shut div > b,
+.amCard.locked div > b {
+  color: var(--dim);
+}
+#armory .shut .amThumb,
+#armory .locked .amThumb,
+#armory .amGun.locked i {
+  filter: grayscale(1);
+  opacity: 0.4;
+}
+.amCard.no,
+.amGun.no {
+  animation: amNo 0.32s ease-out;
+}
+.amLock,
+.amCost {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  font: 700 var(--small) / 1 Narrow;
+  color: var(--ink);
+}
+.amLock svg {
+  width: 1.1em;
+  height: 1.1em;
+}
+.amCost {
+  color: var(--gold);
+}
+.amGun .amLock,
+.amGun .amCost {
+  position: absolute;
+  top: 0.3rem;
+  right: 0.4rem;
+}
+.amGun .amLock + .amCost {
+  top: 1.5rem;
+}
+.amJump {
+  min-height: 44px;
+  padding: 0 1rem;
+  letter-spacing: 0.02em;
+  font: 700 max(14px, 1.1rem) Narrow;
+  color: var(--gold);
+  background: none;
+  border: 1px solid #efb85c88;
+}
+/* Zona que esta arma no deja cambiar: el motivo va una sola vez, arriba, y las opciones se achican. */
+.closed .amHead {
+  flex-direction: column;
+  gap: 0.15rem;
+}
+.closed .amHead p {
+  color: #ffe0ae;
+}
+.closed .amList {
+  gap: 0.25rem;
+}
+.closed .amCard {
+  min-height: 44px;
+  padding-block: 0.12rem;
+}
+#armory .closed .amThumb {
+  min-height: 36px;
+}
+.closed .amCard p:empty {
+  display: none;
+}
+/* ---------- Pestañas para pasar de una zona a otra ---------- */
+.amZones {
+  position: absolute;
+  left: var(--lpad);
+  bottom: max(0.5rem, env(safe-area-inset-bottom));
+  width: calc(100% - clamp(300px, 32vw, 27rem) - var(--lpad) - 0.8rem);
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 0.35rem;
+  transform: translateY(130%);
+  visibility: hidden;
+  transition: transform 0.32s cubic-bezier(0.3, 0.9, 0.3, 1), visibility 0s 0.32s;
+}
+.zoomed .amZones {
+  transform: none;
+  visibility: visible;
+  transition-delay: 0s;
+}
+.amTab {
+  min-width: 0;
+  min-height: var(--hit);
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 0 0.5rem;
+  letter-spacing: 0;
+  text-align: left;
+  background: var(--plate);
+  border: 1px solid var(--hair);
+}
+.amTab b {
+  font: 700 max(13px, 1.05rem) / 1.1 Narrow;
+}
+.amTab span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: max(10.5px, 0.74rem);
+  line-height: 1.2;
+  color: var(--dim);
+}
+.amTab.has span {
+  color: var(--gold);
+}
+.amTab.shut b {
+  color: var(--dim);
+}
+.amTab.on {
+  border-color: var(--gold);
+  background: #3b321de6;
+}
+#armory button:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 1px;
+}
+/* Celulares angostos: los datos se juntan un poco para no pisarse. */
+@media (max-width: 760px) {
+  .amTop { gap: 0.4rem; }
+  .amStat { padding: 0 0.3rem; }
+  .amStat span { font-size: 10px; letter-spacing: -0.02em; }
+  #armoryDone { min-width: 60px; padding: 0 0.6rem; }
+}
+@keyframes amBump {
+  40% { transform: translateY(-0.18rem); }
+}
+@keyframes amFade {
+  from { opacity: 0; }
+}
+@keyframes amSlide {
+  from { opacity: 0; transform: translateX(1.6rem); }
+}
+@keyframes amNo {
+  25% { transform: translateX(-0.35rem); }
+  60% { transform: translateX(0.28rem); }
 }
 @keyframes sheen {
   0%, 70% { transform: translateX(-100%); }
   100% { transform: translateX(100%); }
-}
-@keyframes sweep {
-  from { transform: translateX(-100%); }
-  to { transform: translateX(100%); opacity: 0; }
-}
-@keyframes scan {
-  from { top: -30%; }
-  to { top: 100%; }
-}
-@keyframes up {
-  0%, 30% { background: #a6ef7e; box-shadow: 0 0 0.6rem #a6ef7e; }
-}
-@keyframes down {
-  0%, 30% { background: #ff7a5c; }
-}
-/* Estadísticas sobre el banco, debajo del arma: siempre a la vista mientras se elige. */
-.bench .stats {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  grid-template-columns: 1fr 1fr;
-  gap: 0.28rem 1.4rem;
-  margin: 0;
-  padding: 1.6rem 1.2rem 1rem;
-  border: 0;
-  background: linear-gradient(0deg, #0a1012f2 55%, #0a101200);
-  pointer-events: none;
-}
-.bench .stat {
-  grid-template-columns: 7.4rem 1fr;
-  font-size: 0.7rem;
-  letter-spacing: 0.1em;
-}
-.bench .bar {
-  height: 0.42rem;
-}
-.bench .benchHint {
-  top: 1rem;
-  bottom: auto;
-}
-/* Se desvanece abajo: avisa que hay más opciones para deslizar. */
-.loadout {
-  -webkit-mask: linear-gradient(0deg, transparent, #000 2.2rem);
-  mask: linear-gradient(0deg, transparent, #000 2.2rem);
-  padding-bottom: 2.2rem;
-}
-@media (pointer: coarse), (max-height: 560px) {
-  .armoryCard {
-    padding: 0.9rem 1.4rem 0.9rem;
-  }
-  .armoryBody {
-    gap: 1rem;
-    margin-top: 0.6rem;
-  }
-  .bench {
-    min-height: 20rem;
-  }
-  .loadout {
-    gap: 0.55rem;
-  }
-  .choices button {
-    padding: 0.4rem 0.6rem 0.45rem 0.8rem;
-  }
-  .choices button span {
-    font-size: 0.74rem;
-  }
-  #armory .row {
-    margin-top: 0.7rem;
-  }
 }
 
 #touch #laser {

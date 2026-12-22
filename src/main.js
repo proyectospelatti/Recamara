@@ -265,6 +265,7 @@ function setTier(q) {
 const canvasSize = new T.Vector2();
 // La escena, con postproceso en PC desde ALTA.
 function drawScene() {
+  if (armory.isOpen) return; // la armería tapa todo: no se gasta la placa dos veces
   if (touch || tier < 2) return renderer.render(scene, cam);
   post ??= makePost(renderer);
   post.setTier(tier);
@@ -387,18 +388,14 @@ const armory = buildArmory($('armory'), {
   },
   note: () =>
     !state || !me
-      ? '1 PRIMARIA · 1 SECUNDARIA · ACCESORIOS PARA LAS DOS'
+      ? 'Los accesorios van en las dos armas'
       : me.kit === gunKit(me.gun, kit) && mounted.primary === loadout.primary && mounted.secondary === loadout.secondary
         ? me.gun === 5
-          ? 'CUCHILLO SIN ACCESORIOS'
+          ? 'El cuchillo no lleva accesorios'
           : me.gun === 8
-            ? 'TP-8 · MIRA 4× FIJA'
-          : isShort(me.gun)
-            ? me.gun === 16
-              ? 'R-357 · SOLO COMPENSADOR'
-              : 'PISTOLA · BOCA Y CARGADOR'
-            : 'EQUIPADO'
-        : 'SE MONTA AL REAPARECER O AL VOLVER A TU BASE',
+            ? 'TP-8 con mira 4× fija'
+            : 'Equipado'
+        : 'Se monta al reaparecer o al volver a tu base',
   click: (on) => audio.attach(on),
   pause: () => {
     rest();
@@ -2310,7 +2307,7 @@ function frame(now) {
     t = now * 0.001;
   lastTime = now;
   if (state) match(t, dt);
-  else menuScene(t, dt);
+  else if (!armory.isOpen) menuScene(t, dt);
   $('boot').hidden = true;
   if (touch && state) {
     if (!since) since = t;
