@@ -665,6 +665,8 @@ function onEvent(m) {
   else if (m.kind === 'shot') {
     if (m.id === id) {
       flash = 1;
+      // Última bala del cargador: la corredera queda trabada atrás (llega antes que el estado).
+      drawGun.gun.userData.lastRound = !!me && me.ammo <= 1;
       raise = min(raise + 0.016, 0.055);
       ctl.pitch = min(1.38, ctl.pitch + 0.0035);
       audio.shot(null, { suppressed: m.quiet, gun:m.gun });
@@ -1535,6 +1537,7 @@ function match(t, dt) {
   }
   // Lanzacohetes: la punta del cohete asoma en la boca solo si está cargado.
   drawGun.gun.userData.loaded = me.ammo > 0 || (me.reload > 0 && me.reload < 1.5);
+  drawGun.gun.userData.dry = me.ammo === 0;
   if (shoot && !jeepThird)
     drawGun(
       renderer,

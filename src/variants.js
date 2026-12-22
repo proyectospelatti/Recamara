@@ -15,7 +15,24 @@ function model(slot) {
     steel = parts(),
     wood = parts(),
     poly = parts(),
-    rub = parts();
+    rub = parts(),
+    // Pieza móvil de cada arma (corredera, portacerrojo o cerrojo): va en su propio grupo
+    // 'action' para que el arma en primera persona la mueva en cada disparo.
+    act = parts(),
+    actMetal = parts(),
+    actPoly = parts(),
+    actRub = parts();
+  const action = (pivot = [0, 0, 0]) => {
+    const a = group(),
+      inner = group();
+    a.name = 'action';
+    a.position.set(...pivot);
+    inner.position.set(-pivot[0], -pivot[1], -pivot[2]);
+    inner.add(act.end('steel'), actMetal.end('metal'), actPoly.end('polymer'), actRub.end('rubber'));
+    a.add(inner);
+    a.userData.pivot = pivot;
+    return a;
+  };
   const blk = 0x171a19,
     park = 0x353936,
     gun = 0x454a49,
@@ -248,7 +265,8 @@ function model(slot) {
       metal.b(i % 4 === 0 ? 0x454a46 : 0x333735, [0, 0.129, 0.01 - i * 0.01125], [0.037, 0.008, 0.007]);
     // Ventana de expulsión, palanca de carga derecha y selector.
     metal.b(blk, [0.028, 0.072, -0.12], [0.005, 0.024, 0.09]);
-    steel.b(0x8c908b, [0.027, 0.072, -0.12], [0.004, 0.019, 0.072]);
+    act.b(0x8c908b, [0.0285, 0.072, -0.142], [0.004, 0.019, 0.04], null, 0.001);
+    actMetal.b(blk, [0.0302, 0.072, -0.155], [0.0012, 0.006, 0.012]);
     metal.b(blk, [0.031, 0.088, -0.21], [0.006, 0.014, 0.05]);
     poly.rod(blk, [0.034, 0.088, -0.225], [0.052, 0.088, -0.225], 0.007, 0.006, 10);
     metal.b(blk, [-0.028, 0.062, -0.012], [0.005, 0.01, 0.03], [0.3, 0, 0]);
@@ -257,12 +275,20 @@ function model(slot) {
     poly.b(tanDark, [-0.012, 0.052, -0.1], [0.074, 0.012, 0.124], null, 0.004);
     for (const z of [-0.06, -0.14]) poly.b(tanDark, [-0.012, 0.0, z], [0.073, 0.094, 0.008], null, 0.002);
     poly.b(tanDark, [-0.049, -0.005, -0.1], [0.004, 0.05, 0.07], null, 0.002);
-    for (let i = 0; i < 5; i++) {
+    // Cinta: en cada disparo sube un eslabón hacia el cajón.
+    const beltSteel = parts(),
+      beltMetal = parts();
+    for (let i = -1; i < 5; i++) {
       const y = 0.058 + i * 0.007,
         x = -0.03 - i * 0.0025;
-      steel.rod(brass, [x - 0.012, y, -0.088 - i * 0.004], [x + 0.012, y, -0.088 - i * 0.004], 0.0042, 0.0034, 8);
-      metal.b(blk, [x, y, -0.081 - i * 0.004], [0.026, 0.003, 0.004]);
+      beltSteel.rod(brass, [x - 0.012, y, -0.088 - i * 0.004], [x + 0.012, y, -0.088 - i * 0.004], 0.0042, 0.0034, 8);
+      beltMetal.b(blk, [x, y, -0.081 - i * 0.004], [0.026, 0.003, 0.004]);
     }
+    const belt = group();
+    belt.name = 'belt';
+    belt.userData.step = [0.0025, -0.007, 0.004];
+    belt.add(beltSteel.end('steel'), beltMetal.end('metal'));
+    out.add(belt);
     // Guardamonte, gatillo y empuñadura con estrías.
     metal.b(blk, [0, 0.017, 0.012], [0.014, 0.007, 0.06]);
     steel.b(0x7c807c, [0, 0.032, 0.02], [0.007, 0.022, 0.006], [0.28, 0, 0]);
@@ -295,7 +321,7 @@ function model(slot) {
       steel.rod(0x3b3f3c, [sx * 0.016, 0.052, -0.465], [sx * 0.016, 0.052, -0.27], 0.0055, 0.0055, 8);
       rub.b(blk, [sx * 0.016, 0.052, -0.265], [0.016, 0.012, 0.022], null, 0.003);
     }
-    out.add(metal.end('metal'), steel.end('steel'), poly.end('polymer'), rub.end('rubber'), bore(-0.625, 0.0058));
+    out.add(metal.end('metal'), steel.end('steel'), poly.end('polymer'), rub.end('rubber'), bore(-0.625, 0.0058), action());
     return out;
   }
 
@@ -312,9 +338,13 @@ function model(slot) {
     for (let i = 0; i < 24; i++)
       metal.b(i % 4 === 0 ? 0x454a46 : 0x333735, [0, 0.129, 0.035 - i * 0.01125], [0.035, 0.008, 0.007]);
     // Cerrojo: manija con bola a la derecha y cola del cerrojo atrás.
-    steel.rod(0x7e827d, [0.012, 0.094, -0.012], [0.05, 0.07, -0.004], 0.0045, 0.0045, 8);
-    steel.e(0x6c706b, [0.053, 0.067, -0.003], [0.009, 0.009, 0.009], null, 10);
-    steel.rod(0x8c908b, [0, 0.094, 0.04], [0, 0.094, 0.058], 0.014, 0.012, 14);
+    // Gira sobre el eje del cajón y corre hacia atrás: el cuerpo pulido del cerrojo queda a la
+    // vista detrás del cajón cuando está abierto.
+    act.rod(0x7e827d, [0.012, 0.094, -0.012], [0.05, 0.07, -0.004], 0.0045, 0.0045, 8);
+    act.e(0x6c706b, [0.053, 0.067, -0.003], [0.009, 0.009, 0.009], null, 10);
+    act.rod(0xb4b8b2, [0, 0.094, 0.036], [0, 0.094, -0.08], 0.0165, 0.0165, 16);
+    for (let i = 0; i < 3; i++) actMetal.rod(blk, [0, 0.094, 0.006 - i * 0.022], [0, 0.094, -0.002 - i * 0.022], 0.0168, 0.0168, 16);
+    act.rod(0x8c908b, [0, 0.094, 0.04], [0, 0.094, 0.058], 0.014, 0.012, 14);
     metal.b(blk, [0.021, 0.092, -0.09], [0.004, 0.02, 0.06]);
     // Chasis: cuerpo bajo el cajón, pozo del cargador y cargador de 5.
     metal.b(fde, [0, 0.06, -0.08], [0.05, 0.04, 0.28], null, 0.005);
@@ -353,7 +383,7 @@ function model(slot) {
       steel.rod(0x3b3f3c, [sx * 0.014, 0.036, -0.435], [sx * 0.014, 0.036, -0.26], 0.005, 0.005, 8);
       rub.b(blk, [sx * 0.014, 0.036, -0.255], [0.014, 0.012, 0.02], null, 0.003);
     }
-    out.add(metal.end('metal'), steel.end('steel'), poly.end('polymer'), rub.end('rubber'), bore(-0.625, 0.0056));
+    out.add(metal.end('metal'), steel.end('steel'), poly.end('polymer'), rub.end('rubber'), bore(-0.625, 0.0056), action([0, 0.094, 0]));
     return out;
   }
 
@@ -364,10 +394,14 @@ function model(slot) {
     metal.b(park, [0, 0.055, -0.05], [0.045, 0.036, 0.21], null, 0.004);
     // Ventana de expulsión y cierre metálico derecho.
     metal.b(blk, [0.0235, 0.09, -0.09], [0.005, 0.022, 0.082]);
-    steel.b(0x8c908b, [0.0225, 0.09, -0.09], [0.004, 0.018, 0.068]);
+    act.b(0x8c908b, [0.0245, 0.09, -0.108], [0.004, 0.018, 0.04], null, 0.001);
+    actMetal.b(blk, [0.0262, 0.09, -0.12], [0.0012, 0.005, 0.012]);
     // Palanca de carga izquierda, selector, pasadores y retén de cargador.
     metal.b(blk, [-0.026, 0.09, -0.165], [0.006, 0.013, 0.14]);
-    poly.rod(blk, [-0.029, 0.09, -0.22], [-0.041, 0.09, -0.22], 0.0065, 0.0055, 10);
+    // La palanca de carga acompaña al cerrojo en cada disparo (como en los fusiles modernos de
+    // palanca reciprocante), así se ve trabajar desde la mira.
+    actPoly.rod(blk, [-0.029, 0.09, -0.22], [-0.041, 0.09, -0.22], 0.0065, 0.0055, 10);
+    actMetal.b(0x5a5e59, [-0.0292, 0.09, -0.22], [0.0016, 0.009, 0.016]);
     for (const s of [-1, 1]) {
       metal.rod(0x6c706a, [s * 0.025, 0.064, -0.015], [s * 0.028, 0.064, -0.015], 0.0045, 0.0045, 8);
       metal.rod(0x6c706a, [s * 0.025, 0.056, -0.11], [s * 0.028, 0.056, -0.11], 0.004, 0.004, 8);
@@ -406,7 +440,7 @@ function model(slot) {
       const a = (k * Math.PI) / 2;
       metal.b(0x0b0c0c, [Math.cos(a) * 0.014, 0.09 + Math.sin(a) * 0.014, -0.606], [0.004, 0.004, 0.022]);
     }
-    out.add(metal.end('metal'), steel.end('steel'), wood.end('wood'), poly.end('polymer'), bore(-0.625, 0.0055));
+    out.add(metal.end('metal'), steel.end('steel'), wood.end('wood'), poly.end('polymer'), bore(-0.625, 0.0055), action());
     return out;
   }
 
@@ -416,10 +450,12 @@ function model(slot) {
     poly.b(od, [0, 0.056, -0.045], [0.048, 0.038, 0.2], null, 0.005);
     // Ventana de expulsión y cierre metálico.
     metal.b(blk, [0.023, 0.091, -0.082], [0.005, 0.021, 0.068]);
-    steel.b(0x909490, [0.022, 0.091, -0.082], [0.004, 0.017, 0.054]);
+    act.b(0x909490, [0.024, 0.091, -0.098], [0.004, 0.017, 0.032], null, 0.001);
+    actMetal.b(blk, [0.0257, 0.091, -0.108], [0.0012, 0.005, 0.01]);
     // Palanca de montar delantera izquierda estilo MP5.
     metal.b(blk, [-0.026, 0.103, -0.26], [0.006, 0.012, 0.12]);
-    rub.rod(blk, [-0.028, 0.103, -0.305], [-0.046, 0.108, -0.305], 0.007, 0.006, 10);
+    actRub.rod(blk, [-0.028, 0.103, -0.305], [-0.046, 0.108, -0.305], 0.007, 0.006, 10);
+    actMetal.b(0x5a5e59, [-0.0292, 0.103, -0.305], [0.0016, 0.009, 0.014]);
     // Riel Picatinny continuo + soporte delantero sobre el cañón (sin partes flotando).
     metal.b(blk, [0, 0.116, -0.184], [0.032, 0.02, 0.456], null, 0.002);
     for (let i = 0; i < 40; i++)
@@ -451,7 +487,7 @@ function model(slot) {
     // Cañón compacto y freno de boca de 3 tetones.
     metal.rod(blk, [0, 0.09, -0.39], [0, 0.09, -0.623], 0.0135, 0.0135, 16);
     metal.rod(park, [0, 0.09, -0.585], [0, 0.09, -0.612], 0.0175, 0.0165, 14);
-    out.add(metal.end('metal'), steel.end('steel'), poly.end('polymer'), rub.end('rubber'), bore(-0.624, 0.0052));
+    out.add(metal.end('metal'), steel.end('steel'), poly.end('polymer'), rub.end('rubber'), bore(-0.624, 0.0052), action());
     return out;
   }
 
@@ -460,22 +496,24 @@ function model(slot) {
   const length = is45 ? 0.228 : 0.194;
   const slideZ = -length / 2 + 0.044;
   // Corredera biselada + ranuras de montaje traseras y delanteras.
-  const slideParts = is45 ? steel : metal;
+  // Todo lo que va arriba del armazón es la corredera: retrocede en cada disparo y queda
+  // trabada atrás con el cargador vacío, dejando ver el cañón.
+  const slideParts = is45 ? act : actMetal;
   const slideCol = is45 ? 0xa3a59e : park;
   slideParts.b(slideCol, [0, 0.084, slideZ], [0.044, 0.052, length], null, 0.006);
   slideParts.b(is45 ? 0x8f918a : gun, [0, 0.104, slideZ], [0.036, 0.016, length - 0.004], null, 0.004);
   for (const s of [-1, 1]) {
     for (let j = 0; j < 7; j++)
-      metal.b(blk, [s * 0.0225, 0.085, 0.032 - j * 0.0075], [0.0025, 0.034, 0.0032]);
+      actMetal.b(blk, [s * 0.0225, 0.085, 0.032 - j * 0.0075], [0.0025, 0.034, 0.0032]);
     if (is45)
       for (let j = 0; j < 4; j++)
-        metal.b(blk, [s * 0.0225, 0.084, -0.145 - j * 0.007], [0.0025, 0.03, 0.003]);
+        actMetal.b(blk, [s * 0.0225, 0.084, -0.145 - j * 0.007], [0.0025, 0.03, 0.003]);
   }
-  // Ventana de expulsión y recámara cromada.
-  metal.b(blk, [0.014, 0.095, -0.052], [0.018, 0.024, 0.054]);
+  // Ventana de expulsión y recámara cromada (la recámara es del cañón: no se mueve).
+  actMetal.b(blk, [0.014, 0.095, -0.052], [0.018, 0.024, 0.054]);
   steel.b(0xb9bdb7, [0.011, 0.096, -0.052], [0.016, 0.02, 0.046], null, 0.002);
   // Extractor y martillo (visible en P-45, inclinado hacia atrás).
-  metal.b(blk, [0.0225, 0.09, -0.008], [0.003, 0.008, 0.026]);
+  actMetal.b(blk, [0.0225, 0.09, -0.008], [0.003, 0.008, 0.026]);
   if (is45) steel.b(0x7c7e78, [0, 0.084, 0.052], [0.009, 0.028, 0.018], [0.45, 0, 0], 0.002);
   // Armazón inferior con riel accesorio delantero, guardamonte, controles y cola de castor.
   const frameParts = is45 ? metal : poly;
@@ -504,12 +542,12 @@ function model(slot) {
   // Cañón coaxial (compatible con silenciador en z = +0.414) y miras de 3 puntos.
   steel.rod(blk, [0, 0.09, 0.01], [0, 0.09, -0.21], 0.0145, 0.0145, 16);
   for (const sign of [-1, 1]) {
-    metal.b(blk, [sign * 0.012, 0.117, 0.027], [0.011, 0.013, 0.016], null, 0.001);
-    steel.b(0xeae9d4, [sign * 0.011, 0.12, 0.036], [0.0032, 0.0032, 0.002]);
+    actMetal.b(blk, [sign * 0.012, 0.117, 0.027], [0.011, 0.013, 0.016], null, 0.001);
+    act.b(0xeae9d4, [sign * 0.011, 0.12, 0.036], [0.0032, 0.0032, 0.002]);
   }
-  metal.b(blk, [0, 0.116, 0.056 - length], [0.006, 0.013, 0.01]);
-  steel.b(0xc6ff7a, [0, 0.12, 0.062 - length], [0.0032, 0.0042, 0.002]);
-  out.add(metal.end('metal'), steel.end('steel'), poly.end('polymer'), rub.end('rubber'), bore(-0.211, 0.0052));
+  actMetal.b(blk, [0, 0.116, 0.056 - length], [0.006, 0.013, 0.01]);
+  act.b(0xc6ff7a, [0, 0.12, 0.062 - length], [0.0032, 0.0042, 0.002]);
+  out.add(metal.end('metal'), steel.end('steel'), poly.end('polymer'), rub.end('rubber'), bore(-0.211, 0.0052), action());
   if (is45) out.add(wood.end('wood'));
   return out;
 }
