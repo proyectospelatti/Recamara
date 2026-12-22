@@ -1088,6 +1088,30 @@ export function tink(pos = null) {
   voice({ pos, tone: true, type: 'triangle', dur: 0.05, freq: f, to: f * 0.92, vol: 0.06, ref: 2, wet: 0.02, range: 25 });
   voice({ pos, tone: true, type: 'triangle', at: rnd(0.07, 0.12), dur: 0.04, freq: f * 1.08, to: f, vol: 0.03, ref: 2, wet: 0.02, range: 25 });
 }
+// Vidrio: golpe seco, estallido agudo y pedacitos que caen al piso.
+export function glass(pos) {
+  if (pos && far(pos) > 90) return;
+  voice({ pos, dur: 0.05, freq: 2600, q: 0.8, vol: 0.5, ref: 5, wet: 0.1 });
+  voice({ pos, dur: 0.22, freq: rnd(6200, 7400), sweep: 4200, q: 1.1, vol: 0.55, ref: 5, wet: 0.14 });
+  voice({ pos, at: 0.03, dur: 0.38, freq: rnd(8800, 10500), sweep: 6500, q: 1.6, vol: 0.26, ref: 5, wet: 0.16 });
+  for (let i = 0; i < (mobile ? 7 : 13); i++) {
+    const f = rnd(3100, 7800);
+    voice({ pos, tone: true, type: i % 2 ? 'sine' : 'triangle', at: rnd(0.02, 0.2) + (i > 5 ? rnd(0.15, 0.6) : 0), dur: rnd(0.04, 0.13), freq: f, to: f * rnd(0.985, 1), vol: rnd(0.03, 0.085), ref: 4, wet: 0.12, range: 60 });
+  }
+}
+// Puerta de madera: pestillo y bisagra al abrir, golpe contra el marco al cerrar.
+export function woodDoor(pos, open) {
+  if (pos && far(pos) > 40) return;
+  if (open) {
+    voice({ pos, dur: 0.03, freq: 2300, q: 2.5, vol: 0.2, ref: 3, wet: 0.08 });
+    voice({ pos, at: 0.02, dur: 0.09, freq: 260, filter: 'lowpass', vol: 0.45, ref: 3, wet: 0.1 });
+    for (let i = 0; i < 4; i++) voice({ pos, tone: true, type: 'sawtooth', at: 0.05 + i * 0.055 + rnd(0, 0.02), dur: 0.05, freq: 310 + i * 42 + rnd(-20, 20), to: 350 + i * 50, vol: 0.016, ref: 3, wet: 0.1, range: 25 });
+  } else {
+    voice({ pos, at: 0.38, dur: 0.12, freq: 190, filter: 'lowpass', vol: 0.75, ref: 3.5, wet: 0.14 });
+    voice({ pos, at: 0.385, dur: 0.04, freq: 1500, q: 1.4, vol: 0.2, ref: 3, wet: 0.1 });
+    voice({ pos, at: 0.42, dur: 0.025, freq: 3100, q: 3, vol: 0.12, ref: 3, wet: 0.06 });
+  }
+}
 // ---------- Ruidos y gritos de combate ----------
 // Esfuerzos, jadeos, quejidos y chasquidos de radio sintetizados por formantes (y con soporte
 // automático si más adelante se suman grabaciones reales en kitClips['shout_' + kind]).

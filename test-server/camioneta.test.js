@@ -18,8 +18,8 @@ const mock = () => ({
 // Un lugar llano y despejado para que ninguna pared ni loma tape los tiros de la prueba.
 function clearing() {
   let best = null;
-  for (let x = -200; x <= 200; x += 8)
-    for (let z = -110; z <= 110; z += 8) {
+  for (let x = -300; x <= 300; x += 8)
+    for (let z = -230; z <= 230; z += 8) {
       if (!clearVehicle({ id: 10, kind: 0, truck: true, team: 0 }, x, z, 0) || inBase({ x, z }, 0, 40) || inBase({ x, z }, 1, 40)) continue;
       let bad = 0;
       const h = height(x, z);
@@ -38,7 +38,7 @@ function scene() {
     foe = m.join(mock(), 'Rival', 0, {}, 1);
   m.phase = 'playing';
   const v = m.vehicles.find((w) => isTruck(w) && w.team === 0);
-  for (const w of m.vehicles) if (w !== v && Math.hypot(w.x - site.x, w.z - site.z) < 70) (w.x = -290), (w.z = 200);
+  for (const w of m.vehicles) if (w !== v && Math.hypot(w.x - site.x, w.z - site.z) < 70) (w.x = -390), (w.z = 270);
   Object.assign(v, { x: site.x, z: site.z, y: height(site.x, site.z), yaw: 0, speed: 0, seats: [driver.p.id, gunner.p.id, null] });
   Object.assign(driver.p, { vehicle: v.id, seat: 0, protect: 0 });
   Object.assign(gunner.p, { vehicle: v.id, seat: GUNNER, protect: 0 });

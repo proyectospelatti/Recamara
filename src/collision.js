@@ -449,10 +449,45 @@ function castShape(b, x, y, z, dx, dy, dz, range, drop) {
   return t;
 }
 
-export function obstacleDistance(x, y, z, dx, dy, dz, range, drop = 0) {
+// Sectores de 32 m: el rayo solo prueba las formas de los sectores que cruza.
+const SECT = 32,
+  sectors = new Map(),
+  seen = new Uint32Array(shapes.length),
+  route = [];
+let round = 0;
+shapes.forEach((b, n) => {
+  b.n = n;
+  for (let i = Math.floor((b.x - b.w / 2 - 0.2) / SECT); i <= Math.floor((b.x + b.w / 2 + 0.2) / SECT); i++)
+    for (let j = Math.floor((b.z - b.d / 2 - 0.2) / SECT); j <= Math.floor((b.z + b.d / 2 + 0.2) / SECT); j++) {
+      const k = i * 4096 + j;
+      if (!sectors.has(k)) sectors.set(k, []);
+      sectors.get(k).push(b);
+    }
+});
+function along(x, z, dx, dz, range) {
+  route.length = 0;
+  round++;
+  let i = Math.floor(x / SECT),
+    j = Math.floor(z / SECT);
+  const si = Math.sign(dx),
+    sj = Math.sign(dz),
+    ti = si ? SECT / abs(dx) : Infinity,
+    tj = sj ? SECT / abs(dz) : Infinity;
+  let a = si ? ((i + (si > 0 ? 1 : 0)) * SECT - x) / dx : Infinity,
+    b = sj ? ((j + (sj > 0 ? 1 : 0)) * SECT - z) / dz : Infinity;
+  for (let k = 0; k < 90; k++) {
+    for (const s of sectors.get(i * 4096 + j) || []) if (seen[s.n] !== round) (seen[s.n] = round), route.push(s);
+    if (min(a, b) > range) break;
+    if (a < b) (i += si), (a += ti);
+    else (j += sj), (b += tj);
+  }
+  return route;
+}
+// Las puertas cerradas tapan la vista pero no paran balas: solo cuentan con doors = true.
+export function obstacleDistance(x, y, z, dx, dy, dz, range, drop = 0, doors = false) {
   lastHit.shape = null;
-  for (const b of shapes) {
-    if (b.of?.fallen) continue;
+  for (const b of along(x, z, dx, dz, range)) {
+    if (b.of?.fallen || (!doors && b.of?.kind === 'door')) continue;
     const t = castShape(b, x, y, z, dx, dy, dz, range, drop);
     if (t < range) {
       range = t;
@@ -529,7 +564,7 @@ export function surfaceAt(px, py, pz, dx, dy, dz) {
     hit = null,
     which = 0;
   for (const b of shapes) {
-    if (b.of?.fallen) continue;
+    if (b.of?.fallen || b.of?.kind === 'door') continue;
     if (abs(px - b.x) > b.w / 2 + 1.5 || abs(pz - b.z) > b.d / 2 + 1.5) continue;
     const t = castShape(b, ox, oy, oz, dx, dy, dz, best, 0);
     if (t < best) {

@@ -518,8 +518,8 @@ test('Formato binario: el estado ida y vuelta conserva los datos y ocupa poco', 
 test('Compensación de lag: se acierta donde el tirador veía al rival, con límite de 300 ms', () => {
   const [m, a, b] = setup();
   advance(m, 2);
-  setAt(a.p, 0, -100);
-  setAt(b.p, 0, -130);
+  setAt(a.p, 86, -100);
+  setAt(b.p, 86, -130);
   // b corre de costado a 7 m/s; a apunta adonde estaba hace 150 ms.
   for (let i = 0; i < 12; i++) {
     b.p.x += 7 * DT;
@@ -580,7 +580,7 @@ test('Granadas: rebotan, explotan a los 3 s, dañan con la distancia y la pared 
   if (near) assert.ok(b.p.hp < 100, 'daña al rival cercano');
   assert.equal(c.p.hp, 100, 'no daña lejos');
   // Reabastecimiento en la base.
-  setAt(a.p, -265, 0);
+  setAt(a.p, bases[0].x, 0);
   advance(m, 70);
   assert.equal(a.p.grenades, 2);
 });
@@ -1014,7 +1014,7 @@ import {roofOf,roofTopAt} from '../src/map.js';
 import {stepGrenade} from '../src/shared.js';
 import {rockTop,surfaceAt} from '../src/collision.js';
 test('Los techos de todas las casas frenan balas, jugadores y granadas',()=>{
- const houses=solids.filter(b=>b.kind==='house');
+ const houses=solids.filter(b=>b.kind==='houseroof');
  assert.ok(houses.length>10);
  for(const h of houses){
   const rf=roofOf(h);

@@ -1,5 +1,6 @@
 import {rayBox,obstacleDistance} from './collision.js';
 // Servidor autoritativo. Sólo los clientes conectados crean soldados.
+import { crossed, nearPanes, bumped, tickDoors, restore, snapshot } from './openings.js';
 import { mapId, bases, points, vehicles as garages, height, bounds, solids } from './map.js';
 import {
   DT,
@@ -88,6 +89,7 @@ const avatar = (id, name, team) => ({ id, name, team, kills: 0, deaths: 0, seq: 
 import {soldierHit,vehicleHit} from './targets.js';
 import { armorHit, wreckFate, PLATES, RICOCHET, PIERCED } from './penetration.js';
 export {soldierHit,vehicleHit};
+const r2 = (v) => Math.round(v * 100) / 100;
 export class Match {
   constructor() {
     this.nextId = 1;
@@ -97,6 +99,7 @@ export class Match {
     this.reset();
   }
   reset() {
+    restore();
     this.phase = 'waiting';
     this.started = false;
     this.scores = [0, 0];
@@ -314,7 +317,7 @@ export class Match {
     this.clients.set(id, c);
     if (Number.isInteger(loadout?.squad)) this.setSquad(c, loadout.squad);
     this.spawn(c);
-    say(ws, { t: 'welcome', id, team, map: mapId });
+    say(ws, { t: 'welcome', id, team, map: mapId, ...snapshot() });
     this.checkPhase();
     this.roster();
     say(ws, this.state());
@@ -640,6 +643,7 @@ export class Match {
         head = face <= body;
       }
     }
+    this.shatter(crossed(x, y, z, dx, dy, dz, range, DROP), x, y, z);
     const shot = encodeShot({
       id: p.id,
       x,
@@ -731,6 +735,7 @@ export class Match {
     // fly: segundos de vuelo; end: 0 explota, 1 se desvía en el blindaje, 2 no llegó a armarse.
     const fly = range / ROCKET.speed,
       end = !armed ? 2 : armor?.res === RICOCHET ? 1 : 0;
+    this.shatter(crossed(x, y, z, dx, dy, dz, range, drop), x, y, z);
     this.event('rocket', { id: p.id, x, y, z, tx, ty, tz, fly: Math.round(fly * 1000) / 1000, end, dx, dy: ddy, dz, ...(armor?.rx !== undefined ? { rx: armor.rx, ry: armor.ry, rz: armor.rz } : {}) });
     if (this.phase !== 'playing') return;
     this.flight(fly, () => {
@@ -952,6 +957,7 @@ export class Match {
       if (hit.ricochet) Object.assign(armor, { rx: hit.ricochet.x, ry: hit.ricochet.y, rz: hit.ricochet.z });
     }
     const penetrated = armor?.res !== RICOCHET;
+    this.shatter(crossed(x, y, z, dx, dy, dz, range, drop), x, y, z);
     this.event('cannon', { bounce:!penetrated, id: p.id, vehicle: v.id, x, y, z, tx, ty, tz });
     if (this.phase !== 'playing') return;
     this.flight(range/CANNON.speed,()=>{
@@ -1096,6 +1102,7 @@ export class Match {
         head = face <= body;
       }
     }
+    this.shatter(crossed(x, y, z, dx, dy, dz, range, drop), x, y, z);
     const shot = encodeShot({ id: p.id, x, y, z, tx: x + dx * range, ty: y + dy * range - drop * range * range, tz: z + dz * range, ...spec.shot });
     for (const { ws } of this.clients.values()) if (ws.readyState === 1 && ws.bufferedAmount < 256 * 1024) ws.send(shot);
     if (this.phase !== 'playing') return;
@@ -1129,7 +1136,29 @@ export class Match {
     const { hits, kills } = this.explode(g.x, g.y, g.z, g.owner, g.team, GRENADE.radius, GRENADE.damage, GRENADE.carVsRadius, GRENADE.carDamage);
     if (owner && hits) say(owner.ws, { t: 'event', kind: 'hit', id: g.owner, target: -1, damage: 0, head: false, kill: kills > 0 });
   }
+  // Vidrios que se rompen: por una bala, una explosión o alguien que salta por la ventana.
+  shatter(list, x, y, z) {
+    for (const g of list) {
+      if (g.broken) continue;
+      g.broken = true;
+      const d = hypot(g.x - x, g.y + g.h / 2 - y, g.z - z) || 1;
+      this.event('glass', { i: g.i, dx: r2((g.x - x) / d), dz: r2((g.z - z) / d) });
+    }
+  }
+  openings() {
+    this.doorAt = (this.doorAt || 0) + 1;
+    if (this.doorAt % 3) return;
+    const list = [];
+    for (const { p } of this.clients.values())
+      if (p.hp > 0 && p.vehicle < 0) {
+        list.push(p);
+        const hit = bumped(p);
+        if (hit.length) this.shatter(hit, p.x - (p.vx || 0), p.y + 1, p.z - (p.vz || 0));
+      }
+    tickDoors(list.concat(this.grenades), DT * 3, (d, open) => this.event('door', { i: d.i, open }));
+  }
   explode(gx, gy, gz, ownerId, team, radius, power, carRadius, carPower, skip = null) {
+    this.shatter(nearPanes(gx, gy + 0.3, gz, radius * 1.15), gx, gy, gz);
     const g = { x: gx, y: gy, z: gz, owner: ownerId, team };
     const owner = this.clients.get(g.owner),
       attacker = owner?.p ?? { id: g.owner, team: g.team, kills: 0 };
@@ -1452,6 +1481,7 @@ export class Match {
       }
       input.jump = input.use = input.swap = input.reload = input.toss = false;
     }
+    this.openings();
     this.roles();
     for (const c of this.clients.values()) if (c.p.hp > 0 && (c.input.fire || c.pending)) this.fire(c);
     for (const c of this.clients.values()) if (c.p.hp > 0 && c.input.coax) this.coax(c);

@@ -1,0 +1,64 @@
+// Puertas y vidrios del mapa. El servidor decide qué se abre y qué se rompe y avisa solo ese
+// cambio; el que entra tarde recibe la lista completa. Las puertas se abren solas al acercarse
+// (no frenan a nadie), tapan la vista cuando están cerradas y una bala las atraviesa.
+import { panes, doors } from './map.js';
+const { abs, floor, hypot } = Math;
+const SIZE = 8,
+  grid = new Map(),
+  key = (i, j) => i * 4096 + j;
+for (const [list, name] of [[panes, 'panes'], [doors, 'doors']])
+  for (const o of list)
+    for (let i = floor((o.x - 2.2) / SIZE); i <= floor((o.x + 2.2) / SIZE); i++)
+      for (let j = floor((o.z - 2.2) / SIZE); j <= floor((o.z + 2.2) / SIZE); j++) {
+        const k = key(i, j);
+        if (!grid.has(k)) grid.set(k, { panes: [], doors: [] });
+        grid.get(k)[name].push(o);
+      }
+const around = (x, z) => grid.get(key(floor(x / SIZE), floor(z / SIZE)));
+export const REACH = 1.75, // a qué distancia se abre una puerta
+  HOLD = 1.6; // segundos que sigue abierta cuando no queda nadie
+export function restore() {
+  for (const p of panes) p.broken = false;
+  for (const d of doors) (d.solid.fallen = false), (d.left = 0);
+}
+export const snapshot = () => ({ broken: panes.filter((p) => p.broken).map((p) => p.i), open: doors.filter((d) => d.solid.fallen).map((d) => d.i) });
+export function load({ broken = [], open = [] } = {}) {
+  restore();
+  for (const i of broken) if (panes[i]) panes[i].broken = true;
+  for (const i of open) if (doors[i]) doors[i].solid.fallen = true;
+}
+// Vidrios que atraviesa un disparo, en orden no garantizado. drop: caída por metro².
+export function crossed(x, y, z, dx, dy, dz, range, drop = 0) {
+  const out = [];
+  for (const p of panes) {
+    if (p.broken) continue;
+    const dir = p.along ? dz : dx;
+    if (abs(dir) < 1e-5) continue;
+    const t = ((p.along ? p.z : p.x) - (p.along ? z : x)) / dir;
+    if (t < 0 || t > range + 0.05) continue;
+    const side = p.along ? x + dx * t - p.x : z + dz * t - p.z,
+      up = y + dy * t - drop * t * t - p.y;
+    if (abs(side) < p.w / 2 && up > 0 && up < p.h) out.push(p);
+  }
+  return out;
+}
+export const nearPanes = (x, y, z, r) => panes.filter((p) => !p.broken && abs(p.x - x) < r && abs(p.z - z) < r && hypot(p.x - x, p.y + p.h / 2 - y, p.z - z) < r);
+// Avance de las puertas: list, posiciones de quienes están a pie (y granadas). change(d, abierta).
+export function tickDoors(list, dt, change) {
+  const busy = new Set();
+  for (const p of list)
+    for (const d of around(p.x, p.z)?.doors || []) if (hypot(d.x - p.x, d.z - p.z) < REACH && abs(p.y - d.y) < 1.6) busy.add(d);
+  for (const d of busy) {
+    d.left = HOLD;
+    if (!d.solid.fallen) (d.solid.fallen = true), change(d, true);
+  }
+  for (const d of doors)
+    if (d.solid.fallen && !busy.has(d) && !d.gone) {
+      d.left = (d.left || 0) - dt;
+      if (d.left <= 0) (d.solid.fallen = false), change(d, false);
+    }
+}
+// Cuerpos que pasan por una ventana: la rompen.
+export function bumped(p) {
+  return (around(p.x, p.z)?.panes || []).filter((g) => !g.broken && abs((g.along ? p.z : p.x) - (g.along ? g.z : g.x)) < 0.42 && abs((g.along ? p.x : p.z) - (g.along ? g.x : g.z)) < g.w / 2 + 0.1 && p.y + 1.6 > g.y && p.y < g.y + g.h);
+}

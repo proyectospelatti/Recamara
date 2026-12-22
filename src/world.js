@@ -1,14 +1,15 @@
 import {stoneVertices} from './stone.js';
 import * as T from 'three';
 import { trunk, palm, broadCrown, pineCrown, cypressCrown, shrub, foliage, broadleaf, needles, scales } from './trees.js';
-import { height, objects, solids, points, bases, vehicles, road, flank, roadDistance, laneDistance, seeded, desert } from './map.js';
+import { height, objects, solids, points, bases, vehicles, road, flank, outer, roadDistance, laneDistance, seeded, desert, bounds, inside } from './map.js';
+import { furnish } from './props.js';
 import { surfaceArray, SURF_PARS, LAYERS } from './materials.js';
 
 // Valle Norte y Quebrada Roja. Superficies, vegetación y cielo se generan acá, sin archivos.
 const { abs, sin, cos, floor, min, max, sqrt, PI } = Math;
 const tau = 2 * PI,
-  X = 336,
-  Z = 252;
+  X = 420,
+  Z = 336;
 const skyFog = desert ? 0xdcc6a4 : 0xd9d7c7;
 const lightDir = (desert ? new T.Vector3(-0.72, 0.62, -0.58) : new T.Vector3(-0.54, 0.58, -0.91)).normalize();
 // ---------- Superficies compartidas ----------
@@ -268,7 +269,9 @@ function landTexture() {
     const x = (i + 0.5) * 0.5 - X,
       r = road(x),
       a = flank(x, -1),
-      b = flank(x, 1);
+      b = flank(x, 1),
+      oa = outer(x, -1),
+      ob = outer(x, 1);
     const dr = 1 / sqrt(1 + (road(x + 0.5) - road(x - 0.5)) ** 2);
     const da = 1 / sqrt(1 + (flank(x + 0.5, -1) - flank(x - 0.5, -1)) ** 2);
     const db = 1 / sqrt(1 + (flank(x + 0.5, 1) - flank(x - 0.5, 1)) ** 2);
@@ -279,7 +282,7 @@ function landTexture() {
       const C = noise(x * 0.29, z * 0.29),
         F = field[(i & 255) + ((j & 255) << 8)];
       const s = abs(z - r) * dr,
-        t = min(abs(z - a) * da, abs(z - b) * db);
+        t = min(abs(z - a) * da, abs(z - b) * db, abs(z - oa) + 0.2, abs(z - ob) + 0.2);
       const grain = C - 0.5 + (F - 0.5) * 0.32;
       const edge = min(s - 2.45, t - 1.39) + grain * 0.8 + (B - 0.5) * 0.93;
       let dirt = 1 - smooth((edge + 0.25) * 0.68);
@@ -589,6 +592,7 @@ export function makeWorld(scene, renderer, quality = 2) {
   hills(scene);
   ground(scene);
   const structures = buildVillage(scene);
+  const furniture = furnish(scene, lightDir, mobile);
   const grass = vegetation(scene, mobile);
   const look = vec(0, 0, 0);
   const sx = vec(0, 1, 0).cross(lightDir).normalize(),
@@ -609,6 +613,7 @@ export function makeWorld(scene, renderer, quality = 2) {
     unit = (2 * reach) / pixels;
     farOn.value = q > 0 && farU.value ? 1 : 0;
     grass.setTier(q);
+    furniture.setTier(q);
     for (const m of skinned) m.needsUpdate = true;
   };
   farU.value = farShadow(scene, renderer, mobile ? 2048 : 4096);
@@ -631,11 +636,13 @@ export function makeWorld(scene, renderer, quality = 2) {
     setTier,
     sun,
     lightDir,
+    glass: furniture.glass,
     update(t, dt, camera, owners) {
       follow(camera);
       horizon(t, camera.position);
       wind(t, owners);
       structures(t);
+      furniture.update(t, dt, camera);
       grass(t, camera.position);
     },
   };
@@ -647,14 +654,14 @@ function farShadow(scene, renderer, size) {
   depth.compareFunction = T.LessEqualCompare;
   depth.minFilter = depth.magFilter = T.LinearFilter;
   const rt = new T.WebGLRenderTarget(size, size, { depthTexture: depth, depthBuffer: true, minFilter: T.NearestFilter, magFilter: T.NearestFilter, generateMipmaps: false });
-  const cam = new T.OrthographicCamera(-1, 1, 1, -1, 1, 1200);
-  cam.position.copy(lightDir).multiplyScalar(600);
+  const cam = new T.OrthographicCamera(-1, 1, 1, -1, 1, 1600);
+  cam.position.copy(lightDir).multiplyScalar(700);
   cam.lookAt(0, 0, 0);
   cam.updateMatrixWorld();
   // Encuadre justo del mapa visto desde el sol.
   const box = new T.Box3(),
     v = new T.Vector3();
-  for (const x of [-304, 304]) for (const z of [-214, 214]) for (const y of [-6, 34]) box.expandByPoint(v.set(x, y, z).applyMatrix4(cam.matrixWorldInverse));
+  for (const x of [-bounds.x - 4, bounds.x + 4]) for (const z of [-bounds.z - 4, bounds.z + 4]) for (const y of [-6, 34]) box.expandByPoint(v.set(x, y, z).applyMatrix4(cam.matrixWorldInverse));
   Object.assign(cam, { left: box.min.x, right: box.max.x, bottom: box.min.y, top: box.max.y, near: -box.max.z - 5, far: -box.min.z + 5 });
   cam.updateProjectionMatrix();
   const stage = new T.Scene(),
@@ -1295,10 +1302,10 @@ function buildVillage(scene) {
       k = z + d * 0.5,
       a = x + w * 0.5,
       H = y + h;
-    const key = floor((x + 300) / 125) + 10 * floor((z + 195) / 142);
+    const key = floor((x + bounds.x) / 128) + 10 * floor((z + bounds.z) / 128);
     if (!cells.has(key)) cells.set(key, batch(material));
     const { box, rod, face, base } = cells.get(key);
-    base(kind === 'cqbhouse' ? o.floorTop - 0.2 : (o.base ?? min(height(u, j), height(a, k), height(u, k), height(a, j))));
+    base(kind === 'villa' ? o.baseY + 0.2 : (o.base ?? min(height(u, j), height(a, k), height(u, k), height(a, j))));
     const beam = (A, B, r = 0.062, color = metal, n = 4) => rod(A, B, r, r, color, 0, n);
     const front = (px, py, pz, fw, fh, t, s = 1, color = 0xffffff) => {
       face(
@@ -1402,124 +1409,61 @@ function buildVillage(scene) {
         box(x + w * 0.26, ridge - 0.9, z + 0.55, 0.72, 2.02, 0.69, 0xd3bca0, 3);
         box(x + w * 0.26, ridge + 1.15, z + 0.55, 0.91, 0.17, 0.82, 0x7a5848);
       }
-    } else if (kind === 'cqbhouse') {
-      const plaster = [0xf9efde, 0xffc992, 0xe1dfc9, 0xe9bb98][v];
-      const inner = 0xd8d0be;
-      const hw = w * 0.5,
-        hd = d * 0.5;
-      const { baseY, floorTop, wallT, slabT, doorW, doorH, frontDoorX, backDoorX, winW, winSill, winTop, splitX, splitDoorZ, splitDoorW, splitT, coverX, coverZ, coverW, coverD, coverH, steps } = o;
-      const wallTop = floorTop + h;
-      const rise = min(2.75, d * 0.284),
-        ridge = wallTop + rise;
-      // Basamento sólido y piso interior PBR dedicado (madera envejecida o baldosas terracota).
-      box(x, baseY, z, w + 0.08, floorTop - baseY, d + 0.08, 0xb6b29f, 3);
-      {
-        const fw = w - wallT * 1.4,
-          fd = d - wallT * 1.4;
-        const floorMesh = new T.Mesh(new T.PlaneGeometry(fw, fd), houseFloorMat(v, fw, fd));
-        floorMesh.rotation.x = -PI / 2;
-        floorMesh.position.set(x, floorTop + 0.008, z);
-        floorMesh.receiveShadow = true;
-        scene.add(floorMesh);
-        // Zócalos interiores oscuros (interrumpidos en las puertas para dejar el umbral limpio).
-        const zk = 0x4b3b2c;
-        const drawSkirtZ = (sz, dx) => {
-          const x0 = x - hw + wallT,
-            x1 = x + hw - wallT,
-            d0 = dx - doorW * 0.5,
-            d1 = dx + doorW * 0.5;
-          if (d0 > x0) box((x0 + d0) * 0.5, floorTop, sz, d0 - x0, 0.13, 0.04, zk);
-          if (x1 > d1) box((d1 + x1) * 0.5, floorTop, sz, x1 - d1, 0.13, 0.04, zk);
-        };
-        drawSkirtZ(z + hd - wallT - 0.02, frontDoorX);
-        drawSkirtZ(z - hd + wallT + 0.02, backDoorX);
-        box(x - hw + wallT + 0.02, floorTop, z, 0.04, 0.13, d - wallT * 2, zk);
-        box(x + hw - wallT - 0.02, floorTop, z, 0.04, 0.13, d - wallT * 2, zk);
+    } else if (kind === 'villa') {
+      const plaster = o.plaster,
+        hw = w * 0.5,
+        hd = d * 0.5,
+        rise = min(2.75, d * 0.284),
+        ridge = H + rise;
+      for (const p of o.parts) {
+        if (p.m === 'baranda') {
+          // Pasamanos con balaustres torneados.
+          const long = p.w > p.d,
+            L = max(p.w, p.d),
+            n = Math.round(L / 0.17);
+          const at = (q, yy) => [p.x + (long ? q : 0), p.y + yy, p.z + (long ? 0 : q)];
+          rod(at(-L / 2, p.h), at(L / 2, p.h), 0.038, 0.038, p.c, 5, 8, true);
+          rod(at(-L / 2, 0.09), at(L / 2, 0.09), 0.026, 0.026, p.c, 5, 6);
+          for (let i = 0; i <= n; i++) {
+            const q = -L / 2 + (i * L) / n,
+              thick = i === 0 || i === n;
+            rod(at(q, 0), at(q, p.h * 0.45), thick ? 0.045 : 0.014, thick ? 0.045 : 0.024, p.c, 5, 6);
+            rod(at(q, p.h * 0.45), at(q, p.h + (thick ? 0.06 : 0)), thick ? 0.045 : 0.024, thick ? 0.03 : 0.012, p.c, 5, 6);
+          }
+        } else box(p.x, p.y, p.z, p.w, p.h, p.d, p.c, p.m);
       }
-      // Escalones automáticos frente a cada puerta.
-      if (steps) {
-        for (const st of steps) box(st.x, st.y, st.z, st.w, st.h, st.d, 0xb6b29f, 3);
-      }
-      // Losa de cielo raso con vigas interiores.
-      box(x, wallTop - slabT, z, w, slabT, d, inner, 1);
-      for (const bx of [-0.33, 0, 0.33]) box(x + w * bx, wallTop - slabT - 0.12, z, 0.16, 0.12, d - wallT * 1.6, wood);
-
-      // Muros frontales y traseros con puertas opuestas y marcos de madera.
-      const drawDoorWall = (cz, dx, sgn) => {
-        const x0 = x - hw,
-          x1 = x + hw,
-          d0 = dx - doorW * 0.5,
-          d1 = dx + doorW * 0.5;
-        box((x0 + d0) * 0.5, floorTop, cz, d0 - x0, h, wallT, plaster, 1);
-        box((d1 + x1) * 0.5, floorTop, cz, x1 - d1, h, wallT, plaster, 1);
-        box(dx, floorTop + doorH, cz, doorW, h - doorH, wallT, plaster, 1);
-        // Marco de puerta y umbral.
-        box(d0 + 0.04, floorTop, cz, 0.09, doorH, wallT + 0.07, wood);
-        box(d1 - 0.04, floorTop, cz, 0.09, doorH, wallT + 0.07, wood);
-        box(dx, floorTop + doorH - 0.04, cz, doorW + 0.08, 0.1, wallT + 0.09, wood);
-        box(dx, floorTop - 0.02, cz + sgn * 0.06, doorW + 0.18, 0.05, wallT + 0.16, trim);
-      };
-      drawDoorWall(z + hd - wallT * 0.5, frontDoorX, 1);
-      drawDoorWall(z - hd + wallT * 0.5, backDoorX, -1);
-
-      // Muros laterales con ventanas bajas para cubrirse/asomarse.
-      const drawWinWall = (cx, sgn) => {
-        const z0 = z - hd + wallT,
-          z1 = z + hd - wallT,
-          w0 = z - winW * 0.5,
-          w1 = z + winW * 0.5;
-        box(cx, floorTop, (z0 + w0) * 0.5, wallT, h, w0 - z0, plaster, 1);
-        box(cx, floorTop, (w1 + z1) * 0.5, wallT, h, z1 - w1, plaster, 1);
-        box(cx, floorTop, z, wallT, winSill, winW, plaster, 1);
-        box(cx, floorTop + winTop, z, wallT, h - winTop, winW, plaster, 1);
-        // Alféizar y marco de ventana.
-        box(cx + sgn * 0.03, floorTop + winSill - 0.05, z, wallT + 0.14, 0.08, winW + 0.14, trim);
-        box(cx, floorTop + winTop - 0.04, z, wallT + 0.08, 0.08, winW + 0.08, wood);
-        box(cx, floorTop + winSill, w0 + 0.03, wallT + 0.07, winTop - winSill, 0.07, wood);
-        box(cx, floorTop + winSill, w1 - 0.03, wallT + 0.07, winTop - winSill, 0.07, wood);
-      };
-      drawWinWall(x - hw + wallT * 0.5, -1);
-      drawWinWall(x + hw - wallT * 0.5, 1);
-
-      // Tabique interior con puerta central.
-      {
-        const z0 = z - hd + wallT,
-          z1 = z + hd - wallT,
-          d0 = splitDoorZ - splitDoorW * 0.5,
-          d1 = splitDoorZ + splitDoorW * 0.5;
-        box(splitX, floorTop, (z0 + d0) * 0.5, splitT, h, d0 - z0, inner, 1);
-        box(splitX, floorTop, (d1 + z1) * 0.5, splitT, h, z1 - d1, inner, 1);
-        box(splitX, floorTop + doorH, splitDoorZ, splitT, h - doorH, splitDoorW, inner, 1);
-        box(splitX, floorTop, d0 + 0.03, splitT + 0.05, doorH, 0.07, wood);
-        box(splitX, floorTop, d1 - 0.03, splitT + 0.05, doorH, 0.07, wood);
-        box(splitX, floorTop + doorH - 0.04, splitDoorZ, splitT + 0.06, 0.09, splitDoorW + 0.06, wood);
-      }
-      // Cobertura interior (mesa/caja táctica).
-      box(coverX, floorTop, coverZ, coverW, coverH, coverD, white, 10, 10);
-
-      // Techo a dos aguas con aleros, tímpanos, cumbrera y chimenea (idéntico a 'house').
+      // Techo a dos aguas: tejas, aleros, tímpanos, cumbrera, canaletas y chimenea.
       for (const s of [-1, 1]) {
         const px = x + s * hw,
           pz = z + s * hd;
-        face([px, wallTop, z + s * hd], [px, wallTop, z - s * hd], [px, ridge, z], null, 1, plaster);
-        face(
-          [x - s * (hw + 0.39), wallTop - 0.1, pz + 0.34 * s],
-          [x + s * (hw + 0.39), wallTop - 0.1, pz + 0.34 * s],
-          [x + s * (hw + 0.39), ridge, z],
-          [x - s * (hw + 0.39), ridge, z],
-          2,
-          v === 1 ? 0xdebda5 : 0xffffff,
-        );
-        box(x, wallTop - 0.25, pz + s * 0.315, w + 0.8, 0.16, 0.19, wood);
-        for (const q of [-1, 1])
-          beam([px + s * 0.37, wallTop - 0.13, z + q * (hd + 0.34)], [px + s * 0.37, ridge, z], 0.115, wood);
-        side(px + s * 0.05, wallTop + 0.26, z, 0.82, 0.77, 6, s);
-        box(px, wallTop - 0.3, pz, 0.135, 0.32, 0.7, wood);
-        beam([px, baseY, pz], [px, wallTop, pz], 0.082, metal, 5);
+        face([px, H, z + s * hd], [px, H, z - s * hd], [px, ridge, z], null, 1, plaster);
+        const roof = (dy, t, c) =>
+          face([x - s * (hw + 0.39), H - 0.1 + dy, pz + 0.34 * s], [x + s * (hw + 0.39), H - 0.1 + dy, pz + 0.34 * s], [x + s * (hw + 0.39), ridge + dy, z], [x - s * (hw + 0.39), ridge + dy, z], t, c);
+        roof(0, 2, v === 1 ? 0xdebda5 : 0xffffff);
+        // Revés del alero, de madera.
+        face([x + s * (hw + 0.39), H - 0.17, pz + 0.34 * s], [x - s * (hw + 0.39), H - 0.17, pz + 0.34 * s], [x - s * (hw + 0.39), ridge - 0.07, z], [x + s * (hw + 0.39), ridge - 0.07, z], 5, 0x7a5a3c);
+        rod([u - 0.4, H - 0.15, pz + s * 0.4], [a + 0.4, H - 0.15, pz + s * 0.4], 0.075, 0.075, metal, 0, 8, true);
+        rod([px - s * 0.12, H - 0.15, pz + s * 0.4], [px - s * 0.12, H - 0.6, pz + s * 0.07], 0.045, 0.045, metal, 0, 7);
+        rod([px - s * 0.12, H - 0.6, pz + s * 0.07], [px - s * 0.12, o.baseY + 0.25, pz + s * 0.07], 0.045, 0.045, metal, 0, 7);
+        for (let q = 0; q < Math.floor(w / 0.9); q++) {
+          const rx = u + 0.45 + q * 0.9;
+          rod([rx, H - 0.2, pz + s * 0.33], [rx, H + 0.02, pz - s * 0.2], 0.05, 0.05, wood, 5, 5, true);
+        }
+        for (const q of [-1, 1]) beam([px + s * 0.37, H - 0.13, z + q * (hd + 0.34)], [px + s * 0.37, ridge, z], 0.09, wood, 7);
+        // Ojo de buey en el tímpano.
+        for (let i = 0; i < 12; i++) {
+          const q = (i / 12) * tau,
+            q2 = ((i + 1) / 12) * tau;
+          beam([px + s * 0.05, H + 0.75 + 0.33 * sin(q), z + 0.33 * cos(q)], [px + s * 0.05, H + 0.75 + 0.33 * sin(q2), z + 0.33 * cos(q2)], 0.05, trim, 6);
+          face([px + s * 0.03, H + 0.75, z], [px + s * 0.03, H + 0.75 + 0.31 * sin(q), z + 0.31 * cos(q) ], [px + s * 0.03, H + 0.75 + 0.31 * sin(q2), z + 0.31 * cos(q2)], null, 0, 0x27343a);
+          face([px + s * 0.03, H + 0.75, z], [px + s * 0.03, H + 0.75 + 0.31 * sin(q2), z + 0.31 * cos(q2) ], [px + s * 0.03, H + 0.75 + 0.31 * sin(q), z + 0.31 * cos(q)], null, 0, 0x27343a);
+        }
       }
-      beam([u - 0.4, ridge, z], [a + 0.4, ridge, z], 0.12, 0x995036, 7);
+      for (let i = 0; i < Math.ceil((w + 0.8) / 0.42); i++) rod([u - 0.4 + i * 0.42, ridge + 0.01, z], [min(a + 0.4, u - 0.4 + (i + 1) * 0.42 + 0.03), ridge + 0.03, z], 0.13, 0.115, 0xa8563c, 2, 8, true);
       box(x + w * 0.26, ridge - 0.9, z + 0.55, 0.72, 2.02, 0.69, 0xd3bca0, 3);
       box(x + w * 0.26, ridge + 1.15, z + 0.55, 0.91, 0.17, 0.82, 0x7a5848);
+      for (const q of [-0.17, 0.17]) rod([x + w * 0.26 + q, ridge + 1.3, z + 0.55], [x + w * 0.26 + q, ridge + 1.62, z + 0.55], 0.11, 0.095, 0xa8563c, 0, 9, true);
+      // Banda más oscura al pie, por la humedad.
     } else if (kind === 'wall' || kind === 'bags' || kind === 'concrete') {
       const length = max(w, d),
         vertical = d > w;
@@ -1532,13 +1476,28 @@ function buildVillage(scene) {
           X = x + (vertical ? 0 : dx),
           Z = z + (vertical ? dx : 0);
         const hi = H + 0.14 * (height(X, Z) - height(x, z));
+        if (kind === 'concrete') {
+          // Barrera vial: pie ancho, talón curvo y lomo angosto.
+          const prof = [[0.45, 0], [0.45, 0.1], [0.4, 0.2], [0.25, 0.36], [0.19, 0.5], [0.135, 0.94], [0.1, 1]],
+            top = hi - y,
+            P = (e, k, q) => (vertical ? [X + e * prof[k][0], y + prof[k][1] * top, Z + q * span * 0.496] : [X + q * span * 0.496, y + prof[k][1] * top, Z + e * prof[k][0]]);
+          for (const e of [-1, 1])
+            for (let k = 0; k < prof.length - 1; k++) {
+              const q = (vertical ? -e : e);
+              face(P(e, k, -q), P(e, k, q), P(e, k + 1, q), P(e, k + 1, -q), 17, 0xb4b5ae);
+              for (const f of [-1, 1]) face(P(vertical ? -f : f, k, f), P(vertical ? f : -f, k, f), P(vertical ? f : -f, k + 1, f), P(vertical ? -f : f, k + 1, f), 17, 0xa9aaa3);
+            }
+          face(P(vertical ? -1 : 1, 6, -1), P(vertical ? -1 : 1, 6, 1), P(vertical ? 1 : -1, 6, 1), P(vertical ? 1 : -1, 6, -1), 17, 0xc2c3bb);
+          continue;
+        }
+        const core = bag ? 0.09 : 0; // las bolsas sueltas (props.js) envuelven este cuerpo
         box(
           X,
           y,
           Z,
-          vertical ? w : span,
-          hi - y,
-          vertical ? span : d,
+          vertical ? w - core * 2 : span - (n === 1 ? core * 2 : 0),
+          hi - y - core,
+          vertical ? span - (n === 1 ? core * 2 : 0) : d - core * 2,
           stone ? (desert ? 0xe2bd8f : 0xddd6bf) : bag ? 0xf3e2c8 : 0xb4b5ae,
           bag ? 9 : stone ? (desert ? 16 : 3) : 17,
           bag ? 9 : 0,
@@ -1554,8 +1513,6 @@ function buildVillage(scene) {
             stone ? (desert ? 0xc9a57c : 0xb9af9d) : 0x757967,
             stone ? (desert ? 16 : 3) : 15,
           );
-        if (kind === 'concrete')
-          box(X, y, Z, vertical ? w + 0.24 : span, 0.37, vertical ? span : d + 0.24, 0x9ea199, 17);
       }
     } else if (kind === 'container') {
       box(x, y, z, w, h, d, tin[v], 4, 4);
@@ -1565,15 +1522,13 @@ function buildVillage(scene) {
           box(x + i * w * 0.5, y, z + q * 0.57, 0.077, h, 0.07, 0xc5b99e);
         }
       box(x, H - 0.04, z, w + 0.07, 0.13, d + 0.07, tin[v], 0, 4);
-    } else if (kind === 'case') {
-      box(x, y, z, w, h, d, white, 10, 10);
     } else if (kind === 'silo') {
       rod([x, y, z], [x, H, z], w * 0.5, w * 0.5, 0xcacbc0, 4, 16, true);
       rod([x, H, z], [x, H + 1.35, z], w * 0.54, 0.23, 0x606964, 0, 16);
       for (let i = 1; i < 5; i++)
         rod([x, y + (h * i) / 5, z], [x, y + (h * i) / 5 + 0.06, z], w * 0.51, w * 0.51, metal, 0, 14);
     } else if (kind === 'hay') {
-      rod([u, H - w * 0.5, z], [a, H - w * 0.5, z], w * 0.5, w * 0.5, white, 12, 10, true);
+      rod([u, H - w * 0.5, z], [a, H - w * 0.5, z], w * 0.5, w * 0.5, 0xcfc3a4, 12, 22, true);
     } else if (kind === 'tower') {
       const level = H - 2.27;
       for (const s of [-1, 1]) {
@@ -1672,6 +1627,8 @@ function buildVillage(scene) {
       previous = o;
     }
   }
+  // La cara de afuera proyecta la sombra: así no se cuela sol entre la pared y el techo.
+  material.shadowSide = T.DoubleSide;
   for (const b of cells.values()) scene.add(b.mesh());
   return (t) => {
     if (rotor) rotor.rotation.z = 0.53 + t * 0.136;
@@ -1987,6 +1944,16 @@ function frondTexture() {
   c.stroke();
   return texture(c);
 }
+// Plantas de las casas, en baldes de 16 m: adentro no crece pasto.
+const floors = new Map();
+for (const f of inside)
+  for (let i = floor((f.x - f.w / 2 - 1) / 16); i <= floor((f.x + f.w / 2 + 1) / 16); i++)
+    for (let j = floor((f.z - f.d / 2 - 1) / 16); j <= floor((f.z + f.d / 2 + 1) / 16); j++) {
+      const k = i * 1000 + j;
+      if (!floors.has(k)) floors.set(k, []);
+      floors.get(k).push(f);
+    }
+const indoors = (x, z, pad = 0.25) => floors.get(floor(x / 16) * 1000 + floor(z / 16))?.some((f) => abs(f.x - x) < f.w / 2 + pad && abs(f.z - z) < f.d / 2 + pad);
 function vegetation(scene, mobile) {
   const rnd = seeded(1948),
     dummy = new T.Object3D(),
@@ -2003,39 +1970,55 @@ function vegetation(scene, mobile) {
   const geoTrunk = trunk(desert, mobile ? 9 : 13);
   const TRUNK = desert ? 0.9 : 0.59;
   const trees = objects.filter((o) => o.kind === 'tree');
-  const trunks = new T.InstancedMesh(
-    geoTrunk,
-    triplanar(new T.MeshLambertMaterial(), 'tronco', 9, desert ? 0.62 : 1.5, desert ? 2.0 : 1.7),
-    trees.length,
-  );
+  const slim = trunk(desert, 5),
+    trunkMat = triplanar(new T.MeshLambertMaterial(), 'tronco', 9, desert ? 0.62 : 1.5, desert ? 2.0 : 1.7),
+    SECT = 137,
+    sectors = [];
+  // Troncos por sector: de lejos llevan menos lados.
+  const sectorOf = (t) => floor((t.x + bounds.x) / SECT) + 10 * floor((t.z + bounds.z) / SECT),
+    sizes = new Map(),
+    stems = new Map();
+  for (const t of trees) sizes.set(sectorOf(t), (sizes.get(sectorOf(t)) || 0) + 1);
+  for (const [k, n] of sizes) {
+    const m = new T.InstancedMesh(geoTrunk, trunkMat, n);
+    m.count = 0;
+    m.castShadow = m.receiveShadow = m.userData.fixed = true;
+    m.instanceMatrix.setUsage(T.DynamicDrawUsage);
+    stems.set(k, m);
+    scene.add(m);
+  }
   const treeRecs = [];
   trees.forEach((o, i) => {
     const { x, z, y, w, h, variant: k } = o;
-    instance(trunks, i, x, y - 0.2, z, w, h * TRUNK, w, o.phase * 3);
+    const own = stems.get(sectorOf(o)),
+      at = own.count++;
+    instance(own, at, x, y - 0.2, z, w, h * TRUNK, w, o.phase * 3);
     const gk = k === 4 ? 0 : k === 0 && i % 2 ? 5 : k;
     const solid = solids.find((s) => s.kind === 'tree' && abs(s.x - x) < 0.01 && abs(s.z - z) < 0.01);
-    const rec = { x, z, y, w, h, k: gk, ti: i, ci: groups[gk].length, ry: o.phase * 3, solid, fall: 0, stand: null, cw: 0, stem: 0, cry: 0 };
+    const rec = { x, z, y, w, h, k: gk, trunk: own, ti: at, ci: groups[gk].length, ry: o.phase * 3, solid, fall: 0, stand: null, cw: 0, stem: 0, cry: 0 };
     groups[gk].push(rec);
     treeRecs.push(rec);
   });
-  trunks.castShadow = trunks.receiveShadow = trunks.userData.fixed = true;
-  trunks.instanceMatrix.setUsage(T.DynamicDrawUsage);
-  scene.add(trunks);
+  for (const m of stems.values()) {
+    m.computeBoundingSphere();
+    sectors.push({ stand: m, full: geoTrunk, sparse: slim, small: false, far: null });
+  }
   // A belt of forest on the unplayable slopes, without extra colliders.
-  if (!desert) for (let i = 0; i < 1050; i++) {
-    let x = rnd() * 660 - 330,
-      z = (rnd() > 0.5 ? 1 : -1) * (210 + 38 * rnd());
+  if (!desert) for (let i = 0; i < 1500; i++) {
+    let x = rnd() * 880 - 440,
+      z = (rnd() > 0.5 ? 1 : -1) * (bounds.z + 38 * rnd());
     if (i % 3 === 0) {
-      x = (rnd() > 0.5 ? 1 : -1) * (302 + rnd() * 31);
-      z = rnd() * 472 - 236;
+      x = (rnd() > 0.5 ? 1 : -1) * (bounds.x + 2 + rnd() * 31);
+      z = rnd() * 630 - 315;
     }
     forest.push({ x, z, h: 8 + rnd() * 13, y: height(x, z) - 2.4 });
   }
-  for (let i = 0; i < (desert ? 620 : 815); i++) {
-    const x = rnd() * 608 - 304,
-      z = rnd() * 422 - 211;
+  for (let i = 0; i < (desert ? 1000 : 1300); i++) {
+    const x = rnd() * 816 - 408,
+      z = rnd() * 572 - 286;
     if (
       roadDistance(x, z) < 3.8 ||
+      indoors(x, z, 0.9) ||
       bases.concat(points, vehicles).some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < 60)
     )
       continue;
@@ -2046,7 +2029,7 @@ function vegetation(scene, mobile) {
       for (let k = 0; k < 3; k++) {
         const a = x + rnd() * 5.5,
           b = z + rnd() * 4;
-        if (roadDistance(a, b) > 3.4)
+        if (roadDistance(a, b) > 3.4 && !indoors(a, b, 0.9))
           groups[3].push({ x: a, z: b, h: h * (0.6 + rnd() * 0.42), y: height(a, b) - 0.15 });
       }
     }
@@ -2065,47 +2048,64 @@ function vegetation(scene, mobile) {
     3: () => [shrub(7, mobile ? 0.55 : 0.9), broadleaf(desert ? 66 : 84, 18)],
     5: () => [broadCrown(87, dense), broadleaf(78, 61)],
   };
-  for (const [k, group] of groups.entries()) {
-    if (!group.length) continue;
+  // Se reparten en sectores: lo que queda fuera de cuadro no se dibuja y lo lejano lleva menos hojas.
+  for (const [k, whole] of groups.entries()) {
+    if (!whole.length) continue;
     const palms = desert && k === 0;
     const [shape, tex] = kinds[k]?.() || [{ leaves: low }, leaves(1)];
     // Árboles y arbustos cercanos se mecen; el cinturón lejano de bosque queda quieto (más barato).
-    const stand = new T.InstancedMesh(
-      shape.leaves,
-      k === 4 ? plants(tex, time) : skin(foliage(tex, time, palms ? 0.02 : [0.035, 0.022, 0.035, 0.05, 0, 0.035][k]), 'copa'),
-      group.length,
-    );
-    if (k < 3 || k === 5) stand.instanceMatrix.setUsage(T.DynamicDrawUsage);
-    if (shape.wood || k === 3) crowns.push(shape.leaves);
-    if (shape.wood) {
-      // Las ramas comparten la matriz de la copa: caen y se hunden con ella.
-      const limbs = new T.InstancedMesh(shape.wood, bark, group.length);
-      limbs.instanceMatrix = stand.instanceMatrix;
-      limbs.castShadow = limbs.receiveShadow = limbs.userData.fixed = true;
-      scene.add(limbs);
+    const mat = k === 4 ? plants(tex, time) : skin(foliage(tex, time, palms ? 0.02 : [0.035, 0.022, 0.035, 0.05, 0, 0.035][k]), 'copa');
+    const thinned = shape.wood || k === 3,
+      sparse = thinned ? new T.BufferGeometry() : null;
+    if (thinned) {
+      for (const n in shape.leaves.attributes) sparse.setAttribute(n, shape.leaves.attributes[n]);
+      sparse.setIndex(shape.leaves.index);
+      crowns.push([shape.leaves, sparse]);
     }
-    group.forEach((tree, i) => {
-      const { x, z, y, h } = tree;
-      const w =
-        (palms ? 0.72 : [1.055, 0.51, 0.266, 1.53, 0.62, 1.18][k]) * h * (0.83 + tree.x * 0.00024 + 0.14 * sin(z * 0.85));
-      const stem = (palms ? 0.86 : [0.185, 0.055, 0.098, 0, 0, 0.12][k]) * h;
-      const cry = rnd() * tau;
-      instance(stand, i, x, y + stem, z, w, h - stem, w, cry);
-      if (tree.solid !== undefined) {
-        tree.stand = stand;
-        tree.cw = w;
-        tree.stem = stem;
-        tree.cry = cry;
+    const bySector = new Map();
+    for (const tree of whole) {
+      const key = k === 4 ? floor((tree.x + 500) / 300) + 10 * floor((tree.z + 400) / 300) : floor((tree.x + bounds.x) / SECT) + 10 * floor((tree.z + bounds.z) / SECT);
+      if (!bySector.has(key)) bySector.set(key, []);
+      bySector.get(key).push(tree);
+    }
+    for (const group of bySector.values()) {
+      const stand = new T.InstancedMesh(shape.leaves, mat, group.length);
+      if (k < 3 || k === 5) stand.instanceMatrix.setUsage(T.DynamicDrawUsage);
+      let limbs = null;
+      if (shape.wood) {
+        // Las ramas comparten la matriz de la copa: caen y se hunden con ella.
+        limbs = new T.InstancedMesh(shape.wood, bark, group.length);
+        limbs.instanceMatrix = stand.instanceMatrix;
+        limbs.castShadow = limbs.receiveShadow = limbs.userData.fixed = true;
+        scene.add(limbs);
       }
-      const shade = rnd() * 0.24 + 0.79;
-      tint.setRGB(shade * (0.88 + rnd() * 0.41), shade, shade * (0.69 + rnd() * 0.4));
-      if (desert && k === 3) tint.setRGB(shade * 1.5, shade * 1.22, shade * 0.86);
-      stand.setColorAt(i, tint);
-    });
-    stand.userData.fixed = k < 3 || k === 5;
-    stand.castShadow = k < 3 || k === 5;
-    stand.receiveShadow = k !== 4;
-    scene.add(stand);
+      group.forEach((tree, i) => {
+        const { x, z, y, h } = tree;
+        const w =
+          (palms ? 0.72 : [1.055, 0.51, 0.266, 1.53, 0.62, 1.18][k]) * h * (0.83 + tree.x * 0.00017 + 0.14 * sin(z * 0.85));
+        const stem = (palms ? 0.86 : [0.185, 0.055, 0.098, 0, 0, 0.12][k]) * h;
+        const cry = rnd() * tau;
+        instance(stand, i, x, y + stem, z, w, h - stem, w, cry);
+        if (tree.solid !== undefined) {
+          tree.stand = stand;
+          tree.ci = i;
+          tree.cw = w;
+          tree.stem = stem;
+          tree.cry = cry;
+        }
+        const shade = rnd() * 0.24 + 0.79;
+        tint.setRGB(shade * (0.88 + rnd() * 0.41), shade, shade * (0.69 + rnd() * 0.4));
+        if (desert && k === 3) tint.setRGB(shade * 1.5, shade * 1.22, shade * 0.86);
+        stand.setColorAt(i, tint);
+      });
+      stand.userData.fixed = k < 3 || k === 5;
+      stand.castShadow = k < 3 || k === 5;
+      stand.receiveShadow = k !== 4;
+      stand.computeBoundingSphere();
+      if (limbs) limbs.boundingSphere = stand.boundingSphere;
+      scene.add(stand);
+      if (thinned) sectors.push({ stand, limbs, full: shape.leaves, sparse, small: k === 3, far: null });
+    }
   }
   const stones = objects.filter((o) => o.kind === 'rock'),
     boulder = new T.BufferGeometry();
@@ -2151,7 +2151,6 @@ function vegetation(scene, mobile) {
     const dt = lastT ? min(0.1, max(0, t - lastT)) : 0.016;
     lastT = t;
     time.value = t;
-    let trunkDirty = false;
     const canopyDirty = new Set();
     for (const tr of treeRecs) {
       if (!tr.solid?.fallen || tr.gone) continue;
@@ -2165,8 +2164,8 @@ function vegetation(scene, mobile) {
         _tTilt.makeRotationFromQuaternion(_tq.setFromEuler(_te.set(ang, yaw, 0, 'YXZ')));
         _tBase.multiply(_tTilt);
         _tf.compose(_tp.set(0, -0.2, 0), _tq.setFromEuler(_te.set(0, tr.ry, 0)), _ts.set(tr.w, tr.h * TRUNK, tr.w));
-        trunks.setMatrixAt(tr.ti, _tTilt.multiplyMatrices(_tBase, _tf));
-        trunkDirty = true;
+        tr.trunk.setMatrixAt(tr.ti, _tTilt.multiplyMatrices(_tBase, _tf));
+        canopyDirty.add(tr.trunk);
         if (tr.stand) {
           _tf.compose(_tp.set(0, tr.stem, 0), _tq.setFromEuler(_te.set(0, tr.cry, 0)), _ts.set(tr.cw, tr.h - tr.stem, tr.cw));
           tr.stand.setMatrixAt(tr.ci, _tTilt.multiplyMatrices(_tBase, _tf));
@@ -2183,8 +2182,8 @@ function vegetation(scene, mobile) {
           tr.gone = true;
           _tf.makeScale(0, 0, 0);
           _tf.setPosition(0, -999, 0);
-          trunks.setMatrixAt(tr.ti, _tf);
-          trunkDirty = true;
+          tr.trunk.setMatrixAt(tr.ti, _tf);
+          canopyDirty.add(tr.trunk);
           if (tr.stand) {
             tr.stand.setMatrixAt(tr.ci, _tf);
             canopyDirty.add(tr.stand);
@@ -2194,8 +2193,8 @@ function vegetation(scene, mobile) {
           _tTilt.makeRotationFromQuaternion(_tq.setFromEuler(_te.set(1.5, yaw, 0, 'YXZ')));
           _tBase.multiply(_tTilt);
           _tf.compose(_tp.set(0, -0.2, 0), _tq.setFromEuler(_te.set(0, tr.ry, 0)), _ts.set(tr.w * sc, tr.h * TRUNK * sc, tr.w * sc));
-          trunks.setMatrixAt(tr.ti, _tTilt.multiplyMatrices(_tBase, _tf));
-          trunkDirty = true;
+          tr.trunk.setMatrixAt(tr.ti, _tTilt.multiplyMatrices(_tBase, _tf));
+          canopyDirty.add(tr.trunk);
           if (tr.stand) {
             _tf.compose(_tp.set(0, tr.stem * sc, 0), _tq.setFromEuler(_te.set(0, tr.cry, 0)), _ts.set(tr.cw * sc, (tr.h - tr.stem) * sc, tr.cw * sc));
             tr.stand.setMatrixAt(tr.ci, _tTilt.multiplyMatrices(_tBase, _tf));
@@ -2204,8 +2203,17 @@ function vegetation(scene, mobile) {
         }
       }
     }
-    if (trunkDirty) trunks.instanceMatrix.needsUpdate = true;
     for (const s of canopyDirty) s.instanceMatrix.needsUpdate = true;
+    for (const q of sectors) {
+      const c = q.stand.boundingSphere,
+        d = Math.hypot(c.center.x - p.x, c.center.z - p.z) - c.radius;
+      const far = d > (q.far ? 52 : 60);
+      if (far !== q.far) {
+        q.far = far;
+        q.stand.geometry = far ? q.sparse : q.full;
+      }
+      if (q.small) q.stand.visible = d < 210;
+    }
     const u = 4 * floor(p.x / (4 * step)),
       v = 4 * floor(p.z / (4 * step));
     if (u === lastX && v === lastZ) return;
@@ -2219,10 +2227,11 @@ function vegetation(scene, mobile) {
         const x = (i + field[seed]) * step,
           z = (j + field[seed ^ 4111]) * step;
         const dist = roadDistance(x, z);
+        if (indoors(x, z)) continue;
         if (dist < 2.93 || (x - p.x) ** 2 + (z - p.z) ** 2 > reach * reach) continue;
         // En la quebrada solo hay matas secas, salteadas y en manchones fuera de las calles.
         if (desert && (noise(x * 0.09 + 3, z * 0.09) < 0.6 || field[seed ^ 2731] < 0.62 || laneDistance(x, z) < 3.4)) continue;
-        if (abs(z) < 55 && (abs(x) > 242 || abs(x) < 149)) {
+        if (abs(z) < 55 && (abs(x) > bases[1].x - 23 || abs(x) < 149)) {
           if (
             bases.some((b) => (b.x - x) ** 2 + z * z < 152) ||
             vehicles.some((b) => (b.x - x) ** 2 + (b.z - z) ** 2 < 43) ||
@@ -2256,7 +2265,11 @@ function vegetation(scene, mobile) {
     if (tufts.instanceColor) tufts.instanceColor.needsUpdate = true;
   };
   update.setTier = (q) => {
-    for (const g of crowns) g.setDrawRange(0, 6 * Math.floor((g.index.count * [0.6, 0.85, 1, 1][q]) / 6));
+    for (const [g, sparse] of crowns) {
+      const n = (k) => 6 * Math.floor((g.index.count * k) / 6);
+      g.setDrawRange(0, n([0.6, 0.85, 1, 1][q]));
+      sparse.setDrawRange(0, n([0.3, 0.45, 0.6, 0.8][q]));
+    }
     N = min(MAXN, [18, 26, 32, 46][q]);
     reach = N * step + 1.4;
     span.value = N * step - 1;

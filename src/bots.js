@@ -415,7 +415,7 @@ export class Bots {
     // Horizontal y vertical juntos: el rayo es recto, el largo real es mayor que d.
     const len = hypot(tx - x, ty - y, tz - z),
       k = d / len;
-    return obstacleDistance(x, y, z, dx * k, dy * k, dz * k, len) >= len - slack;
+    return obstacleDistance(x, y, z, dx * k, dy * k, dz * k, len, 0, true) >= len - slack;
   }
 
   // ---------- Decisión ----------

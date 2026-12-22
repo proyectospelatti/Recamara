@@ -199,6 +199,7 @@ export const eyeHeight = (p) => (p.vehicle >= 0 ? 1.63 : p.prone ? 0.42 : p.crou
 const cells = new Map(),
   cell = (v) => Math.floor(v / 12);
 for (const b of solids) {
+  if (b.kind === 'door') continue; // las puertas se abren solas: no frenan a nadie
   for (let x = cell(b.x - b.w / 2 - 4); x <= cell(b.x + b.w / 2 + 4); x++) {
     for (let z = cell(b.z - b.d / 2 - 4); z <= cell(b.z + b.d / 2 + 4); z++) {
       const key = x * 1024 + z;

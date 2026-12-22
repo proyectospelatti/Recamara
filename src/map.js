@@ -5,12 +5,12 @@ export const MAPS = {
   valle: {
     title: 'VALLE NORTE', note: 'Campo abierto, aldea y molino',
     points: [{ x: -135, z: 45, name: 'Molino' }, { x: 0, z: -30, name: 'Aldea' }, { x: 135, z: 45, name: 'Antena' }],
-    labels: ['EL MOLINO', 'LA ALDEA', 'LA ANTENA'], base: 265,
+    labels: ['EL MOLINO', 'LA ALDEA', 'LA ANTENA'], base: 355,
   },
   quebrada: {
     title: 'QUEBRADA ROJA', note: 'Pueblo de adobe, callejones y terrazas',
     points: [{ x: -78, z: 37, name: 'Aljibe' }, { x: 0, z: 0, name: 'Mercado' }, { x: 78, z: -37, name: 'Fortín' }],
-    labels: ['EL ALJIBE', 'EL MERCADO', 'EL FORTÍN'], base: 226,
+    labels: ['EL ALJIBE', 'EL MERCADO', 'EL FORTÍN'], base: 300,
   },
 };
 function pickMap() {
@@ -29,7 +29,7 @@ export const mapId = pickMap();
 export const desert = mapId === 'quebrada';
 const site = MAPS[mapId];
 export const pointLabels = site.labels;
-export const bounds = { x: 300, z: 210 };
+export const bounds = { x: 410, z: 287 };
 export const bases = [
   { x: -site.base, z: 0 },
   { x: site.base, z: 0 },
@@ -57,12 +57,12 @@ const ease = (x) => ((x = clamp(x)), x * x * (3 - 2 * x));
 const { sin, cos, abs, min, max } = Math;
 
 // Smooth ridges on the flanks frame the rolling floor of the valley.
-export function height(x, z) {
+function relief(x, z) {
   if (desert) {
     // Pueblo casi plano; alrededor, médanos y, en los bordes, las paredes de la quebrada.
     const out = ease((Math.hypot(x * 0.72, z * 1.25) - 88) / 62),
       crest = 1 - abs(sin(x * 0.021 + z * 0.043 + 0.7 * sin(z * 0.027)));
-    const edge = max(0, max(abs(z) - 128, (abs(x) - 246) * 1.15)) * 0.014;
+    const edge = max(0, max(abs(z) - 205, (abs(x) - 356) * 1.15)) * 0.014;
     return (
       0.42 * sin(x * 0.024 + z * 0.011) - 0.36 * cos(z * 0.031 - x * 0.012) + 0.1 * sin(x * 0.083 + z * 0.061) +
       out * (3.1 * crest * crest + 1.5 * sin(x * 0.017 - z * 0.024) + 0.8) +
@@ -70,8 +70,8 @@ export function height(x, z) {
       2
     );
   }
-  const r = max(0, abs(z) - 80) * 0.0078;
-  const s = max(0, abs(x) - 249) * 0.0125;
+  const r = max(0, abs(z) - 157) * 0.0078;
+  const s = max(0, abs(x) - 359) * 0.0125;
   return (
     2.55 * sin(x * 0.031 + z * 0.008) -
     1.9 * cos(z * 0.039 - x * 0.011) +
@@ -84,10 +84,24 @@ export function height(x, z) {
   );
 }
 
+// Explanadas de los caseríos: el terreno se empareja a la altura del centro, con un borde suave.
+const pads = (desert
+  ? [[-196, -52, 34], [-198, 46, 34], [-40, -146, 38], [28, -150, 32]].flatMap(([x, z, r]) => [[x, z, r], [-x, -z, r]])
+  : [[-238, -62, 30], [240, -58, 30], [4, 168, 34], [-6, -171, 24]]
+).map(([x, z, r]) => ({ x, z, r, y: relief(x, z) }));
+export function height(x, z) {
+  let h = relief(x, z);
+  for (const p of pads) {
+    const d = Math.hypot(x - p.x, z - p.z) - p.r;
+    if (d < 14) h += (p.y - h) * ease(1 - d / 14) * 0.86;
+  }
+  return h;
+}
+
 // The main track clips the edge of each capture circle. Two rougher tracks
 // bypass the centre, leaving open approach routes for the vehicles.
 export function road(x) {
-  if (desert) return 7 * sin(x * 0.02) * ease((205 - abs(x)) / 60);
+  if (desert) return 7 * sin(x * 0.02) * ease((279 - abs(x)) / 60);
   let u = abs(x);
   return u < 135 ? -26 + 75 * ease(u / 135) : 49 - 49 * ease((u - 135) / 130);
 }
@@ -95,8 +109,14 @@ export function road(x) {
 export const lanes = desert ? [-92, -48, 0, 48, 92] : [];
 const LANE = 74;
 export function flank(x, side) {
-  if (desert) return road(x) + (side * (76 + 5 * cos(x * 0.03)) - road(x)) * ease((196 - abs(x)) / 74);
-  return road(x) + (side * (106 + 12 * sin(x * 0.037 + side * 3.8)) - road(x)) * ease((244 - abs(x)) / 96);
+  if (desert) return road(x) + (side * (76 + 5 * cos(x * 0.03)) - road(x)) * ease((270 - abs(x)) / 74);
+  return road(x) + (side * (106 + 12 * sin(x * 0.037 + side * 3.8)) - road(x)) * ease((334 - abs(x)) / 96);
+}
+// Huellas de afuera: rodean el campo por las granjas nuevas y vuelven al camino del costado.
+export function outer(x, side) {
+  const f = flank(x, side),
+    far = desert ? side * (176 + 6 * sin(x * 0.021 + side)) : side * (199 + 8 * sin(x * 0.027 + side * 1.4));
+  return f + (far - f) * ease((286 - abs(x)) / 88);
 }
 export function laneDistance(x, z) {
   let d = 99;
@@ -104,7 +124,7 @@ export function laneDistance(x, z) {
   return d;
 }
 export function roadDistance(x, z) {
-  return min(abs(road(x) - z), abs(flank(x, 1) - z) + 1.7, abs(flank(x, -1) - z) + 1.7, laneDistance(x, z) + 1.4);
+  return min(abs(road(x) - z), abs(flank(x, 1) - z) + 1.7, abs(flank(x, -1) - z) + 1.7, abs(outer(x, z < 0 ? -1 : 1) - z) + 1.9, laneDistance(x, z) + 1.4);
 }
 
 export const solids = [];
@@ -134,146 +154,202 @@ function add(kind, x, z, w, d, h, variant = 0, pad = 0.25) {
 }
 const barrier = (x, z, length, vertical = false, kind = 'wall', h = 1.25) =>
   add(kind, x, z, vertical ? 0.66 : length, vertical ? length : 0.66, h);
-const house = (x, z, w, d, floors = 1, style = 0) =>
-  add('house', x, z, w, d, 3.35 + (floors - 1) * 2.88, style, 0.55);
-// Casa accesible para combate CQB: 2 entradas opuestas, ventanas bajas, tabique interior,
-// cobertura, escalones automáticos y techo a dos aguas real sobre losa de cielo raso.
-function cqbHouse(x, z, w, d, style = 0) {
+// Lo que se puede romper o abrir y lo que se dibuja aparte (props.js):
+//   panes: vidrios; doors: puertas de dos hojas; props: muebles y objetos; rooms: ambientes techados.
+export const panes = [],
+  doors = [],
+  props = [],
+  rooms = [],
+  inside = [];
+const TURN = Math.PI / 2;
+// Mueble u objeto: k es el molde (props.js), yaw hacia dónde mira y s la escala.
+const prop = (k, x, y, z, yaw = 0, s = 1, c) => props.push({ k, x, y, z, yaw, s, ...(c === undefined ? {} : { c }) });
+const pane = (x, y, z, w, h, along) => panes.push({ x, y, z, w, h, along, i: panes.length });
+function door(x, y, z, w, h, along, out, c) {
+  const solid = { x, y, z, w: along ? w : 0.08, h, d: along ? 0.08 : w, kind: 'door', door: doors.length };
+  solids.push(solid);
+  doors.push({ x, y, z, w, h, along, out, c, solid, i: doors.length });
+}
+// Casa del Valle: uno o dos pisos, todos con interior. Dos puertas opuestas, tabique, ventanas
+// con vidrio y postigos, y en las de dos pisos una escalera macisa contra el costado.
+function house(x, z, w, d, floors = 1, style = 0) {
   if (!clear(x, z, w, d, 0.55)) return false;
-  const hw = w * 0.5,
-    hd = d * 0.5;
-  const samples = [
-    height(x, z),
-    height(x - hw, z - hd),
-    height(x + hw, z - hd),
-    height(x - hw, z + hd),
-    height(x + hw, z + hd),
-  ];
-  const baseY = Math.min(...samples) - 0.18;
-  const floorTop = Math.max(...samples) + 0.12;
-  const wallH = 3.18;
-  const wallT = 0.32;
-  const doorW = 1.72,
-    doorH = 2.38;
-  const winW = 1.65,
-    winSill = 1.02,
-    winTop = 2.2;
-  const slabT = 0.2;
-  const doorOffX = w * 0.24;
-  const frontDoorX = x - doorOffX;
-  const backDoorX = x + doorOffX;
-  const splitX = x;
-  const splitDoorZ = z;
-  const splitDoorW = 1.62;
-  const splitT = 0.24;
-  const coverX = x + w * 0.22;
-  const coverZ = z - d * 0.14;
-  const coverW = 1.45,
-    coverD = 0.72,
-    coverH = 0.96;
-
-  const box = (kind, bx, by, bz, bw, bh, bd) => {
-    if (bw <= 0.02 || bh <= 0.02 || bd <= 0.02) return;
-    solids.push({ x: bx, y: by, z: bz, w: bw, h: bh, d: bd, kind });
+  const hw = w / 2,
+    hd = d / 2,
+    T = 0.3,
+    H = 3,
+    SL = 0.2,
+    rnd = seeded(((x + 700) * 137 + (z + 700) * 911) | 0),
+    sx = style % 2 ? 1 : -1; // de qué lado va la escalera
+  const samples = [[0, 0], [-1, -1], [1, -1], [-1, 1], [1, 1]].map(([i, j]) => height(x + i * hw, z + j * hd));
+  const baseY = min(...samples) - 0.18,
+    F = max(...samples) + 0.12,
+    parts = [],
+    list = [],
+    PLASTER = [0xf9efde, 0xffc992, 0xe1dfc9, 0xe9bb98][style],
+    INNER = [0xe6dcc6, 0xd9ddcf, 0xe8d6b8, 0xd8d3cc][style],
+    PAINT = [0x3d6b52, 0x3f6480, 0x7b4a35, 0x5a6a3c][style],
+    WOOD = 0x6d4f35;
+  const put = (m, lx, y, lz, pw, ph, pd, c, solid) => {
+    if (pw < 0.02 || ph < 0.004 || pd < 0.02) return;
+    const o = { x: x + lx, y, z: z + lz, w: pw, h: ph, d: pd };
+    parts.push({ ...o, m, c });
+    if (solid) solids.push({ ...o, kind: solid, house: list }), list.push(solids.at(-1));
   };
-  // Piso elevado sólido hasta el terreno para evitar pasto adentro o zócalos flotantes.
-  box('housefloor', x, baseY, z, w, floorTop - baseY, d);
-  // Losa de cielo raso con kind 'houseroof' para montar el techo a dos aguas real y chimenea.
-  box('houseroof', x, floorTop + wallH - slabT, z, w, slabT, d);
-
-  const wallWithDoor = (cz, dx) => {
-    const x0 = x - hw,
-      x1 = x + hw,
-      d0 = dx - doorW * 0.5,
-      d1 = dx + doorW * 0.5;
-    box('housewall', (x0 + d0) * 0.5, floorTop, cz, d0 - x0, wallH, wallT);
-    box('housewall', (d1 + x1) * 0.5, floorTop, cz, x1 - d1, wallH, wallT);
-    box('housewall', dx, floorTop + doorH, cz, doorW, wallH - doorH, wallT);
-  };
-  wallWithDoor(z + hd - wallT * 0.5, frontDoorX);
-  wallWithDoor(z - hd + wallT * 0.5, backDoorX);
-
-  const wallWithWindow = (cx) => {
-    const z0 = z - hd + wallT,
-      z1 = z + hd - wallT,
-      w0 = z - winW * 0.5,
-      w1 = z + winW * 0.5;
-    box('housewall', cx, floorTop, (z0 + w0) * 0.5, wallT, wallH, w0 - z0);
-    box('housewall', cx, floorTop, (w1 + z1) * 0.5, wallT, wallH, z1 - w1);
-    box('housewall', cx, floorTop, z, wallT, winSill, winW);
-    box('housewall', cx, floorTop + winTop, z, wallT, wallH - winTop, winW);
-  };
-  wallWithWindow(x - hw + wallT * 0.5);
-  wallWithWindow(x + hw - wallT * 0.5);
-
-  // Tabique interior con puerta central: separa dos cuartos y evita línea de tiro directa.
-  {
-    const z0 = z - hd + wallT,
-      z1 = z + hd - wallT,
-      d0 = splitDoorZ - splitDoorW * 0.5,
-      d1 = splitDoorZ + splitDoorW * 0.5;
-    box('housewall', splitX, floorTop, (z0 + d0) * 0.5, splitT, wallH, d0 - z0);
-    box('housewall', splitX, floorTop, (d1 + z1) * 0.5, splitT, wallH, z1 - d1);
-    box('housewall', splitX, floorTop + doorH, splitDoorZ, splitT, wallH - doorH, splitDoorW);
-  }
-  // Cobertura táctica interior (mesa/caja baja para cubrirse agachado).
-  box('housecover', coverX, floorTop, coverZ, coverW, coverH, coverD);
-
-  // Escalones automáticos frente a cada puerta (máx. 0.28 m por escalón, menor que STEP).
-  const steps = [];
-  for (const [dx, sgn] of [
-    [frontDoorX, 1],
-    [backDoorX, -1],
-  ]) {
-    const outZ = z + sgn * (hd + 0.7);
-    const groundY = height(dx, outZ);
-    const rise = floorTop - groundY;
-    if (rise > 0.26) {
-      const count = Math.ceil(rise / 0.25);
-      const stepD = 0.42;
-      for (let i = 0; i < count; i++) {
-        const top = floorTop - (rise * (i + 1)) / (count + 1);
-        const sz = z + sgn * (hd + (i + 0.5) * stepD);
-        const sw = doorW + 0.36;
-        const sh = max(0.18, top - (height(dx, sz) - 0.16));
-        const sy = top - sh;
-        box('housefloor', dx, sy, sz, sw, sh, stepD);
-        steps.push({ x: dx, y: sy, z: sz, w: sw, h: sh, d: stepD });
+  const block = (lx, y, lz, pw, ph, pd, kind = 'housecover') => (solids.push({ x: x + lx, y, z: z + lz, w: pw, h: ph, d: pd, kind, house: list }), list.push(solids.at(-1)));
+  const furn = (k, lx, y, lz, yaw = 0, s = 1, c) => prop(k, x + lx, y, z + lz, yaw, s, c);
+  const WIN = [1.15, 0.95, 2.1],
+    DOOR = [1.45, 0, 2.2];
+  // Pared con vanos [centro, ancho, desde, hasta]; ext: la de afuera (postigos, vidrio, puerta).
+  const wall = (along, at, a, b, y, h, holes, ext = true) => {
+    const t = ext ? T : 0.2,
+      col = ext ? PLASTER : INNER,
+      outer = Math.sign(at) || 1;
+    const slab = (u, v, y0, y1) => {
+      const mid = (u + v) / 2,
+        len = v - u;
+      if (len < 0.02 || y1 - y0 < 0.02) return;
+      along ? put(1, mid, y0, at, len, y1 - y0, t, col, 'housewall') : put(1, at, y0, mid, t, y1 - y0, len, col, 'housewall');
+      // Cara interior pintada de otro color.
+      if (ext) along ? put(1, mid, y0, at - outer * (t / 2 + 0.004), len, y1 - y0, 0.02, INNER) : put(1, at - outer * (t / 2 + 0.004), y0, mid, 0.02, y1 - y0, len, INNER);
+    };
+    let u = a;
+    for (const [c, ww, y0, y1] of holes.sort((p, q) => p[0] - q[0])) {
+      slab(u, c - ww / 2, y, y + h);
+      slab(c - ww / 2, c + ww / 2, y, y + y0);
+      slab(c - ww / 2, c + ww / 2, y + y1, y + h);
+      u = c + ww / 2;
+      const trim = (o, l, yy, hh, dep, cc = WOOD, off = 0) => (along ? put(5, o, yy, at + outer * off, l, hh, dep, cc) : put(5, at + outer * off, yy, o, dep, hh, l, cc));
+      trim(c, ww + 0.2, y + y1 - 0.03, 0.12, t + 0.08);
+      for (const s of [-1, 1]) trim(c + s * (ww / 2 - 0.035), 0.08, y + y0, y1 - y0, t + 0.06);
+      const X = x + (along ? c : at),
+        Z = z + (along ? at : c);
+      if (y0 > 0) {
+        trim(c, ww + 0.24, y + y0 - 0.06, 0.08, t + 0.2, 0xdbceb7);
+        if (ext) {
+          pane(X, y + y0 + 0.02, Z, ww - 0.12, y1 - y0 - 0.05, along);
+          // Travesaños finos del vidrio.
+          trim(c, 0.045, y + y0, y1 - y0, 0.05), trim(c, ww, y + (y0 + y1) / 2, 0.04, 0.05);
+          for (const s of [-1, 1]) {
+            const o = c + s * (ww * 0.75 + 0.05),
+              l = ww / 2 - 0.02;
+            if (holes.some((q) => q[0] !== c && abs(o - q[0]) < (q[1] + l) / 2 + 0.06) || abs(o) + l / 2 > max(abs(a), abs(b)) + 0.02) continue;
+            trim(o, l, y + y0, y1 - y0, 0.035, PAINT, t / 2 + 0.03);
+            for (let q = 0; q < 6; q++) trim(o, l - 0.1, y + y0 + 0.08 + (q * (y1 - y0 - 0.16)) / 6, 0.07, 0.03, PAINT, t / 2 + 0.055);
+          }
+          if (rnd() < 0.42) furn('cantero', along ? c : at + outer * (t / 2 + 0.17), y + y0 - 0.2, along ? at + outer * (t / 2 + 0.17) : c, along ? 0 : TURN);
+        }
+      } else if (ext) {
+        door(X, y + 0.01, Z, ww - 0.1, y1 - 0.04, along, outer, PAINT);
+        trim(c, ww + 0.1, y - 0.02, 0.05, t + 0.2, 0xb6b29f);
       }
     }
+    slab(u, b, y, y + h);
+  };
+  put(3, 0, baseY, 0, w + 0.06, F - baseY, d + 0.06, 0xb6b29f);
+  block(0, baseY, 0, w, F - baseY, d, 'housefloor');
+  const split = -sx * w * 0.06,
+    front = -sx * w * 0.24,
+    back = sx * w * 0.13,
+    SW = 1.12,
+    steps = 11,
+    run = 0.3,
+    zs = hd - T - 1.35,
+    ze = zs - (steps - 1) * run,
+    stairX = sx * (hw - T - SW / 2);
+  const n = max(2, Math.floor((w - 1) / 2.4)),
+    slots = Array.from({ length: n }, (_, i) => -hw + ((i + 0.5) * w) / n).filter((c) => abs(c - split) > 0.85);
+  for (let k = 0; k < floors; k++) {
+    const y = F + k * H,
+      top = k === floors - 1,
+      h = H - SL,
+      open = (at) => slots.filter((c) => k || abs(c - at) > 1.42).map((c) => [c, ...WIN]);
+    put(5, 0, y, 0, w - 2 * T, 0.012, d - 2 * T, [0xb98f62, 0xa67c54, 0xc29a6c, 0x9a7350][style]);
+    wall(true, hd - T / 2, -hw, hw, y, h, k ? open(99) : [...open(front), [front, ...DOOR]]);
+    wall(true, -hd + T / 2, -hw, hw, y, h, k ? open(99) : [...open(back), [back, ...DOOR]]);
+    const sideWin = d > 9.5 ? [[-hd * 0.45, ...WIN], [hd * 0.45, ...WIN]] : [[0, ...WIN]];
+    wall(false, -sx * (hw - T / 2), -hd + T, hd - T, y, h, sideWin);
+    wall(false, sx * (hw - T / 2), -hd + T, hd - T, y, h, floors > 1 && k < floors - 1 ? [] : sideWin.map((q) => q.slice()));
+    wall(false, split, -hd + T, hd - T, y, h, [[k ? -hd * 0.4 : -hd * 0.05, 1.4, 0, 2.2]], false);
+    for (const [a, b] of [[-hw + T, split - 0.1], [split + 0.1, hw - T]]) rooms.push({ x0: x + a, x1: x + b, z0: z - hd + T, z1: z + hd - T, y0: y, y1: y + h });
+    // Canto del entrepiso, del mismo revoque que las paredes.
+    for (const s of [-1, 1]) put(1, 0, y + h - 0.01, s * (hd - T / 2 + 0.004), w + 0.008, SL + 0.02, T, PLASTER), put(1, s * (hw - T / 2 + 0.004), y + h - 0.01, 0, T, SL + 0.02, d + 0.008, PLASTER);
+    // Vigas a la vista bajo la losa.
+    for (let i = 0; i < Math.floor(w / 1.6); i++) {
+      const bx = -hw + 0.85 + i * 1.6;
+      if (floors > 1 && !top && sx * bx > hw - T - SW - 0.15) continue;
+      put(5, bx, y + h - 0.15, 0, 0.14, 0.15, d - 2 * T, 0x5c432d);
+    }
+    if (top) {
+      put(1, 0, y + h, 0, w, SL, d, INNER);
+      block(0, y + h, 0, w, SL, d, 'houseroof');
+    } else {
+      // Entrepiso con el hueco de la escalera.
+      const z1 = zs - 0.85,
+        hx = sx * (hw - T - SW);
+      put(1, (hx - sx * hw) / 2, y + h, 0, abs(hx + sx * hw), SL, d, INNER, 'slab');
+      put(1, stairX + (sx * T) / 2, y + h, (z1 + hd) / 2, SW + T, SL, hd - z1, INNER, 'slab');
+      put(1, stairX + (sx * T) / 2, y + h, (ze - hd) / 2, SW + T, SL, ze + hd, INNER, 'slab');
+      put(1, sx * (hw - T / 2), y + h, (ze + z1) / 2, T, SL, z1 - ze, PLASTER, 'slab');
+      for (let i = 0; i < steps - 1; i++) put(5, stairX, y, zs - (i + 0.5) * run, SW, ((i + 1) * H) / steps, run + 0.004, i % 2 ? 0xa67c54 : 0xb0865c, 'housefloor');
+      // Baranda alrededor del hueco.
+      put('baranda', hx - sx * 0.04, y + H, (ze + z1) / 2, 0.08, 0.98, z1 - ze, WOOD, 'housecover');
+      put('baranda', stairX, y + H, z1 + 0.04, SW, 0.98, 0.08, WOOD, 'housecover');
+    }
+    // Muebles. a: ambiente sin escalera; b: el de la escalera.
+    const ax = -sx,
+      ex = (q) => ax * (hw - T - q), // distancia a la pared del costado
+      Z0 = -hd + T,
+      Z1 = hd - T,
+      mid = (ax * (hw - T) + split) / 2,
+      wide = abs(ax * (hw - T) - split);
+    furn('lampara', mid, y + h, 0), furn('lampara', (sx * (hw - T) + split) / 2 - (floors > 1 ? sx * 0.5 : 0), y + h, hd * 0.2);
+    if (!k) {
+      // Cocina comedor.
+      furn('cocina', ex(0.34), y, Z0 + 0.62, ax * -TURN), block(ex(0.34), y, Z0 + 0.62, 0.62, 0.86, 0.96);
+      furn('mesa', mid + ax * 0.35, y, -hd * 0.18, 0), block(mid + ax * 0.35, y + 0.7, -hd * 0.18, 1.3, 0.07, 0.8);
+      for (const [q, r, t] of [[-0.35, -0.62, Math.PI], [0.36, -0.6, Math.PI + 0.2], [-0.3, 0.62, 0.12], [0.98, 0.05, TURN - 0.25]]) furn('silla', mid + ax * 0.35 + q, y, -hd * 0.18 + r, t);
+      furn('aparador', split - sx * 0.36, y, Z1 - 0.72 - (abs(front - split) < 1.6 ? 0 : 0), ax * TURN), block(split - sx * 0.36, y, Z1 - 0.72, 0.46, 1.86, 1.2);
+      furn('alfombra', mid, y + 0.012, hd * 0.42, 0.04, 0.9, [0x9c3b2c, 0x2f5f6e, 0x8a5a2a, 0x566a3c][style]);
+      furn('cuadro', split - sx * 0.115, y + 1.62, hd * 0.12 + 0.55, ax * TURN, 1, style);
+      // Sala: sillón que sirve de cubierta y cajones contra la pared.
+      const sofaX = split + sx * (floors > 1 ? 1.35 : wide * 0.5);
+      furn('sillon', sofaX, y, hd * 0.36, Math.PI), block(sofaX, y, hd * 0.36, 1.62, 0.84, 0.8);
+      furn('alfombra', sofaX, y + 0.012, -hd * 0.12, 0, 0.75, [0x2f5f6e, 0x8a5a2a, 0x7d2f34, 0x9c6a2c][style]);
+      if (floors < 2) furn('estante', sx * (hw - T - 0.22), y, Z1 - 1.0, -sx * TURN), block(sx * (hw - T - 0.22), y, Z1 - 1.0, 0.4, 1.84, 1.3);
+      furn('tinaja', split + sx * 0.42, y, Z0 + 0.4, 0.6, 0.8, 0xb4643c);
+      furn('balde', ex(0.36), y, Z0 + 1.42, 0.4);
+    } else {
+      furn('cama', ex(1.0), y, Z0 + 0.62, ax * -TURN, 1, style), block(ex(1.0), y, Z0 + 0.62, 1.98, 0.56, 0.98);
+      furn('ropero', ex(0.33), y, Z1 - 0.85, ax * -TURN), block(ex(0.33), y, Z1 - 0.85, 0.58, 2.02, 1.24);
+      furn('alfombra', mid, y + 0.012, hd * 0.1, 0.08, 0.8, [0x7d2f34, 0x3f6480, 0x566a3c, 0x9c6a2c][style]);
+      furn('cama', split + sx * 1.18, y, Z0 + 0.62, ax * TURN, 1, (style + 2) % 4), block(split + sx * 1.18, y, Z0 + 0.62, 1.98, 0.56, 0.98);
+      furn('estante', split + sx * 0.32, y, hd * 0.42, sx * TURN), block(split + sx * 0.32, y, hd * 0.42, 0.4, 1.84, 1.3);
+      furn('silla', mid - ax * 0.6, y, hd * 0.5, 0.7);
+      furn('cuadro', split - sx * 0.115, y + 1.62, hd * 0.45, ax * TURN, 1, style + 1);
+    }
   }
-  objects.push({
-    x,
-    z,
-    w,
-    d,
-    y: floorTop,
-    h: wallH,
-    baseY,
-    floorTop,
-    wallT,
-    slabT,
-    doorW,
-    doorH,
-    frontDoorX,
-    backDoorX,
-    winW,
-    winSill,
-    winTop,
-    splitX,
-    splitDoorZ,
-    splitDoorW,
-    splitT,
-    coverX,
-    coverZ,
-    coverW,
-    coverD,
-    coverH,
-    steps,
-    kind: 'cqbhouse',
-    variant: style,
-    phase: rand(),
-  });
+  // Escalones frente a cada puerta (menos que lo que se sube caminando).
+  for (const [dx, sgn] of [[front, 1], [back, -1]]) {
+    const rise = F - height(x + dx, z + sgn * (hd + 0.7));
+    if (rise <= 0.26) continue;
+    const count = Math.ceil(rise / 0.25);
+    for (let i = 0; i < count; i++) {
+      const top = F - (rise * (i + 1)) / (count + 1),
+        lz = sgn * (hd + (i + 0.5) * 0.42),
+        sh = max(0.18, top - (height(x + dx, z + lz) - 0.16));
+      put(3, dx, top - sh, lz, 1.9, sh, 0.42, 0xb6b29f, 'housefloor');
+    }
+  }
+  // Alrededor de la casa: macetas, leña, bicicleta, ropa tendida, balde y barril.
+  const at = (k, lx, lz, yaw = 0, s = 1, c) => prop(k, x + lx, height(x + lx, z + lz) - 0.02, z + lz, yaw, s, c);
+  for (const s of [-1, 1]) at('maceta', front + s * 1.12, hd + 0.34, s, 0.9 + rnd() * 0.3);
+  at('barril', -sx * (hw - 0.45), hd + 0.42, rnd() * 6);
+  at('lena', sx * (hw * 0.5), hd + 0.42, 0);
+  if (rnd() < 0.6) at('bici', -sx * hw * 0.55, -hd - 0.36, 0, 1, [0x8c2f28, 0x2c4e6b, 0x3c5a3a, 0x3a3a3a][(rnd() * 4) | 0]);
+  if (rnd() < 0.7) at('tendedero', sx * hw * 0.3, -hd - 3.1, 0.05);
+  inside.push({ x, z, w, d });
+  objects.push({ kind: 'villa', x, z, w, d, y: F, h: floors * H, baseY, floorTop: F, floors, parts, variant: style, plaster: PLASTER, phase: rand() });
   return true;
 }
 
@@ -285,15 +361,20 @@ function kit(name, x, z, w, d, pieces, flip = 1) {
     parts = [],
     list = [];
   for (const [m, lx, ly, lz, pw, ph, pd, c, solid] of pieces) {
+    if (typeof m === 'string' && m !== '#') {
+      // Molde de props.js: [molde, x, y, z, giro, escala, color].
+      prop(m, x + lx * flip, y + ly, z + lz * flip, (pw || 0) + (flip < 0 ? Math.PI : 0), ph || 1, pd);
+      continue;
+    }
     const o = { x: x + lx * flip, y: y + ly, z: z + lz * flip, w: pw, h: ph, d: pd };
-    parts.push({ ...o, m, c });
+    if (m !== '#') parts.push({ ...o, m, c });
     if (solid) solids.push({ ...o, kind: solid, house: list }), list.push(solids.at(-1));
   }
   objects.push({ kind: 'adobe', name, x, z, w, d, y, h: 1.2, base: y, parts, variant: 9, phase: abs(x * 3.7 + z * 1.9) % 1 }); // sin gastar azar: el resto del mapa no se corre
   return true;
 }
 const drums = (x, z, n, flip) =>
-  kit('drums', x, z, 1.4, 1.4, [[-0.32, -0.3], [0.34, -0.26], [0.02, 0.36]].slice(0, n).map(([a, b], i) => [24, a, 0, b, 0.58, 0.88, 0.58, [0x4b6e74, 0x96502f, 0x6d6a45][i], 'metalbox']), flip);
+  kit('drums', x, z, 1.4, 1.4, [[-0.32, -0.3], [0.34, -0.26], [0.02, 0.36]].slice(0, n).flatMap(([a, b], i) => [['tambor', a, 0, b, i * 2.1, 1, [0x4b6e74, 0x96502f, 0x6d6a45][i]], ['#', a, 0, b, 0.58, 0.88, 0.58, 0, 'metalbox']]), flip);
 
 // Opposed staging areas, both with a clear exit to the road.
 for (let sign of [-1, 1]) {
@@ -319,7 +400,7 @@ else valley();
 function valley() {
   // Three very different silhouettes make the objectives legible from afar.
 add('mill', -140, 29, 6, 6, 12.6);
-cqbHouse(-156, 36, 11, 7, 2);
+house(-156, 36, 11, 7, 1, 2);
 house(-120, 27, 10, 8, 2, 0);
 house(-143, 65, 14, 7, 1, 1);
 add('barn', -166, 62, 15, 10, 5.4);
@@ -357,14 +438,14 @@ add('steeple', -9, -56, 5.4, 5.4, 13.8);
 house(-19, -56, 12, 8, 2, 3);
 house(7, -52, 13, 8, 2, 2);
 house(23, -46, 9, 13, 1, 0);
-cqbHouse(37, -32, 11, 8, 1);
-cqbHouse(-31, -33, 14, 9, 0);
+house(37, -32, 11, 8, 1, 1);
+house(-31, -33, 14, 9, 1, 0);
 house(-17, -38, 10, 7, 1, 1);
 house(-20, -11, 11, 7, 2, 2);
 house(-2, -8, 14, 8, 1, 0);
-cqbHouse(19, -9, 11, 7, 1);
+house(19, -9, 11, 7, 1, 1);
 house(-42, 5, 8, 10, 1, 3);
-cqbHouse(45, 8, 13, 8, 2);
+house(45, 8, 13, 8, 1, 2);
 barrier(5, -40, 10);
 barrier(-7, -43, 5);
 barrier(12, -31, 6, true);
@@ -387,19 +468,49 @@ for (const [x, z] of [
 }
 
 // Aldea y granjas con vida: aljibe, bancos, faroles, carros, leña, barriles y macetas.
-const lamp = (x, z) => kit('lamp', x, z, 0.4, 0.4, [[0, 0, 0, 0, 0.32, 0.3, 0.32, 0x2f3431, 'metalbox'], [0, 0, 0.3, 0, 0.11, 3.1, 0.11, 0x2f3431, 'metalbox'], [0, 0, 3.4, 0, 0.36, 0.42, 0.36, 0xf4dfa4], [0, 0, 3.82, 0, 0.5, 0.1, 0.5, 0x2f3431], [0, 0, 3.34, 0, 0.44, 0.07, 0.44, 0x2f3431]]);
-const bench = (x, z, side) => kit('bench', x, z, side ? 0.6 : 1.8, side ? 1.8 : 0.6, [[5, 0, 0.4, 0, side ? 0.5 : 1.8, 0.08, side ? 1.8 : 0.5, 0x8a6a48, 'housecover'], ...[-0.7, 0.7].map((q) => [3, side ? 0 : q, 0, side ? q : 0, side ? 0.42 : 0.2, 0.4, side ? 0.2 : 0.42, 0xb9b09a])]);
+const lamp = (x, z) => kit('lamp', x, z, 0.4, 0.4, [['farol', 0, 0, 0], ['#', 0, 0, 0, 0.3, 0.3, 0.3, 0, 'metalbox'], ['#', 0, 0.3, 0, 0.11, 3.1, 0.11, 0, 'metalbox']]);
+const bench = (x, z, side) => kit('bench', x, z, side ? 0.6 : 1.8, side ? 1.8 : 0.6, [['banco', 0, 0, 0, side ? TURN : 0], ['#', 0, 0.38, 0, side ? 0.5 : 1.8, 0.08, side ? 1.8 : 0.5, 0, 'housecover']]);
 const logs = (x, z) => kit('logs', x, z, 2.6, 1.3, [0, 1, 2, 3].map((i) => [11, 0, 0, -0.48 + i * 0.32, 2.5, 0.31, 0.31, 0xb09a80, i % 3 ? null : 'housecover']).concat([0, 1, 2].map((i) => [11, 0.05, 0.3, -0.32 + i * 0.32, 2.4, 0.3, 0.31, 0xa08a70, i === 1 ? 'housecover' : null]), [0, 1].map((i) => [11, -0.04, 0.59, -0.16 + i * 0.32, 2.45, 0.29, 0.31, 0xb8a287])));
-const planter = (x, z) => kit('planter', x, z, 1.2, 0.7, [[3, 0, 0, 0, 1.2, 0.46, 0.7, 0xd6cdb8, 'housecover'], [15, 0, 0.42, 0, 1.08, 0.08, 0.58, 0x5b4632], ...[-0.36, 0, 0.36].map((q, i) => [23, q, 0.46, 0.04 * (i - 1), 0.34, 0.3 + 0.06 * i, 0.4, [0x5f7d35, 0x6f8a3c, 0x55702f][i]])]);
-kit('well', -5, -38.8, 2.2, 2.2, [
-  [3, 0, 0, 0.9, 2.1, 0.92, 0.32, 0xd9d0bb, 'housecover'], [3, 0, 0, -0.9, 2.1, 0.92, 0.32, 0xd9d0bb, 'housecover'], [3, 0.9, 0, 0, 0.32, 0.92, 1.5, 0xd9d0bb, 'housecover'], [3, -0.9, 0, 0, 0.32, 0.92, 1.5, 0xd9d0bb, 'housecover'],
-  [0, 0, 0.3, 0, 1.5, 0.05, 1.5, 0x1b2a2c, 'housefloor'], [5, -0.95, 0.9, 0, 0.14, 1.6, 0.14, 0x6a4f35], [5, 0.95, 0.9, 0, 0.14, 1.6, 0.14, 0x6a4f35], [5, 0, 2.1, 0, 2.0, 0.13, 0.13, 0x5a422c], [2, 0, 2.5, 0, 2.7, 0.12, 1.7, 0xffffff], [2, 0, 2.62, 0, 2.7, 0.12, 0.9, 0xffffff],
+const planter = (x, z) => kit('planter', x, z, 1.2, 0.7, [['cantero', 0, 0, 0, 0, 1.15], ['maceta', -0.62, 0, 0.1, 0, 0.8], ['#', 0, 0, 0, 1.2, 0.4, 0.5, 0, 'housecover']]);
+kit('well', -5, -38.8, 2.2, 2.2, [['aljibe', 0, 0, 0],
+  ['#', 0, 0, 0.88, 1.2, 0.92, 0.32, 0, 'housecover'], ['#', 0, 0, -0.88, 1.2, 0.92, 0.32, 0, 'housecover'], ['#', 0.88, 0, 0, 0.32, 0.92, 1.2, 0, 'housecover'], ['#', -0.88, 0, 0, 0.32, 0.92, 1.2, 0, 'housecover'],
+  ...[-1, 1].flatMap((i) => [-1, 1].map((j) => ['#', i * 0.66, 0, j * 0.66, 0.34, 0.92, 0.34, 0, 'housecover'])), ['#', 0, 0.3, 0, 1.4, 0.05, 1.4, 0, 'housefloor'],
 ]);
 for (const [x, z] of [[-4.5, -26], [11.5, -26], [-25, -26.5], [30, -20], [15, -37.5], [-128, 38], [128, 50]]) lamp(x, z);
 bench(1.5, -35.8, false), bench(9.2, -30.5, true), bench(-9.5, -29.5, false);
 for (const [x, z] of [[-13.6, -50.5], [1.5, -46.8], [14.4, -4.6], [-11.8, -34], [-126, 32.6], [30.4, -44]]) planter(x, z);
 for (const [x, z] of [[-157.2, 70], [-105, 63], [-170, -40], [50, 128], [-27, -50.5], [28, -3.8], [139, -131]]) logs(x, z);
 for (const [x, z, n] of [[-123.5, 34, 3], [-103.5, 74.5, 2], [30.5, -38.5, 2], [139.5, 32, 3], [153, 57, 3], [128, 62, 2], [-48, 12, 2], [-151, 43.5, 3]]) drums(x, z, n, 1);
+
+// Lugares nuevos entre las bases y el centro, y sobre las huellas de afuera.
+// Los Álamos y La Herrería: dos caseríos a mitad de camino de cada base.
+for (const s of [-1, 1]) {
+  const X = 239 * s;
+  house(X - 13 * s, -48, 11, 8, 2, s > 0 ? 2 : 0);
+  house(X + 6 * s, -44, 10, 8, 1, s > 0 ? 0 : 1);
+  house(X - 15 * s, -72, 12, 8, 1, s > 0 ? 3 : 2);
+  house(X + 5 * s, -74, 11, 9, 2, s > 0 ? 1 : 3);
+  add('barn', X + 25 * s, -62, 11, 9, 4.7);
+  barrier(X - 4 * s, -58, 6, true, s > 0 ? 'bags' : 'wall');
+  barrier(X - 24 * s, -58, 7, true, 'wall');
+  barrier(X + 14 * s, -33, 9, false, 'wall');
+  barrier(X - 6 * s, -88, 8, false, s > 0 ? 'wall' : 'bags');
+  add('case', X + 14 * s, -58, 1.8, 1.5, 1.35);
+  lamp(X - 4 * s, -66), bench(X - 1.5 * s, -51, false), logs(X + 15 * s, -72), drums(X + 17 * s, -50, 3, 1);
+  // Puesto adelantado del otro lado del camino.
+  add('tower', 246 * s, 44, 3.6, 3.6, 6.6, s > 0 ? 1 : 0);
+  barrier(238 * s, 40, 7, true, 'bags', 1.15), barrier(246 * s, 52, 8, false, 'bags', 1.15), barrier(254 * s, 42, 6, true, 'bags', 1.15);
+  add('case', 241 * s, 47, 1.9, 1.5, 1.35), add('container', 262 * s, 56, 12.1, 2.5, 2.58, s > 0 ? 0 : 1);
+}
+// El aserradero (norte) y la estancia (sur).
+add('barn', -14, 172, 16, 10, 5.2), add('barn', 12, 158, 11, 9, 4.6);
+house(16, 176, 12, 8, 2, 0), house(-8, 153, 10, 7, 1, 1);
+for (const [x, z] of [[0, 165], [4, 169], [-1, 171], [-22, 160], [26, 164], [6, 182]]) logs(x, z);
+barrier(-28, 170, 9, true, 'wall'), barrier(30, 156, 8, true, 'wall'), barrier(2, 146, 9, false, 'bags'), add('case', 22, 160, 1.8, 1.5, 1.35), add('container', -32, 156, 2.5, 9, 2.55, 0), drums(-3, 178, 3, 1);
+house(-14, -176, 13, 8, 2, 3), house(6, -160, 11, 8, 1, 2), add('barn', 13, -180, 14, 10, 5), add('silo', 24, -172, 4, 4, 9), add('silo', 24, -166.5, 3.6, 3.6, 7.6);
+barrier(-28, -166, 9, true, 'wall'), barrier(-6, -190, 11, false, 'wall'), barrier(28, -156, 8, true, 'bags'), barrier(-14, -153, 8, false, 'wall');
+for (let i = 0; i < 6; i++) add('hay', -2 + (i % 3) * 2.2, -172 - (i > 2 ? 2.4 : 0), 1.65, 1.8, 1.58);
+lamp(-4, -166), bench(-10, -169.6, false), planter(8, -154.8), add('case', 19, -160, 1.8, 1.4, 1.3);
 
 // Small outlying farms and isolated positions along the parallel tracks.
 for (const [x, z, sign] of [
@@ -409,17 +520,22 @@ for (const [x, z, sign] of [
   [-45, -137, -1],
   [-199, 130, 1],
   [214, 83, -1],
+  [-268, 158, 1],
+  [262, -164, -1],
+  [286, 176, 1],
+  [-282, -158, -1],
+  [118, 176, 1],
+  [-122, -178, -1],
 ]) {
   const style = Math.floor(rand() * 4);
-  if (x === -163 && z === -48) cqbHouse(x, z, 11, 7, style);
-  else house(x, z, 11, 7, 1 + Number(rand() > 0.6), style);
+  house(x, z, 11, 7, 1 + Number(rand() > 0.6), style);
   add('barn', x - 17, z - 6 * sign, 13, 9, 4.8);
   add('silo', x - 8.3, z - 1 * sign, 3.8, 3.8, 9.4);
   barrier(x - 5, z + 10 * sign, 13);
   barrier(x + 12, z + 4 * sign, 9, true);
   for (let i = 0; i < 4; i++) add('hay', x - 3 + i * 2, z - 9 * sign, 1.6, 1.8, 1.56);
 }
-for (let x of [-202, -167, -90, -60, 60, 90, 167, 202]) {
+for (let x of [-318, -292, -264, -202, -167, -90, -60, 60, 90, 167, 202, 264, 292, 318]) {
   const s = x < 0 ? -1 : 1;
   const z = road(x);
   for (let j of [-1, 1]) {
@@ -431,12 +547,12 @@ for (let x of [-202, -167, -90, -60, 60, 90, 167, 202]) {
   }
 }
 // Roadside power line. The visual cable connects these poles, including gaps.
-for (let x = -282; x <= 284; x += 24)
-  add('pole', x, abs(x) > 221 ? -12 : road(x) - 9.5, 0.34, 0.34, 8.5, 0, 0.8);
-const exitLane = (x, z, d) => abs(x) > 215 && abs(abs(z) - 7.5) < d * 0.5 + 2;
-for (let i = 0; i < 128; i++) {
-  const x = rand() * 588 - 294,
-    z = rand() * 400 - 200;
+for (let x = -378; x <= 380; x += 24)
+  add('pole', x, abs(x) > site.base - 44 ? -12 : road(x) - 9.5, 0.34, 0.34, 8.5, 0, 0.8);
+const exitLane = (x, z, d) => abs(x) > site.base - 50 && abs(abs(z) - 7.5) < d * 0.5 + 2;
+for (let i = 0; i < 236; i++) {
+  const x = rand() * 806 - 403,
+    z = rand() * 552 - 276;
   const w = 1.5 + rand() * 4,
     d = w * (0.65 + rand() * 0.42);
   if (!exitLane(x, z, d) && roadDistance(x, z) > 4.4 + max(w, d) * 0.65)
@@ -444,26 +560,26 @@ for (let i = 0; i < 128; i++) {
 }
 // Trees cluster in hedgerows, along lanes, and on the outer slopes.
 function plant(x, z, kind, scale) {
-  if (abs(x) > 297 || abs(z) > 206 || roadDistance(x, z) < 5 || exitLane(x, z, 1)) return false;
+  if (abs(x) > 406 || abs(z) > 283 || roadDistance(x, z) < 5 || exitLane(x, z, 1)) return false;
   const h = (kind === 0 ? 10.8 : kind === 1 ? 15.5 : 14.5) * scale;
   const w = (kind === 0 ? 0.6 : 0.44) * scale;
   return add('tree', x, z, w, w, h, kind, kind === 2 ? 2.9 : 4.2);
 }
-for (let i = 0; i < 55; i++) {
-  const x = rand() * 570 - 285,
-    z = rand() * 392 - 196;
-  const kind = abs(z) > 125 ? 1 : rand() > 0.3 ? 0 : 2;
+for (let i = 0; i < 98; i++) {
+  const x = rand() * 784 - 392,
+    z = rand() * 540 - 270;
+  const kind = abs(z) > 188 ? 1 : rand() > 0.3 ? 0 : 2;
   for (let j = 0; j < 12; j++) {
     const a = rand() * 6.2832,
       r = rand() * 25;
     plant(x + cos(a) * r, z + sin(a) * r, rand() > 0.22 ? kind : 0, 0.65 + rand() * 0.67);
   }
 }
-for (let i = 0; i < 86; i++) {
-  const x = rand() * 570 - 285;
+for (let i = 0; i < 122; i++) {
+  const x = rand() * 780 - 390;
   plant(x, road(x) + (rand() > 0.5 ? 1 : -1) * (7 + rand() * 12), rand() > 0.6 ? 2 : 0, 0.69 + rand() * 0.49);
 }
-for (const x of [-242, -230, -221, -195, 195, 221, 230, 242]) {
+for (const x of [-332, -320, -311, -285, 285, 311, 320, 332]) {
   plant(x, road(x) + (x > 0 ? 1 : -1) * 12, 2, 0.94);
 }
 }
@@ -478,6 +594,7 @@ function town() {
   const WALL = 3.1,
     T = 0.34,
     SLAB = 0.24;
+  const CLOTHS = [0x9c3b2c, 0x2f5f6e, 0xb8862f, 0x5d6b3a];
   function adobe(x, z, w, d, { type = 1, stair = 'w', flip = 1, tone = 0 } = {}) {
     if (!clear(x, z, w + 0.4, d + 0.4, 0.3)) return false;
     const hw = w / 2,
@@ -503,6 +620,10 @@ function town() {
       parts.push({ ...o, m, c });
       if (solid) solids.push({ ...o, kind: solid, house: list }), list.push(solids.at(-1));
     };
+    const furn = (k, lx, y, lz, yaw = 0, s = 1, c) => prop(k, x + lx * flip, y, z + lz * flip, yaw + (flip < 0 ? Math.PI : 0), s, c);
+    const block = (lx, y, lz, pw, ph, pd, kind = 'housecover') => (solids.push({ x: x + lx * flip, y, z: z + lz * flip, w: pw, h: ph, d: pd, kind, house: list }), list.push(solids.at(-1)));
+    const room = (a, b, c0, c1, y0, y1) => ({ x0: x + min(a * flip, b * flip), x1: x + max(a * flip, b * flip), z0: z + min(c0 * flip, c1 * flip), z1: z + max(c0 * flip, c1 * flip), y0, y1 });
+    let holeId = 0;
     // Pared a lo largo de x (o de z) con vanos: [centro, ancho, desde, hasta].
     const wall = (along, at, a, b, y, h, holes, c = color, t = T) => {
       const seg = (u, v, y0, y1) => {
@@ -521,6 +642,12 @@ function town() {
         lint(cc, ww + 0.36, y + y1 - 0.02, 0.14, t + 0.06);
         if (y0 > 0) lint(cc, ww + 0.16, y + y0 - 0.05, 0.07, t + 0.14);
         else for (const s of [-1, 1]) lint(cc + s * (ww / 2 - 0.04), 0.09, y, y1, t + 0.05);
+        if (t === T) {
+          const X = x + (along ? cc : at) * flip,
+            Z = z + (along ? at : cc) * flip;
+          if (y0 > 0) (holeId++ * 7 + tone) % 5 && pane(X, y + y0 + 0.02, Z, ww - 0.06, y1 - y0 - 0.05, along);
+          else door(X, y + 0.01, Z, ww - 0.12, y1 - 0.05, along, (Math.sign(at) || 1) * flip, paint);
+        }
         // Postigos abiertos contra la pared, pintados.
         if (y0 > 0 && rnd() < 0.75) {
           const outer = Math.sign(at) || 1;
@@ -560,7 +687,10 @@ function town() {
       put(16, w * 0.12, top, 0, T, jag(6), d * 0.42, color, 'housewall');
       for (let i = 0; i < 9; i++) {
         const s = 0.35 + rnd() * 0.75;
-        put(i % 3 ? 16 : 17, (rnd() - 0.5) * (w - 2), top, (rnd() - 0.5) * (d - 2), s * 1.3, s * 0.62, s, i % 3 ? color : 0xa99a86, s > 0.75 ? 'housecover' : null);
+        const rx = (rnd() - 0.5) * (w - 2),
+          rz = (rnd() - 0.5) * (d - 2);
+        furn('escombros', rx, top, rz, i * 1.7, s * 0.78, i % 3 ? color : 0xa99a86);
+        if (s > 0.75) block(rx, top, rz, s * 1.1, s * 0.42, s * 0.8);
       }
       for (let i = 0; i < 3; i++) put(5, (rnd() - 0.5) * (w - 3), top + 0.1 + i * 0.12, (rnd() - 0.5) * 2, 3 + rnd() * 2, 0.16, 0.18, 0x5b4431);
     } else {
@@ -571,12 +701,22 @@ function town() {
       wall(false, stair === 'w' ? hw - T / 2 : -hw + T / 2, -hd + T, hd - T, top, WALL, [hole(-hd * 0.35, WIN), hole(hd * 0.42, WIN)]);
       wall(false, stair === 'w' ? -hw + T / 2 : hw - T / 2, -hd + T, hd - T, top, WALL, [hole(hd * 0.05, WIN)]);
       wall(false, hw * 0.02, -hd + T, hd - T, top, WALL, [hole(-hd * 0.3, [1.4, 0, 2.25])], 0xe4d6bd, 0.22);
-      // Muebles: mesa, estante, alfombra, bolsas y cajones.
-      put(5, -hw * 0.55, top, -hd * 0.45, 1.5, 0.82, 0.8, 0x7a5a3c, 'housecover');
-      put(5, hw * 0.55, top, hd - T - 0.28, 1.9, 1.75, 0.42, 0x69492f, 'housecover');
-      put(22, -hw * 0.45, top + 0.004, hd * 0.35, w * 0.3, 0.012, d * 0.28, [0x9c3b2c, 0x2f5f6e, 0x8a5a2a][tone % 3]);
-      put(21, hw * 0.62, top, -hd * 0.62, 0.95, 0.52, 0.7, 0xcfb58a, 'housecover');
-      put(21, hw * 0.62, top + 0.5, -hd * 0.62, 0.8, 0.38, 0.6, 0xbfa477);
+      // Muebles: mesa volcada como barricada, estante, horno de barro, catre, bolsas y rincón de té.
+      const px = hw * 0.02;
+      furn('volcada', -hw * 0.55, top, -hd * 0.42, 0), block(-hw * 0.55, top, -hd * 0.42, 1.55, 0.86, 0.3);
+      furn('estante', px + 0.11 + 0.23, top, hd * 0.38, TURN), block(px + 0.34, top, hd * 0.38, 0.4, 1.84, 1.3);
+      furn('alfombra', -hw * 0.48, top + 0.006, hd * 0.36, 0.05, 0.95, [0x9c3b2c, 0x2f5f6e, 0x8a5a2a][tone % 3]);
+      furn('ratona', -hw * 0.48, top + 0.02, hd * 0.36, 0.3);
+      for (let i = 0; i < 4; i++) furn('almohadon', -hw * 0.48 + 0.85 * cos(i * 1.57 + 0.6), top + 0.02, hd * 0.36 + 0.72 * sin(i * 1.57 + 0.6), i * 1.57, 1, CLOTHS[(i + tone) % 4]);
+      furn('bolsas', hw * 0.66, top, -hd * 0.66, 0.2), block(hw * 0.66, top, -hd * 0.66, 0.95, 0.72, 0.8);
+      furn('catre', hw - T - 0.55, top, hd * 0.05, TURN, 1, tone % 4), block(hw - T - 0.55, top, hd * 0.05, 0.92, 0.46, 1.95);
+      furn('horno', -hw + T + 0.52, top, -hd + T + 0.52, Math.PI / 4), block(-hw + T + 0.52, top, -hd + T + 0.52, 0.9, 0.95, 0.9);
+      furn('tinaja', px - 0.42, top, hd - T - 0.42, tone, 1, 0xb4643c), furn('tinaja', px - 0.44, top, hd - T - 0.95, 1 + tone, 0.72, 0xc98352);
+      furn('lampara', -hw * 0.48, top + WALL - 0.1, 0), furn('lampara', hw * 0.5, top + WALL - 0.1, 0);
+      furn('tapiz', px - 0.125, top + 1.0, hd * 0.42, -TURN, 1, [0x8c2f28, 0x2c4e6b, 0xa8752f][tone % 3]);
+      furn('cajon', hw * 0.4, top, -hd + T + 0.36, 0.12, [0.62, 0.5, 0.5]);
+      for (const [a, b] of [[-hw + T, px - 0.11], [px + 0.11, hw - T]]) rooms.push(room(a, b, -hd + T, hd - T, top, top + WALL));
+      inside.push({ x, z, w, d });
       // Losa, vigas a la vista y techo transitable con pretil.
       const deck = top + WALL,
         roof = deck + SLAB;
@@ -625,16 +765,29 @@ function town() {
         wall(false, -sx * (hw - T / 2 - 0.02), -hd + T, hd - T, roof, uh, [hole(-hd * 0.3, WIN), hole(hd * 0.4, WIN)]);
         put(17, ux, roof + uh, 0, uw + 0.3, 0.2, d + 0.3, 0xcdb592, 'slab');
         for (let i = 0; i < 4; i++) put(5, ux - uw / 2 + 0.5 + (i * (uw - 1)) / 3, roof + uh - 0.15, 0, 0.13, 0.15, d + 0.7, 0x6a4c33);
-        put(5, ux, roof, -hd * 0.55, 1.4, 0.78, 0.7, 0x7a5a3c, 'housecover');
+        furn('volcada', ux, roof, hd * 0.1, 0.0), block(ux, roof, hd * 0.1, 1.55, 0.86, 0.3);
+        furn('catre', ux, roof, -hd + T + 0.6, 0, 1, (tone + 1) % 4), block(ux, roof, -hd + T + 0.6, 1.95, 0.46, 0.92);
+        furn('alfombra', ux, roof + 0.006, -hd * 0.2, 0.1, 0.6, CLOTHS[(tone + 2) % 4]);
+        rooms.push(room(ux - uw / 2 + T, ux + uw / 2 - T, -hd + T, hd - T, roof, roof + uh));
+        inside.push({ x: x + ux * flip, z, w: 0, d: 0 });
         peak = roof + uh + 0.2;
       }
       // Tanque de agua, antena y equipo de aire: la vida arriba de los techos.
       const tx = type === 2 ? -sx * hw * 0.55 : -sx * hw * 0.5;
-      put(20, tx, peak, -hd * 0.4, 1.15, 1.05, 1.15, 0x9fb0ad, 'housecover');
-      put(0, tx, peak + 1.05, -hd * 0.4, 0.42, 0.1, 0.42, 0x5c6a68);
+      furn('tanque', tx, peak, -hd * 0.4, tone), block(tx, peak, -hd * 0.4, 1.1, 1.25, 1.1);
       put(0, -sx * hw * 0.2, peak, hd * 0.3, 0.05, 2.1, 0.05, 0x3e3c38);
       for (const k of [0, 0.35, 0.7]) put(0, -sx * hw * 0.2, peak + 1.3 + k, hd * 0.3, 0.9 - k * 0.7, 0.03, 0.03, 0x3e3c38);
-      put(4, -hw * 0.75, top + 2.25, -hd - 0.24, 0.8, 0.55, 0.42, 0xd8d6cb);
+      furn('aire', -hw * 0.75, top + 2.25, -hd - 0.22, Math.PI);
+      // Escalones frente a las puertas donde el terreno queda bajo.
+      for (const [dx, sgn] of [[-hw * 0.18, 1], [hw * 0.2, -1]]) {
+        const low = min(...[0.15, 0.7, 1.2].map((q) => height(x + dx * flip, z + sgn * (hd + q) * flip))),
+          rise = top - low,
+          count = Math.ceil(rise / 0.24) - 1;
+        for (let i = 0; i < count; i++) {
+          const yy = top - (rise * (i + 1)) / (count + 1);
+          put(17, dx, low - 0.3, sgn * (hd + (i + 0.5) * 0.4), 1.9, yy - low + 0.3, 0.4, 0xc9ad88, 'housefloor');
+        }
+      }
       // Banda pintada al pie y toldo sobre la puerta del frente.
       if (rnd() < 0.55) for (const s of [-1, 1]) put(1, 0, top + 0.001, s * (hd + 0.004), 0, 0, 0, paint);
       const cloth = [0xa8432f, 0x2f6a76, 0xc9973f, 0x6d7a45][(rnd() * 4) | 0];
@@ -651,29 +804,20 @@ function town() {
   const CLOTH = [0xb0402c, 0x2f6f7d, 0xd0a045, 0x76804a, 0x8d5a86];
   const stall = (x, z, i, flip) =>
     kit('stall', x, z, 3.2, 2.4, [
-      [5, 0, 0, 0.55, 2.9, 0.92, 0.75, 0x86623f, 'housecover'],
-      [5, 0, 0.92, 0.5, 3.0, 0.06, 0.95, 0x9b7650],
-      [21, -0.9, 0.98, 0.45, 0.6, 0.24, 0.5, 0xcaa86f], [21, -0.2, 0.98, 0.5, 0.55, 0.2, 0.45, 0xb4553a], [21, 0.55, 0.98, 0.45, 0.6, 0.26, 0.5, 0x7f8f4a], [21, 1.15, 0.98, 0.5, 0.45, 0.3, 0.45, 0xd9b04c],
-      ...[[-1.45, -1], [1.45, -1], [-1.45, 1.05], [1.45, 1.05]].map(([a, b]) => [5, a, 0, b, 0.09, b < 0 ? 2.65 : 2.35, 0.09, 0x5e452f]),
-      [22, 0, 2.62, -0.45, 3.3, 0.05, 1.25, CLOTH[i % 5]], [22, 0, 2.42, 0.68, 3.3, 0.05, 1.15, CLOTH[i % 5]],
-      [22, 0, 2.16, 1.24, 3.3, 0.28, 0.03, CLOTH[(i + 2) % 5]],
-      [10, -1.0, 0, -0.65, 0.8, 0.6, 0.7, 0xffffff, 'housecover'],
+      ['puesto', 0, 0, 0, 0, 1, CLOTH[i % 5]], ['#', 0, 0, 0.55, 2.9, 0.95, 0.75, 0, 'housecover'],
+      ...[[-0.98, 0xd98a2b], [-0.33, 0xb4402f], [0.33, 0x7f8f3a], [0.98, 0xd9b04c]].map(([a, c]) => ['frutas', a, 0.93, 0.52, i, 1, c]),
+      ['cajon', -1.0, 0, -0.65, 0.1, [0.8, 0.6, 0.7]], ['#', -1.0, 0, -0.65, 0.8, 0.6, 0.7, 0, 'housecover'], ['bolsas', 0.95, 0, -0.7, 0.4, 0.8],
     ], flip);
+  // Auto quemado: chapa curva, sin vidrios, apoyado sobre las llantas.
   const car = (x, z, side, c, flip) => {
-    const L = side ? [1.75, 4.1] : [4.1, 1.75],
-      at = (a, b) => (side ? [b, a] : [a, b]),
-      size = (a, b) => (side ? [b, a] : [a, b]);
-    const p = (m, a, y, b, la, h, lb, col, solid) => {
-      const [lx, lz] = at(a, b),
-        [pw, pd] = size(la, lb);
-      return [m, lx, y, lz, pw, h, pd, col, solid];
-    };
-    return kit('car', x, z, L[0], L[1], [
-      p(0, 0, 0.34, 0, 4.1, 0.55, 1.72, c, 'metalbox'), p(0, -0.25, 0.89, 0, 2.1, 0.52, 1.5, c, 'metalbox'),
-      p(0, -0.25, 0.95, 0, 2.14, 0.34, 1.3, 0x14191b), p(0, -0.25, 0.95, 0, 1.7, 0.34, 1.54, 0x14191b),
-      ...[-1.3, 1.25].flatMap((a) => [-0.8, 0.8].map((b) => p(0, a, 0.02, b, 0.62, 0.6, 0.2, 0x1b1a18))),
-      p(0, 2.02, 0.5, 0, 0.1, 0.16, 1.3, 0x55524a), p(0, -2.03, 0.52, 0, 0.08, 0.14, 1.4, 0x6e2a20),
-    ], flip);
+    const size = (a, b) => (side ? [b, a] : [a, b]),
+      p = (a, y, la, h, lb) => {
+        const [lx, lz] = size(a, 0),
+          [pw, pd] = size(la, lb);
+        return ['#', lx, y, lz, pw, h, pd, 0, 'metalbox'];
+      },
+      L = size(4.1, 1.75);
+    return kit('car', x, z, L[0], L[1], [['auto', 0, 0, 0, side ? Math.PI : -TURN, 1, c], p(0, 0.1, 4.05, 0.68, 1.62), p(0.22, 0.78, 2.1, 0.5, 1.3)], flip);
   };
   const both = (f) => (f(1), f(-1));
   const homes = [
@@ -682,14 +826,18 @@ function town() {
     [-34, 17.5, 11, 10, 1, 'w'], [-16.5, 23, 10, 9, 2, 'e'], [-35, 38, 12, 11, 0, 'w'], [-15, 42, 11, 10, 1, 'w'], [-36, 60, 10, 9, 1, 'e'], [-14.5, 62, 12, 10, 2, 'e'],
     [-61, -23, 11, 10, 1, 'w'], [-80, -25, 11, 9, 2, 'e'], [-61.5, -44, 12, 10, 2, 'w'], [-80.5, -46, 10, 10, 1, 'e'], [-63, -63, 11, 9, 0, 'w'], [-81, -65, 11, 9, 1, 'w'],
     [-60, 13, 10, 9, 1, 'e'], [-57.5, 34, 9.5, 10, 1, 'e'], [-60, 58, 11, 10, 2, 'w'], [-80, 62, 12, 9, 1, 'e'],
+    // Barrios de afuera: dos entre la base y el pueblo y dos sobre la huella larga.
+    [-184, -38, 11, 10, 1, 'e'], [-208, -40, 10, 9, 2, 'w'], [-186, -64, 12, 10, 1, 'w'], [-209, -65, 11, 9, 0, 'w'],
+    [-186, 34, 10, 9, 1, 'w'], [-210, 36, 12, 10, 1, 'e'], [-188, 59, 11, 9, 2, 'e'], [-211, 60, 10, 9, 0, 'w'],
+    [-24, -134, 11, 10, 2, 'w'], [-48, -132, 10, 9, 1, 'e'], [-62, -154, 11, 9, 0, 'w'], [-26, -158, 12, 10, 1, 'e'], [18, -138, 11, 9, 1, 'e'], [40, -150, 10, 10, 1, 'w'],
     [-108, -28, 11, 10, 1, 'e'], [-109, 14, 11, 9, 2, 'w'], [-107, 45, 11, 10, 0, 'w'], [-126, -52, 12, 10, 1, 'w'], [-131, 34, 10, 9, 1, 'e'], [-128, -8, 9.5, 9, 0, 'w'],
   ];
   homes.forEach(([x, z, w, d, type, stair], i) => both((f) => adobe(x * f, z * f, w, d, { type, stair, flip: f, tone: (i * 7 + 2) % 6 })));
   // Mercado: fuente en el medio y puestos alrededor, con pasos abiertos a las cuatro calles.
-  kit('fountain', 6.8, 0, 4.4, 4.4, [
-    [18, 0, 0, 2.0, 4.2, 0.72, 0.34, 0xd9c6a5, 'housecover'], [18, 0, 0, -2.0, 4.2, 0.72, 0.34, 0xd9c6a5, 'housecover'],
-    [18, 2.0, 0, 0, 0.34, 0.72, 3.7, 0xd9c6a5, 'housecover'], [18, -2.0, 0, 0, 0.34, 0.72, 3.7, 0xd9c6a5, 'housecover'],
-    [19, 0, 0, 0, 3.7, 0.46, 3.7, 0x4f8f96, 'housefloor'], [18, 0, 0, 0, 0.8, 1.5, 0.8, 0xcdb894, 'housecover'], [18, 0, 1.5, 0, 1.5, 0.2, 1.5, 0xd9c6a5, 'housecover'], [18, 0, 1.7, 0, 0.36, 0.5, 0.36, 0xcdb894],
+  kit('fountain', 6.8, 0, 4.4, 4.4, [['fuente', 0, 0, 0],
+    ...[-1, 1].flatMap((q) => [['#', 0, 0, q * 1.95, 1.9, 0.72, 0.36, 0, 'housecover'], ['#', q * 1.95, 0, 0, 0.36, 0.72, 1.9, 0, 'housecover']]),
+    ...[-1, 1].flatMap((i) => [-1, 1].map((j) => ['#', i * 1.32, 0, j * 1.32, 0.86, 0.72, 0.86, 0, 'housecover'])),
+    ['#', 0, 0, 0, 3.4, 0.4, 3.4, 0, 'housefloor'], ['#', 0, 0, 0, 0.8, 1.5, 0.8, 0, 'housecover'], ['#', 0, 1.5, 0, 1.4, 0.2, 1.4, 0, 'housecover'],
   ]);
   both((f) => {
     stall(-9.5 * f, 9.5 * f, f > 0 ? 0 : 3, f);
@@ -731,9 +879,19 @@ function town() {
     barrier(-94.5 * f, 26 * f, 5, true, 'bags', 1.1);
     barrier(-99 * f, -42 * f, 8, true, 'wall', 1.4);
     barrier(-118 * f, 24 * f, 8, false, 'wall', 1.4);
+    // Los barrios nuevos también tienen cubiertas en sus calles.
+    for (const [x, z, l, v, k] of [[-197, -51, 5, true, 'bags'], [-172, -50, 7, true, 'wall'], [-198, 47, 5, true, 'wall'], [-173, 46, 6, true, 'bags'], [-222, 10, 7, true, 'wall'], [-240, -34, 8, false, 'wall'], [-238, 44, 7, true, 'concrete'],
+      [-37, -145, 5, true, 'bags'], [-2, -146, 7, true, 'wall'], [-78, -140, 7, true, 'wall'], [-100, -120, 8, false, 'wall'], [-130, -140, 6, true, 'bags'], [60, -140, 7, true, 'wall'], [100, -128, 7, false, 'bags'], [150, -120, 7, true, 'wall'], [-160, -110, 7, false, 'concrete']])
+      barrier(x * f, z * f, l, v, k, k === 'wall' ? 1.4 : k === 'bags' ? 1.12 : 1.02);
+    add('case', -199 * f, -78 * f, 1.8, 1.5, 1.3), add('case', -8 * f, -128 * f, 1.8, 1.5, 1.3), add('case', -120 * f, 140 * f, 1.7, 1.4, 1.25);
+    drums(-172 * f, 32 * f, 3, f), drums(-36 * f, -122 * f, 3, f), drums(-196 * f, -28 * f, 2, f);
+    car(-222 * f, 22 * f, true, 0x5d4a3a, f), car(-10 * f, -112 * f, false, 0x6a6f63, f), car(-140 * f, -96 * f, false, 0x7a3f2c, f);
+    add('container', -262 * f, 78 * f, 12.1, 2.5, 2.58, 0), add('silo', -228 * f, -82 * f, 4, 4, 8.6), add('tower', -150 * f, 128 * f, 3.6, 3.6, 6.6, f > 0 ? 0 : 1);
     // Camino de cada base al pueblo.
     barrier(-150 * f, (road(-150) + 9) * f, 6, true, 'bags', 1.15);
     barrier(-152 * f, (road(-150) - 10) * f, 6, true, 'wall', 1.3);
+    barrier(-262 * f, (road(-262) + 12) * f, 6, true, 'bags', 1.15);
+    barrier(-256 * f, (road(-256) - 11) * f, 6, true, 'wall', 1.3);
     barrier(-172 * f, (road(-172) + 12) * f, 6, true, 'concrete', 1.04);
     barrier(-146 * f, 52 * f, 8, true, 'wall', 1.3);
     barrier(-143 * f, -60 * f, 8, true, 'wall', 1.3);
@@ -757,14 +915,10 @@ function town() {
     ...[2.2, 6.6, 9.9].map((yy) => [5, 0, yy, 0, 0.16, 0.16, 5.3 - yy * 0.07, 0x5f4530]),
   ]);
   // Detalles contra las paredes: tinajas, bolsas, leña, escombros y ropa tendida entre casas.
-  const pots = (x, z, f) => kit('pots', x, z, 1.5, 0.8, [[24, -0.42, 0, 0, 0.56, 0.72, 0.56, 0xb4643c, 'housecover'], [24, 0.2, 0, 0.1, 0.42, 0.5, 0.42, 0xc98352], [24, 0.55, 0, -0.16, 0.32, 0.36, 0.32, 0x9a5a38]], f);
-  const sacks = (x, z, f) => kit('sacks', x, z, 1.7, 1.1, [[21, -0.35, 0, 0, 0.85, 0.36, 0.7, 0xcdb387, 'housecover'], [21, 0.45, 0, 0.08, 0.8, 0.34, 0.66, 0xb99c6f, 'housecover'], [21, 0.02, 0.35, 0.02, 0.84, 0.32, 0.66, 0xd8c094, 'housecover']], f);
-  const rubble = (x, z, f) => kit('rubble', x, z, 2.4, 1.8, [[16, -0.5, 0, 0.1, 1.1, 0.42, 0.8, 0xc99a70, 'housecover'], [17, 0.5, 0, -0.3, 0.8, 0.3, 0.7, 0xb8a48a], [16, 0.35, 0, 0.45, 0.6, 0.5, 0.5, 0xd7ab7e], [16, -0.1, 0.4, 0, 0.6, 0.3, 0.45, 0xbb8a62], [5, 0.1, 0.12, 0.2, 2.1, 0.09, 0.14, 0x5e4531]], f);
-  const cart = (x, z, f) => kit('cart', x, z, 1.7, 2.9, [
-    [5, 0, 0.72, 0, 1.5, 0.1, 2.0, 0x86623f, 'housecover'], ...[-0.72, 0.72].map((q) => [5, q, 0.82, 0, 0.07, 0.38, 2.0, 0x7a5636, 'housecover']), [5, 0, 0.82, -0.98, 1.5, 0.38, 0.07, 0x7a5636],
-    ...[-0.86, 0.86].flatMap((q) => [[5, q, 0.05, 0, 0.08, 1.05, 0.14, 0x4b3625], [5, q, 0.5, 0, 0.08, 0.14, 1.05, 0x4b3625], [5, q, 0.2, 0.27, 0.07, 0.75, 0.1, 0x4b3625], [5, q, 0.2, -0.27, 0.07, 0.75, 0.1, 0x4b3625]]),
-    ...[-0.5, 0.5].map((q) => [5, q, 0.6, 1.5, 0.08, 0.09, 1.2, 0x5e4531]), [12, 0, 0.84, 0, 1.3, 0.5, 1.7, 0xffffff],
-  ], f);
+  const pots = (x, z, f) => kit('pots', x, z, 1.5, 0.8, [['tinaja', -0.42, 0, 0, 0.3, 1, 0xb4643c], ['tinaja', 0.2, 0, 0.1, 1.4, 0.7, 0xc98352], ['tinaja', 0.55, 0, -0.16, 2.2, 0.52, 0x9a5a38], ['#', -0.42, 0, 0, 0.5, 0.72, 0.5, 0, 'housecover']], f);
+  const sacks = (x, z, f) => kit('sacks', x, z, 1.7, 1.1, [['bolsas', -0.38, 0, 0, 0.1], ['bolsas', 0.48, 0, 0.06, 1.9, 0.9], ['#', 0.02, 0, 0, 1.5, 0.62, 0.74, 0, 'housecover']], f);
+  const rubble = (x, z, f) => kit('rubble', x, z, 2.4, 1.8, [['escombros', 0, 0, 0, x], ['#', -0.4, 0, 0.1, 1.1, 0.42, 0.8, 0, 'housecover']], f);
+  const cart = (x, z, f) => kit('cart', x, z, 1.7, 2.9, [['carro', 0, 0, 0], ['#', 0, 0.62, 0, 1.4, 0.55, 2.0, 0, 'housecover']], f);
   both((f) => {
     for (const [x, z] of [[-28.2, -15], [-53.5, -26], [-29, 24], [-73, -46], [-52, 60], [-9.4, 43], [-101, -30], [-66, 13]]) pots(x * f, z * f, f);
     for (const [x, z] of [[-9.6, -19.5], [-42.5, -36], [-41.6, 22], [-68.5, -41], [-86.8, -44], [-53, 54], [-103, 16]]) sacks(x * f, z * f, f);
@@ -772,20 +926,25 @@ function town() {
     for (const [x, z] of [[-9, 17], [-54, 41], [-86, -31], [-22, -67]]) cart(x * f, z * f, f);
   });
   // Tendido eléctrico, rocas y vegetación rala.
-  for (let x = -204; x <= 204; x += 24) add('pole', x, road(x) + (x < 0 ? -6.4 : 6.4), 0.34, 0.34, 7.6, 0, 0.5);
+  for (let q = -276; q <= 276; q += 24) {
+    // Corrido si justo queda frente a una puerta.
+    const z = road(q) + (q < 0 ? -6.4 : 6.4),
+      x = q + (doors.some((d) => abs(d.x - q) < 1.6 && abs(d.z - z) < 2.6) ? (q < 0 ? 3 : -3) : 0);
+    add('pole', x, z, 0.34, 0.34, 7.6, 0, 0.5);
+  }
   const open = (x, z, d) => roadDistance(x, z) > 4.6 + d && !(abs(x) > site.base - 45 && abs(z) < 26);
-  for (let i = 0; i < 150; i++) {
-    const x = rand() * 588 - 294,
-      z = rand() * 400 - 200,
+  for (let i = 0; i < 285; i++) {
+    const x = rand() * 806 - 403,
+      z = rand() * 552 - 276,
       w = 1.4 + rand() * 4.6,
       d = w * (0.65 + rand() * 0.42);
     if (Math.hypot(x * 0.72, z * 1.25) > 96 && open(x, z, max(w, d) * 0.6)) add('rock', x, z, w, d, 0.5 + w * rand() * 0.6, 0, 1.2);
   }
-  const palm = (x, z, k) => abs(x) < 295 && abs(z) < 204 && open(x, z, 0) && add('tree', x, z, 0.42 * k, 0.42 * k, 9.4 * k, 4, 1.9);
+  const palm = (x, z, k) => abs(x) < 404 && abs(z) < 281 && open(x, z, 0) && add('tree', x, z, 0.42 * k, 0.42 * k, 9.4 * k, 4, 1.9);
   for (const [x, z] of [[-11, 3.5], [-5.5, -9.5], [-66, 30.5], [-90, 33], [-69, 41], [-24, 9.5], [-44.5, 8], [-3.8, 53], [-54, -11], [-88, -9.5]]) both((f) => palm(x * f, z * f, 0.85 + rand() * 0.35));
-  for (let i = 0; i < 26; i++) {
-    const x = rand() * 560 - 280,
-      z = rand() * 380 - 190;
+  for (let i = 0; i < 46; i++) {
+    const x = rand() * 780 - 390,
+      z = rand() * 530 - 265;
     if (Math.hypot(x * 0.72, z * 1.25) < 100) continue;
     for (let j = 0; j < 6; j++) palm(x + (rand() - 0.5) * 20, z + (rand() - 0.5) * 20, 0.75 + rand() * 0.55);
   }

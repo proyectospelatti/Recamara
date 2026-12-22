@@ -1,5 +1,7 @@
 import {practice} from './practice.js';
 import {obstacleDistance} from './collision.js';
+import { load } from './openings.js';
+import { panes, doors } from './map.js';
 import {soldierHit,vehicleHit} from './targets.js';
 import {equip} from './variants.js';
 import * as T from 'three';
@@ -591,7 +593,7 @@ function resumeAfterMap() {
   connect(!!then.bots, then.bots);
 }
 $('mapName').textContent = MAPS[mapId].title;
-document.querySelector('.mapfooter').firstChild.data = MAPS[mapId].title + ' \u00a0 / \u00a0 600 × 420 m \u00a0 · \u00a0 TOCÁ PARA CERRAR';
+document.querySelector('.mapfooter').firstChild.data = MAPS[mapId].title + ' \u00a0 / \u00a0 820 × 574 m \u00a0 · \u00a0 TOCÁ PARA CERRAR';
 $('mapSwap').onclick = () => changeMap(Object.keys(MAPS).find((k) => k !== mapId));
 function connect(solo,bots){
   if (ws) return;
@@ -630,6 +632,8 @@ function connect(solo,bots){
       return changeMap(m.map, { name, addr });
     }
     if (m.t === 'welcome') {
+      load(m);
+      world.glass();
       id = m.id;
       write('name', name);
       if(!solo) write('host', addr);
@@ -900,6 +904,20 @@ function onEvent(m) {
     }
     const d = Math.hypot(m.x - cam.position.x, m.z - cam.position.z);
     shake = max(shake, mine ? 1.6 : 1.1 * (1 - d / 45));
+  }
+  if (m.kind === 'glass' && panes[m.i]) {
+    panes[m.i].broken = true;
+    world.glass();
+    fx.shatter(panes[m.i], m.dx, m.dz, cam.position);
+  }
+  if (m.kind === 'door' && doors[m.i]) {
+    const d = doors[m.i];
+    d.solid.fallen = !!m.open;
+    audio.woodDoor({ x: d.x, y: d.y + 1, z: d.z }, !!m.open);
+  }
+  if (m.kind === 'reset') {
+    load();
+    world.glass();
   }
   if (m.kind === 'blast') {
     fx.blast(m);

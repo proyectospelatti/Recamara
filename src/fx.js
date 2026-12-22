@@ -714,6 +714,17 @@ export function makeFx(scene) {
         dust.add({ pos: p, vel: cone(dir, 0.6).multiplyScalar(rnd(1, 3)), life: rnd(0.3, 0.5), size: [0.02, 0.012], color: 0x5a120d, alpha: 0.9, frame: SMOKE, grav: 9.8, curve: 0.5 });
     }
   }
+  // Vidrio que estalla: esquirlas que brillan y caen, y un polvillo claro.
+  function shatter(g, dx, dz, camPos) {
+    const far = hypot(g.x - camPos.x, g.z - camPos.z) > 70;
+    for (let i = 0; i < many(far ? 8 : 34); i++) {
+      const a = rnd(-0.5, 0.5) * g.w,
+        p = V(g.x + (g.along ? a : 0), g.y + random() * g.h, g.z + (g.along ? 0 : a));
+      (i % 3 ? dust : glow).add({ pos: p, vel: V(dx * rnd(0.6, 4.5) + rnd(-0.9, 0.9), rnd(-0.6, 1.6), dz * rnd(0.6, 4.5) + rnd(-0.9, 0.9)), life: rnd(0.6, 1.3), size: [rnd(0.02, 0.055), 0.016], color: i % 2 ? 0xdcebee : 0xa9c4c9, alpha: i % 3 ? 0.9 : 0.55, frame: i % 3 ? SMOKE : STAR, grav: 10, bounce: 0.22, spin: rnd(-14, 14), curve: 0.25 });
+    }
+    for (let i = 0; i < 2; i++) dust.add({ pos: V(g.x, g.y + g.h * 0.5, g.z), vel: V(dx * 0.8, -0.2, dz * 0.8), life: 0.7, size: [0.3, 0.9], color: 0xdfe6e6, alpha: 0.18, frame: SMOKE, drag: 2 });
+    audio.glass({ x: g.x, y: g.y + g.h * 0.5, z: g.z });
+  }
   // Destello, chispas y brasas comunes a toda explosión. k: tamaño (1 = granada).
   function spray(p, k, sparks, embers) {
     const c = p.clone().add(V(0, 0.5 * k, 0));
@@ -825,6 +836,7 @@ export function makeFx(scene) {
 
   let shotCount = 0;
   return {
+    shatter,
     damaged(p, k) {
       damaged(V(p.x, p.y, p.z), k);
     },

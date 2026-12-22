@@ -19,7 +19,7 @@ const PAD = 0.46; // radio del soldado (0,38) y un margen
 const STEP = 0.33,
   HEAD = 1.85,
   LOW = 1.25;
-const OVERHEAD = new Set(['houseroof', 'slab']);
+const OVERHEAD = new Set(['houseroof', 'slab', 'door']);
 const TALL = new Set(['tree', 'pole', 'mast', 'radio', 'silo', 'mill', 'steeple', 'tower']);
 
 const key = (i, j) => i * 4096 + j;
@@ -235,7 +235,7 @@ const DIRS = [
   [-1, -1, SQRT2],
 ];
 export let lastExpanded = 0;
-export function findPath(ax, az, bx, bz, team = -1, limit = 14000, mode = 0) {
+export function findPath(ax, az, bx, bz, team = -1, limit = 26000, mode = 0) {
   const grid = mode ? carGrid(mode) : ready();
   const from = nearestFree(ax, az, 3, mode) || { x: ax, z: az },
     to = nearestFree(bx, bz, 6, mode);

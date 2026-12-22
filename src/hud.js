@@ -1,7 +1,7 @@
 import { WEAPONS } from './shared.js';
 import * as T from 'three';
 import { $, touch, ctl, handHeld } from './controls.js';
-import { desert, lanes, pointLabels, points, bases, height, bounds, objects, road, flank } from './map.js';
+import { desert, lanes, pointLabels, points, bases, height, bounds, objects, road, flank, outer } from './map.js';
 import { CAPTURE_RADIUS, GOAL, USE_RADIUS, JEEP_HP, kindOf, isQuad, isTruck, GUNNER, ROLES, MEDIC } from './shared.js';
 // Rivales marcados por un tirador del equipo: id -> hasta cuándo (ms).
 const marks = new Map();
@@ -26,13 +26,13 @@ for (let i = 0; i < 3; i++) {
   $('tags').append(tags[i]);
 }
 const plate = document.createElement('canvas');
-plate.width = 1200;
-plate.height = 840;
+plate.width = 1640;
+plate.height = 1148;
 function cartography() {
   let ctx = plate.getContext('2d');
-  ctx.setTransform(2, 0, 0, 2, 600, 420);
-  for (let z = -210; z < 210; z += 2)
-    for (let x = -300; x < 300; x += 2) {
+  ctx.setTransform(2, 0, 0, 2, 820, 574);
+  for (let z = -287; z < 287; z += 2)
+    for (let x = -410; x < 410; x += 2) {
       let h = height(x, z),
         shade = Math.round(5 + 4 * h + 35 * (height(x - 2, z - 1) - h));
       if (h % 3 >= 0 && h % 3 < 0.25) shade += 20;
@@ -40,10 +40,10 @@ function cartography() {
       ctx.fillRect(x, z, 2, 2);
     }
   ctx.strokeStyle = '#a59e80';
-  for (let f of [1, -1, 0]) {
-    ctx.lineWidth = f ? 2.25 : 4;
+  for (let f of [2, -2, 1, -1, 0]) {
+    ctx.lineWidth = f ? (f % 2 ? 2.25 : 1.9) : 4;
     ctx.beginPath();
-    for (let x = -265; x <= 265; x++) ctx.lineTo(x, f ? flank(x, f) : road(x));
+    for (let x = -bases[1].x; x <= bases[1].x; x++) ctx.lineTo(x, !f ? road(x) : f % 2 ? flank(x, f) : outer(x, f / 2));
     ctx.stroke();
   }
   for (const l of lanes) {
@@ -65,9 +65,9 @@ function cartography() {
       }
       continue;
     }
-    ctx.fillStyle = b.kind === 'house' ? '#b6af97' : b.kind === 'cqbhouse' ? '#e5dec6' : '#18251ec9';
+    ctx.fillStyle = b.kind === 'villa' ? (b.floors > 1 ? '#efe6cb' : '#d8cfb4') : '#18251ec9';
     ctx.fillRect(b.x - b.w * 0.5, b.z - b.d * 0.5, b.w, b.d);
-    if (b.kind === 'cqbhouse') {
+    if (b.kind === 'villa') {
       ctx.strokeStyle = '#5a503f';
       ctx.lineWidth = 0.5;
       ctx.strokeRect(b.x - b.w * 0.5, b.z - b.d * 0.5, b.w, b.d);
@@ -76,13 +76,13 @@ function cartography() {
   ctx.strokeStyle = '#f7eed135';
   ctx.lineWidth = 0.42;
   ctx.beginPath();
-  for (let x = -300; x <= 300; x += 50) {
-    ctx.moveTo(x, -210);
-    ctx.lineTo(x, 210);
+  for (let x = -400; x <= 400; x += 50) {
+    ctx.moveTo(x, -287);
+    ctx.lineTo(x, 287);
   }
-  for (let z = -200; z <= 200; z += 50) {
-    ctx.moveTo(-300, z);
-    ctx.lineTo(300, z);
+  for (let z = -250; z <= 250; z += 50) {
+    ctx.moveTo(-410, z);
+    ctx.lineTo(410, z);
   }
   ctx.stroke();
 }
@@ -90,7 +90,8 @@ cartography();
 function drawMap(state, p, big) {
   let c = big ? $('map') : $('mini'),
     x = c.getContext('2d'),
-    k = big ? 2 : 1.13,
+    k = big ? 1.4634 : 1.13,
+    em = big ? 1.25 : 1, // en el mapa grande los carteles y las flechas se agrandan
     now = performance.now();
   x.setTransform(1, 0, 0, 1, 0, 0);
   x.fillStyle = '#121a18';
@@ -101,7 +102,7 @@ function drawMap(state, p, big) {
     x.rotate(p.yaw);
     x.translate(-p.x, -p.z);
   }
-  x.drawImage(plate, -300, -210, 600, 420);
+  x.drawImage(plate, -410, -287, 820, 574);
   function dot(pt, r, color) {
     x.beginPath();
     x.fillStyle = color;
@@ -113,7 +114,7 @@ function drawMap(state, p, big) {
     x.translate(pt.x, pt.z);
     if (!big) x.rotate(-p.yaw);
     x.textAlign = 'center';
-    x.font = '800 ' + size + 'px Narrow';
+    x.font = '800 ' + size * em + 'px Narrow';
     x.fillStyle = color;
     x.fillText(s, 0, dy);
     x.restore();
@@ -146,7 +147,7 @@ function drawMap(state, p, big) {
     x.fillStyle = col;
     x.fillRect(-7, -7, 14, 14);
     x.restore();
-    text(pt, 'ABC'[i], 13, '#10171a', 4.5);
+    text(pt, 'ABC'[i], 13 / em, '#10171a', 4.5);
     if (big) text(pt, pt.name.toUpperCase(), 9, white, 28);
   });
   bases.forEach((b, i) => {
@@ -172,7 +173,7 @@ function drawMap(state, p, big) {
   for (let other of state.players)
     if (other.team === p.team && other.id !== p.id && other.hp > 0) {
       const mate = squadMate(p, other),
-        r = mate ? 4.6 : 3.4;
+        r = (mate ? 4.6 : 3.4) * em;
       x.save();
       x.translate(other.x, other.z);
       x.rotate(-(other.yaw || 0));

@@ -33,7 +33,7 @@ Ajustes > Calidad gráfica: AUTO, BAJA, MEDIA, ALTA o ULTRA. AUTO baja sola si e
 VALLE NORTE
 
 Cada bando aparece en su propia base. Azul lleva camuflaje verde y Ámbar usa tonos arena.
-El mapa abierto de 600 × 420 m tiene dos 4×4 por base. Cada 4×4 lleva cuatro: el primero
+El mapa abierto de 820 × 574 m tiene dos 4×4 por base. Cada 4×4 lleva cuatro: el primero
 en subir conduce y los otros tres (acompañante y dos atrás) pueden disparar. Solo se pueden
 usar vehículos del propio equipo.
 Al costado de cada base hay una camioneta con ametralladora pesada 12,7 (tres lugares: chofer,
@@ -136,6 +136,7 @@ FUENTES Y COMPILACIÓN
 
 - src/map.js y src/shared.js definen el terreno, las colisiones y el movimiento compartido.
 - src/server.js mantiene posiciones, vehículos, disparos y puntuaciones a 30 pasos/s.
+- src/molds.js y src/props.js dibujan los muebles y objetos; src/openings.js, puertas y vidrios.
 - src/world.js genera el paisaje. Las casas cerradas y las colisiones rectangulares son
   simplificaciones para reducir el costo de renderizado y de la simulación.
 - src/soldier.js, rifle.js, parts.js y jeep.js generan los modelos 3D, las texturas y

@@ -1,0 +1,379 @@
+import * as T from 'three';
+import { props, rooms, panes, doors, objects, solids, height, seeded, desert } from './map.js';
+import { mold } from './molds.js';
+// Muebles, objetos, puertas y vidrios del mapa. Cada molde se dibuja con copias instanciadas y solo
+// entran a la lista las que están cerca: la detallada al lado, la liviana más lejos.
+const { min, max, abs, sin, cos, floor, hypot, PI } = Math;
+// Hasta dónde se ve cada cosa (metros, en calidad alta). Lo que frena balas se ve de más lejos.
+const FAR = { auto: 260, tambor: 170, cajon: 190, tanque: 210, puesto: 190, carro: 190, farol: 190, aljibe: 260, fuente: 260, escombros: 130, aire: 120, tendedero: 120, cantero: 85, saco: 85, banco: 110, lena: 95, barril: 95, bici: 80, frutas: 70, maceta: 65, bolsas: 80, volcada: 80, sillon: 75, ropero: 75, cama: 75, catre: 75, estante: 70, aparador: 70, cocina: 70, mesa: 70, horno: 75 };
+const NEAR = { auto: 34, cajon: 13, puesto: 24, aljibe: 26, cantero: 9, saco: 14, maceta: 9, tanque: 26, carro: 22 };
+const REACH = [0.5, 0.68, 0.85, 1];
+export function noiseTexture() {
+  const n = 256,
+    rnd = seeded(4242),
+    base = [8, 32, 128].map((k) => ({ k, v: Array.from({ length: 3 }, () => Float32Array.from({ length: k * k }, rnd)) })),
+    data = new Uint8Array(n * n * 4);
+  for (let y = 0; y < n; y++)
+    for (let x = 0; x < n; x++)
+      for (let c = 0; c < 3; c++) {
+        let s = 0;
+        base.forEach(({ k, v }, o) => {
+          const u = (x / n) * k,
+            w = (y / n) * k,
+            i = floor(u),
+            j = floor(w),
+            a = (u - i) ** 2 * (3 - 2 * (u - i)),
+            b = (w - j) ** 2 * (3 - 2 * (w - j)),
+            f = (p, q) => v[c][(p % k) + k * (q % k)];
+          s += [0.5, 0.3, 0.2][o] * ((f(i, j) * (1 - a) + f(i + 1, j) * a) * (1 - b) + (f(i, j + 1) * (1 - a) + f(i + 1, j + 1) * a) * b);
+        });
+        data[4 * (y * n + x) + c] = s * 255;
+        data[4 * (y * n + x) + 3] = 255;
+      }
+  const t = new T.DataTexture(data, n, n);
+  t.wrapS = t.wrapT = T.RepeatWrapping;
+  t.magFilter = T.LinearFilter;
+  t.minFilter = T.LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  t.needsUpdate = true;
+  return t;
+}
+export function surface(noise) {
+  const m = new T.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1, side: T.DoubleSide, envMapIntensity: 0.55 });
+  m.onBeforeCompile = (s) => {
+    s.uniforms.grain = { value: noise };
+    s.vertexShader =
+      'attribute vec4 aSurf;attribute float aDim;varying vec4 vSurf;varying vec3 vObj;varying float vDim;varying float vSeed;\n' +
+      s.vertexShader
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurf=aSurf;vObj=position;vDim=aDim;vSeed=fract(instanceMatrix[3].x*.37+instanceMatrix[3].z*.53);')
+        // El color de cada copia tiñe solo las piezas marcadas.
+        .replace('#include <color_vertex>', 'vColor.xyz=color;\n#ifdef USE_INSTANCING_COLOR\nif(aSurf.w>9.)vColor.xyz*=instanceColor.xyz;\n#endif');
+    s.fragmentShader =
+      'uniform sampler2D grain;varying vec4 vSurf;varying vec3 vObj;varying float vDim;varying float vSeed;float sR=1.;float sM=0.;float sE=0.;\n' +
+      s.fragmentShader
+        .replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
+          {
+            float k=mod(floor(vSurf.w+.5),10.);
+            vec3 g=normalize(vSurf.xyz+1e-5),o=vObj+vSeed*3.7;
+            float al=dot(o,g);vec3 q=o-g*al;
+            vec3 t=normalize(cross(g,abs(g.y)<.9?vec3(0.,1.,0.):vec3(1.,0.,0.))),b=cross(g,t);
+            vec2 w=vec2(dot(q,t),dot(q,b));
+            vec3 blot=texture2D(grain,(o.xy+o.zz*vec2(.71,.37))*.9).rgb;
+            float big=blot.r;
+            if(k<.5){float f=texture2D(grain,o.xz*3.+o.y).g;diffuseColor.rgb*=.8+.34*big;sR=.62+.25*f;sM=.05;}
+            else if(k<1.5){
+              float a=texture2D(grain,vec2((w.x+w.y*.8)*2.3,al*.16)).r,f=texture2D(grain,vec2((w.x-w.y)*7.,al*.55)).g;
+              float ring=.5+.5*sin((a*9.+(w.x+w.y)*22.)*3.14);
+              diffuseColor.rgb*=(.62+.5*a)*(.84+.2*ring)*(.86+.3*f);
+              diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.55,.5,.46),smoothstep(.62,.8,big)*.6);sR=.66+.25*f;}
+            else if(k<2.5){
+              float f=texture2D(grain,o.xy*9.+o.z*7.).g;
+              float near=1.-smoothstep(2.,7.,length(vViewPosition));
+              float weave=mix(.5,.5+.25*(sin(o.x*900.)+sin((o.y+o.z)*900.)),near*.6);
+              diffuseColor.rgb*=(.74+.4*big)*(.86+.22*f)*(.9+.2*weave);sR=.95;}
+            else if(k<3.5){float f=texture2D(grain,o.xy*4.+o.z*3.).g;diffuseColor.rgb*=(.7+.46*big)*(.82+.34*f);sR=.8+.15*f;}
+            else if(k<4.5){
+              // Pintura quemada: óxido por manchas, hollín y chorreaduras.
+              float f=texture2D(grain,o.xy*2.6+o.z*1.9).g,d=texture2D(grain,vec2((o.x+o.z)*2.2,o.y*.25)).b;
+              vec3 fine=texture2D(grain,o.zy*vec2(1.3,1.7)+o.x*.8).rgb;
+              float r=smoothstep(.43,.55,fine.r*.7+big*.3);
+              vec3 rust=mix(vec3(.13,.055,.028),vec3(.34,.155,.07),smoothstep(.3,.7,f));
+              diffuseColor.rgb=mix(diffuseColor.rgb*(.62+.4*f),rust,r);
+              // Hollín arriba, donde subieron las llamas, y chorreaduras suaves.
+              float soot=smoothstep(.55,1.05,vObj.y+.5*(fine.g-.5));
+              diffuseColor.rgb*=mix(1.,.42,soot*step(.95,vSurf.w-9.))*(.8+.3*d);
+              sR=mix(.62,.95,r);sM=mix(.35,.12,r);}
+            else if(k<5.5){float f=texture2D(grain,o.xz*3.+o.y*2.).g;diffuseColor.rgb*=.72+.42*big;sR=.34+.34*f;sM=.75;}
+            else if(k<6.5){diffuseColor.rgb*=.75+.5*big;sR=.8;}
+            else{sE=1.;sR=.5;}
+            // Colores gastados por el sol: menos saturados y un punto más bajos.
+            if(k<6.5){float l=dot(diffuseColor.rgb,vec3(.3,.59,.11));diffuseColor.rgb=mix(vec3(l),diffuseColor.rgb,k>1.5&&k<2.5?.7:.78)*.66;}
+            // Mugre y sombra propia contra el piso.
+            diffuseColor.rgb*=mix(.62,1.,smoothstep(-.02,.22,vObj.y+(vObj.y<-.03?1.:0.)))*vDim;
+          }`,
+        )
+        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=sR;')
+        .replace('#include <metalnessmap_fragment>', 'float metalnessFactor=sM;')
+        .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance+=vColor.rgb*sE*1.6;');
+  };
+  m.customProgramCacheKey = () => 'props';
+  return m;
+}
+const _m = new T.Matrix4(),
+  _q = new T.Quaternion(),
+  _p = new T.Vector3(),
+  _s = new T.Vector3(),
+  _e = new T.Euler(),
+  _c = new T.Color(),
+  _v = new T.Vector3();
+const within = (x, y, z) => rooms.some((r) => x > r.x0 - 0.1 && x < r.x1 + 0.1 && z > r.z0 - 0.1 && z < r.z1 + 0.1 && y > r.y0 - 0.2 && y < r.y1 + 0.2);
+
+// Filas de bolsas de arena alrededor del cuerpo macizo de cada trinchera.
+function sandbags(list) {
+  for (const o of objects) {
+    if (o.kind !== 'bags') continue;
+    const vert = o.d > o.w,
+      L = max(o.w, o.d),
+      W = min(o.w, o.d),
+      n = Math.max(1, Math.round(L / 0.62)),
+      rnd = seeded(((o.x + 900) * 31 + (o.z + 900) * 77) | 0);
+    for (let i = 0; i < n; i++) {
+      const a = -L / 2 + ((i + 0.5) * L) / n,
+        X = o.x + (vert ? 0 : a),
+        Z = o.z + (vert ? a : 0),
+        top = o.y + o.h + 0.14 * (height(X, Z) - height(o.x, o.z)),
+        low = min(height(X, Z), height(X + (vert ? 0.3 : 0), Z + (vert ? 0 : 0.3))) - 0.06,
+        rows = Math.max(2, Math.round((top - low) / 0.18)),
+        sy = (top - low) / rows / 0.18;
+      for (let r = 0; r < rows; r++) {
+        const off = (r % 2 ? 0.5 : 0) * (L / n);
+        if (r % 2 && i === n - 1) {
+          // Medias bolsas en las dos puntas: la fila queda trabada y pareja.
+          for (const e of [-1, 1]) {
+            const q = e * (L / 2 - L / n / 4);
+            list.push({ k: 'saco', x: o.x + (vert ? 0 : q), y: low + (r * (top - low)) / rows, z: o.z + (vert ? q : 0), yaw: vert ? PI / 2 : 0, s: [(L / n / 0.62) * 0.54, sy * 1.05, (W / 0.66) * 1.05], c: 0xffffff });
+          }
+          continue;
+        }
+        const X2 = X + (vert ? 0 : off),
+          Z2 = Z + (vert ? off : 0);
+        list.push({ k: 'saco', x: X2, y: low + (r * (top - low)) / rows, z: Z2, yaw: (vert ? PI / 2 : 0) + (rnd() - 0.5) * 0.09, s: [(L / n / 0.62) * 1.02, sy * 1.06, (W / 0.66) * (1.04 + rnd() * 0.05)], c: 0xffffff });
+      }
+    }
+  }
+}
+// Sombras de contacto en los rincones de cada ambiente, un solo dibujo para todo el mapa.
+function corners(scene) {
+  const pos = [],
+    col = [],
+    idx = [];
+  const quad = (a, b, c, d, k) => {
+    const i = pos.length / 3;
+    pos.push(...a, ...b, ...c, ...d);
+    col.push(0, 0, 0, k, 0, 0, 0, k, 0, 0, 0, 0, 0, 0, 0, 0);
+    idx.push(i, i + 1, i + 2, i, i + 2, i + 3);
+  };
+  const g = 0.016;
+  for (const { x0, x1, y0, y1, z0, z1 } of rooms) {
+    const a = x0 + g,
+      b = x1 - g,
+      c = z0 + g,
+      d = z1 - g;
+    for (const [y, w, k] of [[y0 + 0.02, 0.7, 0.5], [y1 - g, 0.8, 0.42]]) {
+      quad([a, y, c], [b, y, c], [b, y, c + w], [a, y, c + w], k), quad([a, y, d], [b, y, d], [b, y, d - w], [a, y, d - w], k);
+      quad([a, y, c], [a, y, d], [a + w, y, d], [a + w, y, c], k), quad([b, y, c], [b, y, d], [b - w, y, d], [b - w, y, c], k);
+    }
+    for (const [x, q] of [[a, 1], [b, -1]])
+      for (const [z, r] of [[c, 1], [d, -1]]) quad([x, y0, z], [x, y1, z], [x + q * 0.6, y1, z], [x + q * 0.6, y0, z], 0.36), quad([x, y0, z], [x, y1, z], [x, y1, z + r * 0.6], [x, y0, z + r * 0.6], 0.36);
+  }
+  const geo = new T.BufferGeometry();
+  geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('color', new T.Float32BufferAttribute(col, 4));
+  geo.setIndex(idx);
+  const m = new T.Mesh(geo, new T.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+  m.frustumCulled = false;
+  m.renderOrder = 1;
+  scene.add(m);
+}
+// Haces de sol que entran por las ventanas, con polvo flotando.
+function shafts(scene, light, noise) {
+  const pos = [],
+    fade = [],
+    idx = [];
+  for (const p of panes) {
+    const nx = p.along ? 0 : 1,
+      nz = p.along ? 1 : 0;
+    for (const s of [-1, 1]) {
+      // s: hacia adentro.
+      const r = rooms.find((q) => p.x + nx * s * 0.5 > q.x0 && p.x + nx * s * 0.5 < q.x1 && p.z + nz * s * 0.5 > q.z0 && p.z + nz * s * 0.5 < q.z1 && p.y + 0.4 > q.y0 && p.y + 0.4 < q.y1);
+      if (!r || -(light.x * nx + light.z * nz) * s < 0.12) continue;
+      const w = p.w / 2 - 0.04,
+        at = [[-w, 0.05], [w, 0.05], [w, p.h - 0.05], [-w, p.h - 0.05]].map(([a, h]) => [p.x + (p.along ? a : 0), p.y + h, p.z + (p.along ? 0 : a)]);
+      const i = pos.length / 3;
+      for (const [x, y, z] of at) {
+        const t = min((y - r.y0) / light.y, 5.5);
+        pos.push(x, y, z, x - light.x * t, y - light.y * t, z - light.z * t);
+        fade.push(1, 0);
+      }
+      for (let k = 0; k < 4; k++) {
+        const a = i + k * 2,
+          b = i + ((k + 1) % 4) * 2;
+        idx.push(a, b, b + 1, a, b + 1, a + 1);
+      }
+      idx.push(i, i + 4, i + 5, i, i + 5, i + 1); // plano del medio, para que tenga cuerpo
+    }
+  }
+  if (!pos.length) return null;
+  const g = new T.BufferGeometry();
+  g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+  g.setAttribute('fade', new T.Float32BufferAttribute(fade, 1));
+  g.setIndex(idx);
+  const mat = new T.ShaderMaterial({
+    uniforms: { grain: { value: noise }, time: { value: 0 }, tone: { value: new T.Color(desert ? 0xffd39a : 0xffe6bd) } },
+    vertexShader: 'attribute float fade;varying float vF;varying vec3 vP;varying float vD;void main(){vF=fade;vP=position;vec4 m=viewMatrix*vec4(position,1.);vD=-m.z;gl_Position=projectionMatrix*m;}',
+    fragmentShader: `uniform sampler2D grain;uniform float time;uniform vec3 tone;varying float vF;varying vec3 vP;varying float vD;
+      void main(){
+        float n=texture2D(grain,vP.xy*.35+vP.z*.21+time*.006).r;
+        vec2 g=(vP.xy+vP.zz*vec2(.6,.3))*16.+vec2(time*.12,-time*.2);vec2 c=floor(g),f=fract(g)-.5;
+        float h=fract(sin(dot(c,vec2(12.9,78.2)))*43758.5);
+        float mote=smoothstep(.16,.02,length(f-(h-.5)*.6))*step(.93,h)*(1.-smoothstep(3.,8.,vD));
+        float a=(.03+.055*n)*smoothstep(0.,.75,vF)*(1.-smoothstep(16.,30.,vD))*smoothstep(.2,1.,vD);
+        gl_FragColor=vec4(tone,a+mote*.3*vF);
+      }`,
+    transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending,
+  });
+  const m = new T.Mesh(g, mat);
+  m.frustumCulled = false;
+  m.renderOrder = 4;
+  scene.add(m);
+  return mat.uniforms.time;
+}
+
+export function furnish(scene, light, mobile) {
+  const noise = noiseTexture(),
+    mat = surface(noise),
+    all = props.slice(),
+    kinds = new Map();
+  for (const o of objects) if (o.kind === 'case') all.push({ k: 'cajon', x: o.x, y: o.y + 0.03, z: o.z, yaw: 0, s: [o.w, o.h - 0.03, o.d] });
+  sandbags(all);
+  for (const p of all) {
+    if (!kinds.has(p.k)) kinds.set(p.k, []);
+    const s = Array.isArray(p.s) ? p.s : [p.s, p.s, p.s],
+      flat = p.k === 'lampara' || p.k === 'aire' || p.k === 'tanque' || p.k === 'cantero' || p.k === 'saco';
+    // Lo que apoya afuera acompaña la pendiente.
+    const m = new T.Matrix4().compose(_p.set(p.x, p.y, p.z), _q.setFromEuler(_e.set(0, p.yaw, 0)), _s.set(...s));
+    if (p.k === 'auto' || p.k === 'escombros') {
+      const e = p.k === 'auto' ? 1.5 : 0.7,
+        n = _v.set(height(p.x - e, p.z) - height(p.x + e, p.z), 2 * e, height(p.x, p.z - e) - height(p.x, p.z + e)).normalize();
+      if (abs(p.y - height(p.x, p.z)) < 0.6) {
+        m.premultiply(new T.Matrix4().makeTranslation(-p.x, -p.y, -p.z)).premultiply(new T.Matrix4().makeRotationFromQuaternion(new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 1, 0), n.clone())));
+        m.premultiply(new T.Matrix4().makeTranslation(p.x, height(p.x, p.z) - 0.03, p.z));
+      }
+    }
+    const dim = p.k !== 'saco' && within(p.x, p.y + (p.k === 'lampara' ? -0.3 : 0.1), p.z) ? 0.74 : 1;
+    kinds.get(p.k).push({ x: p.x, y: p.y, z: p.z, m, c: p.c === undefined || p.k === 'cuadro' ? 0xffffff : p.k === 'cama' || p.k === 'catre' ? [0x7d3a34, 0x3f6480, 0x5d6b3a, 0xb8862f][p.c % 4] : p.c, dim });
+  }
+  const sets = [];
+  const make = (name, count, lo, cast) => {
+    const g = mold(name, lo);
+    g.setAttribute('aDim', new T.InstancedBufferAttribute(new Float32Array(count).fill(1), 1).setUsage(T.DynamicDrawUsage));
+    const mesh = new T.InstancedMesh(g, mat, count);
+    mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+    mesh.setColorAt(0, _c.set(0xffffff));
+    mesh.instanceColor.setUsage(T.DynamicDrawUsage);
+    mesh.count = 0;
+    mesh.frustumCulled = false;
+    mesh.castShadow = cast;
+    mesh.receiveShadow = true;
+    scene.add(mesh);
+    return mesh;
+  };
+  const thin = new Set(['alfombra', 'cuadro', 'tapiz', 'lampara', 'almohadon']);
+  for (const [k, list] of kinds) {
+    const cap = min(list.length, k === 'saco' ? (mobile ? 700 : 2200) : 260);
+    sets.push({ k, list, cap, hi: make(k, min(list.length, k === 'saco' ? 400 : 60), false, !thin.has(k)), lo: make(k, cap, true, !thin.has(k)), far: FAR[k] ?? 60, near: NEAR[k] ?? 11 });
+  }
+  // Puertas: dos hojas por vano. a: apertura actual (0 a 1).
+  const leaves = [make('hoja', doors.length * 2 || 1, false, true), make('hoja', doors.length * 2 || 1, true, true)],
+    swing = doors.map(() => 0);
+  // Vidrios enteros y rotos.
+  const quad = new T.PlaneGeometry(1, 1).translate(0, 0.5, 0),
+    glassMat = new T.MeshStandardMaterial({ color: 0x9fb8bd, roughness: 0.06, metalness: 0.55, transparent: true, opacity: 0.3, depthWrite: false, side: T.DoubleSide, envMapIntensity: 1.5 }),
+    whole = new T.InstancedMesh(quad, glassMat, panes.length || 1),
+    shard = new T.InstancedMesh(mold('roto'), new T.MeshStandardMaterial({ color: 0xc5d8da, roughness: 0.1, metalness: 0.4, transparent: true, opacity: 0.55, side: T.DoubleSide }), panes.length || 1);
+  shard.geometry.deleteAttribute('color');
+  let glassDirty = true;
+  for (const m of [whole, shard]) (m.frustumCulled = false), (m.renderOrder = 3), (m.count = 0), scene.add(m);
+  corners(scene);
+  const dust = shafts(scene, light, noise);
+  let tier = 2,
+    lx = 1e9,
+    lz = 1e9,
+    lyaw = 9,
+    last = 0;
+  const put = (mesh, i, o) => {
+    mesh.setMatrixAt(i, o.m);
+    mesh.setColorAt(i, _c.set(o.c));
+    mesh.geometry.attributes.aDim.array[i] = o.dim;
+  };
+  const flush = (mesh, n) => {
+    mesh.count = n;
+    mesh.visible = n > 0;
+    if (!n) return;
+    mesh.instanceMatrix.needsUpdate = mesh.instanceColor.needsUpdate = mesh.geometry.attributes.aDim.needsUpdate = true;
+  };
+  function update(t, dt, cam) {
+    if (dust) dust.value = t;
+    const p = cam.position;
+    cam.getWorldDirection(_v);
+    const yaw = Math.atan2(_v.x, _v.z),
+      turn = abs(Math.atan2(sin(yaw - lyaw), cos(yaw - lyaw))),
+      zoom = min(3, 60 / max(12, cam.fov)); // con mira telescópica se ve más lejos
+    const moved = hypot(p.x - lx, p.z - lz) > 1.6 || turn > 0.2 || t - last > 0.5;
+    if (moved) {
+      (lx = p.x), (lz = p.z), (lyaw = yaw), (last = t);
+      const k = REACH[tier] * zoom,
+        fx = sin(yaw),
+        fz = cos(yaw);
+      for (const s of sets) {
+        const far = s.far * k,
+          near = s.near * (tier < 2 ? 0.6 : 1) * zoom;
+        let n = 0,
+          m = 0;
+        for (const o of s.list) {
+          const dx = o.x - p.x,
+            dz = o.z - p.z;
+          if (abs(dx) > far || abs(dz) > far) continue;
+          const d = hypot(dx, dz);
+          // Atrás de la cámara solo queda lo cercano, por la sombra.
+          if (d > far || (d > 14 && dx * fx + dz * fz < d * 0.12)) continue;
+          if (d < near && n < s.hi.instanceMatrix.count) put(s.hi, n++, o);
+          else if (m < s.cap) put(s.lo, m++, o);
+        }
+        flush(s.hi, n), flush(s.lo, m);
+      }
+    }
+    // Las hojas giran hacia adentro, con un envión corto.
+    let n = 0,
+      m = 0;
+    const reach = 130 * REACH[tier] * zoom;
+    for (const d of doors) {
+      const goal = d.solid.fallen ? 1 : 0;
+      if (swing[d.i] !== goal) swing[d.i] += max(-dt * 2.2, min(dt * 5, goal - swing[d.i]));
+      const dist = hypot(d.x - p.x, d.z - p.z);
+      if (dist > reach) continue;
+      const a = swing[d.i],
+        ang = 1.75 * a * (2 - a) + 0.05 * sin(a * 9) * (1 - a),
+        base = d.along ? 0 : PI / 2;
+      for (const s of [-1, 1]) {
+        // s: hoja izquierda o derecha; la bisagra va contra el marco.
+        const hx = d.x + (d.along ? s * d.w * 0.5 : 0),
+          hz = d.z + (d.along ? 0 : s * d.w * 0.5);
+        const face = (d.along ? s < 0 : s > 0) ? base : base + PI;
+        const dir = (d.along ? s * d.out : s * d.out) * ang * (d.along ? 1 : -1);
+        _m.compose(_p.set(hx, d.y, hz), _q.setFromEuler(_e.set(0, face + dir * -1, 0)), _s.set(d.w * 0.496, d.h, 1));
+        const mesh = leaves[dist < 13 * zoom ? 0 : 1],
+          i = mesh === leaves[0] ? n++ : m++;
+        mesh.setMatrixAt(i, _m);
+        mesh.setColorAt(i, _c.set(d.c));
+      }
+    }
+    flush(leaves[0], n), flush(leaves[1], m);
+    if (glassDirty) {
+      glassDirty = false;
+      let a = 0,
+        b = 0;
+      for (const g of panes) {
+        _m.compose(_p.set(g.x, g.y, g.z), _q.setFromEuler(_e.set(0, g.along ? 0 : PI / 2, 0)), _s.set(g.w, g.h, 1));
+        if (g.broken) shard.setMatrixAt(b++, _m);
+        else whole.setMatrixAt(a++, _m);
+      }
+      whole.count = a;
+      shard.count = b;
+      whole.instanceMatrix.needsUpdate = shard.instanceMatrix.needsUpdate = true;
+    }
+  }
+  return { update, setTier: (q) => ((tier = q), (lx = 1e9)), glass: () => (glassDirty = true) };
+}
