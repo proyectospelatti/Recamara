@@ -13,7 +13,7 @@
 //    costado de cerca, retrocede herido, recarga a cubierto y tira granadas a quien se esconde.
 //  - Puntería humana: tarda en reaccionar, gira con velocidad limitada, arranca con error que se
 //    va cerrando y se abre al moverse, al recibir un tiro y con el retroceso de cada ráfaga.
-import { DT, WEAPONS, weaponOf, ROLES, CAPTURE_RADIUS, GRENADE, ROCKET, LAUNCHER, SNIPER, LMG, CANNON, eyeHeight, inBase, stepGrenade, kindOf, cleanKit, isQuad, isTruck, mans, lightArmor } from './shared.js';
+import { DT, WEAPONS, weaponOf, ROLES, CAPTURE_RADIUS, GRENADE, ROCKET, LAUNCHER, SNIPER, LMG, CANNON, eyeHeight, inBase, stepGrenade, kindOf, cleanKit, isQuad, isTruck, mans, lightArmor, WOUND } from './shared.js';
 import { points, bases, height, crops, vehicles as garages } from './map.js';
 import { obstacleDistance } from './collision.js';
 import { crewBrain } from './crew.js';
@@ -593,6 +593,19 @@ export class Bots {
     out.pitch = clamp(b.pitch + b.eP + wob * 0.7 * sin(time * 2.3 + ph * 0.6), -1.2, 1.2);
     // Gatillo.
     if (aimPoint && !danger) this.trigger(c, b, out, aimPoint, desYaw, desPitch);
+    // Herido: se venda cuando nadie le apunta; con hemorragia no espera tanto. Sin heridas
+    // propias, venda al compañero que tenga al lado.
+    if (!t && !aimPoint && !(p.wrap > 0) && p.bandages > 0 && time > (b.wrapAt ?? 0)) {
+      const calm = time - (b.seenAt ?? -9),
+        mate = !p.wound && p.vehicle < 0 && calm > 1.5 && [...this.m.clients.values()].some((o) => o !== c && o.p.team === p.team && o.p.hp > 0 && o.p.wound && !o.wrap && o.p.vehicle < 0 && dist(o.p, p) < WOUND.reach);
+      if (mate || (p.wound && time - b.hurtAt > (p.wound === 2 ? 0.8 : 2) && calm > (p.wound === 2 ? 0.7 : 1.6))) (out.bandage = true), (b.wrapAt = time + 1.2);
+    }
+    // Si lo están vendando se queda quieto.
+    if (p.wound && time - (c.nursed ?? -9) < 0.15) move = null;
+    if (p.wrap > 0) {
+      if (p.wrapMate) move = null;
+      out.crouch = !!b.alert && time - b.alert.t < 6;
+    }
     // Recargar sin rivales a la vista.
     if (!t && !aimPoint && p.reload <= 0 && p.gun !== LAUNCHER && p.ammo < weaponOf(p.gun, p.kit).mag * 0.55 && p.reserve > 0 && time - (b.seenAt ?? -9) > 1.2) out.reload = true;
     // Moverse: dirección del mundo a adelante/costado según hacia dónde mira.
@@ -731,7 +744,7 @@ export class Bots {
       foe = t ? t.p : b.vehicle,
       d = dist(p, foe);
     if (p.vehicle >= 0) return;
-    const low = p.hp < 38 && time - b.hurtAt < 4;
+    const low = (p.hp < 38 && time - b.hurtAt < 4) || (p.wound === 2 && p.bandages > 0);
     // Bajo fuego y al descubierto: a cubrirse.
     if (!b.cover && time - b.suppressAt < 1.2 && d > 12 && random() < lvl.cover * 0.25) {
       const spot = this.findCover(c, foe.x, foe.z, 8);
@@ -985,7 +998,7 @@ export class Bots {
       if (q === p || q.team !== p.team || q.vehicle >= 0) continue;
       // Caídos primero; después heridos cerca (la curación es a 6 m sin que reciban fuego).
       const d = dist(p, q) + (q.hp > 0 ? 12 : 0);
-      if (q.hp <= 0 ? q.respawn < 1.7 || q.blown : q.hp > 55 || d > 26) continue;
+      if (q.hp <= 0 ? q.respawn < 1.7 || q.blown : (q.hp > 55 && !(q.wound && p.bandages)) || d > 26) continue;
       if (d < bd) (bd = d), (best = q);
     }
     return best;
@@ -1007,7 +1020,7 @@ export class Bots {
     const down = this.duty(c, b);
     if (down) {
       const d = dist(p, down);
-      if (d > (down.hp > 0 ? 3.5 : 1.5)) {
+      if (d > (down.hp > 0 && !(down.wound && p.bandages) ? 3.5 : 1.5)) {
         setMove(this.route(c, b, down.x, down.z, 'revive' + down.id));
         setSprint(d > 8);
       } else {

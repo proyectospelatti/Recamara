@@ -141,18 +141,24 @@ def familia_kr(rp):
     cano('steel', ACERO, [(.015, .09, -.1285), (.026, .0905, -.1285), (.036, .093, -.1265), (.0445, .098, -.1245)], .0044, 12, 4, .0052)
     if rp:
         for nd in ('std', 'ext'):
-            nodo('mag/' + nd); R = .058 if nd == 'std' else .068
-            c = (-.062, .004) if nd == 'std' else (-.072, .004)
-            w = .0265 if nd == 'std' else .031
-            torno('metal', FOSF, [(-w, R - .004), (-w + .003, R), (w - .003, R), (w, R - .004)], c, 40, 'x')
+            # Los cartuchos van acostados a lo largo del arma: el eje del tambor es paralelo al cañón,
+            # la cara redonda mira al frente y atrás, y de costado se ve el canto.
+            nodo('mag/' + nd); R = .055 if nd == 'std' else .063
+            cy, w = -.012 - R, .034 if nd == 'std' else .036; c = (0, cy)
+            torno('metal', FOSF, [(-w, R - .004), (-w + .003, R), (w - .003, R), (w, R - .004)], c, 44)
+            for z in (() if T.LITE else (-w * .62, 0, w * .62)): torno('metal', GRIS, [(z - .0022, R), (z - .0012, R + .0013), (z + .0012, R + .0013), (z + .0022, R)], c, 44)
             for s in (-1, 1):
-                torno('metal', GRIS, [(s * w * .9, R * .8), (s * (w + .002), R * .77), (s * (w + .002), R * .5)], c, 36, 'x')
-                torno('steel', ACERO, [(s * w, .0135), (s * (w + .006), .012), (s * (w + .0072), .009)], c, 18, 'x')
+                torno('metal', GRIS, sorted([(s * w * .9, R * .82), (s * (w + .0022), R * .79), (s * (w + .0022), R * .46)]), c, 40)
+                torno('steel', ACERO, sorted([(s * w, .0135), (s * (w + .005), .012), (s * (w + .0062), .009)]), c, 18)
                 for i in range(0 if T.LITE else 8):
-                    a = i * math.pi / 4; me = malla(redondear([(R * .55, -.003), (R * .76, -.003, .002), (R * .76, .003, .002), (R * .55, .003)]), s * (w + .002) - .0014, s * (w + .002) + .0014, 'x')
-                    me.transform(Matrix.Translation((0, c[0], c[1])) @ Matrix.Rotation(a, 4, 'X')); cerrar(me, 'metal', FOSF, .0008)
+                    a = i * math.pi / 4 + math.pi / 8; me = malla(redondear([(R * .5, -.003), (R * .76, -.003, .002), (R * .76, .003, .002), (R * .5, .003)]), s * (w + .0022) - .0014, s * (w + .0022) + .0014, 'z')
+                    me.transform(Matrix.Translation((0, cy, 0)) @ Matrix.Rotation(a, 4, 'Z')); cerrar(me, 'metal', FOSF, .0008)
+            # Llave de cuerda en la cara de atrás y cierre de la tapa a un costado.
+            lado('steel', ACERO, [(w + .004, cy - .017, .003), (w + .004, cy + .017, .003), (w + .0095, cy + .017, .003), (w + .0095, cy - .017, .003)], .006, .0012)
+            lado('metal', NEGRO, [(-.013, cy - .007, .002), (-.013, cy + .007, .002), (.013, cy + .007, .002), (.013, cy - .007, .002)], .005, .001, x=-R - .001)
+            # Cuello que entra en el cajón, con el labio de traba.
             lado('metal', FOSF, [(-.03, .034), (.03, .034), (.032, -.03), (-.032, -.03)], .029, .003)
-            lado('metal', GRIS, [(.03, .02), (.04, .012, .004), (.036, -.02, .004), (.03, -.02)], .012, .002)
+            lado('metal', GRIS, [(.03, .02), (.04, .012, .004), (.036, -.018, .004), (.03, -.018)], .012, .002)
     else:
         nodo('mag/std'); cargador(30, .0051, .0268, .62, 0x3a3532, costillas=3, tapa=FOSF)
         nodo('mag/ext'); cargador(40, .0051, .0268, .84, 0x3a3532, costillas=3, tapa=FOSF)

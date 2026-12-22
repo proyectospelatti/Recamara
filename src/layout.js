@@ -5,11 +5,11 @@ const KEY = 'c17.layout';
 const $ = (id) => document.getElementById(id);
 const NAMES = {
   joystick: 'Joystick', shoot: 'Disparar', ads: 'Apuntar', reload: 'Recargar', jump: 'Saltar', crouch: 'Agacharse', prone: 'Cuerpo a tierra',
-  toss: 'Granada', laser: 'Láser', cycleGun: 'Cambiar arma', launcher: 'Lanzacohetes', use: 'Subir, bajar y reanimar',
+  toss: 'Granada', laser: 'Láser', cycleGun: 'Cambiar arma', launcher: 'Lanzacohetes', use: 'Subir, bajar y reanimar', wrapBtn: 'Vendar',
   coax: 'Ametralladora', hand: 'Freno de mano', viewTank: 'Visor', swap: 'Cambiar de asiento',
 };
 const SETS = {
-  foot: ['joystick', 'shoot', 'ads', 'reload', 'jump', 'crouch', 'prone', 'toss', 'laser', 'cycleGun', 'launcher', 'use'],
+  foot: ['joystick', 'shoot', 'ads', 'reload', 'jump', 'crouch', 'prone', 'toss', 'laser', 'cycleGun', 'launcher', 'use', 'wrapBtn'],
   car: ['joystick', 'shoot', 'coax', 'hand', 'viewTank', 'swap', 'use'],
 };
 const LOW = 0.6,

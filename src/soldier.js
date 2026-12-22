@@ -1664,7 +1664,11 @@ export function makeSoldier(team, rifle, role = 0) {
     // Arrastrando a un caído (haul) o siendo arrastrado (hauled), de 0 a 1.
     haul = 0,
     hauled = 0,
+    // Vendándose (o vendando a otro): peso de la pose, de 0 a 1, y si es a un compañero.
+    wrap = 0,
+    wrapMate = false,
   } = {}) => {
+    if (wrap > 0) (low = max(low, wrap)), (reload = toss = 0), wrapMate && (crouch = max(crouch, 0.4 * wrap));
     if (haul > 0) (low = max(low, haul)), (crouch = max(crouch, 0.34 * haul)), (reload = toss = 0);
     if (mount) speed = crouch = prone = low = reload = toss = strafe = 0;
     if (seated) {
@@ -2085,6 +2089,15 @@ export function makeSoldier(team, rifle, role = 0) {
         // La mano izquierda va abajo y adelante, agarrada de la correa del chaleco del herido.
         target.set(-0.13, 0.52 + 0.02 * sin(phase * 2) * gait, -0.52);
         arm.position.lerp(target, smoothStep(haul));
+      }
+      if (wrap > 0) {
+        // El antebrazo izquierdo cruzado delante del pecho y la derecha que le da vueltas; a un
+        // compañero, las dos manos adelante.
+        const a = t * 9.5;
+        if (wrapMate) i ? target.set(0.1 + 0.07 * cos(a), 0.22 + 0.06 * sin(a), -0.5) : target.set(-0.1, 0.2, -0.5);
+        else i ? target.set(-0.07 + 0.03 * sin(t * 1.1), 0.27 + 0.085 * sin(a), -0.29 + 0.085 * cos(a)) : target.set(0.1, 0.29, -0.3);
+        target.applyQuaternion(chest.quaternion).add(chest.position);
+        arm.position.lerp(target, smoothStep(wrap));
       }
       if (i === 0) arm.position.lerp(hint.set(-0.523, 0.101, 0.302), fall);
       if (i === 0 && hurt > 0) {

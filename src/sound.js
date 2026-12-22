@@ -1927,6 +1927,20 @@ export function treeFall(pos) {
   voice({ pos, tone: true, dur: 0.6, freq: 140, to: 42, vol: 0.7, ref: 9, range: 160, wet: 0.25 });
   voice({ pos, dur: 0.45, freq: 950, sweep: 280, filter: 'lowpass', vol: 0.55, ref: 9, range: 160, wet: 0.2 });
 }
+// Vendaje: el paquete que se rasga al empezar, cada vuelta de tela y el tirón final.
+export function bandage(step, pos = null) {
+  const o = { pos, ref: 1.6, range: 22, wet: 0.03 };
+  if (step === 'open') {
+    voice({ ...o, dur: 0.16, freq: 3400, sweep: 1500, q: 1.1, vol: 0.2, attack: 0.01 });
+    voice({ ...o, at: 0.13, dur: 0.1, freq: 4600, sweep: 2600, q: 1.6, vol: 0.15 });
+  } else if (step === 'turn') {
+    voice({ ...o, dur: 0.24, freq: rnd(1500, 1900), sweep: 850, q: 0.8, vol: 0.13, attack: 0.07 });
+    voice({ ...o, at: 0.1, dur: 0.12, freq: rnd(620, 760), q: 0.7, vol: 0.07, attack: 0.04 });
+  } else {
+    voice({ ...o, dur: 0.12, freq: 2300, sweep: 900, q: 1, vol: 0.22, attack: 0.02 });
+    voice({ ...o, at: 0.1, dur: 0.07, freq: 420, q: 0.8, vol: 0.14 });
+  }
+}
 // Alambrado que se lleva puesto un vehículo: postes que se quiebran e hilos que sueltan.
 export function fence(pos) {
   if (kitClips.wood) clip(kitClips.wood, pos, 0.7, rnd(0.7, 0.85), 6, 90, 0.12);

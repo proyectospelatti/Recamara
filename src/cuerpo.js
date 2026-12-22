@@ -54,8 +54,13 @@ export function bodyGeometry(team, level) {
     v.set(p[i * 5] / 16000, p[i * 5 + 1] / 16000, p[i * 5 + 2] / 16000).toArray(pos, i * 3);
     uv[i * 2] = p[i * 5 + 3] / 30000;
     uv[i * 2 + 1] = p[i * 5 + 4] / 8000;
-    const [ao, c, b0, b1, k] = [e[i * 5], e[i * 5 + 1], e[i * 5 + 2], e[i * 5 + 3], e[i * 5 + 4]],
-      // Sombra de contacto: el hueco entre el equipo y la tela queda más oscuro.
+    let [ao, c, b0, b1, k] = [e[i * 5], e[i * 5 + 1], e[i * 5 + 2], e[i * 5 + 3], e[i * 5 + 4]];
+    // En la pose de modelado la manga roza el muslo: ese vértice no debe seguir a la pierna, o al
+    // levantar el brazo queda una punta de tela estirada.
+    const armBone = (b) => b >= 9 && b <= 14,
+      legBone = (b) => b >= 3 && b <= 8;
+    if ((armBone(b0) && legBone(b1)) || (armBone(b1) && legBone(b0))) k = armBone(b0) ? 255 : 0;
+    const // Sombra de contacto: el hueco entre el equipo y la tela queda más oscuro.
       shade = 0.2 + 0.95 * Math.pow(ao / 255, 1.25);
     col.set([dye[c].r * shade, dye[c].g * shade, dye[c].b * shade], i * 3);
     stuff.set(head.stuff[c], i * 4);

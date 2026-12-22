@@ -64,6 +64,13 @@ MÉDICO    C-9 o P-9, P-45 y una granada. Cura a los aliados a 6 m que no recibe
           levanta a un compañero caído manteniendo apretado REANIMAR (E en la PC) 2,5 s
           a su lado, agachado y quieto; si suelta, se aleja o lo hieren, se corta.
 
+VENDAS    Los golpes te hacen sangrar. SANGRANDO es leve: perdés vida despacio y a los 20 s para
+          solo. HEMORRAGIA es grave: si no la vendás, te desangrás y caés. Mientras sangrás no
+          recuperás vida. VENDARTE (B en la PC) tarda 3 s; podés caminar despacio, y disparar
+          lo corta. Sin heridas propias, el mismo botón venda al compañero que tengas al lado.
+          Llevás 3 vendas (el médico 6, y las pone más rápido). Se reponen en la base o cerca
+          de un APOYO.
+
 CAÍDO     Al caer quedás herido 20 s: te arrastrás despacio para buscar cubierto y ves a qué
           distancia está el médico. Si nadie te levanta, te desangrás y reaparecés en la base.
           Después de 6 s podés rendirte con REAPARECER (R en la PC). Al levantarte volvés con

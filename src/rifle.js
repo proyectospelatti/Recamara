@@ -1,5 +1,6 @@
 import {glove,CUFF, CUFF_R, CUFF_R_OUT,CUFF_OUT} from './gloves.js';
 import {sleeve} from './sleeve.js';
+import { buildWrap } from './vendaje.js';
 import * as T from 'three';
 import { parts, label, group, rad, V, applyEnv } from './parts.js';
 import { fitKit, scopeLensMaterial, SUPP, LASER, SCOPE } from './kit.js';
@@ -401,6 +402,8 @@ export function firstPerson() {
   // Granada en la mano izquierda: brazo propio con codo, y el seguro con su anilla.
   const throwing = buildThrow(reach.material);
   scene.add(throwing.root);
+  const wrapping = buildWrap();
+  scene.add(wrapping.root);
   scene.add(rig, new T.HemisphereLight(0xfff8eb, 0xb8ae97, 1.68));
   let sun = new T.DirectionalLight(0xffe4b9, 2.5);
   sun.position.set(-2, 4, 1);
@@ -885,13 +888,15 @@ export function firstPerson() {
     }
     setBipod(gun, draw.braced ? 1 : 0, dt);
     // Granada: el fusil baja y se inclina mientras la otra mano la prepara y la lanza.
-    const dip = throwing.update(draw.nade || 0, toss, !!draw.soft, dt, t);
+    const wrapDip = wrapping.update(draw.wrap || 0, !!draw.wrapMate, dt, t),
+      dip = Math.max(throwing.update(draw.nade || 0, toss, !!draw.soft, dt, t), wrapDip);
     if (dip > 0.35 && !tubeHand) lh.visible = false;
     if (dip > 0) {
       rig.position.y -= 0.22 * dip;
       rig.position.x += 0.06 * dip;
       rig.rotation.x -= 0.5 * dip;
       rig.rotation.z -= 0.45 * dip;
+      rig.position.y -= 0.3 * wrapDip;
     }
     // Cambio de arma: guarda la actual hacia abajo y levanta la nueva con asentamiento.
     if (swap < 1) {

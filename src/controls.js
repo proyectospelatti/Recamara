@@ -193,7 +193,7 @@ export function bind(pause) {
     keys[e.code] = true;
     if (!e.repeat) {
       if(/^Digit[1-4]$/.test(e.code))ctl.changeGun?.(+e.code.slice(-1)-1);
-      let k = { KeyZ:'prone',KeyV:'viewTank',KeyC: 'crouch', Space: 'jump', KeyR: 'reload', KeyE: 'use', KeyL: 'laser', KeyF: 'swap', KeyX: 'drag' }[e.code];
+      let k = { KeyZ:'prone',KeyV:'viewTank',KeyC: 'crouch', Space: 'jump', KeyR: 'reload', KeyE: 'use', KeyL: 'laser', KeyF: 'swap', KeyX: 'drag', KeyB: 'bandage' }[e.code];
       // Caído: R es rendirse. Médico con un caído al lado: E se mantiene para reanimar.
       if (ctl.downed) k = e.code === 'KeyR' ? 'giveup' : null;
       else if (k === 'use' && ctl.canRevive) k = null;
@@ -255,7 +255,7 @@ export function bind(pause) {
       $('hand').classList.add('active');
       navigator.vibrate?.(12);
     } else if (button && button !== 'shoot' && button !== 'coax') {
-      action(button);
+      action({ dragBtn: 'drag', wrapBtn: 'bandage' }[button] || button);
     } else if (e.pointerType !== 'mouse') {
       // Disparo y coaxial: se mantienen apretados y se arrastran para corregir la mira.
       drag.set(id, { x: e.clientX, y: e.clientY, shoot: button === 'shoot', coax: button === 'coax' });

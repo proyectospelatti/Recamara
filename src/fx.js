@@ -545,6 +545,7 @@ export function makeFx(scene) {
     dust = new System(scene, map, Math.round(700 * budget), false),
     shells = new Shells(scene, touch ? 30 : 60),
     holes = new Holes(scene, touch ? 60 : 120),
+    drops = new Holes(scene, touch ? 24 : 70),
     marks = new Marks(scene, touch ? 180 : 420),
     boom = makeBoom(scene, touch);
   // Última huella de cada rueda que está derrapando (clave: vehículo y rueda).
@@ -916,6 +917,12 @@ export function makeFx(scene) {
           if(mark.y>wall.y+.06 && mark.y<wall.y+wall.h-.06)holes.add(mark,n,i===0?.31:rnd(.04,.17),-1);
         }
       }
+    },
+    // Gotas que deja en el piso un herido que camina.
+    drip(p, heavy) {
+      const x = p.x + rnd(-0.16, 0.16),
+        z = p.z + rnd(-0.16, 0.16);
+      drops.add(V(x, max(height(x, z), p.y) + 0.004, z), UP, heavy ? rnd(0.09, 0.2) : rnd(0.04, 0.09), -1);
     },
     blast(m) {
       // El cohete pega más fuerte que una granada: bola de fuego y polvo como el cañón.

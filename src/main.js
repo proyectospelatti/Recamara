@@ -11,7 +11,7 @@ import { makeSoldier } from './soldier.js';
 import { fling, drop, updateRagdolls, ragdollOf } from './ragdoll.js';
 import { makeWorld, vehicleSurface } from './world.js';
 import { height, bases, vehicles as garages, roadDistance, mapId, MAPS, desert } from './map.js';
-import { stepVehicle, stepPlayer, braking, eyeHeight, DT, gunKit, loadoutOf, cleanLoadout, velocity, WEAPONS, weaponOf, familyOf, aimTurret, CANNON, AUTOCANNON, COAX, knockTrees, felled, isQuad, isTruck, GUNNER, HMG, HMG_UP, hmgFloor, lightArmor, kindOf } from './shared.js';
+import { stepVehicle, stepPlayer, braking, eyeHeight, DT, gunKit, loadoutOf, cleanLoadout, velocity, WEAPONS, weaponOf, familyOf, aimTurret, CANNON, AUTOCANNON, COAX, knockTrees, felled, isQuad, isTruck, GUNNER, HMG, HMG_UP, hmgFloor, lightArmor, kindOf, wrapTime } from './shared.js';
 import { V, shadow, applyEnv } from './parts.js';
 import { rifle, firstPerson } from './rifle.js';
 import { truck, updateTruck, kickTruck, gunnerHands } from './truck.js';
@@ -156,7 +156,7 @@ const arc = makeArc(scene),
   arcPath = [];
 // ¿Puede sacar una granada ahora?
 ctl.canToss = () => {
-  const ok = !!me && me.hp > 0 && me.grenades > 0 && me.vehicle < 0 && !(me.reload > 0) && !me.drag && !(me.throwing > 0);
+  const ok = !!me && me.hp > 0 && me.grenades > 0 && me.vehicle < 0 && !(me.reload > 0) && !(me.wrap > 0) && !me.drag && !(me.throwing > 0);
   if (ok) audio.pin();
   return ok;
 };
@@ -828,6 +828,14 @@ function onEvent(m) {
     if(who){const y=who.root.rotation.y,k=m.head?1.5:1;who.jolt={x:(m.dx*cos(y)-m.dz*sin(y))*k,z:(m.dx*sin(y)+m.dz*cos(y))*k}}
     return fx.blood(m,cam);
   }
+  if (m.kind === 'wrap' || m.kind === 'wrapped') {
+    const nick = (pid) => state?.players.find((q) => q.id === pid)?.name || 'Soldado';
+    if (m.kind === 'wrap') {
+      if (m.to === id && m.id !== id) deploy.toast('✚  TE VENDA ' + nick(m.id), 'heal');
+    } else if (m.to === id) deploy.toast(m.id === id ? '✚  HERIDA VENDADA' : '✚  TE VENDÓ ' + nick(m.id), 'heal'), audio.attach(true);
+    else if (m.id === id) deploy.toast('✚  VENDASTE A ' + nick(m.to), 'heal');
+    return;
+  }
   if(m.kind==='drop')return audio.grenadeDrop(m);
   if (m.kind === 'runover') {
     audio.runOver(m.id === id ? null : { x: m.x, y: m.y + 0.8, z: m.z }, m.s);
@@ -1054,6 +1062,7 @@ function sync(s) {
   for (const q of s.players) {
     track('r' + q.id, q.reload, s.time);
     track('t' + q.id, q.throwing, s.time);
+    track('w' + q.id, q.wrap || 0, s.time);
   }
   state = s;
   const keepRag = p.hp > 0 && p.vehicle < 0 && old?.ragdoll > 0 ? old.ragdoll : 0;
@@ -1245,6 +1254,24 @@ function ownRider(t, dt, show) {
     twist,
   });
 }
+// Sangre que gotea del herido, y el sonido de cada vuelta de la venda.
+const seeps = new Map(),
+  turns = new Map();
+function seep(p, at, dt, near = 0) {
+  if (!p.wound || p.hp <= 0 || p.vehicle >= 0 || near > 40) return void seeps.delete(p.id);
+  const left = (seeps.get(p.id) ?? 0.2) - dt;
+  if (left > 0) return seeps.set(p.id, left);
+  fx.drip(at, p.wound === 2);
+  seeps.set(p.id, (p.wound === 2 ? 0.45 : 1.3) * (0.7 + 0.6 * Math.random()));
+}
+function wrapSound(who, u, pos) {
+  if (!(u > 0)) return void turns.delete(who);
+  const n = u < 0.13 ? 0 : u < 0.86 ? 1 + Math.floor(((u - 0.13) / 0.72) * 6) : 9,
+    was = turns.get(who) ?? -1;
+  if (n === was) return;
+  turns.set(who, n);
+  audio.bandage(n === 0 ? 'open' : n === 9 ? 'end' : 'turn', pos);
+}
 function animatePlayers(t, dt) {
   let f = 1 - Math.exp(-dt * 15),
     rt = renderTime();
@@ -1410,9 +1437,13 @@ function animatePlayers(t, dt) {
       turn: v || !(dt > 0) ? 0 : turnRate(o, ip.yaw, dt),
       jolt: o.jolt || null,
       haul: (o.haul = mix(o.haul || 0, p.drag ? 1 : 0, 1 - Math.exp(-dt * 7))) > 0.01 ? o.haul : 0,
+      wrap: (o.tying = mix(o.tying || 0, p.wrap > 0 ? 1 : 0, 1 - Math.exp(-dt * 9))) > 0.01 ? o.tying : 0,
+      wrapMate: !!p.wrapMate,
       wounded: (o.wound = mix(o.wound || 0, +(p.hp === 0 && p.down && !p.hauled && o.downT > 1.2), 1 - Math.exp(-dt * 6))) > 0.01 ? o.wound : 0,
     });
     o.jolt = null;
+    seep(p, ip, dt, near);
+    if (near < 22) wrapSound(p.id, progress('w' + p.id, wrapTime(p.role || 0, p.wrapMate), serverNow()), { x: ip.x, y: ip.y + 1.1, z: ip.z });
     if (p.ground || v) o.airT = 0;
     if (root.userData.footfall) {
       if (p.ground && near < 45) {
@@ -1856,6 +1887,11 @@ function match(t, dt) {
   arc.show(armed && performance.now() - ctl.nade > 140 ? preview(launch(cam.position, ctl.yaw, ctl.pitch, ctl.soft, me), arcPath) : null, cam, t);
   drawGun.nade = armed ? 1 : 0;
   drawGun.soft = ctl.soft;
+  // Vendaje propio: avance, sonido y gotas en el piso.
+  drawGun.wrap = me.hp > 0 && me.wrap > 0 ? progress('w' + id, wrapTime(me.role || 0, me.wrapMate), serverNow()) : 0;
+  if (drawGun.wrap) drawGun.wrapMate = !!me.wrapMate;
+  wrapSound(id, drawGun.wrap, null);
+  seep(me, me, dt);
   wasThrowing = me.throwing || 0;
   $('tossCount').textContent = me.grenades ?? 0;
   $('toss').classList.toggle('empty', !me.grenades);

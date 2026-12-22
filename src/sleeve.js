@@ -45,8 +45,9 @@ export function sleeve(material, RINGS = FULL, SIDES = ROUND) {
   const mesh = new T.Mesh(g, material);
   mesh.frustumCulled = false;
   mesh.name = 'sleeve';
+  mesh.userData.elbow = E.clone();
   // wrist: centro del puño; out: hacia dónde sale el antebrazo de la mano; shoulder: hombro.
-  mesh.userData.pose = (wrist, out, shoulder, side = -1) => {
+  mesh.userData.pose = (wrist, out, shoulder, side = -1, fixed = null) => {
     reach.subVectors(shoulder, wrist);
     const full = reach.length(),
       d = Math.min(full, FORE + UPPER - 0.012);
@@ -60,6 +61,13 @@ export function sleeve(material, RINGS = FULL, SIDES = ROUND) {
     bend.addScaledVector(reach, -bend.dot(reach));
     if (bend.lengthSq() < 1e-6) bend.set(0, -1, 0);
     E.copy(wrist).addScaledVector(reach, along).addScaledVector(bend.normalize(), h);
+    if (fixed) {
+      // Codo puesto a mano (vendaje): el antebrazo queda recto y el hombro acompaña.
+      bend.subVectors(fixed, E).addScaledVector(reach, 1e-4).normalize();
+      E.copy(fixed);
+      end.subVectors(shoulder, E).setLength(UPPER).add(E);
+    }
+    mesh.userData.elbow.copy(E);
     back.copy(shoulder).add(D.set(0.08 * side, -0.16, 0.3));
     const sx = end.x, sy = end.y, sz = end.z;
     // Curva: sale siguiendo la muñeca, dobla redondeado en el codo y termina en el hombro.

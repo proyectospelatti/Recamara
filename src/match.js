@@ -36,7 +36,7 @@ import {
   COAX,
   aimTurret,
   KIT,
-  cleanKit,
+  cleanKit, WOUND, wrapTime,
 } from './shared.js';
 import { encodeState, encodeShot } from './codec.js';
 import { Bots } from './bots.js';
@@ -203,6 +203,7 @@ export class Match {
     const p=c.p;
     if(!Number.isInteger(gun)||!WEAPONS[gun]||!allowedGun(gun,c.primary,c.secondary,c.role)||p.gun===gun||p.hp<=0||p.vehicle>=0||p.throwing||c.switchAt>this.time)return;
     c.inventory[p.gun]={ammo:p.ammo,reserve:p.reserve};
+    c.wrap=null;
     const w=weaponOf(gun,gunKit(gun,c.mounted));
     Object.assign(p,{gun,reload:0},c.inventory[gun]||{ammo:w.mag,reserve:w.reserve});
     p.kit=gunKit(gun,c.mounted);
@@ -215,6 +216,7 @@ export class Match {
     c.primary=cleanPrimary(c.nextPrimary,c.role);
     c.secondary=cleanSecondary(c.nextSecondary);
     this.letGo(c);c.p.hauled=c.p.drag=false;
+    c.wrap=null;c.p.wrap=0;c.p.wrapMate=false;c.p.wound=0;c.gash=c.clot=0;c.p.bandages=WOUND.kits[c.role];
     c.p.role=c.role;c.reviving=0;c.p.down=false;c.p.revive=0;c.p.stun=0;c.helping=null;c.p.blown=false;
     const { p } = c,
       gun = c.primary,
@@ -352,7 +354,7 @@ export class Match {
       if (!ROLES[c.role].launcher) delete c.inventory[LAUNCHER];
     }
     // Clase nueva: llega con las granadas de su dotación.
-    if (oldRole !== c.role) p.grenades = ROLES[c.role].grenades;
+    if (oldRole !== c.role) (p.grenades = ROLES[c.role].grenades), (p.bandages = WOUND.kits[c.role]);
     if (!allowedGun(p.gun, c.primary, c.secondary, c.role)) {
       const nextGun = SECONDARIES.includes(p.gun) ? c.secondary : c.primary;
       const w = weaponOf(nextGun, gunKit(nextGun, c.nextKit));
@@ -409,6 +411,7 @@ export class Match {
       swap: m.swap === true,
       drag: m.drag === true,
       // Mantener apretado REANIMAR (médico) y rendirse estando caído.
+      bandage: m.bandage === true,
       revive: m.revive === true,
       giveup: m.giveup === true,
       fire: m.fire === true,
@@ -423,7 +426,7 @@ export class Match {
     while (c.queue.length > 3) {
       const old = c.queue.shift(),
         next = c.queue[0];
-      for (const k of ['jump', 'reload', 'use', 'swap', 'drag', 'fire', 'toss', 'giveup']) next[k] ||= old[k];
+      for (const k of ['jump', 'reload', 'use', 'swap', 'drag', 'bandage', 'fire', 'toss', 'giveup']) next[k] ||= old[k];
       if (old.toss) next.soft = old.soft;
     }
   }
@@ -543,6 +546,8 @@ export class Match {
     this.unseat(p);
     this.letGo(c);
     p.hp = 0;
+    c.wrap = null;
+    p.wound = p.wrap = c.gash = 0;
     p.hauled = false;
     p.deaths++;
     // Queda caído: se arrastra y se desangra hasta que un médico lo levante o se rinda.
@@ -699,6 +704,7 @@ export class Match {
       q.hp -= damage;
       if (volley.bled++ < 3) this.event('blood',{x:x+dx*range,y:y+dy*range-DROP*range*range,z:z+dz*range,dx,dy:dy-2*DROP*range,dz,head});
       target.rest = 0;
+      this.gash(target, damage, p);
       say(target.ws, { t: 'event', kind: 'hurt', id: p.id, damage, x: p.x, z: p.z });
       // Tirador: el rival queda marcado para todo su equipo.
       if (c.role === 3 && q.hp > 0) this.spot(p, q);
@@ -785,6 +791,7 @@ export class Match {
         } else if (target && target.p.hp > 0 && target.p.team !== p.team && target.p.protect <= 0) {
           const q = target.p;
           q.hp = max(0, q.hp - ROCKET.dud * 1.5);
+          this.gash(target, ROCKET.dud * 1.5, p);
           say(target.ws, { t: 'event', kind: 'hurt', id: p.id, damage: ROCKET.dud * 1.5, x: p.x, z: p.z });
           hits++;
           if (!q.hp) (this.kill(target, p, 4), kills++);
@@ -863,6 +870,7 @@ export class Match {
         if (!c || c.p.hp <= 0) continue;
         const hurt = Math.round((drop - 14) * 7);
         c.p.hp = max(0, c.p.hp - hurt);
+        this.gash(c, hurt, { id: c.p.id, team: 1 - c.p.team, kills: 0 });
         say(c.ws, { t: 'event', kind: 'hurt', id: -1, damage: hurt, x: v.x, z: v.z });
         if (!c.p.hp) this.kill(c, { id: c.p.id, team: 1 - c.p.team, kills: 0 }, -2);
       }
@@ -893,6 +901,7 @@ export class Match {
       const damage = min(p.hp, Math.round((speed - from) * per + 12));
       p.hp -= damage;
       c.rest = 0;
+      this.gash(c, damage, driver.p);
       say(c.ws, { t: 'event', kind: 'hurt', id: driver.p.id, damage, x: v.x, z: v.z });
       this.event('blood', { x: p.x, y: p.y + (p.prone ? 0.3 : 0.9), z: p.z, dx: fx, dy: 0.15, dz: fz, head: false });
       this.event('runover', { id: p.id, vehicle: v.id, x: p.x, y: p.y, z: p.z, s: Math.round(min(1, speed / 16) * 100) / 100 });
@@ -1144,6 +1153,7 @@ export class Match {
       q.hp -= damage;
       this.event('blood',{x:x+dx*range,y:y+dy*range-drop*range*range,z:z+dz*range,dx,dy:dy-2*drop*range,dz,head});
       target.rest = 0;
+      this.gash(target, damage, p);
       say(target.ws, { t: 'event', kind: 'hurt', id: p.id, damage, x: v.x, z: v.z });
       if (q.hp <= 0) {
         kill = true;
@@ -1212,6 +1222,7 @@ export class Match {
       q.hp -= damage;
 
       target.rest = 0;
+      this.gash(target, damage, self ? { ...attacker, kills: 0, team: 1 - q.team } : attacker);
       say(target.ws, { t: 'event', kind: 'hurt', id: g.owner, damage, x: g.x, z: g.z });
       if (!self) hits++;
       if (q.hp <= 0) {
@@ -1238,6 +1249,84 @@ export class Match {
     q.spotted = this.time + SPOT;
     for (const { p, ws } of this.clients.values())
       if (p.team === by.team) say(ws, { t: 'event', kind: 'spot', id: q.id, by: by.id, dur: SPOT });
+  }
+  // Un golpe abre o agranda la herida. by: a quién se le anota la baja si se desangra.
+  gash(c, damage, by) {
+    const p = c.p;
+    if (p.hp <= 0) return;
+    c.gash = (c.gash || 0) + damage;
+    c.clot = 0;
+    c.bledBy = by;
+    p.wound = max(p.wound || 0, c.gash >= WOUND.heavy ? 2 : c.gash >= WOUND.light ? 1 : 0);
+  }
+  heal(c) {
+    c.p.wound = c.gash = c.clot = 0;
+  }
+  bleed(c, home) {
+    const p = c.p;
+    if (!p.wound) return;
+    // En la base lo atienden apenas deja de recibir golpes.
+    if (home && c.rest >= 2) return this.heal(c);
+    // Recién golpeado todavía no pierde: el sangrado pesa después del tiroteo, no adentro.
+    if (c.rest < WOUND.wait) return;
+    // Mientras aprieta la venda pierde la mitad.
+    const loss = WOUND.rate[p.wound] * DT * (c.wrap || c.nursed > this.time - DT * 1.5 ? 0.5 : 1);
+    if (p.wound === 1) {
+      p.hp = max(min(p.hp, WOUND.floor), p.hp - loss);
+      if ((c.clot += DT) >= WOUND.clot) this.heal(c);
+      return;
+    }
+    if (p.protect > 0) return;
+    p.hp -= loss;
+    if (p.hp > 0) return;
+    this.kill(c, c.bledBy ?? { id: p.id, team: 1 - p.team, kills: 0 }, -4);
+  }
+  // Empezar o cortar un vendaje: primero la herida propia; si no, la del compañero más cercano.
+  bandage(c) {
+    const p = c.p;
+    if (c.wrap) return void (c.wrap = null);
+    if (!p.bandages || p.hp <= 0 || p.drag || p.ragdoll > 0 || p.throwing > 0 || c.input.fire || this.busyHands(p)) return;
+    let to = p.wound ? c : null;
+    if (!to && p.vehicle < 0) {
+      let bd = WOUND.reach;
+      for (const o of this.clients.values()) {
+        const q = o.p,
+          d = dist(q, p);
+        if (o !== c && q.team === p.team && q.hp > 0 && q.wound && q.vehicle < 0 && !o.wrap && abs(q.y - p.y) < 1.6 && d < bd) (bd = d), (to = o);
+      }
+    }
+    if (!to) return;
+    c.wrap = { to, left: wrapTime(c.role, to !== c) };
+    p.reload = 0;
+    c.pending = false;
+    this.event('wrap', { id: p.id, to: to.p.id, time: c.wrap.left });
+  }
+  wrapping(c, input) {
+    const p = c.p,
+      w = c.wrap;
+    if (w) {
+      const q = w.to.p,
+        mate = w.to !== c;
+      // Se corta si dispara, lanza, reanima, se queda sin manos o el compañero se aleja o cae.
+      if (input.fire || input.toss || input.revive || p.drag || p.ragdoll > 0 || this.busyHands(p) || !q.wound || q.hp <= 0 || !this.clients.has(q.id) ||
+        (mate && (dist(p, q) > WOUND.lose || abs(p.y - q.y) > 1.8 || p.vehicle >= 0 || q.vehicle >= 0))) {
+        c.wrap = null;
+        c.shot = max(c.shot || 0, 0.25);
+      } else {
+        if (mate) w.to.nursed = this.time;
+        w.left -= DT;
+        if (w.left <= 1e-6) {
+          c.wrap = null;
+          c.shot = max(c.shot || 0, 0.25);
+          p.bandages--;
+          this.heal(w.to);
+          q.hp = min(100, q.hp + WOUND.heal);
+          this.event('wrapped', { id: p.id, to: q.id });
+        }
+      }
+    }
+    p.wrap = c.wrap ? c.wrap.left : 0;
+    p.wrapMate = !!c.wrap && c.wrap.to !== c;
   }
   // Agarrar o soltar a un compañero caído. Cualquiera puede arrastrar; reanimar, solo el médico.
   grab(c) {
@@ -1350,7 +1439,7 @@ export class Match {
       }
       if (c.helping && (c.helping.p.hp > 0 || !c.input.revive)) c.helping = null;
       if (p.vehicle >= 0) continue;
-      if (p.hp < 100 && c.rest >= MEDIC.calm) {
+      if (p.hp < 100 && !p.wound && c.rest >= MEDIC.calm) {
         const medic = medics.find((m) => m !== c && m.p.team === p.team && dist(m.p, p) <= MEDIC.radius);
         if (medic) {
           const before = p.hp;
@@ -1381,6 +1470,7 @@ export class Match {
       // Lo guardado también: el fusil mientras usa la pistola y al revés.
       for (const gun of [c.primary, c.secondary]) if (gun !== p.gun && c.inventory?.[gun]) fill(gun, c.inventory[gun]);
       if (c.boxes % SUPPORT.grenadeEvery === 0 && p.grenades < ROLES[c.role].grenades) (p.grenades++, (gave = true));
+      if (c.boxes % 2 === 0 && p.bandages < WOUND.kits[c.role]) (p.bandages++, (gave = true));
       if (gave) {
         say(c.ws, { t: 'event', kind: 'aid', type: 'ammo', id: box.p.id, to: p.id });
         if (box !== c) say(box.ws, { t: 'event', kind: 'aid', type: 'ammo', id: box.p.id, to: p.id });
@@ -1520,6 +1610,7 @@ export class Match {
       c.shot = countdown(c.shot);
       c.use = countdown(c.use);
       if (c.input.drag) this.grab(c);
+      if (c.input.bandage) this.bandage(c);
       if (c.input.use) this.useJeep(c);
       else if (c.input.swap) this.swapSeat(c);
     }
@@ -1539,7 +1630,10 @@ export class Match {
       const WEAPON=weaponOf(p.gun,p.kit); const home = inBase(p, p.team);
       if (home && this.time - c.lastFire > 6) p.protect = max(p.protect, 0.1);
       c.rest += DT;
-      if (p.hp < 100 && c.rest >= (home ? 2 : c.role === 1 ? MEDIC.selfRest : 8)) {
+      this.wrapping(c, input);
+      this.bleed(c, home);
+      if (p.hp <= 0) continue;
+      if (p.hp < 100 && !p.wound && c.rest >= (home ? 2 : c.role === 1 ? MEDIC.selfRest : 8)) {
         p.hp = min(100, p.hp + 1);
         c.rest -= home ? 0.04 : 0.1;
       }
@@ -1548,6 +1642,7 @@ export class Match {
       if (!c.supply) {
         p.reserve = min(WEAPON.reserve, p.reserve + WEAPON.mag);
         p.grenades = min(ROLES[c.role].grenades, p.grenades + 1);
+        p.bandages = min(WOUND.kits[c.role], p.bandages + 1);
         // El lanzacohetes guardado también se repone en la base, de a un cohete.
         const tube = c.inventory?.[LAUNCHER];
         if (tube && p.gun !== LAUNCHER) {
@@ -1558,7 +1653,7 @@ export class Match {
       }
       c.toss = countdown(c.toss);
       p.throwing = countdown(p.throwing);
-      if (input.toss && !p.drag && c.toss <= 0 && p.grenades > 0 && p.vehicle < 0 && p.reload <= 0) this.toss(c, input.soft === true);
+      if (input.toss && !p.drag && c.toss <= 0 && p.grenades > 0 && p.vehicle < 0 && p.reload <= 0 && !c.wrap) this.toss(c, input.soft === true);
       if (p.reload > 0) {
         p.reload = countdown(p.reload);
         if (!p.reload) {
@@ -1566,10 +1661,10 @@ export class Match {
           p.ammo += add;
           p.reserve -= add;
         }
-      } else if ((input.reload || p.ammo === 0) && p.ammo < WEAPON.mag && p.reserve > 0 && !this.busyHands(p)) {
+      } else if ((input.reload || p.ammo === 0) && p.ammo < WEAPON.mag && p.reserve > 0 && !c.wrap && !this.busyHands(p)) {
         p.reload = WEAPON.reload;
       }
-      input.drag = input.jump = input.use = input.swap = input.reload = input.toss = false;
+      input.drag = input.bandage = input.jump = input.use = input.swap = input.reload = input.toss = false;
     }
     this.openings();
     this.haul();

@@ -3587,3 +3587,48 @@ article p {
 .controlsCard { width: min(1080px, 96vw); }
 .ctlRow b { text-align: right; }
 #game:has(#final:not([hidden])) :is(#tip, #squadPanel, #radar, #heading, #vitals, #touch, #use, #aim) { opacity: 0 !important; pointer-events: none; }
+
+/* Heridas y vendas. */
+.hpcol { position: relative; }
+#kits { position: absolute; right: 0; top: -0.12rem; display: flex; align-items: center; gap: 0.18rem; color: var(--dim); font: 700 0.92rem/1 Narrow; }
+#kits svg { width: 0.95rem; height: 0.95rem; color: inherit; }
+#kits b { font: inherit; }
+#kits.none { color: var(--danger); }
+#health.bleeding #hpTag { color: #ff7a63 !important; letter-spacing: 0.08em; }
+#health.bleeding > svg { color: #ff7a63; }
+#health.gush #hpTag { animation: blink 0.7s steps(2) infinite; }
+#health.gush #kits { color: #ffd9cf; }
+#game.bleeding #lowhp { animation: gush 0.95s ease-in-out infinite; }
+@keyframes gush {
+  0%, 100% { opacity: 0.25; }
+  18% { opacity: 0.85; }
+}
+#game #wrapBtn {
+  left: calc(50% - 15.4rem);
+  bottom: 10.5rem;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.6rem 1.2rem 0.6rem 0.6rem;
+  background: #221512e8;
+  color: #ffb3a1;
+  border: 1.5px solid currentColor;
+  font: 700 1.15rem Narrow;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  --r: 0;
+  animation: rise 0.3s ease both;
+}
+#game #wrapBtn[hidden] { display: none; }
+#wrapBtn > svg { position: absolute; left: 0.45rem; width: 2.6rem; height: 2.6rem; transform: rotate(-90deg); }
+#wrapBtn .ring { fill: none; stroke: currentColor; stroke-width: 3; stroke-dasharray: 106.8; stroke-dashoffset: calc(106.8 * (1 - var(--r))); transition: stroke-dashoffset 0.12s linear; }
+#wrapBtn b { width: 2.3rem; height: 2.3rem; display: grid; place-items: center; }
+#wrapBtn b svg { width: 1.5rem; height: 1.5rem; }
+#game #wrapBtn.urgent { background: #6e1c12f0; color: #ffe3da; animation: rise 0.3s ease both, urgent 0.95s 0.3s ease-in-out infinite; }
+#game #wrapBtn.busy { background: #3a2c26ee; color: #f3e7d8; }
+@keyframes urgent {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(255, 110, 80, 0.55); }
+  50% { box-shadow: 0 0 0 0.55rem rgba(255, 110, 80, 0); }
+}
+@media (max-width: 900px) { #game #wrapBtn { left: 25vw; } }
+@media (prefers-reduced-motion: reduce) { #game #wrapBtn, #game.bleeding #lowhp, #health.gush #hpTag { animation: none; } }

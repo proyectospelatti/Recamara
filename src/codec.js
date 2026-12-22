@@ -18,7 +18,7 @@ const PLAYER = 41,
 export function encodeState(s) {
   const grenades = s.grenades || [];
   const buf = new ArrayBuffer(
-      HEAD + s.players.length * (PLAYER+5) + s.vehicles.length * (VEHICLE + 6) + 2 + s.points.length * POINT + grenades.length * GRENADE,
+      HEAD + s.players.length * (PLAYER+7) + s.vehicles.length * (VEHICLE + 6) + 2 + s.points.length * POINT + grenades.length * GRENADE,
     ),
     d = new DataView(buf);
   let o = 0;
@@ -126,6 +126,11 @@ export function encodeState(s) {
   for (const p of s.players) d.setUint8(o++, Math.min(255, Math.round((p.stun || 0) * 30)));
   // Resto de los accesorios (compensador, empuñadura, cargador ampliado y bípode).
   for (const p of s.players) d.setUint8(o++, ((p.kit || 0) >> 5) & 255);
+  // Herida (0 a 2), vendas que le quedan y si está vendando a otro; segundos que le faltan.
+  for (const p of s.players) {
+    d.setUint8(o++, (p.wound || 0) | (Math.min(7, p.bandages ?? 0) << 2) | (p.wrapMate ? 32 : 0));
+    d.setUint8(o++, p.wrap > 0 ? Math.max(1, u8(p.wrap, 40)) : 0);
+  }
   // Asientos de atrás (el 4×4 lleva cuatro).
   for (const v of s.vehicles) {
     d.setUint16(o, v.seats[2] ?? 0);
@@ -226,6 +231,14 @@ export function decodeState(buf, roster) {
   if (d.byteLength >= o + np) for (const p of players) { const b = d.getUint8(o++); p.down = !!(b & 128); p.revive = (b & 127) / 100; }
   if (d.byteLength >= o + np) for (const p of players) p.stun = d.getUint8(o++) / 30;
   if (d.byteLength >= o + np) for (const p of players) p.kit |= d.getUint8(o++) << 5;
+  if (d.byteLength >= o + np * 2)
+    for (const p of players) {
+      const b = d.getUint8(o++);
+      p.wound = b & 3;
+      p.bandages = (b >> 2) & 7;
+      p.wrapMate = !!(b & 32);
+      p.wrap = d.getUint8(o++) / 40;
+    }
   if (d.byteLength >= o + nv * 4)
     for (const v of vehicles) {
       const c = d.getUint16(o),

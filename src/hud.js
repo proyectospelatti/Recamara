@@ -1,5 +1,5 @@
 import { countdownTick } from './sound.js';
-import { WEAPONS, isShort, weaponOf as built } from './shared.js';
+import { WEAPONS, isShort, weaponOf as built, WOUND, wrapTime } from './shared.js';
 import * as T from 'three';
 import { $, touch, ctl, handHeld } from './controls.js';
 import { desert, lanes, pointLabels, points, bases, height, bounds, objects, road, flank, outer } from './map.js';
@@ -344,6 +344,7 @@ function weaponOf(m, state) {
   if (m.weapon === -1) return ['boomIcon', 'VEHÍCULO'];
   if (m.weapon === -2) return ['crashIcon', 'CHOQUE'];
   if (m.weapon === -3) return ['crashIcon', 'ATROPELLO'];
+  if (m.weapon === -4) return ['dropIcon', 'DESANGRADO'];
   const g = state?.players.find((q) => q.id === m.killer)?.gun ?? 0;
   return [g === 5 ? 'knifeIcon' : isShort(g) ? 'pistolIcon' : 'rifleIcon', WEAPONS[g]?.name || ''];
 }
@@ -633,6 +634,8 @@ export function hud(state, p, cam, ping, ads) {
         : fallen
           ? fallen.name
             ? 'TE BAJÓ  ' + fallen.name.toUpperCase() + '  ·  ' + fallen.weapon
+            : fallen.weapon === 'DESANGRADO'
+              ? 'TE DESANGRASTE'
             : fallen.weapon === 'CHOQUE'
               ? 'CHOCASTE A TODA VELOCIDAD'
               : fallen.weapon === 'VEHÍCULO'
@@ -668,7 +671,13 @@ export function hud(state, p, cam, ping, ads) {
   hpWas = p.hp;
   prop($('hpBar'), '--hp', hpFrac.toFixed(3));
   prop($('hpBar'), '--ghost', clamp(ghost / 100).toFixed(3));
-  txt($('hpTag'), p.hp < 35 && live ? 'CRÍTICO' : team[p.team]);
+  const wound = live ? p.wound || 0 : 0;
+  txt($('hpTag'), wound === 2 ? 'HEMORRAGIA' : wound ? 'SANGRANDO' : p.hp < 35 && live ? 'CRÍTICO' : team[p.team]);
+  cls($('health'), 'bleeding', wound > 0);
+  cls($('health'), 'gush', wound === 2);
+  cls(game, 'bleeding', wound === 2);
+  txt($('kits').lastElementChild, p.bandages ?? 0);
+  cls($('kits'), 'none', !p.bandages);
   cls($('health'), 'low', live && p.hp < 35);
   // Munición o tablero del vehículo.
   const inCar = driver || armored || mg,
@@ -735,6 +744,22 @@ export function hud(state, p, cam, ping, ads) {
     cls(db, 'active', !!p.drag);
     txt(db.lastElementChild, (touch ? '' : 'X  ·  ') + (p.drag ? 'SOLTAR' : 'ARRASTRAR'));
   }
+  // Vendarse (o cortar el vendaje) y vendar al compañero que sangra al lado.
+  let bleeder = null;
+  if (live && !wound && p.bandages && !vehicle && !p.drag && !(p.wrap > 0))
+    for (const q of state.players)
+      if (q.team === p.team && q.id !== p.id && q.hp > 0 && q.wound && !(q.wrap > 0) && q.vehicle < 0 && dist(q, p) <= WOUND.reach && (!bleeder || dist(q, p) < dist(bleeder, p))) bleeder = q;
+  const wb = $('wrapBtn'),
+    tying = live && p.wrap > 0,
+    hands = !driver && !armored && !mg && !p.drag;
+  show(wb, live && hands && (tying || (wound > 0 && p.bandages > 0) || !!bleeder));
+  if (!wb.hidden) {
+    const key = touch ? '' : 'B  ·  ';
+    txt(wb.lastElementChild, tying ? key + 'CORTAR' : bleeder ? key + 'VENDAR A ' + bleeder.name.toUpperCase() : key + 'VENDARTE');
+    prop(wb, '--r', tying ? clamp(1 - p.wrap / wrapTime(p.role ?? 0, p.wrapMate)).toFixed(3) : '0');
+    cls(wb, 'busy', tying);
+    cls(wb, 'urgent', wound === 2 && !tying);
+  }
   ctl.canRevive = !!fallenMate;
   const rb = $('reviveBtn');
   if (rb) {
@@ -764,6 +789,8 @@ export function hud(state, p, cam, ping, ads) {
   else if (driver && isTruck(vehicle) && !touch) tip = 'WASD PARA CONDUCIR  ·  ESPACIO FRENO  ·  F PASAR A LA AMETRALLADORA';
   else if (driver) tip = touch ? 'JOYSTICK PARA CONDUCIR  ·  FRENO A LA DERECHA' : 'WASD PARA CONDUCIR  ·  ESPACIO FRENO DE MANO  ·  V CÁMARA';
   else if (ctl.nade) tip = ctl.soft ? 'TIRO CORTO · SOLTÁ PARA LANZAR' : touch ? 'SOLTÁ PARA LANZAR · MIRA: TIRO CORTO' : 'SOLTÁ G PARA LANZAR · CLIC DER.: TIRO CORTO';
+  else if (tying) tip = p.wrapMate ? 'VENDANDO  ·  NO TE ALEJES' : 'VENDÁNDOTE  ·  DISPARAR LO CORTA';
+  else if (p.wound && !p.bandages && !p.reload) tip = p.wound === 2 ? 'SIN VENDAS  ·  PEDÍ AYUDA O VOLVÉ A TU BASE' : 'SIN VENDAS  ·  VA A PARAR SOLO';
   else if (p.reload > 0) tip = '';
   else if (!p.ammo && p.gun !== 5) tip = p.reserve ? 'SIN BALAS  ·  RECARGÁ' : 'SIN MUNICIÓN  ·  VOLVÉ A TU BASE';
   else if (p.protect > 0) tip = 'PROTECCIÓN DE BASE';
