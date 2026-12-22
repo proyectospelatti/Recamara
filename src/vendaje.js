@@ -141,7 +141,7 @@ export function buildWrap() {
       // Mano derecha: gira alrededor del antebrazo, un poco afuera, con el rollo.
       const s = FROM + work * TURNS * PITCH + WIDE / 2,
         ra = 0.058,
-        R = mate ? 0.07 : 0.098 + 0.05 * pull;
+        R = mate ? 0.07 : 0.104 + 0.045 * max(0, -sin(angle + 0.35)) + 0.05 * pull;
       if (mate) off.set(0.075 + R * cos(angle), -0.13 - low + 0.62 * R * sin(angle), -0.5);
       else off.copy(wrist).addScaledVector(axis, s).addScaledVector(side, cos(angle) * R).addScaledVector(up, sin(angle) * R);
       // Al entrar y al salir viene desde abajo a la derecha.
