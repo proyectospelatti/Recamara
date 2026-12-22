@@ -241,6 +241,9 @@ export class Match {
       sprint: false,
       rise: 0,
       calm: 0,
+      brake: 0,
+      vx: 0,
+      vz: 0,
       ads: false,
       moving: false,
       ground: true,
@@ -489,7 +492,7 @@ export class Match {
     c.downAt = this.time;
     c.reviving = 0;
     c.helping = null;
-    p.reload = p.protect = p.rise = p.ragdoll = 0;
+    p.reload = p.protect = p.rise = p.ragdoll = p.brake = 0;
     p.ads = p.moving = p.sprint = false;
     c.pending = false;
     p.calm = 0;

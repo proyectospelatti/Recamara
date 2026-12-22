@@ -9,6 +9,11 @@ export const RISE = 7 * DT;
 // volver a correr. Se cuenta desde que el tiro sale, así un toque de gatillo corriendo no
 // baja el arma, dispara y la vuelve a cruzar en el acto.
 export const HOLD = 24 * DT;
+// Inercia al dejar de correr: el cuerpo sigue un instante con su impulso, como alguien que lleva
+// equipo encima. decel: m/s² con que frena (de 7,4 m/s a cero en ~0,4 s, ~1,4 m de envión);
+// prone: tirarse cuerpo a tierra corta el envión más rápido. time: tope de la ventana.
+// Fuera de esa ventana caminar, trotar y cambiar de dirección siguen siendo instantáneos.
+export const BRAKE = { time: 0.6, decel: 19, prone: 32 };
 export const GOAL = 300;
 export const CAPTURE_RADIUS = 16;
 export const BASE_RADIUS = 20;
@@ -211,6 +216,18 @@ export function inBase(p, team, radius = BASE_RADIUS) {
   return !!b && (p.x - b.x) ** 2 + (p.z - b.z) ** 2 < radius * radius;
 }
 
+// Cuánto envión le queda al soldado mientras frena, para la animación: adelante (0 a 1) y de
+// costado (-1 a 1, positivo a su derecha). Fuera de la ventana de inercia es cero.
+export function braking(p) {
+  if (!(p.brake > 0) || p.vehicle >= 0 || !(p.hp > 0)) return { f: 0, s: 0 };
+  const vx = p.vx || 0,
+    vz = p.vz || 0;
+  return {
+    f: clamp((-vx * sin(p.yaw) - vz * cos(p.yaw)) / 7.4, 0, 1),
+    s: clamp((vx * cos(p.yaw) - vz * sin(p.yaw)) / 7.4, -1, 1),
+  };
+}
+
 export function seatPlayer(p, v) {
   const [x, back] = seatAt(p.seat);
   p.x = v.x + x * cos(v.yaw) + back * sin(v.yaw);
@@ -219,7 +236,7 @@ export function seatPlayer(p, v) {
   p.vy = 0;
   p.vx = p.vz = 0;
   p.prone = p.crouch = p.sprint = p.moving = false;
-  p.rise = p.calm = 0;
+  p.rise = p.calm = p.brake = 0;
   p.ground = true;
   return p;
 }
@@ -246,6 +263,7 @@ export function stepPlayer(p, input, dt, vehicles = []) {
     p.ragdoll = max(0, p.ragdoll - dt);
     p.prone = p.crouch = true;
     p.ads = p.sprint = p.moving = false;
+    p.brake = 0;
     const damp = Math.exp(-dt * (p.ground ? 3.8 : 0.4));
     p.vx = (p.vx || 0) * damp;
     p.vz = (p.vz || 0) * damp;
@@ -305,11 +323,31 @@ export function stepPlayer(p, input, dt, vehicles = []) {
   // Con el gatillo apretado se mantiene la posición de tiro; si el arma todavía sale del pique,
   // la espera cuenta desde que llega al frente y dispara.
   p.calm = input.fire ? max(tick(calm), p.rise + HOLD) : tick(calm);
+  // Al soltar la carrera (por frenar, apuntar, disparar, agacharse o tirarse) se abre la ventana
+  // de inercia; volver a correr la cierra.
+  p.brake = p.sprint ? 0 : was ? BRAKE.time : tick(p.brake || 0);
   const speed = (down ? MEDIC.crawl : (p.prone ? 0.92 : p.crouch ? 2.15 : p.sprint ? 7.4 : p.ads ? 2.4 : 4.4) * (p.stun > 0 ? 0.6 : 1)) / max(1, mag);
   const inDx = (-sin(p.yaw) * f + cos(p.yaw) * s) * speed;
   const inDz = (-cos(p.yaw) * f - sin(p.yaw) * s) * speed;
   let dx, dz;
-  if (p.ground) {
+  if (p.ground && p.brake > 0 && Number.isFinite(p.vx) && Number.isFinite(p.vz)) {
+    // Con la inercia la velocidad va hacia la pedida a ritmo limitado: frena (y gira) con peso.
+    // Al llegar se cierra la ventana y se vuelve al control instantáneo de siempre.
+    const ex = inDx - p.vx,
+      ez = inDz - p.vz,
+      gap = hypot(ex, ez),
+      cap = (p.prone ? BRAKE.prone : BRAKE.decel) * dt;
+    if (gap > cap) {
+      p.vx += (ex * cap) / gap;
+      p.vz += (ez * cap) / gap;
+    } else {
+      p.vx = inDx;
+      p.vz = inDz;
+      p.brake = 0;
+    }
+    dx = p.vx;
+    dz = p.vz;
+  } else if (p.ground) {
     dx = p.vx = inDx;
     dz = p.vz = inDz;
   } else {

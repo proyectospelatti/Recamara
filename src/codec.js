@@ -9,7 +9,7 @@ export const STATE = 1,
 const q16 = (v, s) => Math.max(-32768, Math.min(32767, Math.round(v * s)));
 const u8 = (v, s = 1) => Math.max(0, Math.min(255, Math.round(v * s)));
 const angle = (a) => Math.round((((a % TAU) + TAU) % TAU) * (65535 / TAU)) & 65535;
-const PLAYER = 36,
+const PLAYER = 41,
   GRENADE = 9,
   VEHICLE = 30,
   POINT = 4,
@@ -75,6 +75,11 @@ export function encodeState(s) {
     d.setUint8(o + 34, u8(p.throwing || 0, 100));
     // Pasos que le faltan para poder volver a correr después de disparar.
     d.setUint8(o + 35, Math.min(255, Math.round((p.calm || 0) * 30)));
+    // Velocidad en el piso y ventana de inercia al frenar: sin esto el cliente rehace sus pasos
+    // sin el envión que trae y el freno se ve a los saltos.
+    d.setInt16(o + 36, q16(p.vx || 0, 100));
+    d.setInt16(o + 38, q16(p.vz || 0, 100));
+    d.setUint8(o + 40, Math.min(255, Math.round((p.brake || 0) * 30)));
     o += PLAYER;
   }
   for (const v of s.vehicles) {
@@ -177,6 +182,9 @@ export function decodeState(buf, roster) {
       grenades: d.getUint8(o + 33),
       throwing: d.getUint8(o + 34) / 100,
       calm: d.getUint8(o + 35) / 30,
+      vx: d.getInt16(o + 36) / 100,
+      vz: d.getInt16(o + 38) / 100,
+      brake: d.getUint8(o + 40) / 30,
     });
   }
   for (let i = 0; i < nv; i++, o += VEHICLE) {
