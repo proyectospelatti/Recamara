@@ -191,11 +191,17 @@ function impulse(seconds) {
   }
   return buf;
 }
-// Ambiente techado: paredes duras y cerca. Reflejos apretados en los primeros 40 ms (lo que
-// hace que un tiro adentro reviente en los oídos), graves que se juntan y cola corta y densa.
-function roomImpulse() {
+// Ambiente techado: paredes duras y cerca. Los primeros rebotes llegan apretados y casi tan
+// fuertes como el tiro (es lo que lo hace reventar en los oídos), los graves se juntan y la
+// cola es corta y densa. Hay dos, pieza chica y pieza grande: a, distancia de los rebotes;
+// die y low, qué tan rápido se apagan la cola y los graves. La grande retumba más y más largo.
+const ROOMS = {
+  small: { len: 0.55, a: 1, die: 14, low: 10.5, boom: 3.4 },
+  large: { len: 0.95, a: 1.9, die: 9, low: 6.6, boom: 3.8 },
+};
+function roomImpulse({ len, a: far, die, low: lowDie, boom }) {
   const rate = a.sampleRate,
-    n = Math.floor(1.15 * rate),
+    n = Math.floor(len * rate),
     buf = a.createBuffer(2, n, rate);
   for (let ch = 0; ch < 2; ch++) {
     const d = buf.getChannelData(ch);
@@ -204,19 +210,31 @@ function roomImpulse() {
     for (let i = 0; i < n; i++) {
       const t = i / rate,
         w = random() * 2 - 1;
-      lp += (w - lp) * (0.16 + 0.62 * exp(-t * 7));
+      lp += (w - lp) * (0.16 + 0.62 * exp(-t * 9));
       low += (w - low) * 0.022;
-      d[i] = (lp * exp(-t * 7.2) + low * 2.6 * exp(-t * 4.6)) * min(1, t / 0.004) * 0.5;
+      d[i] = (lp * exp(-t * die) + low * boom * exp(-t * lowDie)) * min(1, t / (0.004 * far)) * min(1, (n - i) / (0.05 * rate)) * 0.62;
     }
-    for (const [ms, g] of [[4.1, 0.95], [7.3, -0.8], [9.8, 0.72], [13.9, -0.62], [17.2, 0.55], [22.6, -0.46], [28.4, 0.38], [36.5, -0.3], [47, 0.22]]) {
-      const i = Math.floor(ms * (ch ? 1.09 : 1) * 0.001 * rate);
+    for (const [ms, g] of [[2.9, 0.9], [4.1, 0.95], [5.6, -0.85], [7.3, -0.8], [9.8, 0.72], [11.7, 0.66], [13.9, -0.62], [17.2, 0.55], [19.8, 0.48], [22.6, -0.46], [28.4, 0.38], [36.5, -0.3], [47, 0.22]]) {
+      const i = Math.floor(ms * far * (ch ? 1.09 : 1) * 0.001 * rate);
       for (let k = 0; k < 90 && i + k < n; k++) d[i + k] += g * exp(-k / 22) * (0.55 + 0.45 * (random() * 2 - 1));
     }
   }
   return buf;
 }
 // Qué tan encerrado está un punto (null: el oyente). Lo calcula el juego con las paredes y el techo.
-let space = () => 0;
+// fn.tam (opcional) dice a cuántos metros quedan en promedio las paredes: de ahí sale qué pieza suena.
+let space = () => 0,
+  roomy = -1;
+const roomSize = () => sat(((space.tam?.(null) ?? 4) - 3.4) / 3.2);
+// Reparte el eco techado entre la pieza chica y la grande según dónde está el oyente.
+function tuneRoom() {
+  if (!hallIn || space(null) < 0.05) return;
+  const k = roomSize();
+  if (abs(k - roomy) < 0.04) return;
+  roomy = k;
+  hallIn.small.gain.setTargetAtTime(Math.sqrt(1 - k), a.currentTime, 0.05);
+  hallIn.large.gain.setTargetAtTime(Math.sqrt(k), a.currentTime, 0.05);
+}
 export function setSpace(fn) {
   space = fn;
 }
@@ -386,15 +404,21 @@ function buildVerb() {
   verb = a.createConvolver();
   verb.buffer = verbBuf;
   wet.connect(verb).connect(out);
-  try {
-    hallIn?.disconnect();
-    hall?.disconnect();
-  } catch {}
-  hallBuf ||= roomImpulse();
-  hallIn ||= a.createGain();
-  hall = a.createConvolver();
-  hall.buffer = hallBuf;
-  hallIn.connect(hall).connect(out);
+  hallIn ||= { small: a.createGain(), large: a.createGain() };
+  hallBuf ||= {};
+  hall ||= {};
+  roomy = -1;
+  for (const k of ['small', 'large']) {
+    try {
+      hallIn[k].disconnect();
+      hall[k]?.disconnect();
+    } catch {}
+    hallBuf[k] ||= roomImpulse(ROOMS[k]);
+    hall[k] = a.createConvolver();
+    hall[k].buffer = hallBuf[k];
+    hallIn[k].gain.value = k === 'small' ? 1 : 0;
+    hallIn[k].connect(hall[k]).connect(out);
+  }
 }
 // Mezcla: buses por categoría, eco y viento. Va aparte del arranque porque se puede rehacer entera.
 let windSrc = null;
@@ -409,7 +433,8 @@ function buildMix() {
     bus[k].dry.gain.value = bus[k].wet.gain.value = bus[k].room.gain.value = vol[k];
     bus[k].dry.connect(dry);
     bus[k].wet.connect(wet);
-    bus[k].room.connect(hallIn);
+    bus[k].room.connect(hallIn.small);
+    bus[k].room.connect(hallIn.large);
   }
   // Viento con ráfagas
   windSrc = a.createBufferSource();
@@ -477,6 +502,7 @@ function reopen() {
   lastBy.clear();
   layeredBy.clear();
   for (const m of [shoutAt, heard]) for (const k of Object.keys(m)) m === heard ? (m[k] = NaN) : delete m[k];
+  hallIn = hall = null; // los nodos del eco eran de la salida vieja
   care.clock = care.stopped = care.quiet = care.bad = 0;
   care.clockAt = now;
   bootSound();
@@ -982,10 +1008,11 @@ export function shot(pos = null, o = {}) {
     there = own ? here : space(pos),
     same = own ? there : d < 16 ? min(here, there) : 0,
     wall = own ? 0 : max(0, max(here, there) - same);
+  tuneRoom();
   const s = {
-    vol: (own ? prof.vol : prof.vol * 1.18) * (1 + 0.3 * same) * (1 - 0.35 * wall),
-    lowpass: 20000 * (1 - wall) ** 2 + 1300,
-    room: 1.5 * same,
+    vol: (own ? prof.vol : prof.vol * 1.18) * (1 + 0.35 * same) * (1 - 0.8 * wall),
+    lowpass: 20000 * (1 - wall) ** 2 + 1000,
+    room: 3.2 * same,
     cut: null,
     wet: (own ? prof.wet : prof.wet + 0.08) * (1 - 0.8 * same),
     priority: own,
@@ -1025,12 +1052,15 @@ export function shot(pos = null, o = {}) {
     if (layeredBy.size > 64) layeredBy.delete(layeredBy.keys().next().value);
   }
   const punchScale = (own ? 1 : 0.85) * (real ? 0.72 : 1);
-  voice({ pos, tone: true, dur: prof.subDur * (1 + 0.7 * same), freq: prof.sub * k, to: prof.to, vol: prof.subVol * punchScale * (1 + 0.6 * same), wet: own ? 0.08 : 0.14, room: 0.6 * same, ref: 18 });
+  voice({ pos, tone: true, dur: prof.subDur * (1 + 0.7 * same), freq: prof.sub * k, to: prof.to, vol: prof.subVol * punchScale * (1 + 0.9 * same) * (1 - 0.7 * wall), wet: own ? 0.08 : 0.14, room: 1.1 * same, ref: 18 });
   if (same > 0.4) {
     // Golpe de presión contra las paredes y la bofetada del rebote, un instante después.
-    voice({ pos, dur: 0.24, freq: 330 * k, sweep: 120, filter: 'lowpass', vol: 1.15 * same * prof.subVol, wet: 0, room: 0.8, ref: 14 });
-    voice({ pos, at: 0.011, dur: 0.075, freq: 1500 * k, q: 0.6, vol: 0.55 * same, wet: 0, room: 0.5, ref: 10 });
+    voice({ pos, dur: 0.3, freq: 420 * k, sweep: 110, filter: 'lowpass', vol: 1.9 * same * (0.35 + 0.65 * prof.subVol), wet: 0, room: 1.6, ref: 14, important: true });
+    voice({ pos, tone: true, at: 0.006, dur: 0.26, freq: 92 * k, to: 47, vol: 1.2 * same * (0.4 + 0.6 * prof.subVol), wet: 0, room: 0.5, ref: 14 });
+    voice({ pos, at: 0.011, dur: 0.075, freq: 1500 * k, q: 0.6, vol: 0.6 * same, wet: 0, room: 0.9, ref: 10 });
   }
+  // Tiran adentro y uno está afuera: la casa retumba como un cajón y sale solo el grave.
+  if (there > here + 0.4 && d < 90) voice({ pos, dur: 0.34, freq: 210 * k, sweep: 85, filter: 'lowpass', vol: 0.6 * wall * prof.subVol, wet: 0.1, ref: 10 });
   if ((own || d < 120) && wall < 0.6) {
     voice({ pos, dur: 0.026 + rnd(0, 0.012), freq: prof.crack * k, filter: 'highpass', q: 0.6, vol: prof.crackVol * punchScale, wet: own ? 0.08 : 0.18, ref: 18 });
   }
@@ -1533,12 +1563,23 @@ export function explosion(pos) { pressure(pos);
 // apaga los agudos de lejos; encima, tierra que cae y eco largo del valle.
 export function grenade(pos) { pressure(pos);
   lastCombat = a ? a.currentTime : 0;
-  const played = sample(grenadeSound, pos, rnd(0.95, 1.05), rnd(0.94, 1.04), 20, { wet: 0.3, important: true });
+  // Adentro de una pieza la explosión no tiene por dónde salir: golpe de presión, paredes que
+  // devuelven todo y nada del eco del valle. Con una pared de por medio llega sorda y grave.
+  const here = space(null),
+    there = pos ? space(pos) : here,
+    same = far(pos) < 16 ? min(here, there) : 0,
+    wall = max(0, max(here, there) - same);
+  tuneRoom();
+  const played = sample(grenadeSound, pos, rnd(0.95, 1.05) * (1 + 0.5 * same) * (1 - 0.45 * wall), rnd(0.94, 1.04), 20, { wet: 0.3 * (1 - 0.8 * same), room: 2.6 * same, lowpass: 20000 * (1 - wall) ** 2 + 1100, important: true });
   if (played === null) synthGrenade(pos);
+  if (same > 0.4) {
+    voice({ pos, dur: 0.5, freq: 480, sweep: 80, filter: 'lowpass', vol: 1.9 * same, wet: 0, room: 1.8, ref: 16 });
+    voice({ pos, tone: true, dur: 0.6, freq: 78, to: 30, vol: 1.7 * same, wet: 0, room: 0.6, ref: 16 });
+  } else if (there > 0.4) voice({ pos, dur: 0.6, freq: 190, sweep: 60, filter: 'lowpass', vol: 1.3 * there, wet: 0.15, ref: 16 });
   if (played === false) return;
   for (let i = 0; i < 9; i++)
     voice({ pos, at: rnd(0.35, 1.4), dur: rnd(0.04, 0.09), freq: rnd(600, 1800), filter: 'lowpass', vol: rnd(0.05, 0.14), ref: 10 });
-  voice({ at: rnd(0.6, 1.0), dur: 1.2, freq: 350, filter: 'lowpass', vol: 0.22, pan: rnd(-0.8, 0.8), wet: 0.8 });
+  voice({ at: rnd(0.6, 1.0), dur: 1.2, freq: 350, filter: 'lowpass', vol: 0.22 * (1 - 0.8 * same), pan: rnd(-0.8, 0.8), wet: 0.8 });
 }
 // Granada sintetizada: la de antes, mientras se carga la grabación.
 function synthGrenade(pos) {

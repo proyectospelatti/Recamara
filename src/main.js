@@ -172,18 +172,25 @@ function enclosure(p) {
     y = p ? p.y + 0.1 : cam.position.y,
     z = p ? p.z : cam.position.z;
   if (!p && car && !manning()) return 0;
+  return boxAt(x, y, z)[0];
+}
+// A cuántos metros quedan en promedio las paredes: distingue la pieza chica de la grande.
+enclosure.tam = (p) => (p ? boxAt(p.x, p.y + 0.1, p.z) : boxAt(cam.position.x, cam.position.y, cam.position.z))[1];
+function boxAt(x, y, z) {
   const key = Math.round(x) + ',' + Math.round(y) + ',' + Math.round(z);
   let v = boxed.get(key);
   if (v !== undefined) return v;
   const roof = obstacleDistance(x, y, z, 0, 1, 0, 7);
-  v = 0;
+  v = [0, 9];
   if (roof < 7) {
-    let walls = 0;
+    let walls = 0,
+      size = 0;
     for (const [dx, dz] of RAYS) {
       const d = obstacleDistance(x, y, z, dx, 0, dz, 13, 0, true);
       walls += d < 13 ? 1 - 0.35 * (d / 13) : 0;
+      size += min(9, d) / 8;
     }
-    v = min(1, max(0, (walls / 8 - 0.35) / 0.35)) * (roof > 4.5 ? 0.8 : 1);
+    v = [min(1, max(0, (walls / 8 - 0.35) / 0.35)) * (roof > 4.5 ? 0.8 : 1), size];
   }
   if (boxed.size > 900) boxed.clear();
   boxed.set(key, v);
@@ -2182,7 +2189,7 @@ function match(t, dt) {
     const qd = isQuad(s);
     const bay = s.kind === 1 ? 2.2 : qd ? -0.1 : -1.7;
     audio.vehicle(s.id, {
-      kind: isTruck(s) ? 2 : s.kind,
+      kind: isTruck(s) ? 2 : qd ? 4 : lightArmor(s) ? 3 : s.kind,
       x: d.x + sin(d.yaw) * -bay,
       y: d.y + 0.2,
       z: d.z + cos(d.yaw) * -bay,

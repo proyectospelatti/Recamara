@@ -1,12 +1,13 @@
 // Audio de los vehículos: un componente por vehículo, armado desde
 // src/sonidos/vehiculos/vehiculos.json. Todo sale de grabaciones (OGG, WAV o MP3 de esa
-// carpeta): acá solo se mezclan, se les cambia el tono y se filtran. No hay osciladores
-// ni ruido generado.
+// carpeta, armadas con herramientas/armar_motores.py): acá solo se mezclan, se les cambia el
+// tono y se filtran.
 //
 // Por vehículo:
 //  - Motor en capas (ralentí, rpm bajas, medias y altas) con fundido cruzado según las rpm
-//    de un motor simulado con marchas. El tono sigue a las rpm y el volumen y el brillo a la
-//    carga (acelerador). Al soltar el acelerador entra la capa de desaceleración.
+//    de un motor simulado con marchas. Cada capa dice a qué rpm está grabada y se acelera en
+//    proporción, así el tono sube parejo y las capas no se desafinan en los cruces. El volumen
+//    y el brillo siguen a la carga (acelerador); un refuerzo de graves le da el cuerpo. Al soltar el acelerador entra la capa de desaceleración.
 //  - Arranque, apagado, golpe de acelerador, cambio de marcha y petardeo del escape.
 //  - Transmisión, vibración del chasis, suspensión, rodadura según el suelo (asfalto,
 //    tierra, barro, piedra, césped), derrape y freno; en el blindado orugas, chirrido al
@@ -89,16 +90,36 @@ function asLoop(buf) {
   let s = 0;
   for (let i = 0; i < d.length; i += 4) s += d[i] * d[i];
   const rms = sqrt(s / (d.length / 4)) || 0.1;
-  const n=Math.floor(min(buf.length*.2,buf.sampleRate*.095));
-  for(let c=0;c<buf.numberOfChannels;c++){
-    const data=buf.getChannelData(c);
-    for(let j=0;j<n;j++){
-      const theta=j*PI/(2*n), i=data.length-n+j;
-      data[i]=data[i]*cos(theta)+data[j]*sin(theta);
+  const n = Math.floor(min(buf.length * 0.2, buf.sampleRate * 0.095)),
+    cut = seam(d, n);
+  for (let c = 0; c < buf.numberOfChannels; c++) {
+    const data = buf.getChannelData(c);
+    for (let j = 0; j < n; j++) {
+      const theta = (j * PI) / (2 * n),
+        i = cut - n + j;
+      data[i] = data[i] * cos(theta) + data[j] * sin(theta);
     }
   }
   const start=n/buf.sampleRate;
-  return { buf, start, dur: buf.duration-start, gain: min(4, 0.1 / rms), loop: true };
+  return { buf, start, dur: cut / buf.sampleRate - start, gain: min(4, 0.1 / rms), loop: true };
+}
+// Dónde cortar el final para que la cola siga en fase con el comienzo: en un motor, empalmar a
+// contrafase deja un hueco que se oye en cada vuelta. Se prueba en los últimos 30 ms.
+function seam(d, n) {
+  const reach = Math.floor(min(d.length * 0.05, n * 0.3));
+  let best = d.length,
+    top = -Infinity;
+  for (let k = 0; k < reach; k += 6) {
+    let dot = 0,
+      e = 1e-9;
+    for (let j = 0, i = d.length - k - n; j < n; j += 12) {
+      dot += d[i + j] * d[j];
+      e += d[i + j] * d[i + j];
+    }
+    const v = dot / sqrt(e);
+    if (v > top) (top = v), (best = d.length - k);
+  }
+  return best;
 }
 // Un sonido suelto: se saltea el silencio del principio y se lleva el pico a un nivel fijo.
 function asShot(buf) {
@@ -345,7 +366,11 @@ class Voice {
     this.bright.Q.value = 0.7;
     this.bright.frequency.value = 6000;
     this.engineBus = a.createGain();
-    this.engineBus.connect(this.bright).connect(this.g.motor);
+    // Cuerpo: refuerzo de graves del escape y del bloque, más marcado con el motor cargado.
+    this.body = a.createBiquadFilter();
+    this.body.type = 'lowshelf';
+    this.body.frequency.value = cfg.motor.cuerpo?.[0] ?? 110;
+    this.engineBus.connect(this.bright).connect(this.body).connect(this.g.motor);
     const m = cfg.motor;
     this.layers = m.capas.map((l) => ({ l, loop: new Loop(l.archivo, this.engineBus, this.detune) }));
     this.decel = m.desaceleracion ? new Loop(m.desaceleracion.archivo, this.engineBus, this.detune) : null;
@@ -379,6 +404,8 @@ class Voice {
     this.k = {};
     this.seen = 0;
     this.fade = 0;
+    this.hunt = 0;
+    this.bumpAt = 0;
   }
 
   // s: { x, y, z, yaw, speed, steer, ty, on, alive, throttle, seat, surface }
@@ -410,6 +437,8 @@ class Voice {
       const f = s.throttle;
       braking = f * sp < -0.01 && v > 0.5;
       load = braking ? 0 : abs(f);
+      // Lanzado y ya sin acelerar, el motor afloja; cuesta arriba vuelve a pedir todo.
+      if (load > 0.7 && acc < 0.8 && v > m.marchas.at(-1) * 0.55) load *= min(1, max(0.5, 0.74 + (3 * vy) / v));
     } else {
       const top = m.marchas[m.marchas.length - 1];
       braking = acc < -(cfg.freno?.desaceleracion ?? 6);
@@ -456,17 +485,15 @@ class Voice {
     const effLoad = shifting ? 0 : this.load;
     // Embrague: parado o casi, el acelerador sube las rpm aunque las ruedas no giren.
     const slip = 1 - sat(v / (gears[0] * 0.5));
-    let target = max(m.ralenti, inGear, m.ralenti + effLoad * m.embrague * slip);
+    // Regulando nunca queda clavado: sube y baja un poco, como cualquier motor.
+    this.hunt = lerp(this.hunt, rnd(-1, 1), 1 - exp(-dt * 5));
+    let target = max(m.ralenti * (1 + 0.05 * this.hunt), inGear, m.ralenti + effLoad * m.embrague * slip);
     if (v < 0.3) target = m.ralenti + effLoad * (m.maximo - m.ralenti) * 0.55;
     target = min(target, m.maximo * 1.02);
     const rate = target > this.rpm ? m.subidaRpm : m.bajadaRpm;
     this.rpm += max(-rate * dt, min(rate * dt, target - this.rpm));
     const rpm = this.rpm;
     const spin = sat((rpm - m.ralenti) / (m.maximo - m.ralenti));
-    // Tono base: de tono[0] en ralentí a tono[1] al máximo, en escala logarítmica.
-    const k = log(max(rpm, m.ralenti) / m.ralenti) / log(m.maximo / m.ralenti);
-    const pitch = m.tono[0] * exp(log(m.tono[1] / m.tono[0]) * sat(k));
-
     // Golpe de acelerador desde abajo y petardeo al soltar.
     if (prevLoad < 0.25 && this.load >= 0.25 && load > 0.75 && v < gears[0] && this.level > 0.9) this.once('accel', t, 2.5, () => shot(cfg.aceleracion?.archivos, this.g.motor, cfg.aceleracion?.volumen ?? 0.4, rnd(0.95, 1.05)));
     if (cfg.escape && prevLoad > 0.6 && load < 0.15 && spin > 0.45 && random() < cfg.escape.probabilidad) this.pop(t);
@@ -486,7 +513,7 @@ class Voice {
     ease(this.g.motorLp.frequency, min(nyq, prof.pasoBajo ?? nyq), t, 0.12, 'lpm', this.k);
     ease(this.g.rodaduraLp.frequency, min(nyq, (prof.pasoBajo ?? nyq) * 1.6), t, 0.12, 'lpr', this.k);
     ease(this.toPan.gain, inside ? 0 : 1, t, 0.08, 'pan', this.k);
-    ease(this.toDirect.gain, inside ? 0.55 : 0, t, 0.08, 'dir', this.k);
+    ease(this.toDirect.gain, inside ? prof.directo ?? 0.55 : 0, t, 0.08, 'dir', this.k);
 
     // ----- Espacio: posición, distancia, aire, ocultación y Doppler (solo afuera) -----
     const L = core.L,
@@ -525,14 +552,15 @@ class Voice {
     const onLoad = (0.55 + 0.45 * effLoad) * (1 - 0.65 * off);
     for (const { l, loop } of this.layers) {
       const w = band(rpm, l.rango);
-      loop.set(lv * w * onLoad * l.volumen, (pitch / (l.afinacion || 1)) * dp, t, dt);
+      loop.set(lv * w * onLoad * l.volumen, (rpm / l.rpm) * dp, t, dt);
     }
     if (this.decel) {
       const dc = m.desaceleracion;
-      this.decel.set(off * dc.volumen, (pitch / (dc.afinacion || 1)) * dp, t, dt, 0.12);
+      this.decel.set(off * dc.volumen, (rpm / dc.rpm) * dp, t, dt, 0.12);
     }
     const [b0, b1] = m.brillo || [1500, 9000];
     ease(this.bright.frequency, min(nyq, b0 + (b1 - b0) * (0.35 * spin + 0.65 * effLoad)), t, 0.1, 'br', this.k);
+    ease(this.body.gain, (m.cuerpo?.[1] ?? 0) * (0.6 + 0.4 * effLoad) + (prof.graves ?? 0), t, 0.12, 'bd', this.k);
 
     // ----- Transmisión y chasis -----
     const vmax = gears[gears.length - 1],
@@ -577,16 +605,26 @@ class Voice {
       const turn = abs(s.steer || 0) * sat(v / 2) + sat(abs(yawRate) / 0.6) * sat(v / 0.5) * 0.5;
       this.squeal.set(cfg.chirrido.volumen * sat(turn), (0.95 + 0.1 * vf) * dp, t, dt, 0.1);
     }
-    if (braking && v > 5 && cfg.freno) this.once('brake', t, 2, () => shot(cfg.freno.archivos, this.g.rodadura, cfg.freno.volumen * sat(v / 12 + 0.3), rnd(0.95, 1.05)));
+    if (braking && v > 5 && cfg.freno) this.once('brake', t, 2, () => shot(cfg.freno.archivos, this.g.rodadura, cfg.freno.volumen * sat(v / 12 + 0.3), rnd(0.95, 1.05) * (cfg.freno.tono ?? 1)));
     // Tirón del freno de mano: el golpe de las ruedas al trabarse, una vez por tirón.
-    if (s.hand && !this.handWas && v > 4 && cfg.freno) this.once('hand', t, 0.6, () => shot(cfg.freno.archivos, this.g.rodadura, cfg.freno.volumen * 1.15 * sat(v / 10 + 0.35), rnd(1.02, 1.1)));
+    if (s.hand && !this.handWas && v > 4 && cfg.freno) this.once('hand', t, 0.6, () => shot(cfg.freno.archivos, this.g.rodadura, cfg.freno.volumen * 1.15 * sat(v / 10 + 0.35), rnd(1.02, 1.1) * (cfg.freno.tono ?? 1)));
     this.handWas = !!s.hand;
     // Curvatura real del suelo, independiente de la frecuencia de snapshots.
-    if(cfg.suspension && !jumped && v>4){
-      const dx=sin(s.yaw)*1.5,dz=cos(s.yaw)*1.5;
-      const bump=abs(height(s.x+dx,s.z+dz)+height(s.x-dx,s.z-dz)-2*height(s.x,s.z));
-      if(bump>.23 && !this.onBump)this.once('bump',t,1.35,()=>shot(cfg.suspension.archivos,this.g.chasis,cfg.suspension.volumen*.42,rnd(.95,1.05)));
-      this.onBump=bump>.14;
+    // Cuanto más quebrado el piso y más rápido se lo agarra, más fuerte pega la suspensión; en los
+    // golpes grandes se suma la chapa (y las cosas sueltas) que salta un instante después.
+    const sus = cfg.suspension;
+    if (sus && !jumped && v > 3) {
+      const h = sus.eje ?? 1.5,
+        dx = sin(s.yaw) * h,
+        dz = cos(s.yaw) * h;
+      const bump = abs(height(s.x + dx, s.z + dz) + height(s.x - dx, s.z - dz) - 2 * height(s.x, s.z)),
+        hard = sat((bump - 0.1) / 0.35) * sat(v / 13);
+      if (hard > 0.12 && !this.onBump && t - this.bumpAt > 0.45) {
+        this.bumpAt = t;
+        shot(sus.archivos, this.g.chasis, sus.volumen * (0.35 + 0.65 * hard), rnd(0.88, 1.08) * (sus.tono ?? 1));
+        if (hard > 0.4) shot(sus.chapa || sus.archivos, this.g.chasis, sus.volumen * 0.6 * hard, rnd(1.05, 1.3), rnd(0.05, 0.12));
+      }
+      this.onBump = bump > 0.09;
     }
     // Torreta: suena mientras gira.
     if (this.servo) {
