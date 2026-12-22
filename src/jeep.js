@@ -19,9 +19,9 @@ let cache = [],
 // de la cámara), así nunca se ve el final de una manga flotando cuando se dobla.
 const GRIP = 1.0; // giro máximo de las manos; más allá el aro se desliza bajo los guantes
 let driverRig;
-function gloves() {
+function gloves(s) {
   let { rod, e, end } = parts();
-  for (let s of [-1, 1]) {
+  {
     const x = s * 0.143,
       y = 0.098;
     // Guantes en el sistema de coordenadas del volante
@@ -46,8 +46,10 @@ export function drivingHands(helm) {
   if (!helm?.parent) return;
   if (!driverRig) {
     driverRig = group();
-    const grip = gloves();
+    // Un guante por mano: la derecha se puede soltar para vendarse.
+    const grip = group();
     grip.name = 'grip';
+    grip.add(gloves(-1), gloves(1));
     driverRig.add(grip);
     for (let s of [-1, 1]) {
       const arm = sleeve(cloth(), 44, 20);
@@ -64,6 +66,13 @@ export function hideHands() {
 // En tercera persona se ve el soldado entero al volante: las manos de primera persona se ocultan.
 export function handsShown(on) {
   if (driverRig) driverRig.visible = on;
+}
+// Brazos del conductor, para vendarse manejando: con free la mano derecha suelta el volante.
+export function wheelArms(free = false) {
+  if (!driverRig?.parent) return null;
+  const [grip, left, right] = driverRig.children;
+  grip.children[1].visible = right.visible = !free;
+  return { parent: driverRig.parent, left, right };
 }
 const wrist = new T.Vector3(),
   shoulder = new T.Vector3(),

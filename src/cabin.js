@@ -617,6 +617,7 @@ function quadHands(cloth) {
       a.userData.pose(_w, _o, _s, s);
     }
   };
+  g.userData.hands = hands;
   g.userData.drop = () => hands.forEach(({ f }) => f.removeFromParent());
   return g;
 }
@@ -632,6 +633,13 @@ export function hideCabin() {
   arms?.removeFromParent();
   arms?.userData.drop();
   on = null;
+}
+// Brazos en el manubrio, para vendarse manejando: con free la mano derecha lo suelta.
+export function barArms(free = false) {
+  if (!arms?.parent) return null;
+  const [left, right] = arms.userData.hands;
+  right.f.visible = right.a.visible = !free;
+  return { parent: arms.parent, left: left.a, right: right.a };
 }
 // Se llama en cada cuadro en primera persona. s: velocidad (m/s), vida 0 a 1, freno, giro, etc.
 export function showCabin(obj, kind, s, dt, cloth) {

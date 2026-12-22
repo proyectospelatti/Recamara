@@ -906,6 +906,9 @@ export function firstPerson() {
         draw.laserDir.set(0, 0, -1).applyQuaternion(rig.quaternion).normalize();
       }
     }
+    // Solo las manos (el artillero de la camioneta vendándose).
+    rig.visible=!draw.bare;
+    if(draw.bare)arm.visible=armR.visible=false;
     renderer.clearDepth();
     if (!scene.environment) applyEnv(scene, renderer, false);
     renderer.render(scene, cam);

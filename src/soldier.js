@@ -1614,6 +1614,7 @@ export function makeSoldier(team, rifle, role = 0) {
     if (wrap > 0) (low = max(low, wrap)), (reload = toss = 0), wrapMate && (crouch = max(crouch, 0.4 * wrap));
     if (haul > 0) (low = max(low, haul)), (crouch = max(crouch, 0.34 * haul)), (reload = toss = 0);
     if (mount) speed = crouch = prone = low = reload = toss = strafe = 0;
+    if (wrap > 0 && seated && driver) low = 0;
     if (seated) {
       speed = 0;
       crouch = 0;
@@ -2086,7 +2087,19 @@ export function makeSoldier(team, rifle, role = 0) {
         arm.position.set(gx * cos(a) + gz * sin(a), 1.09, -0.42 - gx * sin(a) + gz * cos(a));
         arm.rotation.set(-0.55, -s * 0.55 + a, s * 0.1, 'YXZ');
       }
-      if (mount) {
+      if (wrap > 0 && seated && driver && i) {
+        // Manejando con la izquierda: la derecha suelta el volante y le da vueltas a la venda en el
+        // antebrazo izquierdo (ya resuelto: el codo es bones[Lsleeve]).
+        const a = t * 9.5,
+          mate = bones[Lhand].position;
+        target.copy(bones[Lsleeve].position).lerp(mate, 0.55 + 0.15 * sin(t * 1.1));
+        target.x += 0.03 + 0.05 * cos(a);
+        target.y += 0.085 * sin(a);
+        target.z += 0.05 * cos(a);
+        arm.position.lerp(target, smoothStep(wrap));
+        arm.rotation.set(-0.2, 1.0, 0, 'YXZ');
+      }
+      if (mount && !(wrap > 0)) {
         // Las empuñaduras quedan 0,33 m adelante y 0,19 m debajo del ojo, y suben y bajan con el arma.
         const c = cos(pitch),
           n = sin(pitch);

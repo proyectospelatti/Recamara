@@ -34,7 +34,26 @@ const PELVIS = 0,
   BUTT = 15,
   MUZZLE = 16,
   N = 17;
-const RADIUS = [0.13, 0.12, 0.12, 0.09, 0.09, 0.06, 0.06, 0.05, 0.05, 0.1, 0.1, 0.07, 0.07, 0.07, 0.07, 0.04, 0.03];
+const RADIUS = [0.15, 0.17, 0.15, 0.12, 0.12, 0.06, 0.06, 0.05, 0.05, 0.12, 0.12, 0.08, 0.08, 0.085, 0.085, 0.04, 0.03];
+// Partes con cuerpo propio (cápsulas): [de, a, radio]. Con ellas las piernas no se cruzan entre sí ni
+// se meten en el torso, y los brazos quedan afuera del pecho, de la cabeza y de las piernas.
+const PARTS = [
+    [PELVIS, NECK, 0.165],
+    [HEAD, HEAD, 0.145],
+    [HIP, KN, 0.085], [HIP + 1, KN + 1, 0.085],
+    [KN, FT, 0.075], [KN + 1, FT + 1, 0.075],
+    [SH, EL, 0.055], [SH + 1, EL + 1, 0.055],
+    [EL, HA, 0.05], [EL + 1, HA + 1, 0.05],
+  ],
+  TORSO = 0, HEADS = 1, THIGH = 2, SHIN = 4, UPPER = 6, FORE = 8;
+const PAIRS = [
+  [THIGH, THIGH + 1], [SHIN, SHIN + 1], [THIGH, SHIN + 1], [THIGH + 1, SHIN],
+  [SHIN, TORSO], [SHIN + 1, TORSO], [SHIN, HEADS], [SHIN + 1, HEADS], [THIGH, HEADS], [THIGH + 1, HEADS],
+  [FORE, TORSO], [FORE + 1, TORSO], [FORE, HEADS], [FORE + 1, HEADS], [FORE, FORE + 1],
+  [FORE, THIGH], [FORE + 1, THIGH + 1], [FORE, THIGH + 1], [FORE + 1, THIGH], [FORE, SHIN], [FORE + 1, SHIN + 1],
+];
+// Mitad de los miembros largos: chocan con el piso y las paredes además de las articulaciones.
+const MIDS = [[HIP, KN, 0.085], [HIP + 1, KN + 1, 0.085], [KN, FT, 0.075], [KN + 1, FT + 1, 0.075], [EL, HA, 0.05], [EL + 1, HA + 1, 0.05], [PELVIS, NECK, 0.165], [SH, EL, 0.055], [SH + 1, EL + 1, 0.055]];
 const MASS = [3, 3, 1.3, 1.5, 1.5, 0.7, 0.7, 0.4, 0.4, 1.5, 1.5, 1, 1, 0.6, 0.6, 0.5, 0.5];
 // Huesos del soldado (ver soldier.js).
 const B = { pelvis: 0, torso: 1, head: 2, thigh: 3, shin: 5, boot: 7, arm: 9, sleeve: 11, hand: 13 };
@@ -83,6 +102,37 @@ function frame(out, a, b, r0, r1) {
   return out.setFromRotationMatrix(m4.makeBasis(right, up, back));
 }
 
+// Puntos más cercanos de dos tramos: u y v (0 a 1) y la distancia.
+const near = { u: 0, v: 0, d: 0, x: 0, y: 0, z: 0 };
+const c01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
+function nearest(a, b, c, d) {
+  const ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z,
+    vx = d.x - c.x, vy = d.y - c.y, vz = d.z - c.z,
+    wx = a.x - c.x, wy = a.y - c.y, wz = a.z - c.z,
+    A = ux * ux + uy * uy + uz * uz,
+    B = ux * vx + uy * vy + uz * vz,
+    C = vx * vx + vy * vy + vz * vz,
+    D = ux * wx + uy * wy + uz * wz,
+    E = vx * wx + vy * wy + vz * wz,
+    det = A * C - B * B;
+  let u = det > 1e-9 ? c01((B * E - C * D) / det) : 0,
+    v = C > 1e-9 ? c01((B * u + E) / C) : 0;
+  u = A > 1e-9 ? c01((B * v - D) / A) : 0;
+  near.u = u;
+  near.v = v;
+  near.x = wx + ux * u - vx * v;
+  near.y = wy + uy * u - vy * v;
+  near.z = wz + uz * u - vz * v;
+  near.d = hypot(near.x, near.y, near.z);
+  return near;
+}
+const inside = (v, q, r) => {
+  const a = Math.cos(v.yaw), b = Math.sin(v.yaw), dx = q.x - v.x, dz = q.z - v.z;
+  return abs(dx * a - dz * b) < v.w + r && abs(dx * b + dz * a) < v.d + r && q.y > v.y - 0.2 && q.y < v.y + v.h + r;
+};
+// Vehículos con los que chocan los cuerpos (updateRagdolls los recibe en cada cuadro).
+let cars = [];
+
 class Body {
   constructor(root, seed) {
     this.root = root;
@@ -93,10 +143,22 @@ class Body {
     this.links = [];
     this.time = 0;
     this.still = 0;
+    this.lying = 0;
+    this.heave = 1; // cuánto se movió el torso en el último paso
     this.asleep = false;
     this.acc = 0;
     this.ground = new Uint8Array(N);
     this.capture();
+    // Último lugar libre de cada articulación: el choque se busca desde ahí, así nada queda del otro
+    // lado de una pared aunque un hueso tire de ella.
+    this.safe = this.p.map((v) => v.clone());
+    // Al soltarlo puede venir con una mano sobre el pecho o las piernas juntas: esa separación vale
+    // al principio y se va abriendo hasta la real, sin un salto.
+    this.gaps = PAIRS.map(([a, b]) => {
+      const A = PARTS[a], B = PARTS[b], full = A[2] + B[2];
+      return min(full, nearest(this.p[A[0]], this.p[A[1]], this.p[B[0]], this.p[B[1]]).d);
+    });
+    this.skip = null;
   }
   // Toma la pose actual del soldado (huesos en el espacio del modelo) como punto de partida.
   capture() {
@@ -216,6 +278,18 @@ class Body {
       this.o[i].copy(p).addScaledVector(v1, -STEP);
     }
   }
+  // Sacudón del tiro de gracia: pecho y cabeza se llevan casi todo.
+  nudge(dx, dy, dz) {
+    const r = this.rand;
+    for (let i = 0; i < N; i++) {
+      const k = i <= HEAD || i === SH || i === SH + 1 ? 1 : i <= HA + 1 ? 0.5 : i < BUTT ? 0.25 : 0,
+        v = k * (1.1 + 0.7 * r());
+      this.o[i].copy(this.p[i]);
+      this.o[i].x -= dx * v * STEP;
+      this.o[i].y -= (max(dy, -0.2) * v + 0.35 * k) * STEP;
+      this.o[i].z -= dz * v * STEP;
+    }
+  }
   floor(x, y, z) {
     return height(x, z);
   }
@@ -235,9 +309,9 @@ class Body {
       a.y += vy - GRAVITY * STEP * STEP;
       a.z += vz;
     }
-    // Codos y rodillas una vez por paso, antes de las varillas (si no, pelean y tiemblan).
-    this.hinges();
     for (let it = 0; it < ITER; it++) {
+      // Topes de las articulaciones: antes de las varillas y a mitad de camino.
+      if (it % 3 === 0) this.hinges();
       for (const l of this.links) {
         const A = p[l.a],
           Z = p[l.b];
@@ -257,8 +331,18 @@ class Body {
         Z.y -= dy * f * wb;
         Z.z -= dz * f * wb;
       }
+      // Partes contra partes, vuelta por medio: alcanza y cuesta la mitad.
+      if (it & 1) this.apart();
       this.collide();
     }
+    this.middles();
+    this.vehicles();
+    // Ya asentándose, ningún choque lo hace saltar de golpe.
+    if (this.time > 2.2)
+      for (let i = 0; i < N; i++) {
+        const jump = p[i].distanceTo(o[i]);
+        if (jump > 0.07 && this.ground[i]) p[i].lerp(o[i], 1 - 0.07 / jump);
+      }
     let touching = 0;
     for (let i = 0; i < N; i++) {
       moved = max(moved, abs(p[i].x - o[i].x) + abs(p[i].y - o[i].y) + abs(p[i].z - o[i].z));
@@ -266,26 +350,101 @@ class Body {
     }
     // Apoyado casi entero en el suelo: el cuerpo pierde energía rápido (no queda temblando).
     // Con el tiempo se frena todo: después de unos segundos no queda nada temblando.
-    const calm = max(touching > N * 0.4 ? 0.25 : 0, this.time > 2.5 ? min(0.6, (this.time - 2.5) * 0.3) : 0);
+    const down = touching > 1 && this.heave < 0.012;
+    // Tiempo que lleva tirado: cuanto más, más se le va la fuerza a cada temblor.
+    this.lying = down ? this.lying + STEP : max(0, this.lying - STEP * 2);
+    const calm = max(down ? min(0.7, 0.25 + this.lying * 0.45) : 0, this.time > 2.5 ? min(0.6, (this.time - 2.5) * 0.3) : 0);
     if (calm > 0) for (let i = 0; i < N; i++) o[i].lerp(p[i], calm);
     this.time += STEP;
     // Quieto: nada se mueve, o (pasados 3 s) el torso ya no se mueve aunque un pie siga apoyado en
     // la esquina de un muro.
     let torso = 0;
     for (const i of [PELVIS, NECK, SH, SH + 1, HIP, HIP + 1]) torso = max(torso, abs(p[i].x - o[i].x) + abs(p[i].y - o[i].y) + abs(p[i].z - o[i].z));
-    const quiet = moved < (this.time > 4 ? 0.012 : 0.004) || (this.time > 3 && torso < 0.006);
+    this.heave = torso;
+    const quiet = moved < (this.time > 4 ? 0.012 : this.lying > 0.6 ? 0.007 : 0.004) || (this.time > 3 && torso < 0.006) || (this.lying > 0.8 && torso < 0.004);
     this.still = quiet ? this.still + STEP : 0;
     if (this.still > 0.6 || this.time > LIFE) this.asleep = true;
   }
-  // Rodillas hacia adelante y codos hacia atrás: si la articulación quedó del lado imposible, se
-  // la refleja sobre la línea del miembro.
+  // Separa las cápsulas del cuerpo que se tocan, repartiendo el empujón según el peso.
+  apart() {
+    const { p, w, gaps } = this,
+      open = min(1, 0.02 + this.time * 0.04);
+    for (let k = 0; k < PAIRS.length; k++) {
+      const A = PARTS[PAIRS[k][0]],
+        B = PARTS[PAIRS[k][1]],
+        a = p[A[0]], b = p[A[1]], c = p[B[0]], d = p[B[1]],
+        full = A[2] + B[2],
+        gap = (gaps[k] = min(full, gaps[k] + open * full * 0.05)),
+        n = nearest(a, b, c, d);
+      if (n.d >= gap || n.d < 1e-5) continue;
+      const u = n.u, v = n.v,
+        wa = w[A[0]] * (1 - u), wb = A[0] === A[1] ? 0 : w[A[1]] * u,
+        wc = w[B[0]] * (1 - v), wd = B[0] === B[1] ? 0 : w[B[1]] * v,
+        sum = wa * (1 - u) + wb * u + wc * (1 - v) + wd * v || 1,
+        f = ((gap - n.d) / n.d / sum) * 0.8,
+        X = n.x * f, Y = n.y * f, Z = n.z * f;
+      a.x += X * wa; a.y += Y * wa; a.z += Z * wa;
+      b.x += X * wb; b.y += Y * wb; b.z += Z * wb;
+      c.x -= X * wc; c.y -= Y * wc; c.z -= Z * wc;
+      d.x -= X * wd; d.y -= Y * wd; d.z -= Z * wd;
+    }
+  }
+  // Topes de cadera, rodilla y codo, medidos contra el torso y contra el propio muslo.
   hinges() {
-    const p = this.p;
-    const fwd = frame(q1, p[PELVIS], p[NECK], p[SH], p[SH + 1]);
-    const ahead = v1.set(0, 0, -1).applyQuaternion(fwd).clone();
+    const p = this.p,
+      right = v1.subVectors(p[SH + 1], p[SH]).normalize().clone(),
+      up = v2.subVectors(p[NECK], p[PELVIS]).normalize().clone(),
+      ahead = v3.crossVectors(up, right).normalize().clone();
     for (let i = 0; i < 2; i++) {
-      this.hinge(HIP + i, KN + i, FT + i, ahead, 1);
-      this.hinge(SH + i, EL + i, HA + i, ahead, -1);
+      const s = i ? 1 : -1,
+        hip = p[HIP + i], knee = p[KN + i], foot = p[FT + i],
+        thigh = v1.subVectors(knee, hip),
+        len = thigh.length() || 1;
+      // Cadera: hacia atrás poco, hacia el costado hasta abrirse, hacia adentro apenas, y la rodilla
+      // nunca más arriba de la mitad del pecho.
+      const x = (thigh.dot(right) / len) * s, y = thigh.dot(up) / len, z = thigh.dot(ahead) / len;
+      let X = min(0.82, max(-0.22, x)), Y = min(0.55, y), Z = max(-0.38, z);
+      // Con el muslo hacia atrás tampoco puede quedar apuntando arriba.
+      if (Z < 0.1) Y = min(Y, 0.1);
+      if (X !== x || Y !== y || Z !== z) {
+        const l = hypot(X, Y, Z) || 1;
+        v2.copy(hip).addScaledVector(right, (X / l) * s * len).addScaledVector(up, (Y / l) * len).addScaledVector(ahead, (Z / l) * len).sub(knee).multiplyScalar(0.45);
+        knee.add(v2);
+        foot.addScaledVector(v2, 0.8);
+        hip.addScaledVector(v2, -0.25);
+      }
+      // Rodilla: la canilla se pliega solo hacia atrás del muslo, y con un tope a los costados.
+      thigh.subVectors(knee, hip).normalize();
+      const front = v2.crossVectors(right, thigh);
+      if (front.lengthSq() > 0.12) {
+        front.normalize();
+        const shin = v3.subVectors(foot, knee),
+          over = shin.dot(front) - 0.02,
+          across = shin.dot(right),
+          // Doblada, la canilla puede girar un poco; estirada, nada.
+          slack = 0.12;
+        let fix = 0;
+        if (over > 0) fix = over;
+        if (fix) {
+          foot.addScaledVector(front, -fix * 0.62);
+          knee.addScaledVector(front, fix * 0.38);
+        }
+        const side = abs(across) - slack - abs(thigh.dot(right)) * 0.41;
+        if (side > 0) foot.addScaledVector(right, -Math.sign(across) * side * 0.4);
+      }
+      // Codo: el brazo gira en el hombro, así que el tope es no quedar delante de la línea del brazo.
+      // Con el codo apoyado manda el piso.
+      if (!this.ground[EL + i]) this.hinge(SH + i, EL + i, HA + i, ahead, -1);
+    }
+    // Cuello: la cabeza no se va más de unos 50° de la línea de la espalda.
+    const neck = v1.subVectors(p[HEAD], p[NECK]),
+      l = neck.length() || 1,
+      c = neck.dot(up) / l;
+    if (c < 0.64) {
+      const side = v2.copy(neck).addScaledVector(up, -neck.dot(up)).normalize();
+      v3.copy(p[NECK]).addScaledVector(up, 0.64 * l).addScaledVector(side, 0.768 * l).sub(p[HEAD]);
+      p[HEAD].addScaledVector(v3, 0.8);
+      p[NECK].addScaledVector(v3, -0.2);
     }
   }
   hinge(a, m, z, ahead, sign) {
@@ -293,24 +452,30 @@ class Body {
       line = v2.subVectors(p[z], p[a]),
       len2 = line.lengthSq() || 1;
     const t = v3.subVectors(p[m], p[a]).dot(line) / len2;
-    const foot = new T.Vector3().copy(p[a]).addScaledVector(line, t);
-    const off = v3.subVectors(p[m], foot);
+    const off = v3.copy(p[m]).sub(p[a]).addScaledVector(line, -t);
     const side = off.dot(ahead) * sign;
-    if (side < -0.03) p[m].addScaledVector(ahead, -off.dot(ahead) * 0.6);
+    if (side < -0.04) p[m].addScaledVector(ahead, -off.dot(ahead) * 0.3);
   }
   collide() {
-    const { p, o } = this;
+    const { p, o, safe } = this;
     for (let i = 0; i < N; i++) {
       const a = p[i],
         r = RADIUS[i];
       this.ground[i] = 0;
-      // Casas, muros, rocas y árboles: el tramo recorrido no puede atravesarlos.
+      // Casas, muros, rocas y árboles: el tramo desde el último lugar libre no puede atravesarlos.
       const list = nearby(a.x, a.z);
       if (list.length) {
-        const b = o[i];
+        const b = o[i],
+          from = safe[i];
         for (const s of list) {
-          if (abs(a.x - s.x) > s.w / 2 + 1 || abs(a.z - s.z) > s.d / 2 + 1 || a.y > s.y + s.h + 1.5) continue;
-          const hit = segmentHit(s, b.x, b.y, b.z, a.x, a.y, a.z);
+          if (s.fallen || abs(a.x - s.x) > s.w / 2 + 1 || abs(a.z - s.z) > s.d / 2 + 1 || a.y > s.y + s.h + 1.5) continue;
+          let hit = segmentHit(s, from.x, from.y, from.z, a.x, a.y, a.z);
+          // Apoyado sobre un piso, una losa o un muro: el peso lo sostiene a su altura, sin hundirse
+          // primero y saltar después.
+          if (!hit && a.y > s.y) {
+            hit = segmentHit(s, a.x, a.y, a.z, a.x, a.y - r, a.z);
+            if (hit && hit.n[1] < 0.5) hit = null;
+          }
           if (!hit) continue;
           const [nx, ny, nz] = hit.n;
           a.set(hit.x + nx * r, hit.y + ny * r, hit.z + nz * r);
@@ -333,6 +498,73 @@ class Body {
         b.y = a.y + vy * 0.2;
         b.x = a.x - (a.x - b.x) * 0.6;
         b.z = a.z - (a.z - b.z) * 0.6;
+        this.ground[i] = 1;
+      }
+      safe[i].copy(a);
+    }
+  }
+  // Mitad de muslos, canillas, antebrazos y torso: no se clavan en una loma ni en el filo de un muro.
+  middles() {
+    const { p, o, safe } = this;
+    for (const [i, j, r] of MIDS) {
+      const a = p[i], b = p[j],
+        x = (a.x + b.x) / 2, y = (a.y + b.y) / 2, z = (a.z + b.z) / 2;
+      let lift = height(x, z) + r - y;
+      for (const s of nearby(x, z)) {
+        // Hueso atravesado en un canto o una pared fina: la punta vuelve del lado de donde viene.
+        if (!s.fallen && abs(x - s.x) < s.w / 2 + 0.4 && abs(z - s.z) < s.d / 2 + 0.4 && y < s.y + s.h + 0.4) {
+          const cut = segmentHit(s, a.x, a.y, a.z, b.x, b.y, b.z);
+          if (cut) {
+            const [nx, ny, nz] = cut.n;
+            b.set(cut.x + nx * r, cut.y + ny * r, cut.z + nz * r);
+            o[j].copy(b);
+            safe[j].copy(b);
+          }
+        }
+        if (s.fallen || abs(x - s.x) > s.w / 2 + r || abs(z - s.z) > s.d / 2 + r || y > s.y + s.h + r || y < s.y) continue;
+        const hit = segmentHit(s, x, y + 0.35, z, x, y - r, z);
+        if (hit && hit.n[1] > 0.5) lift = max(lift, hit.y + r - y);
+      }
+      if (lift <= 0) continue;
+      lift = min(lift, 0.08);
+      a.y += lift; b.y += lift;
+      // El empujón no le da velocidad.
+      o[i].y += lift; o[j].y += lift;
+    }
+  }
+  // Vehículos: el cuerpo pega contra la carrocería y cae al costado o queda arriba.
+  vehicles() {
+    const { p, o } = this,
+      c = p[PELVIS];
+    if (!this.skip) {
+      // Los que iban arriba salen de adentro: ese vehículo no los frena hasta que están afuera.
+      this.skip = new Set();
+      for (const v of cars) if (abs(c.x - v.x) < v.d && abs(c.z - v.z) < v.d && c.y < v.y + v.h + 0.6 && inside(v, c, 0.25)) this.skip.add(v.id);
+    }
+    for (const v of cars) {
+      if (abs(c.x - v.x) > v.d + 1.6 || abs(c.z - v.z) > v.d + 1.6 || c.y > v.y + v.h + 1.8) continue;
+      if (this.skip.has(v.id)) {
+        if (!p.some((q) => inside(v, q, 0.05))) this.skip.delete(v.id);
+        continue;
+      }
+      const a = Math.cos(v.yaw), b = Math.sin(v.yaw);
+      for (let i = 0; i < N; i++) {
+        const q = p[i], r = RADIUS[i],
+          dx = q.x - v.x, dz = q.z - v.z,
+          X = dx * a - dz * b, Z = dx * b + dz * a, Y = q.y - v.y,
+          ex = v.w + r - abs(X), ez = v.d + r - abs(Z), ey = v.h + r - Y;
+        if (ex <= 0 || ez <= 0 || ey <= 0 || Y < 0.1 - r) continue;
+        let nx = 0, nz = 0;
+        if (ey < ex && ey < ez) (q.y += ey), (o[i].y = q.y - (q.y - ey - o[i].y) * 0.15);
+        else {
+          if (ex < ez) nx = Math.sign(X) * ex;
+          else nz = Math.sign(Z) * ez;
+          q.x += nx * a + nz * b;
+          q.z += -nx * b + nz * a;
+        }
+        // Roce con la chapa.
+        o[i].x = q.x - (q.x - o[i].x) * 0.7;
+        o[i].z = q.z - (q.z - o[i].z) * 0.7;
         this.ground[i] = 1;
       }
     }
@@ -396,6 +628,7 @@ class Body {
       const boot = this.rest[B.boot + i];
       bones[B.boot + i].quaternion.copy(deltas[B.shin + i]).multiply(boot.quat);
       bones[B.boot + i].position.copy(p[FT + i]).applyMatrix4(inv);
+      this.level(bones[B.boot + i], p[FT + i]);
       const hand = this.rest[B.hand + i];
       bones[B.hand + i].quaternion.copy(deltas[B.sleeve + i]).multiply(hand.quat);
       bones[B.hand + i].position.copy(p[HA + i]).applyMatrix4(inv);
@@ -410,6 +643,19 @@ class Body {
       rifle.position.copy(v2.subVectors(this.gunRest.pos, a).applyQuaternion(arc)).add(v1.copy(p[BUTT]).applyMatrix4(inv));
     }
   }
+  // La punta de la bota no se entierra: el tobillo cede y el pie se acuesta sobre el piso.
+  level(boot, at) {
+    const toe = v1.set(0, -0.06, -0.2).applyQuaternion(boot.quaternion).applyQuaternion(this.rootQuat),
+      floor = min(height(at.x + toe.x, at.z + toe.z), at.y) + 0.03 - at.y;
+    if (toe.y >= floor) return;
+    const l = toe.length();
+    v2.copy(toe).setY(0);
+    const flat = v2.length() || 1e-6;
+    v2.multiplyScalar(sqrt(max(0, l * l - floor * floor)) / flat).setY(floor);
+    q1.setFromUnitVectors(toe.normalize(), v2.normalize());
+    q2.copy(this.rootQuat).invert();
+    boot.quaternion.premultiply(q2.clone().multiply(q1).multiply(this.rootQuat));
+  }
   // Punto de la cabeza y hacia dónde mira, para la cámara de quien murió.
   eye(out) {
     return out.copy(this.p[HEAD]);
@@ -423,12 +669,25 @@ export function fling(root, ox, oy, oz, strength, seed) {
   drop(root);
   const body = new Body(root, seed);
   body.push(ox, oy, oz, strength, body.rand() * 2 - 1);
+  return launch(root, body);
+}
+function launch(root, body) {
   root.userData.ragdoll = body;
   active.push(body);
   // Tope de cuerpos en movimiento: el más viejo se asienta de una vez.
   const moving = active.filter((b) => !b.asleep);
   if (moving.length > MAX) moving[0].settle();
   return body;
+}
+
+// Se afloja desde la postura en que está (herido rematado en el piso): un empujón corto hacia donde
+// iba el tiro y el resto lo hace el peso.
+export function slump(root, dx, dy, dz, seed) {
+  if (!root?.userData?.bones) return null;
+  drop(root);
+  const body = new Body(root, seed);
+  body.nudge(dx, dy, dz);
+  return launch(root, body);
 }
 
 // Suelta el cuerpo (al reaparecer o al reanimarlo): el soldado vuelve a su animación.
@@ -446,7 +705,9 @@ export function drop(root) {
 }
 
 // Paso de todos los cuerpos y pose de los que se ven.
-export function updateRagdolls(dt) {
+// vehicles: [{ id, x, y, z, yaw, w, h, d }] con las medidas a la mitad (w y d).
+export function updateRagdolls(dt, vehicles = []) {
+  cars = vehicles;
   for (const body of active) {
     body.update(dt);
     if (body.root.visible) body.apply();

@@ -461,6 +461,17 @@ export class Bots {
   }
 
   // ---------- Decisión ----------
+  // Herido arriba de un vehículo y sin nadie a quien tirarle en este momento: se venda ahí mismo.
+  tieUp(c, b, out) {
+    const { p } = c,
+      time = this.m.time;
+    if (!p.wound || !(p.bandages > 0)) return out;
+    if (p.wrap > 0) {
+      // Con una hemorragia termina el vendaje antes de volver a disparar.
+      if (p.wound === 2) out.fire = out.coax = false;
+    } else if (!out.fire && !out.coax && time - b.hurtAt > 1.2 && time - (c.lastFire ?? -9) > 1.5 && time > (b.wrapAt ?? 0)) (out.bandage = true), (b.wrapAt = time + 1.5);
+    return out;
+  }
   think(c, b) {
     const m = this.m,
       p = c.p,
@@ -489,13 +500,13 @@ export class Bots {
     }
     const out = { f: 0, s: 0, yaw: b.yaw, pitch: b.pitch, sprint: false, crouch: false, prone: false, ads: false, jump: false, reload: false, use: false, fire: false, coax: false, toss: false };
     // Al volante (o al mando del blindado): manejar y, en el blindado, tirar con la torreta.
-    if (p.vehicle >= 0 && p.seat === 0) return this.drive(c, b, out);
+    if (p.vehicle >= 0 && p.seat === 0) return this.tieUp(c, b, this.drive(c, b, out));
     if (p.vehicle >= 0 && this.leaveRide(c, b)) {
       out.use = true;
       b.restAt = time + 20; // no vuelve a subirse enseguida
       return out;
     }
-    if (mans(p)) return this.manGun(c, b, out);
+    if (mans(p)) return this.tieUp(c, b, this.manGun(c, b, out));
     let move = null; // { x, z } dirección en el mundo
     let look = null; // { yaw, pitch } adónde quiere mirar
     let aimPoint = null;

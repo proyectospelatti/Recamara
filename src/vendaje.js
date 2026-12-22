@@ -32,6 +32,25 @@ function gauze() {
   t.needsUpdate = true;
   return t;
 }
+// Vendarse manejando: cuelga del vehículo un vendaje propio. arms: brazos que da el vehículo.
+let ride = null;
+const cab = { wrist: null, elbow: null, hand: V(), shoulder: V() };
+export function rideWrap(arms, free, u, dt, t) {
+  if (!arms || (!(u > 0) && !(ride?.busy > 0))) {
+    if (ride) ride.w.root.removeFromParent(), (ride.busy = 0);
+    free(false);
+    return;
+  }
+  ride ??= { w: buildWrap(), busy: 0 };
+  if (ride.w.root.parent !== arms.parent) arms.parent.add(ride.w.root);
+  cab.wrist = arms.left.userData.wrist;
+  cab.elbow = arms.left.userData.elbow;
+  cab.hand.copy(arms.right.userData.wrist);
+  // El hombro derecho: del otro lado del cuerpo, a la altura del codo hacia atrás.
+  cab.shoulder.copy(arms.right.userData.elbow).sub(cab.hand).setLength(0.5).add(cab.hand);
+  ride.busy = ride.w.update(u, false, dt, t, cab);
+  free(ride.busy > 0);
+}
 export function buildWrap() {
   const cloth = new T.MeshStandardMaterial({ map: gauze(), roughness: 0.95, vertexColors: true, side: T.DoubleSide, envMapIntensity: 0.35 }),
     root = new T.Group(),
@@ -102,7 +121,9 @@ export function buildWrap() {
   return {
     root,
     // u: avance (0 a 1); mate: a un compañero. Devuelve cuánto baja el arma (0 a 1).
-    update(u, mate, dt, t) {
+    // cab: { wrist, elbow, hand, shoulder } cuando va manejando: el brazo izquierdo sigue en el volante
+    // (lo dibuja el vehículo) y la derecha lo venda ahí mismo, saliendo y volviendo al volante (hand).
+    update(u, mate, dt, t, cab = null) {
       const on = u > 0 && u < 1;
       seen += ((on ? 1 : 0) - seen) * (1 - Math.exp(-dt * (on ? 9 : 11)));
       if (!on && seen < 0.02) {
@@ -117,7 +138,8 @@ export function buildWrap() {
         work = sat((u - 0.13) / 0.72),
         angle = 1.1 + work * TURNS * PI * 2,
         pull = ease((u - 0.86) / 0.05) * (1 - ease((u - 0.93) / 0.05)),
-        low = 0.34 * (1 - k);
+        low = cab ? 0 : 0.34 * (1 - k);
+      left.visible = armL.visible = !cab;
       if (mate) {
         // Una mano aprieta la gasa y la otra pasa la venda alrededor, más adelante.
         wrist.set(-0.1, -0.2 - low + 0.004 * sin(angle), -0.47);
@@ -126,10 +148,12 @@ export function buildWrap() {
         wrist.set(0.074 + 0.004 * sin(t * 1.7), -0.074 - low + 0.004 * sin(angle), -0.435);
         out.set(-0.88, -0.36, 0.3).normalize();
       }
+      if (cab) wrist.copy(cab.wrist);
       aim(left, cuffL, out, mate ? 0.5 : -0.5);
       left.position.copy(wrist).sub(p.copy(CUFF).applyQuaternion(left.quaternion));
       elbow.copy(wrist).addScaledVector(out, 0.265);
-      armL.userData.pose(wrist, out, q.set(-0.3, -0.42 - low, 0), -1, elbow);
+      if (cab) elbow.copy(cab.elbow);
+      else armL.userData.pose(wrist, out, q.set(-0.3, -0.42 - low, 0), -1, elbow);
       axis.subVectors(elbow, wrist).normalize();
       side.crossVectors(p.set(0, 1, 0), axis).normalize();
       up.crossVectors(axis, side);
@@ -146,7 +170,7 @@ export function buildWrap() {
       else off.copy(wrist).addScaledVector(axis, s).addScaledVector(side, cos(angle) * R).addScaledVector(up, sin(angle) * R);
       // Al entrar y al salir viene desde abajo a la derecha.
       const ready = ease((u - 0.02) / 0.12) * k;
-      off.lerp(p.set(0.2, -0.46, -0.3), 1 - ready);
+      off.lerp(cab ? p.copy(cab.hand) : p.set(0.2, -0.46, -0.3), 1 - ready);
       roll.position.copy(off);
       roll.quaternion.setFromUnitVectors(p.set(0, 1, 0), mate ? q.set(0.2, 0.35, 1).normalize() : axis);
       const thin = 1 - 0.55 * work;
@@ -155,7 +179,7 @@ export function buildWrap() {
       aim(right, cuffR, out, 0.35 + 0.28 * sin(angle));
       right.position.copy(off).addScaledVector(p.set(0.5, -0.34, 0.5), 0.035);
       w.copy(CUFF_R).applyQuaternion(right.quaternion).add(right.position);
-      armR.userData.pose(w, q.copy(CUFF_R_OUT).applyQuaternion(right.quaternion), p.set(0.27, -0.34, 0.06), 1);
+      armR.userData.pose(w, q.copy(CUFF_R_OUT).applyQuaternion(right.quaternion), cab ? cab.shoulder : p.set(0.27, -0.34, 0.06), 1);
       // La tira sale del brazo por la tangente y llega al rollo con una panza chica.
       roll.visible = u < 0.94;
       tail.visible = roll.visible && ready > 0.8;
