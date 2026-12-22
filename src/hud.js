@@ -2,7 +2,7 @@ import { WEAPONS } from './shared.js';
 import * as T from 'three';
 import { $, touch, ctl, handHeld } from './controls.js';
 import { desert, lanes, pointLabels, points, bases, height, bounds, objects, road, flank } from './map.js';
-import { CAPTURE_RADIUS, GOAL, USE_RADIUS, JEEP_HP, kindOf, isQuad, ROLES, MEDIC } from './shared.js';
+import { CAPTURE_RADIUS, GOAL, USE_RADIUS, JEEP_HP, kindOf, isQuad, isTruck, GUNNER, ROLES, MEDIC } from './shared.js';
 // Rivales marcados por un tirador del equipo: id -> hasta cuándo (ms).
 const marks = new Map();
 export const spotted = (id, dur) => marks.set(id, performance.now() + dur * 1000);
@@ -313,6 +313,7 @@ function weaponOf(m, state) {
   if (m.weapon === 2) return ['shellIcon', 'CAÑÓN'];
   if (m.weapon === 3) return ['coaxIcon', 'COAXIAL'];
   if (m.weapon === 4) return ['rocketIcon', 'LC-90'];
+  if (m.weapon === 5) return ['heavyIcon', 'PESADA 12,7'];
   if (m.weapon === -1) return ['boomIcon', 'VEHÍCULO'];
   if (m.weapon === -2) return ['crashIcon', 'CHOQUE'];
   if (m.weapon === -3) return ['crashIcon', 'ATROPELLO'];
@@ -559,7 +560,9 @@ export function hud(state, p, cam, ping, ads) {
   }
   last = { x: p.x, z: p.z };
   prop($('aim'), '--spread', spread.toFixed(3));
-  show($('aim'), !(driver || armored || !live || ads > 0.48 || p.reload > 0 || p.sprint));
+  // El artillero de la camioneta apunta con el alza de la propia ametralladora.
+  const mg = isTruck(vehicle) && p.seat === GUNNER;
+  show($('aim'), !(mg || driver || armored || !live || ads > 0.48 || p.reload > 0 || p.sprint));
   // Caída, victoria o derrota.
   const deathEl = $('death'),
     end = state.phase === 'ended';
@@ -620,7 +623,7 @@ export function hud(state, p, cam, ping, ads) {
   txt($('hpTag'), p.hp < 35 && live ? 'CRÍTICO' : team[p.team]);
   cls($('health'), 'low', live && p.hp < 35);
   // Munición o tablero del vehículo.
-  const inCar = driver || armored,
+  const inCar = driver || armored || mg,
     quadV = isQuad(vehicle);
   show($('gunBox'), !inCar);
   show($('carBox'), inCar);
@@ -632,7 +635,7 @@ export function hud(state, p, cam, ping, ads) {
     prop($('gauge'), '--spd', clamp(kmh / top).toFixed(3));
     txt(
       $('carName'),
-      armored ? (vehicle.id >= 6 ? (vehicle.team ? 'B-2  ·  IFV' : 'M-2  ·  IFV') : 'BLINDADO') + (driver ? '' : '  ·  PASAJERO') : quadV ? 'CUATRICICLO' : '4×4',
+      armored ? (vehicle.id >= 6 ? (vehicle.team ? 'B-2  ·  IFV' : 'M-2  ·  IFV') : 'BLINDADO') + (driver ? '' : '  ·  PASAJERO') : quadV ? 'CUATRICICLO' : isTruck(vehicle) ? (mg ? 'PESADA 12,7' : 'CAMIONETA') : '4×4',
     );
     prop($('hullBar'), '--hp', hull.toFixed(3));
     prop($('hullBar'), '--ghost', hull.toFixed(3));
@@ -687,17 +690,19 @@ export function hud(state, p, cam, ping, ads) {
   txt(
     $('use'),
     (touch ? '' : 'E  ·  ') +
-      (vehicle ? 'BAJAR' : near?.seats[0] ? 'SUBIR · PASAJERO' : near?.kind === 1 ? 'TOMAR EL BLINDADO' : isQuad(near) ? 'SUBIR AL CUATRICICLO' : 'CONDUCIR 4×4'),
+      (vehicle ? 'BAJAR' : near?.seats[0] ? (isTruck(near) && near.seats[GUNNER] === null ? 'SUBIR · AMETRALLADORA' : 'SUBIR · PASAJERO') : near?.kind === 1 ? 'TOMAR EL BLINDADO' : isQuad(near) ? 'SUBIR AL CUATRICICLO' : isTruck(near) ? 'CONDUCIR LA CAMIONETA' : 'CONDUCIR 4×4'),
   );
   cls($('touch'), 'driving', driver);
   cls($('touch'), 'armor', armored && driver);
-  cls(game, 'driver', driver);
+  cls(game, 'driver', driver || mg);
   cls(game, 'mounted', !!inCar);
   let tip = '';
   if (!touch && !document.pointerLockElement) tip = 'CLIC PARA TOMAR EL CONTROL';
   else if (armored && driver)
     tip = touch ? 'JOYSTICK CONDUCE  ·  CAÑÓN Y AMETRALLADORA A LA DERECHA' : 'V VISOR  ·  CLIC CAÑÓN  ·  DERECHO COAXIAL  ·  ESPACIO FRENO';
   else if (armored) tip = 'PASAJERO PROTEGIDO';
+  else if (mg) tip = touch ? 'DISPARÁ EN RÁFAGAS CORTAS PARA NO RECALENTARLA' : 'CLIC DISPARA  ·  DERECHO APUNTA  ·  F CAMBIA DE ASIENTO  ·  E BAJA';
+  else if (driver && isTruck(vehicle) && !touch) tip = 'WASD PARA CONDUCIR  ·  ESPACIO FRENO  ·  F PASAR A LA AMETRALLADORA';
   else if (driver) tip = touch ? 'JOYSTICK PARA CONDUCIR  ·  FRENO A LA DERECHA' : 'WASD PARA CONDUCIR  ·  ESPACIO FRENO DE MANO  ·  V CÁMARA';
   else if (p.reload > 0) tip = '';
   else if (!p.ammo && p.gun !== 5) tip = p.reserve ? 'SIN BALAS  ·  RECARGÁ' : 'SIN MUNICIÓN  ·  VOLVÉ A TU BASE';
@@ -817,8 +822,8 @@ export function hud(state, p, cam, ping, ads) {
       if (v.team === p.team && v.hp > 0 && dist(v, p) < 32 && !v.seats[0])
         tag(
           v,
-          (v.kind === 1 ? (v.id >= 6 ? (v.team ? 'B-2' : 'M-2') : 'BLINDADO') : isQuad(v) ? 'CUATRICICLO' : '4×4') + '  ·  ' + Math.round(dist(v, p)) + ' m',
-          v.kind === 1 ? 3.4 : isQuad(v) ? 1.85 : 2.48,
+          (v.kind === 1 ? (v.id >= 6 ? (v.team ? 'B-2' : 'M-2') : 'BLINDADO') : isQuad(v) ? 'CUATRICICLO' : isTruck(v) ? 'CAMIONETA 12,7' : '4×4') + '  ·  ' + Math.round(dist(v, p)) + ' m',
+          v.kind === 1 ? 3.4 : isQuad(v) ? 1.85 : isTruck(v) ? 2.95 : 2.48,
         );
   for (let i = n; i < labels.length; i++) labels[i].hidden = true;
   if (t - lastMap > 90) {

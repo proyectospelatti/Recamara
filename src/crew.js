@@ -192,6 +192,16 @@ export const crewBrain = {
       time = this.m.time,
       k = kindOf(v),
       threat = b.threat;
+    // La camioneta espera un momento al artillero que viene corriendo: sin él no pelea.
+    if (isTruck(v) && !human && v.seats[GUNNER] === null && time - b.hitAt > 2) {
+      const mate = this.list.find((o) => o.bot.ride?.id === v.id && o.bot.ride.seat === GUNNER && o.p.hp > 0 && o.p.vehicle < 0);
+      if (mate && time - mate.bot.ride.at < 22 && dist(mate.p, v) < 45) {
+        this.brakeCar(v, out);
+        b.carStuckAt = time;
+        (b.carX = v.x), (b.carZ = v.z), (b.carStuck = 0);
+        return out;
+      }
+    }
     // Muy dañado: frenar y bajarse.
     if (v.hp < k.hp * 0.28 || b.carStuck > 6) {
       this.brakeCar(v, out);

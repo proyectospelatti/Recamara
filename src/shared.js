@@ -131,7 +131,7 @@ export const seatAt = (seat, v) => (isTruck(v) ? TRUCK_SEAT[seat] || TRUCK_SEAT[
 // queda el ojo del artillero respecto del pivote (detrás y arriba, mirando por el alza); muzzle:
 // largo hasta la boca. rpm, damage: cadencia y daño; car multiplica el daño que una bala de fusil
 // le hace a cada vehículo y light al blindado liviano. heat, cool y resume: como la coaxial.
-export const HMG = { y: 2.42, z: 1.22, back: 0.78, up: 0.17, muzzle: 1.52, floor: 0.96, rpm: 480, speed: 890, damage: 52, car: 2.5, light: 12, spread: 0.0042, heat: 0.044, cool: 0.2, resume: 0.35, turn: 6.5 };
+export const HMG = { y: 2.42, z: 1.42, back: 0.76, up: 0.19, muzzle: 1.52, floor: 0.96, rpm: 480, speed: 890, damage: 52, car: 2.5, light: 12, spread: 0.0042, heat: 0.044, cool: 0.2, resume: 0.35, turn: 6.5 };
 // Cuánto se puede bajar el caño: sobre la cabina choca con el techo; a los costados y atrás, libre.
 export const hmgFloor = (ty) => {
   const a = abs(Math.atan2(sin(ty), cos(ty)));

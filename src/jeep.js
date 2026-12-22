@@ -39,7 +39,7 @@ function gloves() {
   return end('polymer');
 }
 // Antebrazo a lo largo de +Y: de la muñeca (0) al codo (FORE).
-function forearm() {
+export function forearm() {
   let { rod, end } = parts();
   rod(0x33312b, [0, -0.01, 0], [0, 0.1, 0], 0.042, 0.055);
   rod(0x2c302a, [0, 0.09, 0], [0, 0.135, 0], 0.056, 0.061);
@@ -49,7 +49,7 @@ function forearm() {
   return end('polymer');
 }
 // Brazo a lo largo de +Y: del codo (0) al hombro (UPPER), y sigue hacia el cuerpo.
-function upperArm() {
+export function upperArm() {
   let { rod, e, end } = parts();
   e(0x51513e, [0, 0, 0], [0.079, 0.079, 0.079]);
   rod(0x51513e, [0, 0, 0], [0, UPPER, 0], 0.079, 0.088);
@@ -102,7 +102,7 @@ function poseHands(helm) {
       upper = driverRig.children[i + 1],
       s = fore.userData.side;
     wrist.set(s * 0.162, 0.074, 0.05).applyMatrix4(grip.matrix);
-    shoulder.set(helm.position.x + s * 0.205, 1.4, 0.17);
+    shoulder.set(helm.position.x + s * 0.205, 1.4, helm.position.z + 0.466);
     // Codo por IK de dos huesos, abierto hacia afuera y abajo.
     reach.subVectors(wrist, shoulder);
     const d = T.MathUtils.clamp(reach.length(), 0.05, FORE + UPPER - 0.002);
@@ -117,7 +117,7 @@ function poseHands(helm) {
   }
 }
 // Ubica un tramo que va de a hacia b; se estira apenas si el volante queda fuera de alcance.
-function place(m, a, b, len) {
+export function place(m, a, b, len) {
   reach.subVectors(b, a);
   const l = reach.length();
   m.position.copy(a);
@@ -126,7 +126,7 @@ function place(m, a, b, len) {
 }
 // Cubierta de barro con tacos alternados y llanta de acero reforzada con agujeros de ventilación.
 // El molde nunca se agrega a la escena: cada rueda es una copia limpia, sin la rotación de otra.
-function rubber() {
+export function rubber() {
   if (!wheelGeo) wheelGeo = wheelMold();
   return wheelGeo.clone();
 }

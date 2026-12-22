@@ -1632,6 +1632,9 @@ import bounceMp3 from './sonidos/bounce-el.mp3';
 import woodMp3 from './sonidos/wood-el.mp3';
 import laserMp3 from './sonidos/laser-encender.mp3';
 import coaxMp3 from './sonidos/disparo-coaxial.mp3';
+import heavy1Mp3 from './sonidos/disparo-pesada-1.mp3';
+import heavy2Mp3 from './sonidos/disparo-pesada-2.mp3';
+import heavy3Mp3 from './sonidos/disparo-pesada-3.mp3';
 import swapMp3 from './sonidos/cambio-arma.mp3';
 import treeFallMp3 from './sonidos/arbol-caer.mp3';
 import uiClickMp3 from './sonidos/ui-click.mp3';
@@ -1665,7 +1668,7 @@ function loadKitSamples() {
   for (const [k, bytes] of [
     ['reload', reloadMp3], ['drop', dropMp3], ['fly', flyMp3], ['pistol', pistolMp3],
     ['bounce', bounceMp3], ['wood', woodMp3],
-    ['laser', laserMp3], ['coax', coaxMp3], ['swap', swapMp3], ['treeFall', treeFallMp3],
+    ['laser', laserMp3], ['coax', coaxMp3], ['heavy0', heavy1Mp3], ['heavy1', heavy2Mp3], ['heavy2', heavy3Mp3], ['swap', swapMp3], ['treeFall', treeFallMp3],
     ['uiClick', uiClickMp3], ['uiOpen', uiOpenMp3], ['woodStep', woodStepMp3],
     ['land', landMp3], ['hitConfirm', hitConfirmMp3],
     ['gun1', fal7Mp3],
@@ -1837,6 +1840,29 @@ export function coax(pos = null) {
   }
   // Eco del valle, más corto que el del fusil porque la ráfaga lo tapa.
   if (random() < 0.35) voice({ at: rnd(0.4, 0.7), dur: 0.4, freq: 620, filter: 'lowpass', vol: own ? 0.06 : 0.05, pan: rnd(-0.8, 0.8), wet: 0.5, pos: null });
+}
+
+// ---------- Ametralladora pesada 12,7 de la camioneta ----------
+// Tres tomas que se alternan. De cerca golpea en el pecho; de lejos llega grave, con retraso y
+// con el eco de los cerros. Cada tirador ahoga la cola de su tiro anterior.
+const lastHeavy = new Map();
+let heavyTake = 0;
+export function heavy(pos = null, who = -1) {
+  const own = !pos,
+    key = own ? 'yo' : who;
+  lastCombat = a ? a.currentTime : 0;
+  heavyTake = (heavyTake + 1 + (random() < 0.4 ? 1 : 0)) % 3;
+  const played = sample(kitClips['heavy' + heavyTake], pos, (own ? 0.7 : 1.15) * rnd(0.93, 1.05), rnd(0.97, 1.03), 40, { wet: own ? 0.12 : 0.18, priority: own });
+  if (!played) return;
+  chokeOwn(lastHeavy.get(key), played.t, own ? 0.045 : 0.06);
+  if (lastHeavy.size > 12) lastHeavy.clear();
+  lastHeavy.set(key, played);
+  if (random() < 0.3) voice({ at: rnd(0.45, 0.8), dur: 0.55, freq: 420, filter: 'lowpass', vol: own ? 0.08 : 0.06, pan: rnd(-0.8, 0.8), wet: 0.55, pos: null });
+}
+// Caño recalentado: siseo corto y el cierre que queda trabado.
+export function overheat() {
+  voice({ dur: 0.9, freq: 5200, q: 0.8, vol: 0.12, wet: 0.05, bus: 'ui' });
+  voice({ at: 0.03, dur: 0.05, freq: 2100, q: 3, vol: 0.2, wet: 0.04, bus: 'ui' });
 }
 
 // Cambio de arma realista (roce de correa + encastre metálico grabado con ElevenLabs).

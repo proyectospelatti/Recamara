@@ -940,6 +940,15 @@ export function makeFx(scene) {
       const hit = surface(b, dir, players, vehicles);
       if (hit && hit.kind!=="flesh") pending.push({ at: range / (m.speed||850), p: b, dir, hit });
     },
+    // Fogonazo grande de la ametralladora pesada, con el polvo que levanta el estampido.
+    blaze(pos, dir, own) {
+      glow.add({ pos, life: 0.05, size: [0.5, 0.95], color: 0xffd489, alpha: 0.95, frame: STAR, curve: 0.6 });
+      glow.add({ pos: pos.clone().addScaledVector(dir, 0.18), dir, life: 0.05, size: [0.16, 0.24], stretch: 0.7, color: 0xffb35a, alpha: 0.9, frame: STREAK });
+      const side = dir.clone().cross(UP).normalize();
+      for (const s of [-1, 1]) glow.add({ pos: pos.clone().addScaledVector(side, 0.08 * s), dir: side.clone().multiplyScalar(s), life: 0.045, size: [0.1, 0.15], stretch: 0.42, color: 0xff9a40, alpha: 0.8, frame: STREAK });
+      // El propio artillero no: el humo le taparía el alza.
+      if (!own) dust.add({ pos: pos.clone().addScaledVector(dir, 0.3), vel: dir.clone().multiplyScalar(3).add(V(0, 0.4, 0)), life: rnd(0.7, 1.2), size: [0.16, 0.95], color: 0xcfc8ba, alpha: 0.2, frame: SMOKE, drag: 2.4, spin: rnd(-1, 1) });
+    },
     explode(m, cam) {
       explosion(V(m.x, m.y, m.z), cam.position, !!m.silent);
     },

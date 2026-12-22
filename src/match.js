@@ -489,17 +489,26 @@ export class Match {
     near.seats[p.seat] = p.id;
     seatPlayer(p, near);
   }
-  // Pasa al asiento libre siguiente del mismo vehículo, sin bajarse. El volante solo se suelta
-  // despacio, para no dejar un vehículo lanzado sin nadie que lo maneje.
+  // Pasa al asiento siguiente del mismo vehículo, sin bajarse, si está libre o si va un bot
+  // (que le deja el lugar y toma el suyo). El volante solo se suelta despacio, para no dejar un
+  // vehículo lanzado sin nadie que lo maneje.
   swapSeat(c) {
     const p = c.p,
       v = this.vehicles[p.vehicle];
     if (!v || v.hp <= 0 || c.use > 0 || p.hp <= 0) return;
     if (p.seat === 0 && abs(v.speed) > 4) return;
-    for (let i = 1; i < v.seats.length; i++) {
-      const to = (p.seat + i) % v.seats.length;
-      if (v.seats[to] !== null) continue;
+    const next = v.seats.map((_, i) => (p.seat + 1 + i) % v.seats.length).slice(0, -1),
+      mate = (i) => this.clients.get(v.seats[i]);
+    const to = next.find((i) => v.seats[i] === null || mate(i)?.bot);
+    if (to !== undefined) {
+      const bot = mate(to);
       v.seats[p.seat] = null;
+      if (bot) {
+        v.seats[p.seat] = bot.p.id;
+        bot.p.seat = p.seat;
+        bot.p.reload = 0;
+        seatPlayer(bot.p, v);
+      }
       v.seats[to] = p.id;
       p.seat = to;
       p.reload = 0;
@@ -507,7 +516,6 @@ export class Match {
       c.pending = false;
       c.use = 0.35;
       seatPlayer(p, v);
-      return;
     }
   }
   kill(c, attacker, weapon) {

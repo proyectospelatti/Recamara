@@ -276,7 +276,7 @@ export class Bots {
       if (seated.length || coming.length || mine.length < (need[i] ?? 99)) return;
       const near = mine.filter((c) => free(c, v, 45)).sort((a, b) => dist(a.p, v) - dist(b.p, v));
       const driver = near.find((c) => c.role !== 1) || null;
-      if (!driver) return;
+      if (!driver || (isTruck(v) && near.length < 2)) return;
       driver.bot.ride = { id: v.id, seat: 0, at: time };
       if (v.kind === 0 && !isQuad(v)) {
         const gunner = near.find((c) => c !== driver);

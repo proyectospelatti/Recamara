@@ -22,6 +22,7 @@ src/sonidos/vehiculos/
 ├── vehiculos.json        configuración de cada tipo de vehículo
 ├── comun/                lo que comparten (suelo, derrape, freno)
 ├── jeep/                 4×4
+├── camioneta/            camioneta con ametralladora (diésel)
 └── blindado/             blindado de orugas
 ```
 

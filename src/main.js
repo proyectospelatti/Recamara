@@ -7,9 +7,10 @@ import { makeSoldier } from './soldier.js';
 import { fling, drop, updateRagdolls, ragdollOf } from './ragdoll.js';
 import { makeWorld, vehicleSurface } from './world.js';
 import { height, bases, vehicles as garages, roadDistance, mapId, MAPS, desert } from './map.js';
-import { stepVehicle, stepPlayer, braking, eyeHeight, DT, gunKit, loadoutOf, cleanLoadout, velocity, WEAPONS, aimTurret, CANNON, AUTOCANNON, COAX, knockTrees, isQuad, lightArmor, kindOf } from './shared.js';
+import { stepVehicle, stepPlayer, braking, eyeHeight, DT, gunKit, loadoutOf, cleanLoadout, velocity, WEAPONS, aimTurret, CANNON, AUTOCANNON, COAX, knockTrees, isQuad, isTruck, GUNNER, HMG, HMG_UP, hmgFloor, lightArmor, kindOf } from './shared.js';
 import { V, shadow, applyEnv } from './parts.js';
 import { rifle, firstPerson } from './rifle.js';
+import { truck, updateTruck, kickTruck, gunnerHands } from './truck.js';
 import { jeep, drivingHands, hideHands, handsShown, updateJeep, deformJeep } from './jeep.js';
 import { quad, updateQuad } from './quad.js';
 import { armor, updateArmor, fireArmor } from './armor.js';
@@ -147,7 +148,7 @@ function gunStage(slot, at, dry) {
 }
 const drawGun = firstPerson(),
   vehicles = garages.map((g) => {
-    let m = g.kind === 1 ? armor(g.team, g.light) : g.quad ? quad(g.team) : jeep(g.team);
+    let m = g.kind === 1 ? armor(g.team, g.light) : g.quad ? quad(g.team) : g.truck ? truck(g.team) : jeep(g.team);
     scene.add(m);
     return m;
   });
@@ -651,7 +652,54 @@ function connect(solo,bots){
 // Ráfaga de la coaxial: fogonazo en la boca real del modelo, trazadora y sonido propio.
 let coaxHeat = { heat: 0, hot: false, at: 0 },
   launcherTip = false;
+// ¿Voy parado en la ametralladora de la camioneta?
+const manning = () => !!car && isTruck(car) && me?.seat === GUNNER;
+// Ametralladora pesada: fogonazo y vaina desde el modelo, retroceso y estampido propios.
+function heavyShot(m) {
+  const own = m.id === id,
+    v = state?.vehicles.find((w) => isTruck(w) && w.seats[GUNNER] === m.id),
+    obj = v && vehicles[v.id],
+    gun = obj?.getObjectByName('gun'),
+    dir = V(m.tx - m.x, m.ty - m.y, m.tz - m.z).normalize();
+  let muzzle = V(m.x, m.y, m.z).addScaledVector(dir, 0.9),
+    eject = null;
+  if (gun) {
+    gun.updateWorldMatrix(true, false);
+    muzzle = gun.localToWorld(V(0, 0.005, -HMG.muzzle - 0.05));
+    // La vaina cae por abajo del cajón de mecanismos, hacia la derecha.
+    const port = gun.localToWorld(V(0.05, -0.09, 0.02));
+    eject = { pos: port, vel: V(-dir.z, 0, dir.x).multiplyScalar(1.1 + Math.random() * 0.8).add(V(0, -0.6, 0)) };
+    kickTruck(obj);
+  }
+  audio.heavy(own ? null : { x: m.x, y: m.y, z: m.z }, m.id);
+  if (own) {
+    raise = min(raise + 0.007, 0.028);
+    shake = max(shake, 0.11);
+    navigator.vibrate?.(9);
+  } else {
+    const o = others.get(m.id);
+    if (o) (o.fire = 1), (o.shotAt = performance.now() * 0.001);
+    passBy(m);
+  }
+  const seen = state ? state.vehicles.map((w) => (carState[w.id] ? { ...w, ...carState[w.id], hp: w.hp } : w)) : [];
+  fx.shot(m, true, muzzle, cam, state ? state.players.filter((p) => p.id !== id) : [], seen, eject);
+  if (muzzle.distanceTo(cam.position) < 220) fx.blaze(muzzle, dir, own);
+}
+// ¿La bala pasó cerca de mi cabeza? Chasquido y silbido.
+function passBy(m) {
+  if (!me || me.hp <= 0) return;
+  const a = V(m.x, m.y, m.z),
+    ray = V(m.tx, m.ty, m.tz).sub(a),
+    len = ray.length();
+  ray.divideScalar(len || 1);
+  const s = cam.position.clone().sub(a).dot(ray);
+  if (!(s > 0 && len > 0)) return;
+  const near = a.addScaledVector(ray, min(s, len)),
+    gap = near.distanceTo(cam.position);
+  if (gap < 5) audio.flyby(near, min(s, len) / m.speed, 1 - gap / 5);
+}
 function coaxShot(m) {
+  if (m.gun === 9) return heavyShot(m);
   const own = m.id === id,
     v = state?.vehicles.find((w) => w.kind === 1 && w.seats[0] === m.id),
     gun = v && vehicles[v.id]?.getObjectByName('gun');
@@ -718,7 +766,7 @@ function aid(m) {
   }
 }
 function onEvent(m) {
-  if(m.kind==='shot')m.speed=m.weapon===1?850:velocity(m.gun,m.quiet);
+  if(m.kind==='shot')m.speed=m.weapon===1?(m.gun===9?HMG.speed:850):velocity(m.gun,m.quiet);
   // Los disparos ajenos y las explosiones se muestran al ritmo en que se dibuja a los demás.
   if (((m.kind === 'shot' && m.id !== id) || m.kind === 'blast' || m.kind === 'fling' || ((m.kind === 'cannon' || m.kind === 'rocket') && m.id !== id)) && !m.late) {
     setTimeout(() => ws && onEvent({ ...m, late: true }), INTERP * 1000);
@@ -761,7 +809,10 @@ function onEvent(m) {
   }
   // Calor de la coaxial (lo manda el servidor al tirador del blindado).
   if (m.kind === 'coaxHeat') {
-    if (m.hot && !coaxHeat.hot) note('AMETRALLADORA RECALENTADA  ·  SOLTÁ EL GATILLO');
+    if (m.hot && !coaxHeat.hot) {
+      note('AMETRALLADORA RECALENTADA  ·  SOLTÁ EL GATILLO');
+      audio.overheat();
+    }
     coaxHeat = { heat: m.heat, hot: m.hot, at: performance.now() };
     return;
   }
@@ -954,6 +1005,7 @@ function sync(s) {
     }
     hideHands();
     if (!snap && old.vehicle !== p.vehicle) audio.door(null, state.vehicles[p.vehicle >= 0 ? p.vehicle : old.vehicle]?.kind === 1);
+    ctl.pitch = manning() ? 0 : ctl.pitch;
     if (car && me.seat === 0 && car.kind !== 1 && !isQuad(car)) {
       const helm = vehicles[car.id]?.getObjectByName('helm');
       if (helm) drivingHands(helm);
@@ -973,6 +1025,8 @@ function sync(s) {
             ? me.seat
               ? 'CUATRICICLO  /  PASAJERO'
               : 'CUATRICICLO  /  CONDUCTOR'
+            : isTruck(car)
+              ? 'CAMIONETA  /  ' + ['CONDUCTOR', 'ARTILLERO 12,7', 'ACOMPAÑANTE'][me.seat]
             : me.seat
               ? '4×4  /  PASAJERO'
               : '4×4  /  CONDUCTOR',
@@ -1024,6 +1078,7 @@ function tick() {
   if (ctl.tank) m.coax = !!(ctl.ads || ctl.coax);
   // El freno de mano solo lo usa quien maneja.
   if (!car || me.seat !== 0) m.hand = false;
+  if (manning()) m.prone = m.ads = m.crouch = m.reload = m.toss = false;
   if (me.seat === 0 || car?.kind === 1) {
     // En el blindado solo dispara el comandante, y con el cañón.
     m.fire = car?.kind === 1 && me.seat === 0 ? m.fire : false;
@@ -1060,7 +1115,20 @@ function seatRider(root, v, seat, yaw) {
     return seat ? Math.atan2(sin(yaw - motor.rotation.y), cos(yaw - motor.rotation.y)) : 0;
   }
   // 4×4: chofer, acompañante y dos atrás (seatAt da el lugar de cada asiento).
-  const [sx, sb] = seatAt(seat);
+  if (isTruck(v) && seat === GUNNER) {
+    // Artillero: parado detrás del arma, mirando para donde apunta el caño.
+    const gy = v.yaw + (v.ty || 0),
+      gp = v.tp || 0,
+      eye = V(0, HMG.y, HMG.z).applyQuaternion(motor.quaternion).add(motor.position);
+    root.position.set(
+      eye.x + sin(gy) * cos(gp) * HMG.back + sin(gy) * sin(gp) * HMG.up,
+      eye.y - sin(gp) * HMG.back + cos(gp) * HMG.up - 1.63,
+      eye.z + cos(gy) * cos(gp) * HMG.back + cos(gy) * sin(gp) * HMG.up,
+    );
+    root.rotation.set(0, gy, 0);
+    return 0;
+  }
+  const [sx, sb] = seatAt(seat, v);
   root.position
     .set(sx, 0, sb)
     .applyQuaternion(motor.quaternion)
@@ -1128,6 +1196,12 @@ function animatePlayers(t, dt) {
       d.hand = !!target.hand;
       d.yaw = lerpAngle(d.yaw, target.yaw, k);
       d.ty = lerpAngle(d.ty || 0, target.ty || 0, k);
+      if (car?.id === s.id && manning() && s.hp > 0) {
+        // Mi propia arma sigue la mira al instante; el servidor llega un viaje de red después.
+        d.ty = Math.atan2(sin(ctl.yaw - d.yaw), cos(ctl.yaw - d.yaw));
+        ctl.pitch = min(HMG_UP, max(hmgFloor(d.ty), ctl.pitch));
+        d.tp = ctl.pitch + raise;
+      }
       d.kind = s.kind;
       d.cool = s.cool;
       d.hp = s.hp;
@@ -1138,7 +1212,7 @@ function animatePlayers(t, dt) {
     if (s.kind === 1) updateArmor(vObj, d, dt);
     else if (qd) updateQuad(vObj, d, dt, d.steer || 0);
     else {
-      updateJeep(vObj, d, dt, d.steer || 0);
+      (isTruck(s) ? updateTruck : updateJeep)(vObj, d, dt, d.steer || 0);
       // Los restos quedan bien abollados; al reaparecer el 4×4 vuelve sano.
       if (s.dents) deformJeep(vObj, s.hp > 0 ? s.dents : s.dents.map((x, k) => Math.max(x, [0.45, 0.3, 0.35, 0.4][k])));
     }
@@ -1241,7 +1315,7 @@ function animatePlayers(t, dt) {
       dt,
       // Frenando con envión sigue con las piernas a la velocidad que de verdad lleva.
       speed: p.moving || p.brake > 0 ? min(p.hp === 0 ? MEDIC.crawl : p.sprint || p.brake > 0 ? 7.4 : p.prone?.92:p.crouch ? 2.15 : p.ads ? 2.4 : 4.4, (o.spd ?? 9) * 1.05) : 0,
-      pitch: ip.pitch,
+      pitch: v && isTruck(v) && p.seat === GUNNER ? v.tp || 0 : ip.pitch,
       back,
       low: o.low,
       toss: progress('t' + p.id, 1.05, serverNow()),
@@ -1252,7 +1326,8 @@ function animatePlayers(t, dt) {
       dead: o.dead,
       tumble,
       strafe,
-      seated: !!v,
+      seated: !!v && !(isTruck(v) && p.seat === GUNNER),
+      mount: !!v && isTruck(v) && p.seat === GUNNER,
       driver: p.seat === 0,
       quad: !!v && isQuad(v),
       twist,
@@ -1405,7 +1480,10 @@ function match(t, dt) {
   const moving = (me.moving || coast) && me.ground && me.hp > 0 && !car,
     run = me.sprint && moving,
     armored = car?.kind === 1,
-    shoot = me.hp > 0 && me.seat !== 0 && !armored && !(me.ragdoll > 0);
+    mg = manning(),
+    shoot = me.hp > 0 && me.seat !== 0 && !armored && !mg && !(me.ragdoll > 0);
+  if (mg) ctl.gunner = false;
+  gunnerHands(mg ? vehicles[car.id] : null, mg);
   // Cambio de arma con animación (guardar y desenfundar) y equipo montado al punto medio.
   if (me.gun !== shownGun) {
     if (shownGun < 0) {
@@ -1450,16 +1528,19 @@ function match(t, dt) {
   }
   const scoped = !!(worn & SCOPE);
   // Con la mira 2× subir el arma tarda un poco más; durante el cambio se suelta el apuntado.
-  zoom = mix(zoom, +(ctl.ads && shoot && shownGun !== 5 && !me.reload && swapT >= 0.85), 1 - Math.exp(-dt * (scoped ? 10.5 : 16)));
+  zoom = mix(zoom, +(ctl.ads && ((mg && me.hp > 0) || (shoot && shownGun !== 5 && !me.reload && swapT >= 0.85))), 1 - Math.exp(-dt * (scoped ? 10.5 : 16)));
   const optic=armored && me.seat===0 && ctl.gunner;
   const jeepThird = car && !armored && ctl.gunner;
   const vt = $('viewTank');
-  vt.hidden = !car || (armored && me.seat !== 0);
+  vt.hidden = !car || (armored && me.seat !== 0) || mg;
+  // Cambiar de asiento: a uno libre o al de un bot.
+  $('swap').hidden = !car || me.hp <= 0;
+  $('touch').classList.toggle('mg', mg);
   vt.textContent = armored ? 'VISOR' : (jeepThird ? '1ª P' : '3ª P');
   $('cycleGun').hidden=!!car;
   $('launcher').hidden = !!car || !ROLES[mounted.role || 0].launcher;
   $('launcher').classList.toggle('on', me.gun === 6);
-  ctl.zoomSens = optic ? .32 : scoped ? ((me.kit & 8) ? .29 : .55) : 1;
+  ctl.zoomSens = optic ? .32 : mg ? .55 : scoped ? ((me.kit & 8) ? .29 : .55) : 1;
   // Sonido del arma que sube a la cara al empezar a apuntar.
   if (ctl.ads && shoot && !me.reload && !aimWas) audio.aim();
   aimWas = ctl.ads && shoot && !me.reload;
@@ -1519,13 +1600,22 @@ function match(t, dt) {
       want.y = max(want.y, height(want.x, want.z) + 0.8);
       actual.lerp(want, 1 - Math.exp(-dt * 12));
       guardCam(pivot, cam.position.copy(actual), dt, car.id);
+    } else if (mg) {
+      // Ojo detrás del alza: la mira queda siempre en el centro de la pantalla.
+      const y = ctl.yaw,
+        p = ctl.pitch + raise;
+      cam.position
+        .set(0, HMG.y, HMG.z)
+        .applyQuaternion(carObj.quaternion)
+        .add(carObj.position)
+        .add(V(sin(y) * (cos(p) * HMG.back + sin(p) * HMG.up), cos(p) * HMG.up - sin(p) * HMG.back, cos(y) * (cos(p) * HMG.back + sin(p) * HMG.up)));
     } else if (qd) {
       cam.position
         .set(0, 1.32, me.seat ? 0.45 : 0.14)
         .applyQuaternion(carObj.quaternion)
         .add(carObj.position);
     } else {
-      const [sx, sb] = seatAt(me.seat);
+      const [sx, sb] = seatAt(me.seat, car);
       cam.position
         .set(sx, 1.63, sb)
         .applyQuaternion(carObj.quaternion)
@@ -1552,9 +1642,9 @@ function match(t, dt) {
   const ragdollK = me.ragdoll > 0 ? Math.min(1, (me.ragdoll / Math.max(0.01, me.ragdollMax || 1)) * 2.2) : 0;
   const ragdollSpin = me.ragdoll > 0 ? Math.sin(me.ragdoll * 7.5) * ragdollK : 0;
   cam.rotation.set(
-    ctl.pitch + raise + (carObj && !armored && !jeepThird ? carObj.rotation.x : armored || jeepThird ? -0.11 : 0) - fall * 0.18 - ragdollK * 0.35 - 0.035 * lunge * (1 - zoom * 0.7),
+    ctl.pitch + raise + (mg ? 0 : carObj && !armored && !jeepThird ? carObj.rotation.x : armored || jeepThird ? -0.11 : 0) - fall * 0.18 - ragdollK * 0.35 - 0.035 * lunge * (1 - zoom * 0.7),
     ctl.yaw,
-    (carObj && !armored && !jeepThird ? carObj.rotation.z : armored || jeepThird ? 0 : sway * 0.35 - 0.025 * lurch) + fall * 1.12 + ragdollSpin * 0.65 +
+    (mg ? carObj.rotation.z * 0.35 : carObj && !armored && !jeepThird ? carObj.rotation.z : armored || jeepThird ? 0 : sway * 0.35 - 0.025 * lurch) + fall * 1.12 + ragdollSpin * 0.65 +
       // Recién reanimado: la vista se bambolea mientras dura el aturdimiento.
       (me.stun > 0 && me.hp > 0 ? Math.sin(performance.now() / 260) * 0.05 * min(1, me.stun / MEDIC.stun) : 0),
     'YXZ',
@@ -1585,7 +1675,17 @@ function match(t, dt) {
   for(const obj of vehicles)if(obj?.userData?.belts)obj.visible=!(optic && obj===vehicles[car.id]);
   $('rangeTank').hidden=!optic;
   mark.hidden = !armored || me.seat !== 0;
-  if (mark.hidden) $('coaxHeat').hidden = true;
+  if (mg && me.hp > 0) {
+    // Calor de la pesada, debajo de la mira.
+    const heat = max(0, coaxHeat.heat - (HMG.cool * (performance.now() - coaxHeat.at)) / 1000),
+      bar = $('coaxHeat');
+    bar.hidden = heat < 0.03 && !coaxHeat.hot;
+    bar.style.left = '50%';
+    bar.style.top = '54%';
+    bar.style.setProperty('--heat', heat.toFixed(3));
+    bar.classList.toggle('hot', coaxHeat.hot);
+    bar.classList.toggle('warm', !coaxHeat.hot && heat > 0.7);
+  } else if (mark.hidden) $('coaxHeat').hidden = true;
   if (!mark.hidden) {
     const d = carState[car.id] || car,
       yaw = d.yaw + (d.ty || 0),
@@ -1621,7 +1721,7 @@ function match(t, dt) {
   }
   const adsFov = settings.fov;
   // Con la mira 2× la vista de alrededor acerca poco: el aumento está dentro de la lente.
-  cam.fov = optic?24:mix(settings.fov + 3 * dash, scoped ? settings.fov * 0.66 : adsFov, zoom);
+  cam.fov = optic?24:mg?mix(settings.fov, settings.fov * 0.55, zoom):mix(settings.fov + 3 * dash, scoped ? settings.fov * 0.66 : adsFov, zoom);
   cam.updateProjectionMatrix();
   world.update(
     t,
@@ -1732,7 +1832,7 @@ function match(t, dt) {
     const qd = isQuad(s);
     const bay = s.kind === 1 ? 2.2 : qd ? -0.1 : -1.7;
     audio.vehicle(s.id, {
-      kind: s.kind,
+      kind: isTruck(s) ? 2 : s.kind,
       x: d.x + sin(d.yaw) * -bay,
       y: d.y + 0.2,
       z: d.z + cos(d.yaw) * -bay,
@@ -1754,7 +1854,7 @@ function match(t, dt) {
         side = Math.abs(Math.sin(d.slip || 0)),
         power = Math.min(1, (d.hand && v > 1.5 ? 0.45 + v / 30 : 0) + (v > 3 ? side * 1.6 : 0));
       const rx = qd ? 0.5 : 0.878,
-        rz = qd ? 0.64 : 1.4,
+        rz = qd ? 0.64 : isTruck(s) ? 1.575 : 1.4,
         sy = sin(d.yaw),
         cy = cos(d.yaw),
         dir = d.yaw + (d.slip || 0),

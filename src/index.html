@@ -15,6 +15,8 @@
  <symbol id="rocketIcon" viewBox="0 0 24 24"><path d="M2 14.5h14l2-1.5-2-1.5H2zM16 13h5M4.5 11.5v3M13 11.5v3M7 14.5l-1 3h3l1-3M20 10.5l2 2.5-2 2.5"/></symbol>
  <symbol id="handIcon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.2"/><path d="M10.2 15.4V8.6h2.4a2 2 0 0 1 0 4h-2.4M4.6 6.8a9 9 0 0 0 0 10.4M19.4 6.8a9 9 0 0 1 0 10.4"/></symbol>
  <symbol id="coaxIcon" viewBox="0 0 24 24"><path d="M3 9.5h11l3 2.5-3 2.5H3zM6 9.5v5M10 9.5v5M19 12h3M18.5 8.5l2.5-2M18.5 15.5l2.5 2"/></symbol>
+ <symbol id="seatIcon" viewBox="0 0 24 24"><path d="M8 3v9h7l2 7M8 12l-2 7M4 21h15M13 6h7m-3-3 3 3-3 3"/></symbol>
+ <symbol id="heavyIcon" viewBox="0 0 32 24"><path d="M2 8v6M2 11h4M6 8h11v6H6zM17 10h13M27 8.5v5M11 14l-3 7M13 14l3 7M8 8V5h6v3"/></symbol>
  <symbol id="reloadIcon" viewBox="0 0 24 24"><path d="M5 8a8 8 0 1 1-1 8M5 3v6h6"/></symbol>
  <symbol id="jumpIcon" viewBox="0 0 24 24"><path d="M12 18V4M6 10l6-6 6 6M5 21h14"/></symbol>
  <symbol id="crouchIcon" viewBox="0 0 24 24"><circle cx="14" cy="5" r="2"/><path d="M5 21h8l-4-6 3-6 3 4h5m-11 2h7l2 6"/></symbol>
@@ -76,7 +78,7 @@
   <button id="reload" aria-label="Recargar"><svg><use href="#reloadIcon"/></svg></button>
   <button id="jump" aria-label="Saltar"><svg><use href="#jumpIcon"/></svg></button>
   <button id="prone" aria-label="Cuerpo a tierra"><svg viewBox="0 0 24 24"><circle cx="17" cy="9" r="2"/><path d="M2 15h7l5-4 3 3h6"/></svg></button>
-  <button id="viewTank" hidden>VISOR</button><button id="cycleGun">ARMA</button><button id="launcher" aria-label="Lanzacohetes"><svg><use href="#rocketIcon"/></svg></button>
+  <button id="viewTank" hidden>VISOR</button><button id="swap" aria-label="Cambiar de asiento" hidden><svg><use href="#seatIcon"/></svg></button><button id="cycleGun">ARMA</button><button id="launcher" aria-label="Lanzacohetes"><svg><use href="#rocketIcon"/></svg></button>
   <button id="crouch" aria-label="Agacharse"><svg><use href="#crouchIcon"/></svg></button>
   <button id="laser" aria-label="Láser" hidden><svg><use href="#laserIcon"/></svg></button>
   <button id="toss" aria-label="Granada"><svg><use href="#grenadeIcon"/></svg><b id="tossCount"></b></button>
@@ -135,7 +137,8 @@
     <h4>VEHÍCULOS Y MAPA</h4>
     <div class="ctlRow"><span class="keys"><kbd>E</kbd></span><b>Subir o bajar</b></div>
     <div class="ctlRow"><span class="keys"><kbd>Espacio</kbd></span><b>Freno de mano (al conducir)</b></div>
-    <div class="ctlRow"><span class="keys"><kbd>V</kbd></span><b>Visor del blindado</b></div>
+    <div class="ctlRow"><span class="keys"><kbd>V</kbd></span><b>Visor del blindado / 3ª persona</b></div>
+    <div class="ctlRow"><span class="keys"><kbd>F</kbd></span><b>Cambiar de asiento</b></div>
     <div class="ctlRow"><span class="keys"><kbd>M</kbd></span><b>Mapa y marcador</b></div>
     <div class="ctlRow"><span class="keys"><kbd>Esc</kbd></span><b>Liberar mouse / menú</b></div>
    </div>
@@ -154,6 +157,7 @@
     <div class="ctlRow"><span class="keys"><kbd>ARMA</kbd></span><b>Cambiar arma</b></div>
     <div class="ctlRow"><span class="keys"><kbd>SUBIR / BAJAR</kbd></span><b>Usar vehículo</b></div>
     <div class="ctlRow"><span class="keys"><kbd>FRENO</kbd></span><b>Freno de mano (mantener)</b></div>
+    <div class="ctlRow"><span class="keys"><kbd>Asiento</kbd></span><b>Pasar al volante o a la ametralladora</b></div>
     <div class="ctlRow"><span class="keys"><kbd>Minimapa</kbd></span><b>Abrir mapa y tabla</b></div>
    </div>
   </div>

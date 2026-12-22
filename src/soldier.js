@@ -1511,7 +1511,10 @@ export function makeSoldier(team, rifle, role = 0) {
     turn = 0,
     jolt = null,
     wounded = 0,
+    // Artillero de la camioneta: parado, con las manos en las empuñaduras de la ametralladora.
+    mount = false,
   } = {}) => {
+    if (mount) speed = crouch = prone = low = reload = toss = strafe = 0;
     if (seated) {
       speed = 0;
       crouch = 0;
@@ -1520,7 +1523,7 @@ export function makeSoldier(team, rifle, role = 0) {
       tumble = 0;
     }
     const slot=rifle.userData.slot||0;
-    const open=(slot<3||slot>=6)&&!seated&&reload<.1;
+    const open=(slot<3||slot>=6)&&!seated&&!mount&&reload<.1;
     hands[0].visible=lod.levels[0].object.visible && open;
     hands[1].visible=lod.levels[0].object.visible && !open;
     hands[2].visible=lod.levels[0].object.visible && slot!==5;
@@ -1622,6 +1625,11 @@ export function makeSoldier(team, rifle, role = 0) {
       'YXZ',
     );
     chest.rotation.x += 0.75 * jolted.z * (1 - fall) * (1 - 0.6 * prone);
+    if (mount) {
+      // De frente al arma, apenas echado hacia adelante; el retroceso le sacude los hombros.
+      chest.rotation.y = 0;
+      chest.rotation.x = -0.1 + 0.16 * pitch + 0.05 * fire;
+    }
     if (toss > 0) chest.rotation.y += 0.35 * sin(pi * toss) - 0.25 * sat((toss - 0.45) / 0.3);
     if (seated) chest.rotation.set(driver ? -0.15 : -0.185, driver ? 0 : -0.16, 0, 'YXZ');
     let sideAim = 0;
@@ -1707,7 +1715,8 @@ export function makeSoldier(team, rifle, role = 0) {
     }
     rifle.position.lerp(point.set(0.474, 0.045, 0.34), fall);
     if (seated && driver) face.rotation.set(0.015, -0.14 * steer, 0);
-    rifle.visible = !seated || !driver;
+    if (mount) face.rotation.set(-0.05 + pitch * 0.8, 0, 0, 'YXZ');
+    rifle.visible = !mount && (!seated || !driver);
     for (let i = 0; i <= 1; i++) {
       const s = i * 2 - 1,
         arm = bones[Lhand + i],
@@ -1892,7 +1901,14 @@ export function makeSoldier(team, rifle, role = 0) {
         arm.position.set(gx * cos(a) + gz * sin(a), 1.09, -0.42 - gx * sin(a) + gz * cos(a));
         arm.rotation.set(-0.55, -s * 0.55 + a, s * 0.1, 'YXZ');
       }
-      pole.set(s * (i ? 0.65 : 0.289), -0.98, 0.54).lerp(hint.set(s * 0.836, -0.44, -0.12), fall);
+      if (mount) {
+        // Las empuñaduras quedan 0,33 m adelante y 0,19 m debajo del ojo, y suben y bajan con el arma.
+        const c = cos(pitch),
+          n = sin(pitch);
+        arm.position.set(s * 0.1, 1.63 + 0.33 * n - 0.19 * c, -0.33 * c - 0.19 * n + 0.028 * fire);
+        arm.rotation.set(-0.1 + pitch, s * 0.3, s * 0.12, 'YXZ');
+      }
+      pole.set(s * (i && !mount ? 0.65 : mount ? 0.8 : 0.289), -0.98, 0.54).lerp(hint.set(s * 0.836, -0.44, -0.12), fall);
       // A small wrist overlap ensures the gloves meet both sleeves.
       point
         .set(i ? 0.023 : -0.041, -0.025, 0.062)

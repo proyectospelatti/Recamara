@@ -1049,7 +1049,7 @@ article p {
   from { opacity: 1; }
   to { opacity: 0.35; }
 }
-#touch.driving.armor #viewTank:not([hidden]),
+#touch.driving #viewTank:not([hidden]),
 #touch.driving.armor #shoot {
   display: grid;
 }
@@ -1588,6 +1588,24 @@ article p {
   background: #efb85c55;
   transform: scale(0.94);
   box-shadow: 0 0 1.2rem #efb85c88;
+}
+/* Cambiar de asiento dentro del vehículo: al lado del botón de cámara */
+#touch #swap {
+  left: calc(var(--pad) + 7.4rem);
+  bottom: 17rem;
+}
+#touch #swap:not([hidden]) {
+  display: grid;
+}
+/* Artillero de la camioneta: quedan solo los controles que usa */
+#touch.mg #joystick,
+#touch.mg #reload,
+#touch.mg #jump,
+#touch.mg #prone,
+#touch.mg #crouch,
+#touch.mg #toss,
+#touch.mg #laser {
+  display: none;
 }
 /* Freno de mano: bajo el pulgar derecho mientras se conduce, donde va el disparo a pie (en el
    blindado, a la izquierda del cañón y debajo de la coaxial). Se mantiene apretado. */

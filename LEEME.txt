@@ -36,6 +36,10 @@ Cada bando aparece en su propia base. Azul lleva camuflaje verde y Ámbar usa to
 El mapa abierto de 600 × 420 m tiene dos 4×4 por base. Cada 4×4 lleva cuatro: el primero
 en subir conduce y los otros tres (acompañante y dos atrás) pueden disparar. Solo se pueden
 usar vehículos del propio equipo.
+Al costado de cada base hay una camioneta con ametralladora pesada 12,7 (tres lugares: chofer,
+artillero parado en la caja y acompañante). Es rápida y pega fuerte, pero no tiene blindaje: al
+artillero se le puede pegar en todo el cuerpo. Tirá en ráfagas: si se recalienta, se traba unos
+segundos. Lastima al 4×4, al cuatriciclo y de a poco al blindado liviano; al pesado casi nada.
 Los vehículos abandonados vuelven a su base tras un minuto. Los destruidos tardan 20 s.
 
 A · Molino                B · Aldea                C · Antena
@@ -98,10 +102,12 @@ Android      Joystick izquierdo para moverte. Empujalo a fondo hacia adelante pa
              zonas y equipos. En el marcador, B son bajas y M son muertes.
              Acercate al 4×4 y usá el botón de interacción. El joystick acelera, dobla,
              frena y da marcha atrás. FRENO (a la derecha) es el freno de mano: se
-             mantiene apretado. BAJAR sale del vehículo.
+             mantiene apretado. BAJAR sale del vehículo y el botón del asiento pasa al volante o
+             a la ametralladora.
 
 PC           WASD para caminar o conducir. Mayús para correr, C para agacharte, Espacio
-             para saltar, E para subir o bajar, R para recargar y M para el mapa.
+             para saltar, E para subir o bajar, F para cambiar de asiento, R para recargar y M
+             para el mapa.
              Al conducir, Espacio es el freno de mano: traba las ruedas traseras; si se
              dobla con velocidad la cola se suelta y el vehículo derrapa. En el blindado
              traba las orugas y lo clava.
