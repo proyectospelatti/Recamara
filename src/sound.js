@@ -1476,9 +1476,10 @@ export function cannon(pos, own,light=false) {
   if (own && !light) sample(loadedVoice, null, rnd(0.55, 0.62), 1, 1, { at: ready + 0.05, wet: 0.02 });
   // Recarga: la grabación termina con el cierre de la recámara justo cuando el cañón
   // vuelve a estar listo (CANNON.reload). Los demás la oyen solo de cerca.
-  if (own || far(p) < 80) {
-    if(light){reload(p,3);return}
-    const r = sample(tankReload, p, own ? 0.7 : 0.8, rnd(0.98, 1.02), 5, { at: 0.1 + late, wet: 0.04 });
+  // Pasa adentro de la torreta: desde afuera llega apagada y solo al lado del blindado.
+  if (own || far(p) < 16) {
+    const quick = light ? 1.55 : 1;
+    const r = sample(tankReload, p, own ? 0.7 : 0.3, rnd(0.98, 1.02) * quick, own ? 5 : 1.6, { at: 0.1 + late, wet: own ? 0.04 : 0.02, lowpass: own ? undefined : 750 });
     if (r !== null) return;
   }
   if (own) {
@@ -1722,7 +1723,8 @@ export function report(distance, pan, blast = false) {
 let breath=0,effort=0,ric=0,blastAt=0;
 export function ricochet(pos){
   if(!a||!active||far(pos)>42||a.currentTime<ric)return;
-  ric=a.currentTime+rnd(.7,1.3);
+  ric=a.currentTime+rnd(.35,.8);
+  if(sample(take('mundo/rebote',3),pos,rnd(.34,.44),rnd(.92,1.12),5,{wet:.2})!==null)return;
   voice({pos,at:.02,dur:.2,freq:rnd(2100,3000),sweep:700,q:3.5,vol:.12,ref:4,wet:.2});
 }
 function pressure(pos){

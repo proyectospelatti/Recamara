@@ -541,8 +541,8 @@ class Marks {
 export function makeFx(scene) {
   const map = atlas(),
     budget = touch ? 0.55 : 1;
-  const glow = new System(scene, map, Math.round(700 * budget), true),
-    dust = new System(scene, map, Math.round(700 * budget), false),
+  const glow = new System(scene, map, Math.round(1200 * budget), true),
+    dust = new System(scene, map, Math.round(900 * budget), false),
     shells = new Shells(scene, touch ? 30 : 60),
     holes = new Holes(scene, touch ? 60 : 120),
     drops = new Holes(scene, touch ? 24 : 70),
@@ -646,7 +646,21 @@ export function makeFx(scene) {
         x = (p.x - v.x) * c - (p.z - v.z) * s,
         z = (p.x - v.x) * s + (p.z - v.z) * c;
       const k = kindOf(v);
-      if (abs(x) < k.w + 0.25 && abs(z) < k.d + 0.25 && p.y > v.y - 0.1 && p.y < v.y + k.h + 0.9) return { kind: 'metal', n: dir.clone().negate() };
+      if (abs(x) < k.w + 0.25 && abs(z) < k.d + 0.25 && p.y > v.y - 0.1 && p.y < v.y + k.h + 0.9) {
+        // Cara del vehículo que recibió el tiro: la que mira al tirador y queda más cerca del punto.
+        const lx = dir.x * c - dir.z * s,
+          lz = dir.x * s + dir.z * c,
+          faces = [
+            [lx > 0 ? abs(x + k.w) : 9, -1, 0, 0],
+            [lx < 0 ? abs(x - k.w) : 9, 1, 0, 0],
+            [lz > 0 ? abs(z + k.d) : 9, 0, 0, -1],
+            [lz < 0 ? abs(z - k.d) : 9, 0, 0, 1],
+            [dir.y < -0.05 ? abs(p.y - v.y - k.h) : 9, 0, 1, 0],
+          ].sort((a, b) => a[0] - b[0])[0],
+          // La chapa nunca es del todo plana: cada tiro encuentra una inclinación un poco distinta.
+          n = V(faces[1] * c + faces[3] * s + rnd(-0.12, 0.12), faces[2] + rnd(0, 0.22), -faces[1] * s + faces[3] * c + rnd(-0.12, 0.12)).normalize();
+        return { kind: 'metal', armor: true, n: faces[0] < 9 && n.dot(dir) < -0.05 ? n : dir.clone().negate() };
+      }
     }
     // Construcciones, rocas, troncos y postes: el punto exacto de la superficie y su normal.
     const s = surfaceAt(p.x, p.y, p.z, dir.x, dir.y, dir.z);
@@ -665,6 +679,130 @@ export function makeFx(scene) {
     }
     return null;
   }
+  // Bala contra chapa: destello, abanico de chispas pegado a la chapa, esquirlas al rojo que caen
+  // picando, humo de pintura quemada y, según el ángulo, la bala que sale rebotada.
+  function steelHit(p, dir, n, hit, far, near) {
+    const k = hit.power || 1,
+      graze = 1 - abs(dir.dot(n)), // 0 de frente, 1 al ras
+      slide = dir.clone().addScaledVector(n, -dir.dot(n)), // por dónde resbala
+      out = dir.clone().reflect(n),
+      at = p.clone().addScaledVector(n, 0.03),
+      size = Math.sqrt(k);
+    glow.add({ pos: at, life: 0.045, size: [0.2 * size, 0.5 * size], color: 0xffffff, alpha: 1, frame: GLOW });
+    glow.add({ pos: at, life: 0.08, size: [0.34 * size, 0.85 * size], color: 0xffe2b0, alpha: 1, frame: STAR });
+    glow.add({ pos: at, life: 0.15, size: [0.5 * size, 1.15 * size], color: 0xff8a28, alpha: 0.55, frame: GLOW });
+    if (near < 45) flashLight(at, 14 * k, 0.07);
+    // Punto al rojo donde pegó, que se apaga enseguida.
+    glow.add({ pos: at, life: 0.5, size: [0.05 * size, 0.03], color: 0xff7a28, alpha: 0.9, frame: GLOW, cool: 0.8 });
+    // Abanico: las chispas salen casi al ras de la chapa y tiran hacia donde seguía la bala.
+    const tangent = V(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).cross(n).normalize(),
+      other = tangent.clone().cross(n);
+    for (let i = 0, c = many((far ? 9 : 44) * size); i < c; i++) {
+      const a = rnd(0, PI * 2),
+        v = tangent.clone().multiplyScalar(cos(a)).addScaledVector(other, sin(a)).multiplyScalar(rnd(0.35, 1)).addScaledVector(slide, 1.5 * graze + 0.25).addScaledVector(n, rnd(0.12, 0.75)).normalize(),
+        fast = random() ** 1.6;
+      glow.add({ pos: at, vel: v.multiplyScalar((5 + 27 * fast) * size), life: rnd(0.2, 0.5) + 0.45 * random() ** 3, size: [rnd(0.026, 0.044), 0.014], stretch: rnd(0.35, 0.8), curve: 0.45, color: i % 4 === 0 ? 0xfff4d8 : i % 4 === 1 ? 0xff9c40 : 0xffc470, frame: STREAK, grav: 9.8, bounce: 0.36, drag: rnd(1.2, 3), cool: 1 });
+    }
+    if (!far) {
+      // Algunas chispas revientan en el aire y se abren en otras más finas.
+      for (let i = 0; i < many(3 * size); i++) {
+        const v = cone(out, 0.8).multiplyScalar(rnd(7, 13)),
+          t = rnd(0.1, 0.24);
+        glow.add({ pos: at, vel: v, life: t + 0.03, size: [0.04, 0.034], stretch: 0.5, color: 0xffd890, frame: STREAK, grav: 9.8, curve: 0.2 });
+        pending.push({ at: t, run: () => {
+          const q = at.clone().addScaledVector(v, t).add(V(0, -4.9 * t * t, 0));
+          glow.add({ pos: q, life: 0.05, size: [0.05, 0.12], color: 0xfff2d0, frame: GLOW });
+          for (let j = 0; j < 5; j++) glow.add({ pos: q, vel: v.clone().multiplyScalar(0.35).add(V(rnd(-4, 4), rnd(-3, 4), rnd(-4, 4))), life: rnd(0.1, 0.28), size: [0.024, 0.01], stretch: 0.3, color: 0xffc060, curve: 0.5, frame: STREAK, grav: 9.8, drag: 2, cool: 1 });
+        } });
+      }
+      // Gotas de metal fundido: pesadas, caen y pican en el piso mientras se enfrían.
+      for (let i = 0; i < many(5 * size); i++)
+        glow.add({ pos: at, vel: cone(n, 0.8).multiplyScalar(rnd(1.5, 5)).addScaledVector(slide, 2), life: rnd(0.8, 1.7), size: [rnd(0.045, 0.075), 0.03], color: 0xffa040, frame: GLOW, grav: 9.8, bounce: 0.42, curve: 0.3, cool: 1 });
+      // Escamas de pintura y óxido.
+      for (let i = 0; i < many(6 * size); i++)
+        dust.add({ pos: at, vel: cone(n, 0.8).multiplyScalar(rnd(1.5, 5)), life: rnd(0.4, 0.9), size: [rnd(0.018, 0.034), 0.012], color: i % 2 ? 0x2d2f28 : 0x5a5a44, alpha: 1, frame: SMOKE, grav: 10, bounce: 0.2, spin: rnd(-9, 9), curve: 0.3 });
+    }
+    // Humo: soplido corto y claro hacia afuera, nube gris que queda y un hilo que sigue saliendo.
+    for (let i = 0; i < (far ? 1 : 3); i++)
+      dust.add({ pos: at, vel: cone(n, 0.35).multiplyScalar(rnd(2, 4.5) * size), life: rnd(0.35, 0.6), size: [0.05, rnd(0.35, 0.6) * size], color: 0xb9b4a8, alpha: 0.5, frame: SMOKE, drag: 5, spin: rnd(-2, 2) });
+    for (let i = 0; i < (far ? 1 : 2); i++)
+      dust.add({ pos: at, vel: n.clone().multiplyScalar(rnd(0.5, 1.1)).add(V(rnd(-0.2, 0.2), rnd(0.3, 0.7), rnd(-0.2, 0.2))), life: rnd(1.3, 2.2), size: [0.12, rnd(0.8, 1.25) * size], color: i ? 0x6a675f : 0x8e8a80, alpha: 0.42, frame: SMOKE, drag: 1.5, spin: rnd(-0.9, 0.9), fadeIn: 0.05 });
+    if (!far && hit.armor && random() < 0.6)
+      for (let i = 0; i < many(4); i++)
+        dust.add({ pos: at, delay: 0.12 + i * 0.13, vel: V(rnd(-0.08, 0.08), rnd(0.45, 0.8), rnd(-0.08, 0.08)).addScaledVector(n, 0.12), life: rnd(0.9, 1.4), size: [0.03, rnd(0.2, 0.34)], color: 0x9c988e, alpha: 0.3, frame: SMOKE, drag: 0.7, spin: rnd(-1, 1), fadeIn: 0.12 });
+    // La bala: de frente se aplasta y casi siempre queda ahí; al ras sale desviada y al rojo.
+    if (near < 170 && random() < 0.22 + 0.75 * graze) {
+      const speed = (32 + 85 * graze) * rnd(0.75, 1.15),
+        d = out.clone().multiplyScalar(0.55).add(slide.clone().multiplyScalar(0.6)).add(V(rnd(-0.22, 0.22), rnd(-0.05, 0.3), rnd(-0.22, 0.22)));
+      if (d.dot(n) < 0.08) d.addScaledVector(n, 0.1 - d.dot(n));
+      hotRound(at.clone().addScaledVector(n, 0.05), d.normalize().multiplyScalar(speed), size);
+      audio.ricochet(p);
+    }
+  }
+  // Balas rebotadas: vuelan al rojo con su estela, pican en el piso o en una pared y quedan humeando.
+  const rounds = [];
+  function hotRound(p, v, size) {
+    if (rounds.length >= many(16)) rounds.shift();
+    rounds.push({ p, v, size, heat: 1, hops: 0, still: 0, next: 0 });
+  }
+  function moveRounds(dt) {
+    for (let i = rounds.length - 1; i >= 0; i--) {
+      const b = rounds[i];
+      if (b.still) {
+        b.still -= dt;
+        b.next -= dt;
+        if (b.next <= 0) {
+          b.next = 0.16;
+          dust.add({ pos: b.p, vel: V(rnd(-0.05, 0.05), rnd(0.25, 0.45), rnd(-0.05, 0.05)), life: 0.8, size: [0.015, 0.13], color: 0xaaa69b, alpha: 0.28, frame: SMOKE, drag: 0.6, fadeIn: 0.08 });
+        }
+        if (b.still <= 0) rounds.splice(i, 1);
+        continue;
+      }
+      b.heat -= dt * 0.55;
+      const from = b.p.clone();
+      let hit = null;
+      b.v.multiplyScalar(Math.exp(-0.35 * dt));
+      b.v.y -= 9.81 * dt;
+      const speed = b.v.length(),
+        steps = Math.ceil(min(8, (speed * dt) / 0.5)),
+        d = b.v.clone().divideScalar(speed || 1);
+      for (let k = 0; k < steps && !hit; k++) {
+        b.p.addScaledVector(b.v, dt / steps);
+        const h = height(b.p.x, b.p.z);
+        if (b.p.y <= h) {
+          b.p.y = h + 0.01;
+          hit = { kind: 'dirt', n: V(height(b.p.x - 0.4, b.p.z) - height(b.p.x + 0.4, b.p.z), 0.8, height(b.p.x, b.p.z - 0.4) - height(b.p.x, b.p.z + 0.4)).normalize() };
+        } else if (b.p.y < h + 14) {
+          const w = surfaceAt(b.p.x, b.p.y, b.p.z, d.x, d.y, d.z);
+          if (w && hypot(w.x - b.p.x, w.y - b.p.y, w.z - b.p.z) < 0.5) {
+            b.p.set(w.x, w.y, w.z);
+            hit = { kind: 'stone', n: V(...w.n) };
+          }
+        }
+      }
+      // Estela del tramo recorrido en este cuadro, y la punta encendida.
+      const run = from.distanceTo(b.p),
+        c = b.heat > 0.6 ? 0xffd9a0 : b.heat > 0.3 ? 0xffa050 : 0xff6a2a;
+      // Debajo del brillo va la misma estela en color pleno: contra el cielo claro también se ve al rojo.
+      if (run > 0.01) dust.add({ pos: from.clone().add(b.p).multiplyScalar(0.5), dir: d, life: 0.13, size: [0.05 * b.size, 0.02], stretch: max(0.12, run * 0.62), color: 0xff7420, alpha: 0.85 * max(0.3, b.heat), frame: STREAK, curve: 0.8 });
+      dust.add({ pos: b.p, life: 0.035, size: [0.07 * b.size, 0.06], color: 0xff6a18, alpha: 0.9, frame: GLOW });
+      if (run > 0.01) glow.add({ pos: from.clone().add(b.p).multiplyScalar(0.5), dir: d, life: 0.13, size: [0.045 * b.size, 0.02], stretch: max(0.12, run * 0.62), color: c, alpha: 0.9 * max(0.25, b.heat), frame: STREAK, curve: 1.1 });
+      glow.add({ pos: b.p, life: 0.035, size: [0.13 * b.size, 0.1], color: c, alpha: max(0.3, b.heat), frame: GLOW });
+      if (hit) {
+        const into = b.v.dot(hit.n);
+        if (into < 0) b.v.addScaledVector(hit.n, -1.45 * into).multiplyScalar(hit.kind === 'dirt' ? 0.34 : 0.45);
+        b.p.addScaledVector(hit.n, 0.03);
+        b.hops++;
+        dust.add({ pos: b.p, vel: hit.n.clone().multiplyScalar(1.4), life: rnd(0.5, 0.9), size: [0.06, rnd(0.35, 0.6)], color: hit.kind === 'dirt' ? 0x9a8160 : 0xc2baab, alpha: 0.5, frame: SMOKE, drag: 2.6 });
+        for (let k = 0; k < many(speed > 25 ? 7 : 2); k++) glow.add({ pos: b.p, vel: cone(hit.n, 0.9).multiplyScalar(rnd(2, 8)), life: rnd(0.1, 0.3), size: [0.026, 0.01], stretch: 0.26, curve: 0.6, color: 0xffb050, frame: STREAK, grav: 9.8, bounce: 0.3, cool: 1 });
+        if (b.hops === 1 && speed > 30) audio.ricochet(b.p);
+        if (b.hops > 3 || b.v.length() < 2.2) {
+          b.still = 1.3;
+          glow.add({ pos: b.p, life: 1.3, size: [0.06, 0.035], color: 0xff6a24, alpha: 0.85, frame: GLOW, cool: 0.7 });
+        }
+      } else if (b.heat < -0.6) rounds.splice(i, 1);
+    }
+  }
   function impact(p, dir, hit, camPos) {
     if (hit.kind === 'shell') {
       shellHit(p, dir);
@@ -675,7 +813,7 @@ export function makeFx(scene) {
       near = p.distanceTo(camPos),
       far = near > 140;
     const bounce = dir.clone().reflect(n);
-    if ((hit.kind==='metal'||hit.kind==='stone') && Math.abs(dir.dot(n))<.32) audio.ricochet(p);
+    if (hit.kind==='stone' && Math.abs(dir.dot(n))<.32) audio.ricochet(p);
     if (hit.kind === 'dirt') {
       p.y = hit.y??p.y;
       dust.add({ pos: p, vel: n.clone().multiplyScalar(1.4), life: rnd(1.2, 1.9), size: [0.2, rnd(1.1, 1.5)], color: 0x9a8160, alpha: 0.7, frame: SMOKE, drag: 2.6, spin: rnd(-1, 1), fadeIn: 0.03 });
@@ -703,12 +841,7 @@ export function makeFx(scene) {
       glow.add({ pos: p, life: 0.055, size: [0.18, 0.35], color: 0xffe8c2, alpha: 0.8, frame: GLOW });
       holes.add(p, n, 0.17, 0.6);
     } else if (hit.kind === 'metal') {
-      glow.add({ pos: p, life: 0.05, size: [0.18, 0.4], color: 0xffffff, alpha: 1, frame: GLOW });
-      glow.add({ pos: p, life: 0.09, size: [0.28, 0.65], color: 0xffd9a0, alpha: 1, frame: STAR });
-      glow.add({ pos: p, life: 0.13, size: [0.45, 0.9], color: 0xff9230, alpha: 0.65, frame: GLOW });
-      for (let i = 0; i < many(far ? 5 : 16); i++)
-        glow.add({ pos: p, vel: cone(bounce, 0.7).multiplyScalar(rnd(6, 19)), life: rnd(0.22, 0.6), size: [0.03, 0.015], stretch: 0.38, color: i < 4 ? 0xfff0c8 : 0xffb858, frame: STREAK, grav: 9.8, bounce: 0.38, cool: 1 });
-      dust.add({ pos: p, vel: n.clone().multiplyScalar(0.9), life: 0.95, size: [0.12, 0.65], color: 0x736f66, alpha: 0.38, frame: SMOKE, drag: 2 });
+      steelHit(p, dir, n, hit, far, near);
 
     } else if (hit.kind === 'flesh') {
       dust.add({ pos: p, vel: dir.clone().multiplyScalar(1.2), life: 0.35, size: [0.1, 0.42], color: 0x6e1912, alpha: 0.55, frame: SMOKE, drag: 4 });
@@ -950,14 +1083,17 @@ export function makeFx(scene) {
         }
       } else if (dist < 320) muzzle(a, dir, dist < 70, own);
       tracer(a, b, shotCount % 4 === 0,m.speed);
-      if (own && eject) shells.add(eject.pos, eject.vel, true);
+      // loud: vaina mía, suena en primera persona. Las ajenas suenan donde caen.
+      if (own && eject) shells.add(eject.pos, eject.vel, eject.own ?? true);
       else if (!own && dist < 30) {
         const right = dir.clone().cross(UP).normalize();
-        shells.add(a.clone().addScaledVector(dir, -0.55), right.multiplyScalar(rnd(1.5, 2.5)).add(V(0, rnd(1.2, 2), 0)), dist < 10);
+        shells.add(a.clone().addScaledVector(dir, -0.55), right.multiplyScalar(rnd(1.5, 2.5)).add(V(0, rnd(1.2, 2), 0)), false);
       }
       const range = V(m.x, m.y, m.z).distanceTo(b);
       if (range > 515) return;
       const hit = surface(b, dir, players, vehicles);
+      // Calibre: la pesada pega casi el doble; pistolas y subfusiles, menos.
+      if (hit) hit.power = m.gun === 9 ? 2.2 : (m.speed || 850) < 480 ? 0.7 : 1;
       if (hit && hit.kind!=="flesh") pending.push({ at: range / (m.speed||850), p: b, dir, hit });
     },
     // Posta de escopeta: estela corta y, al llegar, su propio impacto (más chico y sin sonido).
@@ -973,7 +1109,11 @@ export function makeFx(scene) {
       pending.push({ at: range / (m.speed || 400), run: () => {
         holes.add(b, hit.n, 0.09, 0.6);
         dust.add({ pos: b, vel: hit.n.clone().multiplyScalar(1.1), life: rnd(0.5, 0.9), size: [0.08, 0.42], color: hit.kind === 'wood' ? 0xb08a5e : hit.kind === 'dirt' ? 0x8a7355 : 0xc8bfb0, alpha: 0.5, frame: SMOKE, drag: 2.6 });
-        if (hit.kind === 'metal') glow.add({ pos: b, vel: cone(hit.n, 0.8).multiplyScalar(rnd(4, 9)), life: 0.25, size: [0.022, 0.01], stretch: 0.25, color: 0xffcf80, frame: STREAK, grav: 9 });
+        if (hit.kind === 'metal') {
+          glow.add({ pos: b, life: 0.06, size: [0.12, 0.26], color: 0xffe0a8, frame: STAR });
+          for (let i = 0; i < many(5); i++) glow.add({ pos: b, vel: cone(hit.n, 0.9).multiplyScalar(rnd(4, 14)), life: rnd(0.14, 0.34), size: [0.016, 0.007], stretch: 0.28, color: 0xffcf80, frame: STREAK, grav: 9.8, bounce: 0.34, cool: 1 });
+          if (random() < 0.3) hotRound(b.clone().addScaledVector(hit.n, 0.06), cone(dir.clone().reflect(hit.n), 0.5).multiplyScalar(rnd(30, 70)), 0.7);
+        }
       } });
     },
     // Fogonazo grande de la ametralladora pesada, con el polvo que levanta el estampido.
@@ -1007,6 +1147,7 @@ export function makeFx(scene) {
           boom.flame(f.p, f.s * min(1, f.left / 1.5), f.s > 0.5);
         }
       }
+      moveRounds(dt);
       boom.update(dt, cam);
       glow.update(dt);
       dust.update(dt);
@@ -1022,7 +1163,7 @@ export function makeFx(scene) {
     },
     many,
     clear() {
-      pending.length = fires.length = 0;
+      pending.length = fires.length = rounds.length = 0;
       boom.clear();
       glow.p.length = dust.p.length = shells.list.length = 0;
       marks.clear();

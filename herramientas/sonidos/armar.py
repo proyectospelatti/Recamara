@@ -141,6 +141,15 @@ t = np.arange(int(3.2 * SR)) / SR; r = rng.standard_normal(len(t))
 lej = lp(r, 170, 3) * 5 * np.exp(-t / .75) * np.minimum(1, t / .05) + lp(r, 420) * .8 * np.exp(-t / .3) * np.minimum(1, t / .03) + lp(tono(n('exdull'), .7), 330)[:len(t)].copy() if len(tono(n('exdull'), .7)) >= len(t) else lp(r, 170, 3) * 5 * np.exp(-t / .75)
 guardar('mundo/explosion-lejos', fundido(limita(lej, .92, 1.8), .02, 1.), 80)
 
+# ---------- Bala rebotada: golpe en la chapa y silbido que se aleja girando ----------
+for i, (f0, f1, dur, giro) in enumerate(((3400, 950, .85, 34), (2700, 700, 1.05, 26), (4100, 1500, .65, 41))):
+    t = np.arange(int(dur * SR)) / SR; u = t / dur; f = f1 + (f0 - f1) * np.exp(-2.6 * u); fase = 2 * np.pi * np.cumsum(f) / SR
+    vibra = .55 + .45 * np.sin(2 * np.pi * np.cumsum(giro * (1 - .45 * u)) / SR); r = rng.standard_normal(len(t))
+    aire = np.zeros(len(t)); q = 0j; w = np.exp(1j * 2 * np.pi * f / SR) * .985
+    for j in range(len(t)): q = q * w[j] + r[j]; aire[j] = q.real
+    y = (np.sin(fase + .8 * np.sin(fase * .5)) * .5 + aire / abs(aire).max() * .9) * vibra * np.minimum(1, t / .012) * np.exp(-2.4 * u)
+    x = hp(leer(f'metal{i+1}'), 400); guardar(f'mundo/rebote-{i+1}', fundido(suma(dur, (0, x[:int(.25 * SR)] / abs(x).max() * .8), (.008, y * .6)), .001, .25), 80)
+
 # ---------- Vendaje ----------
 guardar('mundo/venda-abre', limita(suma(.75, (0, hp(leer('velcro1'), 400)[int(.13 * SR):int(.46 * SR)] / .5), (.36, lp(tono(n('rasga'), .55), 7000) * .7)), .9, 1.2), 72)
 for i, f in enumerate(('velcro2', 'velcro3')): x = lp(hp(tono(leer(f), .5), 300), 2400); guardar(f'mundo/venda-vuelta-{i+1}', fundido(x[int(.2 * SR):int(.62 * SR)], .1, .2), 64)

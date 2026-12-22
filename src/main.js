@@ -712,7 +712,7 @@ function heavyShot(m) {
     muzzle = gun.localToWorld(V(0, 0.005, -HMG.muzzle - 0.05));
     // La vaina cae por abajo del cajón de mecanismos, hacia la derecha.
     const port = gun.localToWorld(V(0.05, -0.09, 0.02));
-    eject = { pos: port, vel: V(-dir.z, 0, dir.x).multiplyScalar(1.1 + Math.random() * 0.8).add(V(0, -0.6, 0)) };
+    eject = { own, pos: port, vel: V(-dir.z, 0, dir.x).multiplyScalar(1.1 + Math.random() * 0.8).add(V(0, -0.6, 0)) };
     kickTruck(obj);
   }
   audio.heavy(own ? null : { x: m.x, y: m.y, z: m.z }, m.id);

@@ -74,6 +74,9 @@ import s71 from './sonidos/pasos/tierra-3.mp3';
 import s72 from './sonidos/pasos/tierra-4.mp3';
 import s73 from './sonidos/pasos/tierra-5.mp3';
 import s74 from './sonidos/pasos/tierra-6.mp3';
+import r1 from './sonidos/mundo/rebote-1.mp3';
+import r2 from './sonidos/mundo/rebote-2.mp3';
+import r3 from './sonidos/mundo/rebote-3.mp3';
 export const GRABACIONES = {
   'armas/disparo-0': s0,
   'armas/disparo-1': s1,
@@ -150,4 +153,7 @@ export const GRABACIONES = {
   'pasos/tierra-4': s72,
   'pasos/tierra-5': s73,
   'pasos/tierra-6': s74,
+  'mundo/rebote-1': r1,
+  'mundo/rebote-2': r2,
+  'mundo/rebote-3': r3,
 };
