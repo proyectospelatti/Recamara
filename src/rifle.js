@@ -10,6 +10,119 @@ const k = 0x1a1d1c,
   s = 0x9c9983,
   br = 0x736b53;
 let small;
+// Recarga del LC-90 por la boca, como se carga a mano un lanzacohetes de verdad:
+// 1. Baja el tubo del hombro y lo inclina con la boca hacia arriba, a la izquierda.
+// 2. La mano izquierda suelta la empuñadura, busca un cohete abajo y lo trae alineado.
+// 3. Mete la cola por la boca, lo acompaña hasta la mitad, cambia de toma
+// 4. y con la palma sobre la punta lo empuja hasta que traba (golpe seco en el tubo).
+// 5. Vuelve a la empuñadura delantera y sube el tubo al hombro con un leve asentamiento.
+// u va de 0 a 1 en los 3,4 s de recarga. Todo en el espacio del arma (eje del tubo en y 0.12).
+const ROCKET_SCALE = 0.92,
+  TUBE_Y = 0.12,
+  SEAT_Z = -0.634 + 0.445 * ROCKET_SCALE, // la punta queda donde está la ojiva fija del tubo cargado
+  READY_Z = -0.61 - 0.07 - 0.3 * ROCKET_SCALE, // la cola espera a 7 cm de la boca
+  HALF_Z = -0.6,
+  SEAT_U = 0.74;
+const smooth = (x) => {
+    x = Math.max(0, Math.min(1, x));
+    return x * x * (3 - 2 * x);
+  },
+  smoother = (x) => {
+    x = Math.max(0, Math.min(1, x));
+    return x * x * x * (x * (x * 6 - 15) + 10);
+  },
+  mixN = (p, q, t) => p + (q - p) * t;
+const HOLD = { x: -0.06, y: -0.09, z: 0.27, rx: 0.42, ry: 0.36, rz: 0.12 };
+const GRIP = new T.Vector3(0, 0.027, -0.307),
+  POUCH = new T.Vector3(-0.32, -0.32, -0.2),
+  POUCH_Q = new T.Quaternion().setFromEuler(new T.Euler(-0.9, 0.7, 0.5)),
+  ALIGNED = new T.Quaternion(),
+  // La mano abraza el cohete por debajo, cerca de la ojiva, girada para que el brazo venga de abajo.
+  HOLD_Q = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 0, 1), 0.85),
+  HOLD_HAND = new T.Vector3(0, -0.06, -0.09).applyQuaternion(HOLD_Q),
+  // Para el empuje final la palma se apoya sobre la punta.
+  PUSH_Q = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 0, 1), 0.75).multiply(new T.Quaternion().setFromEuler(new T.Euler(Math.PI / 2, 0, 0))),
+  PUSH_HAND = new T.Vector3(0, 0.02, -0.445 * ROCKET_SCALE - 0.03);
+const tr = {
+  x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0, rocket: false, seated: false,
+  rp: new T.Vector3(), rq: new T.Quaternion(), hp: new T.Vector3(), hq: new T.Quaternion(),
+};
+const _a = new T.Vector3(), _b = new T.Vector3(), _qa = new T.Quaternion(), _qb = new T.Quaternion();
+// Mano pegada al cohete: offset y giro de la mano en el espacio del cohete.
+function handOn(rp, rq, off, hq, outP, outQ) {
+  outP.copy(off).applyQuaternion(rq).add(rp);
+  outQ.copy(rq).multiply(hq);
+}
+function tubeReload(u) {
+  // Pose del tubo: baja, espera la carga y vuelve al hombro pasándose apenas.
+  const down = smoother(u / 0.17),
+    up = smoother((u - 0.8) / 0.2),
+    hold = down * (1 - up);
+  // Golpe al trabar el cohete y un pequeño empujón cuando entra la cola.
+  const jolt = u > SEAT_U ? Math.exp(-(u - SEAT_U) * 34) * Math.sin((u - SEAT_U) * 70) : 0,
+    nudge = u > 0.45 && u < 0.53 ? Math.sin(Math.PI * (u - 0.45) / 0.08) : 0,
+    settle = u > 0.9 ? Math.sin(Math.PI * (u - 0.9) / 0.1) : 0;
+  tr.x = HOLD.x * hold;
+  tr.y = HOLD.y * hold - 0.012 * settle;
+  tr.z = HOLD.z * hold + 0.022 * jolt + 0.008 * nudge;
+  tr.rx = HOLD.rx * hold - 0.05 * jolt - 0.012 * nudge - 0.02 * settle;
+  tr.ry = HOLD.ry * hold + 0.015 * jolt;
+  tr.rz = HOLD.rz * hold + 0.02 * jolt;
+  // Cohete.
+  tr.rocket = u > 0.2 && u < SEAT_U;
+  tr.seated = u >= SEAT_U;
+  const { rp, rq, hp, hq } = tr;
+  if (u < 0.44) {
+    const c = smoother((u - 0.2) / 0.24);
+    rp.set(0, TUBE_Y, READY_Z).sub(POUCH).multiplyScalar(c).add(POUCH);
+    // Sube en arco: primero hacia arriba y adelante, después se alinea con el tubo.
+    const arc = Math.sin(Math.PI * c);
+    rp.x -= 0.06 * arc;
+    rp.y += 0.07 * arc;
+    rp.z -= 0.08 * arc;
+    rq.slerpQuaternions(POUCH_Q, ALIGNED, smoother((u - 0.24) / 0.2));
+  } else if (u < 0.64) {
+    rp.set(0, TUBE_Y, mixN(READY_Z, HALF_Z, smooth((u - 0.44) / 0.14)));
+    rq.identity();
+  } else {
+    // Empuje final: acelera hasta el tope, así el golpe se siente.
+    const p = Math.max(0, Math.min(1, (u - 0.64) / (SEAT_U - 0.64)));
+    rp.set(0, TUBE_Y, mixN(HALF_Z, SEAT_Z, p * p * (2 - p) * 0.35 + p * p * 0.65));
+    rq.identity();
+  }
+  // Mano izquierda.
+  if (u < 0.2) {
+    // Suelta la empuñadura y baja a buscar el cohete (sale de cuadro por abajo).
+    handOn(POUCH, POUCH_Q, HOLD_HAND, HOLD_Q, _b, _qa);
+    const g = smoother((u - 0.05) / 0.15);
+    hp.copy(GRIP).lerp(_b, g);
+    hp.y -= 0.05 * Math.sin(Math.PI * g);
+    hq.slerpQuaternions(ALIGNED, _qa, g);
+  } else if (u < 0.58) {
+    handOn(rp, rq, HOLD_HAND, HOLD_Q, hp, hq);
+  } else if (u < 0.64) {
+    // Cambia de toma: suelta por debajo y apoya la palma sobre la punta.
+    const g = smoother((u - 0.58) / 0.06);
+    handOn(rp, rq, HOLD_HAND, HOLD_Q, _a, _qa);
+    handOn(rp, rq, PUSH_HAND, PUSH_Q, _b, _qb);
+    hp.copy(_a).lerp(_b, g);
+    hp.z -= 0.05 * Math.sin(Math.PI * g);
+    hp.y += 0.03 * Math.sin(Math.PI * g);
+    hq.slerpQuaternions(_qa, _qb, g);
+  } else if (u < 0.78) {
+    _a.set(0, TUBE_Y, u < SEAT_U ? rp.z : SEAT_Z);
+    handOn(_a, ALIGNED, PUSH_HAND, PUSH_Q, hp, hq);
+  } else {
+    // Vuelve a la empuñadura delantera.
+    const g = smoother((u - 0.78) / 0.13);
+    handOn(_a.set(0, TUBE_Y, SEAT_Z), ALIGNED, PUSH_HAND, PUSH_Q, _b, _qb);
+    hp.copy(_b).lerp(GRIP, g);
+    hp.y -= 0.04 * Math.sin(Math.PI * g);
+    hp.z -= 0.03 * Math.sin(Math.PI * g);
+    hq.slerpQuaternions(_qb, ALIGNED, g);
+  }
+  return tr;
+}
 export function rifle(detail = false) {
   if (!detail && small) return small.clone();
   let root = group(),
@@ -162,9 +275,9 @@ export function firstPerson() {
     rig = group(),
     gun = rifle(true),
     lh = group(), rh = group();
-  const rail=glove('rail',true),support=glove('support',true),loading=glove('mag',true),
+  const rail=glove('rail',true),reach=glove('reach',true),support=glove('support',true),loading=glove('mag',true),
     trigger=glove('trigger',true),blade=glove('knife',true);
-  lh.add(rail,support,loading);
+  lh.add(rail,reach,support,loading);
   rh.add(trigger,blade);
   rig.add(gun, lh, rh);
   scene.add(rig, new T.HemisphereLight(0xfff8eb, 0xb8ae97, 1.68));
@@ -274,7 +387,8 @@ export function firstPerson() {
       by = Math.sin(t * 2.3 + 0.8) * ads;
     stride = (stride + dt * (10 + 4.5 * run)) % (Math.PI * 2);
     const s = 1 - ads,
-      r = Math.sin(Math.PI * reload),
+      // El lanzacohetes tiene su propia recarga (más abajo): no hereda el giro de la del fusil.
+      r = gun.userData.slot === 6 ? 0 : Math.sin(Math.PI * reload),
       w = Math.sin(stride) * moving,
       hop = Math.abs(Math.cos(stride)) * moving * run;
     sway = T.MathUtils.lerp(sway, -targetY*.4, 1-Math.exp(-dt*13));
@@ -318,6 +432,7 @@ export function firstPerson() {
     }
     else if(!lens&&!holo)rig.position.y+=.020*ads;
     lh.visible=gun.userData.slot!==5;
+    let tubeHand=null;
     if(tube){
       const w=(gun.userData.warhead??=gun.getObjectByName('warhead'));
       let rr=gun.userData.reloadRocket;
@@ -326,31 +441,24 @@ export function firstPerson() {
         rr.name='reloadRocket';
         const fl=rr.getObjectByName('flame');
         if(fl)fl.visible=false;
-        rr.scale.setScalar(0.92);
+        // Aletas plegadas: así el cohete entra en el tubo sin que asomen por las paredes.
+        rr.traverse((m)=>{if(m.isMesh&&m.geometry.type==='BoxGeometry')m.scale.y=0.42;});
+        rr.scale.setScalar(ROCKET_SCALE);
         rr.visible=false;
         gun.add(rr);
         gun.userData.reloadRocket=rr;
       }
       if(reload>0){
-        // Recarga realista por la boca: baja e inclina el tubo, acerca un cohete nuevo con la mano
-        // izquierda, lo empuja adentro hasta trabar y vuelve el lanzacohetes al hombro.
-        const ease=(x)=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x);};
-        const outK=ease(reload/0.22);
-        const backK=ease((reload-0.76)/0.24);
-        const hold=Math.max(0,outK*(1-backK));
-        const slide=ease((reload-0.2)/0.44);
-        const seat=reload>0.58&&reload<0.78?Math.sin(Math.PI*(reload-0.58)/0.2):0;
-        rig.position.x+=0.085*hold;
-        rig.position.y-=0.11*hold;
-        rig.position.z-=0.06*hold+0.045*seat;
-        rig.rotation.x-=0.32*hold-0.06*seat;
-        rig.rotation.y+=0.42*hold;
-        rig.rotation.z-=0.24*hold;
-        rr.visible=reload>0.12&&reload<0.66;
-        const zIn=-1.18+0.78*slide;
-        rr.position.set(-0.08*(1-slide),0.12-0.06*(1-slide),zIn);
-        rr.rotation.set(0.08*(1-slide),-0.18*(1-slide),0);
-        if(w)w.visible=reload>0.6;
+        const k=tubeReload(reload);
+        rig.position.x+=k.x;rig.position.y+=k.y;rig.position.z+=k.z;
+        rig.rotation.x+=k.rx;rig.rotation.y+=k.ry;rig.rotation.z+=k.rz;
+        rr.visible=k.rocket;
+        if(k.rocket){
+          rr.position.copy(k.rp);
+          rr.quaternion.copy(k.rq);
+        }
+        if(w)w.visible=k.seated;
+        tubeHand=k;
       }else{
         rr.visible=false;
         if(w)w.visible=gun.userData.loaded!==false;
@@ -369,24 +477,20 @@ export function firstPerson() {
     mag.position.set(0, tube ? 0.026 : 0.026 - a * 0.255, tube ? -0.1 : -0.1 + 0.04 * a);
     const loadingMag=grab>.5;
     loading.visible=!tube&&loadingMag;
-    rail.visible=!pistol&&!loadingMag;
+    // Lanzacohetes: la mano izquierda nunca desaparece; mientras recarga usa la manga larga.
+    reach.visible=!!tubeHand;
+    rail.visible=!pistol&&!reach.visible&&(tube||!loadingMag);
     support.visible=pistol&&!loadingMag;
     const isKnife=gun.userData.slot===5;
     blade.visible=isKnife;
     trigger.visible=!isKnife;
     rh.position.set(0,isKnife?.086:0,isKnife?.012:0);
-    if(tube&&reload>0){
-      const ease=(x)=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x);};
-      const slide=ease((reload-0.2)/0.44);
-      const backK=ease((reload-0.76)/0.24);
-      const mix=(p,q,t)=>p+(q-p)*t;
-      const hx=mix(-0.08*(1-slide),0,backK);
-      const hy=mix(0.08-0.06*(1-slide),0.027,backK);
-      const hz=mix(-0.92+0.54*slide,-0.307,backK);
-      lh.position.set(hx,hy,hz);
+    if(tubeHand){
+      lh.position.copy(tubeHand.hp);
+      lh.quaternion.copy(tubeHand.hq);
     }else if(pistol)lh.position.set(-.025,-.014-.2*a,-.024);
     else lh.position.set(-.018*grab,.027-.25*a-.092*grab,-.307+.2*grab+.03*a);
-    lh.rotation.z = 0.24 * r;
+    if(!tubeHand)lh.rotation.set(0,0,0.24 * r);
     rig.rotation.z += kick;
     // Granada: el fusil baja y se inclina mientras la otra mano lanza.
     if (toss > 0) {
