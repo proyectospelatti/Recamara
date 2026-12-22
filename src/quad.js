@@ -270,9 +270,11 @@ export function updateQuad(obj, d, dt, steer = 0) {
     const sp = w.children[0];
     if (sp?.rotation) sp.rotation.x = u.spinAngle;
   }
+  // Con el freno de mano las ruedas traseras quedan trabadas y patinan.
+  if (!d.hand) u.rearSpin = (u.rearSpin || 0) - (speed * dt) / 0.31;
   for (const w of u.rearWheels) {
     const sp = w.children[0];
-    if (sp?.rotation) sp.rotation.x = u.spinAngle;
+    if (sp?.rotation) sp.rotation.x = u.rearSpin || 0;
   }
   if (u.handlebar) u.handlebar.rotation.y = -ang * 0.85;
 }

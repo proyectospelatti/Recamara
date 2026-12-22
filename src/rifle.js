@@ -10,10 +10,124 @@ const k = 0x1a1d1c,
   s = 0x9c9983,
   br = 0x736b53;
 let small;
+// Recarga del LC-90 por la boca, como se carga a mano un lanzacohetes de verdad:
+// 1. Baja el tubo del hombro y lo inclina con la boca hacia arriba, a la izquierda.
+// 2. La mano izquierda suelta la empuñadura, busca un cohete abajo y lo trae alineado.
+// 3. Mete la cola por la boca, lo acompaña hasta la mitad, cambia de toma
+// 4. y con la palma sobre la punta lo empuja hasta que traba (golpe seco en el tubo).
+// 5. Vuelve a la empuñadura delantera y sube el tubo al hombro con un leve asentamiento.
+// u va de 0 a 1 en los 3,4 s de recarga. Todo en el espacio del arma (eje del tubo en y 0.12).
+const ROCKET_SCALE = 0.92,
+  TUBE_Y = 0.12,
+  SEAT_Z = -0.634 + 0.445 * ROCKET_SCALE, // la punta queda donde está la ojiva fija del tubo cargado
+  READY_Z = -0.61 - 0.07 - 0.3 * ROCKET_SCALE, // la cola espera a 7 cm de la boca
+  HALF_Z = -0.6,
+  SEAT_U = 0.74;
+const smooth = (x) => {
+    x = Math.max(0, Math.min(1, x));
+    return x * x * (3 - 2 * x);
+  },
+  smoother = (x) => {
+    x = Math.max(0, Math.min(1, x));
+    return x * x * x * (x * (x * 6 - 15) + 10);
+  },
+  mixN = (p, q, t) => p + (q - p) * t;
+const HOLD = { x: -0.06, y: -0.09, z: 0.27, rx: 0.42, ry: 0.36, rz: 0.12 };
+const GRIP = new T.Vector3(0, 0.027, -0.307),
+  POUCH = new T.Vector3(-0.32, -0.32, -0.2),
+  POUCH_Q = new T.Quaternion().setFromEuler(new T.Euler(-0.9, 0.7, 0.5)),
+  ALIGNED = new T.Quaternion(),
+  // La mano abraza el cohete por debajo, cerca de la ojiva, girada para que el brazo venga de abajo.
+  HOLD_Q = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 0, 1), 0.85),
+  HOLD_HAND = new T.Vector3(0, -0.06, -0.09).applyQuaternion(HOLD_Q),
+  // Para el empuje final la palma se apoya sobre la punta.
+  PUSH_Q = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 0, 1), 0.75).multiply(new T.Quaternion().setFromEuler(new T.Euler(Math.PI / 2, 0, 0))),
+  PUSH_HAND = new T.Vector3(0, 0.02, -0.445 * ROCKET_SCALE - 0.03);
+const tr = {
+  x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0, rocket: false, seated: false,
+  rp: new T.Vector3(), rq: new T.Quaternion(), hp: new T.Vector3(), hq: new T.Quaternion(),
+};
+const _a = new T.Vector3(), _b = new T.Vector3(), _qa = new T.Quaternion(), _qb = new T.Quaternion();
+// Mano pegada al cohete: offset y giro de la mano en el espacio del cohete.
+function handOn(rp, rq, off, hq, outP, outQ) {
+  outP.copy(off).applyQuaternion(rq).add(rp);
+  outQ.copy(rq).multiply(hq);
+}
+function tubeReload(u) {
+  // Pose del tubo: baja, espera la carga y vuelve al hombro pasándose apenas.
+  const down = smoother(u / 0.17),
+    up = smoother((u - 0.8) / 0.2),
+    hold = down * (1 - up);
+  // Golpe al trabar el cohete y un pequeño empujón cuando entra la cola.
+  const jolt = u > SEAT_U ? Math.exp(-(u - SEAT_U) * 34) * Math.sin((u - SEAT_U) * 70) : 0,
+    nudge = u > 0.45 && u < 0.53 ? Math.sin(Math.PI * (u - 0.45) / 0.08) : 0,
+    settle = u > 0.9 ? Math.sin(Math.PI * (u - 0.9) / 0.1) : 0;
+  tr.x = HOLD.x * hold;
+  tr.y = HOLD.y * hold - 0.012 * settle;
+  tr.z = HOLD.z * hold + 0.022 * jolt + 0.008 * nudge;
+  tr.rx = HOLD.rx * hold - 0.05 * jolt - 0.012 * nudge - 0.02 * settle;
+  tr.ry = HOLD.ry * hold + 0.015 * jolt;
+  tr.rz = HOLD.rz * hold + 0.02 * jolt;
+  // Cohete.
+  tr.rocket = u > 0.2 && u < SEAT_U;
+  tr.seated = u >= SEAT_U;
+  const { rp, rq, hp, hq } = tr;
+  if (u < 0.44) {
+    const c = smoother((u - 0.2) / 0.24);
+    rp.set(0, TUBE_Y, READY_Z).sub(POUCH).multiplyScalar(c).add(POUCH);
+    // Sube en arco: primero hacia arriba y adelante, después se alinea con el tubo.
+    const arc = Math.sin(Math.PI * c);
+    rp.x -= 0.06 * arc;
+    rp.y += 0.07 * arc;
+    rp.z -= 0.08 * arc;
+    rq.slerpQuaternions(POUCH_Q, ALIGNED, smoother((u - 0.24) / 0.2));
+  } else if (u < 0.64) {
+    rp.set(0, TUBE_Y, mixN(READY_Z, HALF_Z, smooth((u - 0.44) / 0.14)));
+    rq.identity();
+  } else {
+    // Empuje final: acelera hasta el tope, así el golpe se siente.
+    const p = Math.max(0, Math.min(1, (u - 0.64) / (SEAT_U - 0.64)));
+    rp.set(0, TUBE_Y, mixN(HALF_Z, SEAT_Z, p * p * (2 - p) * 0.35 + p * p * 0.65));
+    rq.identity();
+  }
+  // Mano izquierda.
+  if (u < 0.2) {
+    // Suelta la empuñadura y baja a buscar el cohete (sale de cuadro por abajo).
+    handOn(POUCH, POUCH_Q, HOLD_HAND, HOLD_Q, _b, _qa);
+    const g = smoother((u - 0.05) / 0.15);
+    hp.copy(GRIP).lerp(_b, g);
+    hp.y -= 0.05 * Math.sin(Math.PI * g);
+    hq.slerpQuaternions(ALIGNED, _qa, g);
+  } else if (u < 0.58) {
+    handOn(rp, rq, HOLD_HAND, HOLD_Q, hp, hq);
+  } else if (u < 0.64) {
+    // Cambia de toma: suelta por debajo y apoya la palma sobre la punta.
+    const g = smoother((u - 0.58) / 0.06);
+    handOn(rp, rq, HOLD_HAND, HOLD_Q, _a, _qa);
+    handOn(rp, rq, PUSH_HAND, PUSH_Q, _b, _qb);
+    hp.copy(_a).lerp(_b, g);
+    hp.z -= 0.05 * Math.sin(Math.PI * g);
+    hp.y += 0.03 * Math.sin(Math.PI * g);
+    hq.slerpQuaternions(_qa, _qb, g);
+  } else if (u < 0.78) {
+    _a.set(0, TUBE_Y, u < SEAT_U ? rp.z : SEAT_Z);
+    handOn(_a, ALIGNED, PUSH_HAND, PUSH_Q, hp, hq);
+  } else {
+    // Vuelve a la empuñadura delantera.
+    const g = smoother((u - 0.78) / 0.13);
+    handOn(_a.set(0, TUBE_Y, SEAT_Z), ALIGNED, PUSH_HAND, PUSH_Q, _b, _qb);
+    hp.copy(_b).lerp(GRIP, g);
+    hp.y -= 0.04 * Math.sin(Math.PI * g);
+    hp.z -= 0.03 * Math.sin(Math.PI * g);
+    hq.slerpQuaternions(_qb, ALIGNED, g);
+  }
+  return tr;
+}
 export function rifle(detail = false) {
   if (!detail && small) return small.clone();
   let root = group(),
     { b, e, ring, rod, end } = parts(),
+    act = parts(),
     round = detail ? 0.005 : 0;
   // Culata telescópica, carrillera y tubo
   rod(k, [0, 0.08, 0.04], [0, 0.08, 0.277], 0.019);
@@ -52,10 +166,19 @@ export function rifle(detail = false) {
         rod(k, [x, y, z], [x + side * 0.0026, y, z], 0.002, 0.002, 6);
       }
       b(k, [0.028 * side, 0.09, -0.069], [0.005, 0.018, 0.078], null, 0.002);
-      b(l, [side * 0.031, 0.09, -0.073], [0.003, 0.011, 0.061]);
+      // Portacerrojo visible en la ventana: pieza aparte que corre atrás en cada disparo.
+      act.b(s, [side * 0.031, 0.09, -0.088], [0.003, 0.012, 0.036], null, 0.0008);
+      act.b(k, [side * 0.0322, 0.09, -0.098], [0.0012, 0.004, 0.012]);
+      act.b(l, [side * 0.0315, 0.0965, -0.088], [0.0024, 0.0016, 0.034]);
       b(k, [side * 0.022, 0.118, 0.052], [0.054, 0.012, 0.02], [0, 0.1 * side, 0], 0.003);
       b(g, [side * 0.026, 0.139, -0.022], [0.01, 0.021, 0.07], null, 0.002);
     }
+  }
+  if (detail) {
+    const action = group();
+    action.name = 'action';
+    action.add(act.end('steel'));
+    root.add(action);
   }
   b(d, [0, 0.046, -0.1], [0.056, 0.04, 0.067], [0.07, 0, 0], round);
   b(k, [0, 0.03, -0.307], [0.035, 0.082, 0.041], [-0.22, 0, 0], round);
@@ -162,9 +285,9 @@ export function firstPerson() {
     rig = group(),
     gun = rifle(true),
     lh = group(), rh = group();
-  const rail=glove('rail',true),support=glove('support',true),loading=glove('mag',true),
+  const rail=glove('rail',true),reach=glove('reach',true),support=glove('support',true),loading=glove('mag',true),
     trigger=glove('trigger',true),blade=glove('knife',true);
-  lh.add(rail,support,loading);
+  lh.add(rail,reach,support,loading);
   rh.add(trigger,blade);
   rig.add(gun, lh, rh);
   scene.add(rig, new T.HemisphereLight(0xfff8eb, 0xb8ae97, 1.68));
@@ -198,7 +321,13 @@ export function firstPerson() {
     // Fase del balanceo al caminar. Se acumula para que cambiar de ritmo (trotar ↔ correr)
     // no haga saltar el arma: multiplicar el tiempo total por una frecuencia que cambia
     // la hacía sacudirse varias veces en el medio segundo de la transición.
-    stride = 0;
+    stride = 0,
+    // Envión al frenar después de correr: el arma sigue de largo hacia adelante y abajo, y un
+    // resorte apenas sub-amortiguado la trae de vuelta (draw.surge y draw.sway, 0 a 1).
+    lunge = 0,
+    lungeV = 0,
+    lurch = 0,
+    lurchV = 0;
   // Retroceso con resorte amortiguado: empuje atrás, cabeceo arriba y un desvío lateral al azar.
   const recoil = { z: 0, vz: 0, p: 0, vp: 0, y: 0, vy: 0 };
   const spring = (k, d, dt) => {
@@ -217,6 +346,82 @@ export function firstPerson() {
       j = (v + w * d) * dt;
     return [target + (d + j) * e, (v - w * j) * e];
   };
+  // Pieza móvil de cada arma: corredera de las pistolas, portacerrojo en la ventana de los
+  // fusiles y cerrojo del TP-8. travel: cuánto retrocede (m); hold: se traba atrás sin balas.
+  const ACTION = { 0: [0.032, 1], 1: [0.036, 1], 2: [0.03, 0], 3: [0.03, 1], 4: [0.034, 1], 7: [0.036, 0], 8: [0.074, 1] };
+  const act = { slot: -1, node: null, shotAt: -9, lastRound: false, held: false, releaseAt: -9 };
+  const clamp01 = (x) => Math.max(0, Math.min(1, x));
+  const smooth = (x) => ((x = clamp01(x)), x * x * (3 - 2 * x));
+  function moveAction(t) {
+    const slot = gun.userData.slot;
+    if (act.slot !== slot || !act.node) {
+      act.slot = slot;
+      act.node = slot === 0 ? gun.children.find((o) => o.name === 'action') : gun.getObjectByName('variant' + slot)?.getObjectByName('action');
+      act.shotAt = act.releaseAt = -9;
+      act.held = act.lastRound = false;
+    }
+    const cfg = ACTION[slot];
+    if (!act.node || !cfg) return 0;
+    const [travel, canHold] = cfg,
+      u = t - act.shotAt,
+      bolt = slot === 8;
+    // Sin balas queda abierta. lastRound cubre el instante hasta que llega del servidor que el
+    // cargador quedó vacío, así no vuelve adelante para después irse atrás de nuevo.
+    const wantHold = !!canHold && (gun.userData.dry || (act.lastRound && u >= 0 && u < 0.7));
+    if (act.held && !wantHold) act.releaseAt = t;
+    act.held = wantHold;
+    const r = t - act.releaseAt;
+    let back = 0,
+      lift = 0;
+    if (bolt) {
+      // Cerrojo: levantar la manija, atrás, adelante y bajarla, después del culatazo.
+      lift = smooth((u - 0.3) / 0.1);
+      back = smooth((u - 0.4) / 0.15);
+      if (!wantHold) {
+        back *= 1 - smooth((u - 0.62) / 0.14);
+        lift *= 1 - smooth((u - 0.76) / 0.1);
+      }
+      if (wantHold && u > 1) lift = back = 1;
+      if (r >= 0 && r < 0.26) {
+        back = Math.max(back, 1 - smooth(r / 0.14));
+        lift = Math.max(lift, 1 - smooth((r - 0.14) / 0.1));
+      }
+      act.node.rotation.z = 1.05 * lift;
+      // La mano derecha suelta la empuñadura, toma la bola de la manija y la acompaña.
+      let grab = smooth((u - 0.2) / 0.09) * (wantHold && u > 0.5 ? 1 : 1 - smooth((u - 0.86) / 0.12));
+      if (wantHold && u > 1) grab = 1;
+      if (r >= 0 && r < 0.4) grab = Math.max(grab, 1 - smooth((r - 0.24) / 0.12));
+      if (grab > 0) {
+        const c = Math.cos(1.05 * lift),
+          sn = Math.sin(1.05 * lift),
+          kx = 0.053 * c + 0.027 * sn,
+          ky = 0.053 * sn - 0.027 * c;
+        rh.position.x += grab * kx;
+        rh.position.y += grab * (ky + 0.094 - 0.035);
+        rh.position.z += grab * (travel * back - 0.003);
+      }
+    } else {
+      const pistol = slot === 3 || slot === 4,
+        up = pistol ? 0.022 : 0.018,
+        down = pistol ? 0.065 : 0.045;
+      // Golpe atrás casi instantáneo y vuelta que acelera hasta cerrar de golpe.
+      if (u >= 0 && u < up) back = 1 - (1 - u / up) ** 2;
+      else if (u >= up && u < up + down) back = 1 - ((u - up) / down) ** 2;
+      if (wantHold && (u >= up || u < 0 || gun.userData.dry)) back = 1;
+      if (r >= 0 && r < down) back = Math.max(back, 1 - (r / down) ** 2);
+    }
+    act.node.position.z = (act.node.userData.pivot?.[2] ?? 0) + travel * back;
+    if (slot === 7) {
+      // Cinta de la ametralladora: arranca un eslabón más abajo y sube mientras el cerrojo vuelve.
+      const belt = (act.belt ??= gun.getObjectByName('variant7')?.getObjectByName('belt'));
+      if (belt) {
+        const k = u >= 0 && u < 0.075 ? 1 - smooth(u / 0.075) : 0,
+          [sx, sy, sz] = belt.userData.step;
+        belt.position.set(sx * k, sy * k, sz * k);
+      }
+    }
+    return bolt ? Math.max(lift, back) : 0;
+  }
   const draw = function (renderer, aspect, t, ads, run, moving, fire, reload, dy, toss = 0, lift = 0, swap = 1) {
     if (fire > last + 0.3) {
       // Disparo nuevo: forma distinta cada vez y un pequeño golpe lateral.
@@ -227,6 +432,8 @@ export function firstPerson() {
       side.rotation.x = Math.random() * Math.PI;
       flash.rotation.z = Math.random() * Math.PI * 2;
       kick = (Math.random() - 0.5) * 0.02;
+      act.shotAt = t;
+      act.lastRound = !!gun.userData.lastRound;
       recoil.vz += 0.75;
       recoil.vp += 1.4 + Math.random() * 0.5;
       recoil.vy += (Math.random() - 0.5) * 1.1;
@@ -265,6 +472,12 @@ export function firstPerson() {
       adsVel += (-150 * (adsLag - ads) - 17 * adsVel) * (dt / 2);
       adsLag += adsVel * (dt / 2);
     }
+    for (let i = 0; i < 2; i++) {
+      lungeV += (170 * ((draw.surge || 0) - lunge) - 16 * lungeV) * (dt / 2);
+      lunge += lungeV * (dt / 2);
+      lurchV += (170 * ((draw.sway || 0) - lurch) - 16 * lurchV) * (dt / 2);
+      lurch += lurchV * (dt / 2);
+    }
     lagY = Math.max(-0.06, Math.min(0.06, lagY));
     lagP = Math.max(-0.05, Math.min(0.05, lagP));
     const settle = adsLag - ads,
@@ -274,7 +487,8 @@ export function firstPerson() {
       by = Math.sin(t * 2.3 + 0.8) * ads;
     stride = (stride + dt * (10 + 4.5 * run)) % (Math.PI * 2);
     const s = 1 - ads,
-      r = Math.sin(Math.PI * reload),
+      // El lanzacohetes tiene su propia recarga (más abajo): no hereda el giro de la del fusil.
+      r = gun.userData.slot === 6 ? 0 : Math.sin(Math.PI * reload),
       w = Math.sin(stride) * moving,
       hop = Math.abs(Math.cos(stride)) * moving * run;
     sway = T.MathUtils.lerp(sway, -targetY*.4, 1-Math.exp(-dt*13));
@@ -309,6 +523,13 @@ export function firstPerson() {
     );
     rig.rotation.x += lagP - 0.05 * settle;
     rig.rotation.y += lagY;
+    // Al frenar: menos al apuntar (los brazos lo sostienen), pero se nota igual.
+    const heave = lunge * (1 - 0.6 * ads);
+    rig.position.y -= 0.026 * heave;
+    rig.position.z -= 0.04 * heave;
+    rig.position.x += 0.012 * lurch * (1 - 0.6 * ads);
+    rig.rotation.x -= 0.13 * heave;
+    rig.rotation.z -= 0.09 * lurch * (1 - 0.6 * ads);
     const pistol=gun.userData.slot===3 || gun.userData.slot===4;
     const tube=gun.userData.slot===6;
     if(pistol)rig.position.y+=.074*ads;
@@ -318,6 +539,7 @@ export function firstPerson() {
     }
     else if(!lens&&!holo)rig.position.y+=.020*ads;
     lh.visible=gun.userData.slot!==5;
+    let tubeHand=null;
     if(tube){
       const w=(gun.userData.warhead??=gun.getObjectByName('warhead'));
       let rr=gun.userData.reloadRocket;
@@ -326,31 +548,24 @@ export function firstPerson() {
         rr.name='reloadRocket';
         const fl=rr.getObjectByName('flame');
         if(fl)fl.visible=false;
-        rr.scale.setScalar(0.92);
+        // Aletas plegadas: así el cohete entra en el tubo sin que asomen por las paredes.
+        rr.traverse((m)=>{if(m.isMesh&&m.geometry.type==='BoxGeometry')m.scale.y=0.42;});
+        rr.scale.setScalar(ROCKET_SCALE);
         rr.visible=false;
         gun.add(rr);
         gun.userData.reloadRocket=rr;
       }
       if(reload>0){
-        // Recarga realista por la boca: baja e inclina el tubo, acerca un cohete nuevo con la mano
-        // izquierda, lo empuja adentro hasta trabar y vuelve el lanzacohetes al hombro.
-        const ease=(x)=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x);};
-        const outK=ease(reload/0.22);
-        const backK=ease((reload-0.76)/0.24);
-        const hold=Math.max(0,outK*(1-backK));
-        const slide=ease((reload-0.2)/0.44);
-        const seat=reload>0.58&&reload<0.78?Math.sin(Math.PI*(reload-0.58)/0.2):0;
-        rig.position.x+=0.085*hold;
-        rig.position.y-=0.11*hold;
-        rig.position.z-=0.06*hold+0.045*seat;
-        rig.rotation.x-=0.32*hold-0.06*seat;
-        rig.rotation.y+=0.42*hold;
-        rig.rotation.z-=0.24*hold;
-        rr.visible=reload>0.12&&reload<0.66;
-        const zIn=-1.18+0.78*slide;
-        rr.position.set(-0.08*(1-slide),0.12-0.06*(1-slide),zIn);
-        rr.rotation.set(0.08*(1-slide),-0.18*(1-slide),0);
-        if(w)w.visible=reload>0.6;
+        const k=tubeReload(reload);
+        rig.position.x+=k.x;rig.position.y+=k.y;rig.position.z+=k.z;
+        rig.rotation.x+=k.rx;rig.rotation.y+=k.ry;rig.rotation.z+=k.rz;
+        rr.visible=k.rocket;
+        if(k.rocket){
+          rr.position.copy(k.rp);
+          rr.quaternion.copy(k.rq);
+        }
+        if(w)w.visible=k.seated;
+        tubeHand=k;
       }else{
         rr.visible=false;
         if(w)w.visible=gun.userData.loaded!==false;
@@ -369,25 +584,34 @@ export function firstPerson() {
     mag.position.set(0, tube ? 0.026 : 0.026 - a * 0.255, tube ? -0.1 : -0.1 + 0.04 * a);
     const loadingMag=grab>.5;
     loading.visible=!tube&&loadingMag;
-    rail.visible=!pistol&&!loadingMag;
+    // Lanzacohetes: la mano izquierda nunca desaparece; mientras recarga usa la manga larga.
+    reach.visible=!!tubeHand;
+    rail.visible=!pistol&&!reach.visible&&(tube||!loadingMag);
     support.visible=pistol&&!loadingMag;
     const isKnife=gun.userData.slot===5;
     blade.visible=isKnife;
     trigger.visible=!isKnife;
     rh.position.set(0,isKnife?.086:0,isKnife?.012:0);
-    if(tube&&reload>0){
-      const ease=(x)=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x);};
-      const slide=ease((reload-0.2)/0.44);
-      const backK=ease((reload-0.76)/0.24);
-      const mix=(p,q,t)=>p+(q-p)*t;
-      const hx=mix(-0.08*(1-slide),0,backK);
-      const hy=mix(0.08-0.06*(1-slide),0.027,backK);
-      const hz=mix(-0.92+0.54*slide,-0.307,backK);
-      lh.position.set(hx,hy,hz);
+    if(tubeHand){
+      lh.position.copy(tubeHand.hp);
+      lh.quaternion.copy(tubeHand.hq);
     }else if(pistol)lh.position.set(-.025,-.014-.2*a,-.024);
     else lh.position.set(-.018*grab,.027-.25*a-.092*grab,-.307+.2*grab+.03*a);
-    lh.rotation.z = 0.24 * r;
+    if(!tubeHand)lh.rotation.set(0,0,0.24 * r);
     rig.rotation.z += kick;
+    // Cerrojo del TP-8 abierto: el arma se inclina un poco hacia la mano que lo trabaja.
+    const open = moveAction(t);
+    if (open) {
+      // Para trabajar el cerrojo el arma se inclina, sube y se aleja un poco: así el cerrojo
+      // queda a la vista desde la cadera. Apuntando apenas se mueve y la mira sigue en el ojo.
+      const k = open * (1 - 0.75 * ads);
+      rig.rotation.z += 0.34 * k;
+      rig.rotation.x += 0.1 * k;
+      rig.rotation.y += 0.12 * k;
+      rig.position.x -= 0.035 * k;
+      rig.position.y += 0.045 * k;
+      rig.position.z -= 0.06 * k;
+    }
     // Granada: el fusil baja y se inclina mientras la otra mano lanza.
     if (toss > 0) {
       const dip = Math.sin(Math.PI * Math.min(1, toss * 1.15));

@@ -4,7 +4,7 @@
   "description": "Valle Norte · Conquista multijugador",
   "scripts": {
     "start": "node src/server.js",
-    "test": "node --test test-server/simulation.test.js test-server/blindaje.test.js test-server/lanzacohetes.test.js test-server/clases.test.js test-server/bots.test.js",
+    "test": "node --test test-server/simulation.test.js test-server/blindaje.test.js test-server/lanzacohetes.test.js test-server/clases.test.js test-server/bots.test.js test-server/audio-vehiculos.test.js test-server/freno.test.js test-server/inercia.test.js",
     "build": "node build.mjs"
   },
   "type": "module",

@@ -79,6 +79,10 @@ export function drivingHands(helm) {
 export function hideHands() {
   driverRig?.removeFromParent();
 }
+// En tercera persona se ve el soldado entero al volante: las manos de primera persona se ocultan.
+export function handsShown(on) {
+  if (driverRig) driverRig.visible = on;
+}
 const wrist = new T.Vector3(),
   shoulder = new T.Vector3(),
   elbow = new T.Vector3(),
@@ -237,6 +241,10 @@ export function jeep(team) {
     b(0x8fa9b2, [s * 1.08, 1.42, -0.535], [0.04, 0.13, 0.008], [0, -s * 0.25, 0]);
     // Cajones de las ruedas traseras dentro de la caja
     b(olive, [s * 0.6, 0.95, 1.4], [0.42, 0.3, 0.98], null, 0.02);
+    // Asientos de atrás sobre los cajones, con respaldo y agarradera al arco antivuelco
+    b(dark, [s * 0.6, 1.14, 1.36], [0.4, 0.09, 0.62], null, 0.04);
+    b(dark, [s * 0.6, 1.42, 1.72], [0.4, 0.46, 0.1], [0.12, 0, 0], 0.05);
+    rod(black, [s * 0.86, 1.62, 0.95], [s * 0.86, 1.62, 1.85], 0.016);
     // Luces traseras verticales con marco negro (evita z-fighting)
     b(black, [s * 0.79, 0.97, 2.169], [0.095, 0.27, 0.024]);
     b(0xa43a26, [s * 0.79, 1.01, 2.18], [0.07, 0.15, 0.024]);
@@ -394,7 +402,8 @@ export function updateJeep(obj, v, dt, steer = 0) {
   for (let m of obj.children) {
     if (m.name === 'wheel') {
       m.rotation.order = 'YXZ';
-      m.rotation.x -= (speed * dt) / 0.46;
+      // Con el freno de mano las traseras (z positivo) quedan trabadas y patinan.
+      if (!(v.hand && m.position.z > 0)) m.rotation.x -= (speed * dt) / 0.46;
       // Las ruedas delanteras (z negativo) doblan con el volante.
       if (m.position.z < 0) m.rotation.y = -steer * 0.5;
     }

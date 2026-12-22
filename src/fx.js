@@ -448,13 +448,110 @@ class Holes {
   }
 }
 
+// ---------- Marcas de cubiertas (freno de mano y derrapes) ----------
+// Tiras finas apoyadas en el suelo, una por tramo de rueda. Anillo fijo: las más viejas se
+// reemplazan solas. La textura tiene bordes suaves y el dibujo de la banda de rodamiento.
+class Marks {
+  constructor(scene, size) {
+    const c = document.createElement('canvas');
+    c.width = 32;
+    c.height = 64;
+    const x = c.getContext('2d');
+    const g = x.createLinearGradient(0, 0, 32, 0);
+    g.addColorStop(0, 'rgba(0,0,0,0)');
+    g.addColorStop(0.18, 'rgba(0,0,0,.75)');
+    g.addColorStop(0.5, 'rgba(0,0,0,.95)');
+    g.addColorStop(0.82, 'rgba(0,0,0,.75)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    x.fillStyle = g;
+    x.fillRect(0, 0, 32, 64);
+    // Tacos de la cubierta: franjas más claras en diagonal.
+    x.globalCompositeOperation = 'destination-out';
+    x.fillStyle = 'rgba(0,0,0,.45)';
+    for (let y = -8; y < 72; y += 8) {
+      x.beginPath();
+      x.moveTo(4, y);
+      x.lineTo(15, y + 3);
+      x.lineTo(15, y + 5.5);
+      x.lineTo(4, y + 2.5);
+      x.fill();
+      x.beginPath();
+      x.moveTo(28, y + 4);
+      x.lineTo(17, y + 7);
+      x.lineTo(17, y + 9.5);
+      x.lineTo(28, y + 6.5);
+      x.fill();
+    }
+    const tex = new T.CanvasTexture(c);
+    tex.wrapT = T.RepeatWrapping;
+    const geo = new T.PlaneGeometry(1, 1);
+    geo.rotateX(-PI / 2);
+    const mat = new T.MeshBasicMaterial({
+      map: tex,
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.62,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3,
+    });
+    this.mesh = new T.InstancedMesh(geo, mat, size);
+    this.mesh.count = 0;
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 1;
+    this.size = size;
+    this.next = 0;
+    this.m = new T.Matrix4();
+    this.q = new T.Quaternion();
+    this.e = new T.Euler(0, 0, 0, 'YXZ');
+    this.c = new T.Color();
+    this.mesh.setColorAt(0, this.c.setScalar(1));
+    scene.add(this.mesh);
+  }
+  // Tramo de a hasta b (con su altura), ancho w, tono (0 negro, 1 claro) y fuerza (0 a 1).
+  add(a, b, w, tone, power) {
+    const dx = b.x - a.x,
+      dy = b.y - a.y,
+      dz = b.z - a.z,
+      len = Math.hypot(dx, dz);
+    if (len < 0.05) return;
+    this.e.set(-Math.atan2(dy, len), Math.atan2(dx, dz), 0);
+    this.q.setFromEuler(this.e);
+    this.m.compose(V((a.x + b.x) / 2, (a.y + b.y) / 2 + 0.025, (a.z + b.z) / 2), this.q, V(w, 1, len + 0.04));
+    const i = this.next;
+    this.next = (this.next + 1) % this.size;
+    this.mesh.setMatrixAt(i, this.m);
+    // Cuanto más fuerte el derrape, más oscura la goma que queda.
+    const k = 1 - 0.75 * power;
+    this.mesh.setColorAt(i, this.c.setRGB(tone.r + (1 - tone.r) * k, tone.g + (1 - tone.g) * k, tone.b + (1 - tone.b) * k));
+    this.mesh.count = max(this.mesh.count, i + 1);
+    this.mesh.instanceMatrix.needsUpdate = true;
+    this.mesh.instanceColor.needsUpdate = true;
+  }
+  clear() {
+    this.mesh.count = 0;
+    this.next = 0;
+  }
+}
+
 export function makeFx(scene) {
   const map = atlas(),
     budget = touch ? 0.55 : 1;
   const glow = new System(scene, map, Math.round(700 * budget), true),
     dust = new System(scene, map, Math.round(700 * budget), false),
     shells = new Shells(scene, touch ? 30 : 60),
-    holes = new Holes(scene, touch ? 60 : 120);
+    holes = new Holes(scene, touch ? 60 : 120),
+    marks = new Marks(scene, touch ? 180 : 420);
+  // Última huella de cada rueda que está derrapando (clave: vehículo y rueda).
+  const tracks = new Map();
+  const TONE = {
+    asfalto: new T.Color(0x0b0a09),
+    piedra: new T.Color(0x1a1816),
+    tierra: new T.Color(0x3a2a1a),
+    barro: new T.Color(0x2a1d12),
+    cesped: new T.Color(0x24301a),
+  };
   // Una sola luz puntual siempre presente: no cambia la cantidad de luces ni recompila shaders.
   const light = new T.PointLight(0xffb565, 0, 16, 2);
   light.castShadow = false;
@@ -766,6 +863,54 @@ export function makeFx(scene) {
     crash(p, power) {
       crash(V(p.x, p.y, p.z), power);
     },
+    // Ruedas que derrapan: marca en el suelo desde su último punto y, en tierra, una nube que
+    // sale despedida. wheels: [{ x, y, z }], power de 0 a 1, along: dirección de avance.
+    skid(key, wheels, power, surface, along, dt) {
+      const soft = surface === 'tierra' || surface === 'barro' || surface === 'cesped',
+        tone = TONE[surface] || TONE.tierra;
+      wheels.forEach((w, i) => {
+        const id = key + ':' + i,
+          last = tracks.get(id);
+        if (power <= 0) {
+          tracks.delete(id);
+          return;
+        }
+        if (!last || Math.hypot(w.x - last.x, w.z - last.z) > 3) tracks.set(id, { x: w.x, y: w.y, z: w.z });
+        else if (Math.hypot(w.x - last.x, w.z - last.z) > 0.45) {
+          marks.add(last, w, i < 2 ? 0.26 : 0.2, tone, power);
+          tracks.set(id, { x: w.x, y: w.y, z: w.z });
+        }
+        // Tierra y polvo que levanta la goma (en piedra y asfalto, humo claro de cubierta).
+        if (random() < dt * (soft ? 26 : 12) * power * budget)
+          dust.add({
+            pos: V(w.x, w.y + 0.12, w.z),
+            vel: V(-along.x * rnd(0.6, 2.2) + rnd(-0.5, 0.5), rnd(0.3, 1.1), -along.z * rnd(0.6, 2.2) + rnd(-0.5, 0.5)),
+            life: rnd(0.9, 1.7),
+            size: [0.18, rnd(0.9, 1.5) * (0.6 + 0.6 * power)],
+            color: soft ? (surface === 'cesped' ? 0x8c8463 : 0xa08a66) : 0xb9b5ad,
+            alpha: (soft ? 0.42 : 0.26) * (0.5 + 0.5 * power),
+            frame: SMOKE,
+            drag: 2.2,
+            spin: rnd(-1.2, 1.2),
+            fadeIn: 0.05,
+          });
+        // Terrones que salen volando de las ruedas en tierra blanda.
+        if (soft && random() < dt * 14 * power * budget)
+          dust.add({
+            pos: V(w.x, w.y + 0.1, w.z),
+            vel: V(-along.x * rnd(1.5, 4) + rnd(-1, 1), rnd(1.2, 3), -along.z * rnd(1.5, 4) + rnd(-1, 1)),
+            life: rnd(0.5, 0.9),
+            size: [rnd(0.03, 0.06), 0.03],
+            color: surface === 'cesped' ? 0x3c3a22 : 0x4d3a26,
+            alpha: 1,
+            frame: SMOKE,
+            grav: 11,
+            bounce: 0.2,
+            spin: rnd(-8, 8),
+            curve: 0.3,
+          });
+      });
+    },
     cannon(m, cam) {
       cannon(m, cam.position);
     },
@@ -852,6 +997,8 @@ export function makeFx(scene) {
     clear() {
       pending.length = 0;
       glow.p.length = dust.p.length = shells.list.length = 0;
+      marks.clear();
+      tracks.clear();
       light.intensity = lightLife = 0;
       this.update(0, { position: V() });
     },

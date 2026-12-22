@@ -1,3 +1,4 @@
+import { seatCount } from './shared.js';
 // Formato binario de la red. El estado completo con 32 jugadores ocupa ~1,5 kB
 // (antes ~3,6 kB en JSON). Posiciones con 2 cm de resolución.
 const POS = 50,
@@ -8,7 +9,7 @@ export const STATE = 1,
 const q16 = (v, s) => Math.max(-32768, Math.min(32767, Math.round(v * s)));
 const u8 = (v, s = 1) => Math.max(0, Math.min(255, Math.round(v * s)));
 const angle = (a) => Math.round((((a % TAU) + TAU) % TAU) * (65535 / TAU)) & 65535;
-const PLAYER = 36,
+const PLAYER = 41,
   GRENADE = 9,
   VEHICLE = 30,
   POINT = 4,
@@ -17,7 +18,7 @@ const PLAYER = 36,
 export function encodeState(s) {
   const grenades = s.grenades || [];
   const buf = new ArrayBuffer(
-      HEAD + s.players.length * (PLAYER+2) + s.vehicles.length * VEHICLE + s.points.length * POINT + grenades.length * GRENADE,
+      HEAD + s.players.length * (PLAYER+4) + s.vehicles.length * (VEHICLE + 6) + s.points.length * POINT + grenades.length * GRENADE,
     ),
     d = new DataView(buf);
   let o = 0;
@@ -61,7 +62,8 @@ export function encodeState(s) {
     d.setUint8(o + 17, u8(p.ammo));
     d.setUint8(o + 18, u8(p.reserve));
     d.setUint8(o + 19, u8(p.reload, 100));
-    d.setUint8(o + 20, u8(p.respawn, 40));
+    // Hasta 31 s (el caído se desangra en 20 s), de a 1/8 s.
+    d.setUint8(o + 20, u8(p.respawn, 8));
     d.setUint8(o + 21, u8(p.protect, 40));
     d.setInt8(o + 22, p.vehicle);
     d.setInt8(o + 23, p.seat);
@@ -73,6 +75,11 @@ export function encodeState(s) {
     d.setUint8(o + 34, u8(p.throwing || 0, 100));
     // Pasos que le faltan para poder volver a correr después de disparar.
     d.setUint8(o + 35, Math.min(255, Math.round((p.calm || 0) * 30)));
+    // Velocidad en el piso y ventana de inercia al frenar: sin esto el cliente rehace sus pasos
+    // sin el envión que trae y el freno se ve a los saltos.
+    d.setInt16(o + 36, q16(p.vx || 0, 100));
+    d.setInt16(o + 38, q16(p.vz || 0, 100));
+    d.setUint8(o + 40, Math.min(255, Math.round((p.brake || 0) * 30)));
     o += PLAYER;
   }
   for (const v of s.vehicles) {
@@ -112,6 +119,20 @@ export function encodeState(s) {
   for(const p of s.players) d.setUint8(o++,p.squad??0);
   // Clase de cada jugador (0 asalto, 1 médico, 2 apoyo, 3 tirador).
   for(const p of s.players) d.setUint8(o++,p.role??0);
+  // Caído (bit 7) y avance de la reanimación (0 a 100); pasos de aturdimiento que le quedan.
+  for (const p of s.players) d.setUint8(o++, (p.down ? 128 : 0) | Math.min(100, Math.round((p.revive || 0) * 100)));
+  for (const p of s.players) d.setUint8(o++, Math.min(255, Math.round((p.stun || 0) * 30)));
+  // Asientos de atrás (el 4×4 lleva cuatro).
+  for (const v of s.vehicles) {
+    d.setUint16(o, v.seats[2] ?? 0);
+    d.setUint16(o + 2, v.seats[3] ?? 0);
+    o += 4;
+  }
+  // Freno de mano y derrape (ángulo entre el casco y el rumbo, 1/80 de radián: hasta ±90°).
+  for (const v of s.vehicles) {
+    d.setInt8(o++, Math.max(-127, Math.min(127, Math.round((v.slip || 0) * 80))));
+    d.setUint8(o++, v.hand ? 1 : 0);
+  }
   return buf;
 }
 
@@ -150,7 +171,7 @@ export function decodeState(buf, roster) {
       ammo: d.getUint8(o + 17),
       reserve: d.getUint8(o + 18),
       reload: d.getUint8(o + 19) / 100,
-      respawn: d.getUint8(o + 20) / 40,
+      respawn: d.getUint8(o + 20) / 8,
       protect: d.getUint8(o + 21) / 40,
       vehicle: d.getInt8(o + 22),
       seat: d.getInt8(o + 23),
@@ -161,6 +182,9 @@ export function decodeState(buf, roster) {
       grenades: d.getUint8(o + 33),
       throwing: d.getUint8(o + 34) / 100,
       calm: d.getUint8(o + 35) / 30,
+      vx: d.getInt16(o + 36) / 100,
+      vz: d.getInt16(o + 38) / 100,
+      brake: d.getUint8(o + 40) / 30,
     });
   }
   for (let i = 0; i < nv; i++, o += VEHICLE) {
@@ -192,6 +216,20 @@ export function decodeState(buf, roster) {
     grenades.push({ id: d.getUint16(o), x: d.getInt16(o + 2) / POS, y: d.getInt16(o + 4) / POS, z: d.getInt16(o + 6) / POS, fuse: d.getUint8(o + 8) / 40 });
   if(d.byteLength>=o+np) for(const p of players) p.squad=d.getUint8(o++);
   if(d.byteLength>=o+np) for(const p of players) p.role=d.getUint8(o++);
+  if (d.byteLength >= o + np) for (const p of players) { const b = d.getUint8(o++); p.down = !!(b & 128); p.revive = (b & 127) / 100; }
+  if (d.byteLength >= o + np) for (const p of players) p.stun = d.getUint8(o++) / 30;
+  if (d.byteLength >= o + nv * 4)
+    for (const v of vehicles) {
+      const c = d.getUint16(o),
+        e = d.getUint16(o + 2);
+      o += 4;
+      if (seatCount(v) > 2) v.seats.push(c || null, e || null);
+    }
+  if (d.byteLength >= o + nv * 2)
+    for (const v of vehicles) {
+      v.slip = d.getInt8(o++) / 80;
+      v.hand = !!d.getUint8(o++);
+    }
   return {
     t: 'state',
     time: d.getFloat64(1),

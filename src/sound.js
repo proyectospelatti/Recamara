@@ -133,8 +133,21 @@ const gears = new Map();
 // Límite de voces: por encima del blando se descartan los sonidos chicos. Los importantes
 // (important: disparos ajenos, granada, cañón, silbidos) pasan hasta el duro, para que en un
 // tiroteo no se pierdan; los propios (priority) suenan siempre, como antes.
-const soft = () => (mobile ? 36 : 72);
-const hard = () => (mobile ? 72 : 130);
+// Con 32 jugadores o 16 contra 16 con bots, 72 a 130 voces a la vez dejaban al hilo de audio
+// sin tiempo: el sonido se rompía, se cortaba y quedaba mudo un rato, en el celu y en la PC.
+const soft = () => (mobile ? 22 : 40);
+const hard = () => (mobile ? 40 : 70);
+// Sonido 3D fino (HRTF) solo para lo cercano y como mucho 6 a la vez: cada uno cuesta como
+// varias voces enteras. El resto, y todo en el celu, va con el paneo simple.
+const hrtfUntil = [];
+function panModel(d, until) {
+  if (mobile || !(d < 28)) return 'equalpower';
+  const now = a.currentTime;
+  for (let i = hrtfUntil.length - 1; i >= 0; i--) if (hrtfUntil[i] < now) hrtfUntil.splice(i, 1);
+  if (hrtfUntil.length >= 6) return 'equalpower';
+  hrtfUntil.push(until);
+  return 'HRTF';
+}
 const full = (o) => !o?.priority && voices > (o?.important ? hard() : soft() * 1.3);
 // Posiciones 3D calculadas una vez por bloque (128 muestras) y no muestra por muestra.
 // Con el oyente moviéndose en cada cuadro, Chrome recalculaba la mezcla 3D de cada sonido
@@ -338,7 +351,12 @@ export function bootSound() {
       a.resume().catch(() => {});
       return;
     }
-    a = new AudioContext();
+    // 'balanced': un poco más de colchón para el hilo de audio (menos cortes en tiroteos).
+    try {
+      a = new AudioContext({ latencyHint: 'balanced' });
+    } catch {
+      a = new AudioContext();
+    }
     mobile = matchMedia('(pointer: coarse)').matches;
     out = a.createGain();
     out.gain.value = level();
@@ -490,7 +508,7 @@ function voice(o) {
   node = node.connect(g);
   if (o.pos) {
     const p = a.createPanner();
-    p.panningModel = mobile ? 'equalpower' : 'HRTF';
+    p.panningModel = panModel(d, t + dur);
     p.distanceModel = 'inverse';
     p.refDistance = o.ref || 10;
     p.rolloffFactor = 0.9;
@@ -661,7 +679,7 @@ function sample(s, pos, vol, rate, ref, o = {}) {
   // Ahogo: el disparo siguiente baja la cola de este sin tocar la envolvente.
   const choke = a.createGain();
   let node = src.connect(f).connect(g).connect(choke);
-  if (pos) node = node.connect(panner3d(pos, ref));
+  if (pos) node = node.connect(panner3d(pos, ref, t + len));
   node.connect(bus.combat.dry);
   const send = a.createGain();
   send.gain.value = (o.wet ?? 0.1) + (pos ? 0.45 * sat(d / 280) : 0);
@@ -716,9 +734,9 @@ export function playClip(h, pos, vol, rate, ref, o) {
   lastCombat = a ? a.currentTime : 0;
   return sample(h?.s, pos, vol, rate, ref, o);
 }
-function panner3d(pos, ref) {
+function panner3d(pos, ref, until = a.currentTime + 1) {
   const p = a.createPanner();
-  p.panningModel = mobile ? 'equalpower' : 'HRTF';
+  p.panningModel = panModel(far(pos), until);
   p.distanceModel = 'inverse';
   p.refDistance = ref;
   p.rolloffFactor = 0.9;
@@ -771,6 +789,7 @@ function dirtHit(pos) {
 // Disparo propio (pos nula) o de otro soldado. Suena la grabación del fusil, con un
 // poco de cambio de tono y de volumen en cada tiro. Con silenciador (o.suppressed) la
 // misma grabación pierde los agudos, el estampido y casi toda la cola.
+const layeredBy = new Map();
 export function shot(pos = null, o = {}) {
   const gun = o.gun || 0;
   // Con silenciador suena la grabación propia de esa arma silenciada + mecánica.
@@ -821,6 +840,13 @@ export function shot(pos = null, o = {}) {
     if (lastBy.size > 64) lastBy.delete(lastBy.keys().next().value);
   }
   // Capas balísticas reales: golpe en el pecho (sub-grave), chasquido supersónico y cerrojo/corredera.
+  // Un tirador ajeno en automático lleva las capas extra en un tiro sí y otro no: la grabación
+  // ya suena en cada tiro y así un tiroteo pide la mitad de voces.
+  if (!own && o.who != null) {
+    if (played.t - (layeredBy.get(o.who) ?? -9) < 0.15) return;
+    layeredBy.set(o.who, played.t);
+    if (layeredBy.size > 64) layeredBy.delete(layeredBy.keys().next().value);
+  }
   const punchScale = own ? 1 : 0.85;
   voice({ pos, tone: true, dur: prof.subDur, freq: prof.sub * k, to: prof.to, vol: prof.subVol * punchScale, wet: own ? 0.08 : 0.14, ref: 18 });
   if (own || d < 120) {
@@ -989,7 +1015,7 @@ function formantGrunt(pos, f0, f1, dur, F1, F2, vol, busName = 'combat', at = 0)
   src.connect(b1).connect(g1).connect(outG);
   src.connect(b2).connect(g2).connect(outG);
   let node = outG;
-  if (pos) node = node.connect(panner3d(pos, 6));
+  if (pos) node = node.connect(panner3d(pos, 6, t + dur));
   const targetBus = bus[busName] || bus.combat;
   node.connect(targetBus.dry);
   if (pos) {
@@ -1287,7 +1313,8 @@ export function gear(id, pos, pace) {
       p = null;
     if (pos) {
       p = a.createPanner();
-      p.panningModel = mobile ? 'equalpower' : 'HRTF';
+      // Equipo de otros soldados: suena mientras se mueven, siempre con paneo simple.
+      p.panningModel = 'equalpower';
       p.distanceModel = 'inverse';
       p.refDistance = 3;
       p.rolloffFactor = 1.2;
@@ -1526,7 +1553,7 @@ function clip(s, pos, vol, rate, ref, range, wet = 0.12, o = {}) {
   if (choke) node = node.connect(choke);
   if (pos) {
     const p = a.createPanner();
-    p.panningModel = mobile ? 'equalpower' : 'HRTF';
+    p.panningModel = panModel(d, t + len);
     p.distanceModel = 'inverse';
     p.refDistance = ref;
     p.rolloffFactor = 1.4;

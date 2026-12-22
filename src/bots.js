@@ -153,6 +153,14 @@ export class Bots {
       if (p.hp <= 0) {
         b.target = b.lost = b.path = b.cover = null;
         inp = { f: 0, s: 0, yaw: p.yaw, pitch: p.pitch };
+        // Caído: espera a un médico de su bando si hay uno cerca; si no, se rinde.
+        if (p.down && !(p.revive > 0)) {
+          const waited = this.m.time - (c.downAt ?? this.m.time);
+          let medic = false;
+          for (const o of this.m.clients.values())
+            if (o !== c && o.p.team === p.team && o.p.hp > 0 && o.role === 1 && dist(o.p, p) < 34) medic = true;
+          if (waited > (medic ? 14 : 6)) inp.giveup = true;
+        }
       } else {
         if (b.spawned !== c.spawned) this.respawned(c, b);
         inp = this.think(c, b);
@@ -255,8 +263,9 @@ export class Bots {
         coming = mine.filter((c) => c.bot.ride?.id === v.id && c.p.hp > 0 && c.p.vehicle < 0);
       if (human) {
         if (!v.seats.includes(null) || coming.length || abs(v.speed) > 3 || (v.kind === 1 && v.seats[0] !== null)) return;
-        const seat = v.seats[0] === null ? 0 : 1;
-        const pick = mine.filter((c) => free(c, v, 140) && (seat === 1 || c.role !== 1)).sort((a, b) => (a.p.squad === human.p.squad ? 0 : 20) + dist(a.p, v) - ((b.p.squad === human.p.squad ? 0 : 20) + dist(b.p, v)))[0];
+        // Primer asiento libre (en el 4×4 entran cuatro: dos adelante y dos atrás).
+        const seat = v.seats.indexOf(null);
+        const pick = mine.filter((c) => free(c, v, 140) && (seat >= 1 || c.role !== 1)).sort((a, b) => (a.p.squad === human.p.squad ? 0 : 20) + dist(a.p, v) - ((b.p.squad === human.p.squad ? 0 : 20) + dist(b.p, v)))[0];
         if (pick) pick.bot.ride = { id: v.id, seat, at: time };
         return;
       }
@@ -915,7 +924,11 @@ export class Bots {
       if (d > (down.hp > 0 ? 3.5 : 1.5)) {
         setMove(this.route(c, b, down.x, down.z, 'revive' + down.id));
         setSprint(d > 8);
-      } else out.crouch = true;
+      } else {
+        out.crouch = true;
+        // Caído: mantiene apretado REANIMAR hasta levantarlo.
+        if (down.hp <= 0) out.revive = true;
+      }
       this.lookAround(c, b, setLook, b.alert);
       return;
     }
@@ -1053,7 +1066,7 @@ export class Bots {
       d = dist(p, v);
     if (d > k.use - 0.7) {
       // Al costado de su puerta: el chofer a la izquierda, el tirador a la derecha.
-      const side = r.seat === 0 ? -1 : 1,
+      const side = r.seat % 2 === 0 ? -1 : 1,
         reach = k.w + 1.3;
       const x = v.x + side * reach * cos(v.yaw),
         z = v.z - side * reach * sin(v.yaw);
@@ -1061,7 +1074,7 @@ export class Bots {
       setSprint(d > 10);
       return true;
     }
-    if (r.seat === 1 && v.seats[0] === null && time - r.at < 14) return true;
+    if (r.seat >= 1 && v.seats[0] === null && time - r.at < 14) return true;
     out.use = true;
     return true;
   }

@@ -9,6 +9,11 @@ export const RISE = 7 * DT;
 // volver a correr. Se cuenta desde que el tiro sale, así un toque de gatillo corriendo no
 // baja el arma, dispara y la vuelve a cruzar en el acto.
 export const HOLD = 24 * DT;
+// Inercia al dejar de correr: el cuerpo sigue un instante con su impulso, como alguien que lleva
+// equipo encima. decel: m/s² con que frena (de 7,4 m/s a cero en ~0,4 s, ~1,4 m de envión);
+// prone: tirarse cuerpo a tierra corta el envión más rápido. time: tope de la ventana.
+// Fuera de esa ventana caminar, trotar y cambiar de dirección siguen siendo instantáneos.
+export const BRAKE = { time: 0.6, decel: 19, prone: 32 };
 export const GOAL = 300;
 export const CAPTURE_RADIUS = 16;
 export const BASE_RADIUS = 20;
@@ -47,7 +52,10 @@ export const ROLES = [
 ];
 export const cleanRole = (r) => (Number.isInteger(r) && ROLES[r] ? r : 0);
 // Médico: cura a los aliados cercanos que no reciben daño hace un rato y reanima a los caídos.
-export const MEDIC = { radius: 6, heal: 7, calm: 1.5, reach: 2.6, revive: 1.5, reviveHp: 50, selfRest: 4 };
+// Reanimar: el médico mantiene apretado REANIMAR agachado al lado (revive s). El caído se
+// arrastra despacio (crawl m/s) y se desangra en bleed s; puede rendirse y reaparecer, pero no
+// antes de minRespawn s desde que cayó. Se levanta aturdido (stun s) y sin protección.
+export const MEDIC = { radius: 6, heal: 7, calm: 1.5, reach: 2.6, revive: 2.5, reviveHp: 35, selfRest: 4, bleed: 20, minRespawn: 6, crawl: 0.5, stun: 2.5 };
 // Apoyo: los aliados cerca (y él mismo) recuperan munición, granadas y cohetes con el tiempo.
 export const SUPPORT = { radius: 8, every: 3.5, grenadeEvery: 3, rocketEvery: 3 };
 // Tirador: el rival que recibe un tiro suyo queda marcado en el mapa del equipo.
@@ -99,6 +107,16 @@ export const KINDS = [
 ];
 export const lightArmor=v=>v?.kind===1 && (v.light || v.id===6 || v.id===7);
 export const isQuad = (v) => v?.kind === 0 && (v.quad || v.id === 8 || v.id === 9);
+// Asientos: el 4×4 lleva cuatro (chofer, acompañante y dos atrás, sobre los cajones de las
+// ruedas); el cuatriciclo y los blindados, dos. Posición de cada uno: [costado, hacia atrás].
+export const seatCount = (v) => (v && !v.kind && !isQuad(v) ? 4 : 2);
+const SEAT_AT = [
+  [-0.46, 0.1],
+  [0.46, 0.1],
+  [-0.6, 1.35],
+  [0.6, 1.35],
+];
+export const seatAt = (seat) => SEAT_AT[seat] || SEAT_AT[1];
 const lightKind={...KINDS[1],name:'ifv',w:1.36,d:2.75,hp:900};
 const quadKind = { name: 'quad', w: 0.62, d: 1.05, h: 1.18, hp: 220, use: 3.8, bullet: 26 };
 export const kindOf = (v) => (lightArmor(v) ? lightKind : isQuad(v) ? quadKind : KINDS[v?.kind || 0]);
@@ -198,22 +216,42 @@ export function inBase(p, team, radius = BASE_RADIUS) {
   return !!b && (p.x - b.x) ** 2 + (p.z - b.z) ** 2 < radius * radius;
 }
 
+// Cuánto envión le queda al soldado mientras frena, para la animación: adelante (0 a 1) y de
+// costado (-1 a 1, positivo a su derecha). Fuera de la ventana de inercia es cero.
+export function braking(p) {
+  if (!(p.brake > 0) || p.vehicle >= 0 || !(p.hp > 0)) return { f: 0, s: 0 };
+  const vx = p.vx || 0,
+    vz = p.vz || 0;
+  return {
+    f: clamp((-vx * sin(p.yaw) - vz * cos(p.yaw)) / 7.4, 0, 1),
+    s: clamp((vx * cos(p.yaw) - vz * sin(p.yaw)) / 7.4, -1, 1),
+  };
+}
+
 export function seatPlayer(p, v) {
-  const x = p.seat === 0 ? -0.46 : 0.46;
-  p.x = v.x + x * cos(v.yaw) + 0.1 * sin(v.yaw);
-  p.z = v.z - x * sin(v.yaw) + 0.1 * cos(v.yaw);
+  const [x, back] = seatAt(p.seat);
+  p.x = v.x + x * cos(v.yaw) + back * sin(v.yaw);
+  p.z = v.z - x * sin(v.yaw) + back * cos(v.yaw);
   p.y = v.y;
   p.vy = 0;
   p.vx = p.vz = 0;
   p.prone = p.crouch = p.sprint = p.moving = false;
-  p.rise = p.calm = 0;
+  p.rise = p.calm = p.brake = 0;
   p.ground = true;
   return p;
 }
 
 // A pie, y se refiere al piso bajo los pies. Al subir al jeep se refiere a su chasis.
 export function stepPlayer(p, input, dt, vehicles = []) {
-  if (p.hp <= 0 || dt <= 0) return p;
+  if (dt <= 0) return p;
+  // Caído: solo se arrastra (cuerpo a tierra, despacio, sin saltar ni apuntar).
+  const down = p.hp <= 0;
+  if (down) {
+    if (!p.down || p.vehicle >= 0) return p;
+    input = { f: input.f, s: input.s, yaw: input.yaw, pitch: input.pitch, prone: true };
+    if (p.revive > 0) input.f = input.s = 0;
+  }
+  p.stun = p.stun > dt + 1e-8 ? p.stun - dt : 0;
   p.yaw = input.yaw ?? p.yaw;
   p.pitch = input.pitch ?? p.pitch;
   p.ads = !!input.ads && p.seat !== 0;
@@ -225,6 +263,7 @@ export function stepPlayer(p, input, dt, vehicles = []) {
     p.ragdoll = max(0, p.ragdoll - dt);
     p.prone = p.crouch = true;
     p.ads = p.sprint = p.moving = false;
+    p.brake = 0;
     const damp = Math.exp(-dt * (p.ground ? 3.8 : 0.4));
     p.vx = (p.vx || 0) * damp;
     p.vz = (p.vz || 0) * damp;
@@ -279,16 +318,36 @@ export function stepPlayer(p, input, dt, vehicles = []) {
     rise = p.rise || 0,
     calm = p.calm || 0,
     tick = (t) => (t > dt + 1e-8 ? t - dt : 0);
-  p.sprint = !!input.sprint && !p.ads && !p.crouch && !input.fire && !(rise > 0) && !(calm > 0) && f > 0.1;
+  p.sprint = !!input.sprint && !p.ads && !p.crouch && !input.fire && !(rise > 0) && !(calm > 0) && !(p.stun > 0) && f > 0.1;
   p.rise = was && !p.sprint ? RISE : tick(rise);
   // Con el gatillo apretado se mantiene la posición de tiro; si el arma todavía sale del pique,
   // la espera cuenta desde que llega al frente y dispara.
   p.calm = input.fire ? max(tick(calm), p.rise + HOLD) : tick(calm);
-  const speed = (p.prone ? 0.92 : p.crouch ? 2.15 : p.sprint ? 7.4 : p.ads ? 2.4 : 4.4) / max(1, mag);
+  // Al soltar la carrera (por frenar, apuntar, disparar, agacharse o tirarse) se abre la ventana
+  // de inercia; volver a correr la cierra.
+  p.brake = p.sprint ? 0 : was ? BRAKE.time : tick(p.brake || 0);
+  const speed = (down ? MEDIC.crawl : (p.prone ? 0.92 : p.crouch ? 2.15 : p.sprint ? 7.4 : p.ads ? 2.4 : 4.4) * (p.stun > 0 ? 0.6 : 1)) / max(1, mag);
   const inDx = (-sin(p.yaw) * f + cos(p.yaw) * s) * speed;
   const inDz = (-cos(p.yaw) * f - sin(p.yaw) * s) * speed;
   let dx, dz;
-  if (p.ground) {
+  if (p.ground && p.brake > 0 && Number.isFinite(p.vx) && Number.isFinite(p.vz)) {
+    // Con la inercia la velocidad va hacia la pedida a ritmo limitado: frena (y gira) con peso.
+    // Al llegar se cierra la ventana y se vuelve al control instantáneo de siempre.
+    const ex = inDx - p.vx,
+      ez = inDz - p.vz,
+      gap = hypot(ex, ez),
+      cap = (p.prone ? BRAKE.prone : BRAKE.decel) * dt;
+    if (gap > cap) {
+      p.vx += (ex * cap) / gap;
+      p.vz += (ez * cap) / gap;
+    } else {
+      p.vx = inDx;
+      p.vz = inDz;
+      p.brake = 0;
+    }
+    dx = p.vx;
+    dz = p.vz;
+  } else if (p.ground) {
     dx = p.vx = inDx;
     dz = p.vz = inDz;
   } else {
@@ -505,11 +564,18 @@ export function knockTrees(v, applyResistance = false) {
   return out;
 }
 
+// Freno de mano (input.hand): traba las ruedas traseras. Frena por arrastre, el motor deja de
+// empujar y, si se dobla con velocidad, la cola se suelta: el casco gira más de lo que gira el
+// rumbo y el vehículo cruza de costado. slip es el ángulo entre hacia dónde apunta y hacia dónde
+// va; al soltar el freno las ruedas recuperan agarre y el derrape se endereza solo.
+export const HAND = { jeep: { drag: 6.8, grip: 3, turn: 1.35, lag: 0.72 }, quad: { drag: 8, grip: 3.6, turn: 1.2, lag: 0.75 }, armor: 9 };
 export function stepVehicle(v, input, dt, vehicles = []) {
   if (v.hp <= 0 || dt <= 0) return v;
   if (v.kind === 1) return stepArmor(v, input, dt, vehicles);
   const f = clamp(input.f || 0, -1, 1),
-    want = clamp(input.s || 0, -1, 1);
+    want = clamp(input.s || 0, -1, 1),
+    hand = !!input.hand;
+  v.hand = hand;
   const n = max(1, Math.ceil(dt / DT - 1e-7)),
     slice = dt / n;
   for (let i = 0; i < n; ++i) {
@@ -517,24 +583,55 @@ export function stepVehicle(v, input, dt, vehicles = []) {
     const steer = v.steer || 0,
       rate = (want && want * steer >= 0 ? 3.2 : 5.5) * slice;
     v.steer = abs(want - steer) <= rate ? want : steer + Math.sign(want - steer) * rate;
-    const qd = isQuad(v);
-    const s = abs(v.speed);
-    if (f && f * v.speed < 0) v.speed += f * slice * (qd ? 18 : 14); // freno
+    const qd = isQuad(v),
+      hb = qd ? HAND.quad : HAND.jeep;
+    const s = abs(v.speed),
+      slip = v.slip || 0,
+      // De costado las cubiertas raspan y comen velocidad.
+      scrub = slip ? 7 * abs(sin(slip)) : 0;
+    if (hand) {
+      // Ruedas traseras trabadas: frena por arrastre (algo menos que el freno de pie, que suma)
+      // y el acelerador no tracciona.
+      const pedal = f && f * v.speed < 0 ? abs(f) * (qd ? 18 : 14) * 0.6 : 0;
+      v.speed = Math.sign(v.speed) * max(0, s - slice * (hb.drag + pedal + scrub));
+    } else if (f && f * v.speed < 0) v.speed += f * slice * (qd ? 18 : 14); // freno
     else if (f > 0) v.speed = min(qd ? 32 : 25, v.speed + f * slice * ((qd ? 13.5 : 9) - 0.2 * s)); // empuje
     else if (f < 0) v.speed = max(qd ? -9 : -7.5, v.speed + f * slice * (qd ? 6 : 4.5));
     else v.speed = Math.sign(v.speed) * max(0, s - slice * ((qd ? 2.2 : 1.6) + 0.05 * s)); // freno motor y rodadura
+    if (scrub && !hand) v.speed = Math.sign(v.speed) * max(0, abs(v.speed) - slice * scrub);
     if (abs(v.speed) < 0.001) {
       v.speed = 0;
+      v.slip = 0;
       break;
     }
-    // Modelo de bicicleta: distancia entre ejes más corta y ágil en el cuatriciclo.
-    const angle = (v.steer * (qd ? 0.68 : 0.6)) / (1 + 0.06 * s + 0.006 * s * s);
-    const turn = ((v.speed * Math.tan(angle)) / (qd ? 1.65 : 2.8)) * slice;
-    if (turn && clearVehicle(v, v.x, v.z, v.yaw - turn, vehicles)) v.yaw -= turn;
-    const x = v.x - sin(v.yaw) * v.speed * slice,
-      z = v.z - cos(v.yaw) * v.speed * slice;
+    // Modelo de bicicleta: distancia entre ejes más corta y ágil en el cuatriciclo. Con la cola
+    // suelta el volante muerde mucho más a alta velocidad.
+    const angle = hand
+      ? (v.steer * (qd ? 0.68 : 0.6)) / (1 + (qd ? 0.07 : 0.04) * s)
+      : (v.steer * (qd ? 0.68 : 0.6)) / (1 + 0.06 * s + 0.006 * s * s);
+    const turn = ((v.speed * Math.tan(angle)) / (qd ? 1.65 : 2.8)) * slice * (hand ? hb.turn : 1);
+    let moved = 0;
+    if (turn && clearVehicle(v, v.x, v.z, v.yaw - turn, vehicles)) {
+      v.yaw -= turn;
+      moved = turn;
+    }
+    // Derrape: el rumbo se queda atrás del casco mientras las ruedas traseras no agarran.
+    let sl = v.slip || 0;
+    if (hand && s > 2.5) sl += moved * hb.lag;
+    sl *= Math.exp(-slice * (hand ? 0.8 : hb.grip + (s < 4 ? 8 : 0)));
+    if (!hand && abs(sl) < 0.006) sl = 0;
+    // Pasado el costado (más de 90°) el vehículo ya va de culata: se sigue de reversa.
+    if (abs(sl) > Math.PI / 2) {
+      sl -= Math.sign(sl) * Math.PI;
+      v.speed = -v.speed;
+    }
+    v.slip = sl;
+    const dir = v.yaw + v.slip;
+    const x = v.x - sin(dir) * v.speed * slice,
+      z = v.z - cos(dir) * v.speed * slice;
     if (!clearVehicle(v, x, z, v.yaw, vehicles)) {
       v.speed = 0;
+      v.slip = 0;
       break;
     }
     v.x = x;
@@ -748,6 +845,7 @@ export function stepGrenade(g, dt, vehicles = []) {
 function stepArmor(v, input, dt, vehicles) {
   const f = clamp(input.f || 0, -1, 1),
     want = clamp(input.s || 0, -1, 1);
+  v.hand = !!input.hand;
   const n = max(1, Math.ceil(dt / DT - 1e-7)),
     slice = dt / n;
   for (let i = 0; i < n; ++i) {
@@ -755,7 +853,9 @@ function stepArmor(v, input, dt, vehicles) {
       rate = (want && want * steer >= 0 ? 2.4 : 4) * slice;
     v.steer = abs(want - steer) <= rate ? want : steer + Math.sign(want - steer) * rate;
     const s = abs(v.speed);
-    if (f && f * v.speed < 0) v.speed += f * slice * 10;
+    // Freno de mano: orugas trabadas, se clava sin girar y el motor no empuja.
+    if (input.hand) v.speed = Math.sign(v.speed) * max(0, s - slice * HAND.armor);
+    else if (f && f * v.speed < 0) v.speed += f * slice * 10;
     else if (f > 0) v.speed = min(lightArmor(v)?18:13, v.speed + f * slice * ((lightArmor(v)?5.4:3.8) - 0.2 * s));
     else if (f < 0) v.speed = max(-5, v.speed + f * slice * 2.6);
     else v.speed = Math.sign(v.speed) * max(0, s - slice * (2.4 + 0.12 * s));
@@ -766,7 +866,7 @@ function stepArmor(v, input, dt, vehicles) {
     }
     if (abs(v.speed) < 0.001) v.speed = 0;
     // Las orugas giran el casco aun quieto; en marcha atrás el giro se invierte.
-    const turn = v.steer * slice * (0.82 - 0.03 * abs(v.speed)) * (v.speed < -0.2 ? -1 : 1);
+    const turn = input.hand ? 0 : v.steer * slice * (0.82 - 0.03 * abs(v.speed)) * (v.speed < -0.2 ? -1 : 1);
     if (turn && clearVehicle(v, v.x, v.z, v.yaw - turn, vehicles)) v.yaw -= turn;
     if (!v.speed) continue;
     const x = v.x - sin(v.yaw) * v.speed * slice,

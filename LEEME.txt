@@ -25,8 +25,9 @@ el permiso a una red privada de confianza. 127.0.0.1 apunta al equipo desde el q
 VALLE NORTE
 
 Cada bando aparece en su propia base. Azul lleva camuflaje verde y Ámbar usa tonos arena.
-El mapa abierto de 600 × 420 m tiene dos 4×4 por base. El primer jugador en subir conduce
-y el segundo puede disparar como acompañante. Solo se pueden usar vehículos del propio equipo.
+El mapa abierto de 600 × 420 m tiene dos 4×4 por base. Cada 4×4 lleva cuatro: el primero
+en subir conduce y los otros tres (acompañante y dos atrás) pueden disparar. Solo se pueden
+usar vehículos del propio equipo.
 Los vehículos abandonados vuelven a su base tras un minuto. Los destruidos tardan 20 s.
 
 A · Molino                B · Aldea                C · Antena
@@ -48,7 +49,13 @@ clase y Enter despliega. El cambio de clase se aplica en la base o al reaparecer
 
 ASALTO    AR-4 o FAL-7, P-45 y dos granadas. Primera línea de infantería.
 MÉDICO    C-9 o P-9, P-45 y una granada. Cura a los aliados a 6 m que no reciben fuego y
-          levanta a un compañero caído si se queda 1,5 s a su lado (vuelve con 50 de vida).
+          levanta a un compañero caído manteniendo apretado REANIMAR (E en la PC) 2,5 s
+          a su lado, agachado y quieto; si suelta, se aleja o lo hieren, se corta.
+
+CAÍDO     Al caer quedás herido 20 s: te arrastrás despacio para buscar cubierto y ves a qué
+          distancia está el médico. Si nadie te levanta, te desangrás y reaparecés en la base.
+          Después de 6 s podés rendirte con REAPARECER (R en la PC). Al levantarte volvés con
+          35 de vida, aturdido 2,5 s (sin correr y con la vista borrosa) y sin protección.
 APOYO     AL-100 (caja de 100, precisa agachado o cuerpo a tierra), P-45, lanzacohetes LC-90
           (2 cohetes por vida) y dos granadas. El único antiblindado. Los aliados a 8 m y él
           mismo recuperan cargadores y granadas.
@@ -82,10 +89,14 @@ Android      Joystick izquierdo para moverte. Empujalo a fondo hacia adelante pa
              de recarga, el salto y el botón para agacharte. Tocá el minimapa para ver
              zonas y equipos. En el marcador, B son bajas y M son muertes.
              Acercate al 4×4 y usá el botón de interacción. El joystick acelera, dobla,
-             frena y da marcha atrás. BAJAR sale del vehículo.
+             frena y da marcha atrás. FRENO (a la derecha) es el freno de mano: se
+             mantiene apretado. BAJAR sale del vehículo.
 
 PC           WASD para caminar o conducir. Mayús para correr, C para agacharte, Espacio
              para saltar, E para subir o bajar, R para recargar y M para el mapa.
+             Al conducir, Espacio es el freno de mano: traba las ruedas traseras; si se
+             dobla con velocidad la cola se suelta y el vehículo derrapa. En el blindado
+             traba las orugas y lo clava.
              Hacé clic en el mundo para tomar el mouse. Botón izquierdo para disparar,
              derecho para apuntar. Esc libera el mouse. El menú no pausa la partida.
 
