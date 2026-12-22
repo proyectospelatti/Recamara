@@ -1,7 +1,7 @@
 // Efectos de combate: fogonazos, trazadoras, impactos por material, humo, chispas,
 // casquillos, marcas de bala y la explosión del 4×4. Todo en pocas llamadas de dibujo.
 import * as T from 'three';
-import { height, solids, roadDistance, roofOf, roofTopAt, chimneyOf } from './map.js';
+import { height, ground as field, rooms, solids, roadDistance, roofOf, roofTopAt, chimneyOf } from './map.js';
 import { kindOf } from './shared.js';
 import { surfaceAt, rockTop } from './collision.js';
 import { touch } from './controls.js';
@@ -705,7 +705,7 @@ export function makeFx(scene) {
     if (s) {
       p.set(s.x, s.y, s.z);
       const k = s.of.kind,
-        roof = s.shape === 'gable' && (k === 'house' || k === 'houseroof');
+        roof = (s.shape === 'gable' || s.shape === 'sheet') && (k === 'house' || k === 'houseroof');
       const kind = k === 'tree' ? 'wood' : roof ? 'stone' : FLOOR[k] === 'soft' ? 'dirt' : ['metal', 'wood'].includes(FLOOR[k]) ? FLOOR[k] : 'stone';
       return { kind, y: p.y, n: V(...s.n) };
     }
@@ -933,6 +933,27 @@ export function makeFx(scene) {
     if (!silent) audio.explosion(p);
   }
 
+  // Explosión adentro de una casa: el polvo que levantó queda suspendido en la habitación un rato
+  // (hasta unos 25 s) y se va yendo. Manchones grandes y casi transparentes, y motas que flotan.
+  let hung = -1e4;
+  function hangDust(p, k = 1) {
+    const r = rooms.find((q) => p.x > q.x0 - 0.2 && p.x < q.x1 + 0.2 && p.z > q.z0 - 0.2 && p.z < q.z1 + 0.2 && p.y > q.y0 - 0.4 && p.y < q.y1);
+    const now = performance.now();
+    if (!r || now - hung < 400) return;
+    hung = now;
+    const w = r.x1 - r.x0,
+      d = r.z1 - r.z0,
+      h = r.y1 - r.y0,
+      // Lejos de las paredes: así el manchón no asoma del otro lado.
+      size = min(1.5, 0.36 * min(w, d, h * 1.3)),
+      place = (gap) => V(rnd(r.x0 + min(gap, w * 0.4), r.x1 - min(gap, w * 0.4)), rnd(r.y0 + 0.35, r.y1 - 0.4), rnd(r.z0 + min(gap, d * 0.4), r.z1 - min(gap, d * 0.4)));
+    for (let i = 0; i < many(min(20, 6 + w * d * 0.45) * k); i++) {
+      const at = place(size * 0.8);
+      dust.add({ pos: at, vel: V(rnd(-0.05, 0.05), rnd(-0.025, 0.02), rnd(-0.05, 0.05)), delay: rnd(0, 0.5), life: rnd(13, 25), size: [size * 0.6, size * rnd(0.9, 1.25)], color: random() < 0.6 ? 0xc6b79d : 0xa99a83, alpha: rnd(0.15, 0.24), frame: SMOKE, fadeIn: 1.3, spin: rnd(-0.06, 0.06), curve: 0.9 });
+    }
+    for (let i = 0; i < many(46 * k); i++)
+      dust.add({ pos: place(0.15), vel: V(rnd(-0.07, 0.07), rnd(-0.03, 0.035), rnd(-0.07, 0.07)), delay: rnd(0, 0.8), life: rnd(10, 24), size: [rnd(0.008, 0.018), rnd(0.006, 0.014)], color: 0xf2e6cc, alpha: rnd(0.5, 0.9), frame: GLOW, fadeIn: 1, curve: 0.7 });
+  }
   // Granada: seca y con poco fuego; lo que manda es la tierra que salta y la onda rasante.
   function grenade(p) {
     const ground = height(p.x, p.z);
@@ -941,13 +962,17 @@ export function makeFx(scene) {
     spray(p, 1, 34, 8);
     boom.burst(p, { k: 1, fuel: 0.28, smoke: 0.4, soil: 1, chunks: 16 });
     scorch(p, 2.8);
+    hangDust(p);
     audio.grenade(p);
   }
   // Proyectil de cañón o cohete: más fuego que una granada y un cono de tierra hacia donde venía.
   // spec: munición del cañón ({ shell: 0 perforante, 1 explosiva; light }). El cohete no la trae.
   function shellHit(p, dir, spec) {
+    // Se perdió más allá del terreno: no hay contra qué explotar.
+    if (abs(p.x) > field.x || abs(p.z) > field.z) return;
     const ground = height(p.x, p.z);
     p = V(p.x, max(p.y, ground), p.z);
+    if (spec?.shell !== 0) hangDust(p, 1.2);
     if (spec?.shell === 0) return dartHit(p, dir, spec, ground);
     if (spec?.shell === 1) return fragHit(p, dir, spec, ground);
     flashLight(p.clone().add(V(0, 1, 0)), 850, 0.32);

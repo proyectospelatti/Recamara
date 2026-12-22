@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { LEAN } from './bultos.js';
 import { surfU, SURF_PARS } from './materials.js';
 import { props, rooms, panes, doors, objects, solids, height, seeded, desert } from './map.js';
 import { mold } from './molds.js';
@@ -13,7 +14,6 @@ Object.assign(NEAR, { tractor: 26, acoplado: 24, pila_fardos: 24, arado: 18, mol
 // Sembrados: muchas matas livianas. Los tumba el paso de un vehículo.
 const CROPS = new Set(['maiz', 'trigo', 'girasol']);
 // Apoyan inclinados según la pendiente: distancia a la que se mide.
-const LEAN = { auto: 1.5, escombros: 0.7, tractor: 1.1, acoplado: 1.3, arado: 1, pila_fardos: 1, crater: 2, tanque_quemado: 2, camion_quemado: 1.8, helicoptero: 2.4, carpa: 2.4, erizo: 0.6, chatarra: 1, neumaticos: 0.7, huesos: 0.6, bebedero: 1, toldo: 2.4, apacheta: 0.6, colmenas: 0.8, red_camuflaje: 2.4 };
 // Tramos de 3 m que siguen la bajada del terreno de punta a punta.
 const RUN = { cerco: 1.5, palos: 1.5, concertina: 1.5, vid: 1.5, tranquera: 1.75 };
 const REACH = [0.5, 0.68, 0.85, 1];

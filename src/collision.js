@@ -1,4 +1,5 @@
-import {solids,height,bounds,roofOf,chimneyOf,chimneyCapOf} from './map.js';
+import {solids,objects,height,ground,desert,roofOf,chimneyOf,chimneyCapOf} from './map.js';
+import {bultos,rayBulto,normalBulto,last} from './bultos.js';
 import {stoneVertices} from './stone.js';
 const {abs,min,max,cos,sin}=Math;
 export function rayBox(x, y, z, dx, dy, dz, w, h, d, drop = 0) {
@@ -110,6 +111,20 @@ function rayGable(u, v, w, dx, dy, dz, hw, hd, R, drop = 0) {
     }
   }
   return lo <= hi ? lo : Infinity;
+}
+// Techo a dos aguas sin relleno: las dos caras inclinadas, que se tocan de arriba y de abajo.
+function raySheet(u, v, w, dx, dy, dz, hw, hd, R) {
+  const slope = R / hd;
+  let best = Infinity;
+  for (const s of [-1, 1]) {
+    const den = dy + s * slope * dz;
+    if (abs(den) < 1e-9) continue;
+    const t = (R - v - s * slope * w) / den;
+    if (t < 0 || t >= best || abs(u + dx * t) > hw) continue;
+    const q = s * (w + dz * t);
+    if (q >= 0 && q <= hd) (best = t), (part = s);
+  }
+  return best;
 }
 // ---------- Formas de colisión que copian lo que se dibuja en world.js ----------
 // Cada sólido del mapa se arma con cajas, techos a dos aguas, varillas (cilindros o conos
@@ -349,6 +364,9 @@ function group(of, list) {
   }
   return { kind: 'group', of, list, x: (x0 + x1) / 2, z: (z0 + z1) / 2, y: y0, h: y1 - y0, w: x1 - x0, d: z1 - z0 };
 }
+// Los cajones con los que chocan los pies y las ruedas no frenan balas cuando lo que se ve es otra
+// cosa (un helicóptero caído, una cama): para eso está la forma del propio objeto.
+const decor = bultos();
 for (const b of solids) {
   if (b.kind === 'fence') continue; // entre los hilos pasan la vista y las balas
   const { kind, w, h, d, x, y, z } = b,
@@ -360,7 +378,12 @@ for (const b of solids) {
       { ...b, of: b, kind: 'box', y: H, h: 0.17, w: w + 0.92, d: d + 0.92 },
       { ...b, of: b, kind: 'box', w: 0.29 * w, d: 0.29 * d, h: h - 2.27 },
     );
-    for (const a of [-1, 1]) for (const c of [-1, 1]) list.push(box(b, x + a * w * 0.45, y, z + c * d * 0.45, 0.22, h, 0.22));
+    for (const a of [-1, 1]) for (const c of [-1, 1]) {
+      const X = x + a * w * 0.45,
+        Z = z + c * d * 0.45,
+        level = H - 2.27;
+      list.push(box(b, X, y, Z, 0.22, h, 0.22), rod(b, [X, y, Z], [X, level, 2 * z - Z], 0.104, 0.104, false), rod(b, [X, y, Z], [2 * x - X, level, Z], 0.104, 0.104, false));
+    }
   } else if (['wall', 'concrete', 'bags'].includes(kind)) {
     const n = Math.ceil(max(w, d) / (kind === 'bags' ? 3.42 : 4.4)),
       span = max(w, d) / n;
@@ -368,13 +391,16 @@ for (const b of solids) {
       const shift = span * (j + 0.5 - n / 2),
         X = x + (w > d ? shift : 0),
         Z = z + (d > w ? shift : 0);
-      list.push(box(b, X, y, Z, w > d ? span : w, h + 0.14 * (height(X, Z) - height(x, z)), d > w ? span : d));
-      // Zócalo ancho de los bloques de hormigón.
-      if (kind === 'concrete') list.push(box(b, X, y, Z, w > d ? span : w + 0.24, 0.37, d > w ? span : d + 0.24));
+      const top = h + 0.14 * (height(X, Z) - height(x, z));
+      // Barrera vial: pie ancho y lomo angosto, como se dibuja.
+      if (kind === 'concrete')
+        for (const [from, to, thick] of [[0, 0.2, 0.88], [0.2, 0.36, 0.66], [0.36, 0.52, 0.46], [0.52, 1, 0.3]]) list.push(box(b, X, y + from * top, Z, w > d ? span : thick, (to - from) * top, d > w ? span : thick));
+      else list.push(box(b, X, y, Z, w > d ? span : w, top, d > w ? span : d));
     }
   } else if (kind === 'tree') {
     // Solo el tronco frena: la copa son hojas y las balas pasan entre ellas.
-    list.push(vertical(b, x, y - 0.2, z, h * 0.59, 0.57 * w, 0.31 * w, false));
+    // La palmera es tronco casi hasta la punta; los demás se abren en ramas a poco más de la mitad.
+    list.push(desert ? vertical(b, x, y - 0.2, z, h * 0.9, 0.56 * w, 0.42 * w, false) : vertical(b, x, y - 0.2, z, h * 0.59, 0.57 * w, 0.31 * w, false));
   } else if (kind === 'rock') {
     list.push({ kind: 'rock', of: b, x, y, z, w: w * 1.64, h, d: d * 1.64 });
   } else if (kind === 'radio') {
@@ -399,7 +425,9 @@ for (const b of solids) {
   // Techos, chimeneas y cornisas.
   const rf = roofOf(b);
   if (rf?.type === 'gable') {
-    list.push({ kind: 'gable', of: b, x: rf.x, y: rf.base, z: rf.z, w: rf.hw * 2, d: rf.hd * 2, h: rf.top - rf.base });
+    // Macizo hasta el tímpano; lo que vuela más allá de la pared es solo la chapa o las tejas.
+    list.push({ kind: 'gable', of: b, x: rf.x, y: rf.base, z: rf.z, w, d: rf.hd * 2, h: rf.top - rf.base });
+    list.push({ kind: 'sheet', of: b, x: rf.x, y: rf.base, z: rf.z, w: rf.hw * 2, d: rf.hd * 2, h: rf.top - rf.base });
     const ch = chimneyOf(b);
     if (ch) list.push(box(b, ch.x, ch.y, ch.z, ch.w, ch.h, ch.d));
     const cap = chimneyCapOf(b);
@@ -409,12 +437,22 @@ for (const b of solids) {
     list.push(vertical(b, rf.x, rf.base, rf.z, rf.top - rf.base, rf.r, rf.rTop));
   }
   shapesOf.set(b, list);
+  if (decor.hollow.has(b)) continue;
   // Las piezas sueltas (antena) se agrupan detrás de una caja que las contiene.
   if (b.house) {
     // Paredes, escalones y muebles de una misma construcción van juntos.
     if (!houses.has(b.house)) houses.set(b.house, []);
     houses.get(b.house).push(...list);
   } else shapes.push(...(list.length > 12 ? [group(b, list)] : list));
+}
+for (const b of decor.list) {
+  if (b.house && houses.has(b.house)) houses.get(b.house).push(b);
+  else shapes.push(b);
+}
+// Vigas del techo a la vista: se ven macizas, así que también frenan.
+for (const o of objects) {
+  const list = (o.parts || []).filter((q) => q.beam).map((q) => box({ kind: 'housecover' }, q.x, q.y, q.z, q.w, q.h, q.d));
+  if (list.length) shapes.push(group(null, list));
 }
 for (const list of houses.values()) shapes.push(...(list.length > 3 ? [group(null, list)] : list));
 
@@ -434,6 +472,16 @@ function castShape(b, x, y, z, dx, dy, dz, range, drop) {
     // La caída de la bala se aproxima con la tangente de la trayectoria cerca de la varilla.
     const t0 = drop ? max(0, (b.x - x) * dx + (b.y + b.h / 2 - y) * dy + (b.z - z) * dz) : 0;
     return rayRod(b, x, y + drop * t0 * t0, z, dx, dy - 2 * drop * t0, dz);
+  }
+  if (b.kind === 'sheet') {
+    const t0 = drop ? max(0, -(u * dx + (v - b.h / 2) * dy + w * dz)) : 0;
+    return raySheet(u, v + drop * t0 * t0, w, dx, dy - 2 * drop * t0, dz, b.w * 0.5, b.d * 0.5, b.h);
+  }
+  if (b.kind === 'bulto') {
+    const t0 = drop ? max(0, (b.x - x) * dx + (b.y + b.h / 2 - y) * dy + (b.z - z) * dz) : 0,
+      hit = rayBulto(b, x, y + drop * t0 * t0, z, dx, dy - 2 * drop * t0, dz, drop ? 0 : t, range);
+    part = last.at;
+    return hit;
   }
   if (b.kind === 'group') {
     let best = Infinity,
@@ -499,10 +547,9 @@ export function obstacleDistance(x, y, z, dx, dy, dz, range, drop = 0, doors = f
   lastHit.t = range;
   let prev = 0;
   for (let t = 0.1; t <= range; t += 0.5) {
-    if (abs(x + dx * t) > bounds.x + 1 || abs(z + dz * t) > bounds.z + 1) {
-      lastHit.shape = null;
-      return (lastHit.t = t);
-    }
+    // Fuera del terreno no hay nada que tocar: el tiro sigue de largo hasta su alcance. Antes se
+    // cortaba en el borde del campo y dejaba un impacto dibujado en el aire.
+    if (abs(x + dx * t) > ground.x || abs(z + dz * t) > ground.z) return range;
     if (height(x + dx * t, z + dz * t) >= y + t * (dy - drop * t)) {
       for (let j = 0; j < 10; j++) {
         const mid = (t + prev) * 0.5;
@@ -521,6 +568,12 @@ export function obstacleDistance(x, y, z, dx, dy, dz, range, drop = 0, doors = f
 export function shapeNormal(s, p, x, y, z, dx, dy, dz) {
   let n;
   if (s.kind === 'rock') n = stoneNormal(s.of, p);
+  else if (s.kind === 'bulto') n = normalBulto(s, p);
+  else if (s.kind === 'sheet') {
+    const slope = (2 * s.h) / s.d,
+      k = Math.hypot(1, slope);
+    n = [0, 1 / k, (p * slope) / k];
+  }
   else if (s.kind === 'rod') n = rodNormal(s, x, y, z, p);
   else if (s.kind === 'gable') {
     const u = x - s.x,

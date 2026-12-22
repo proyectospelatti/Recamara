@@ -319,7 +319,7 @@ function house(x, z, w, d, floors = 1, style = 0) {
     for (let i = 0; i < Math.floor(w / 1.6); i++) {
       const bx = -hw + 0.85 + i * 1.6;
       if (floors > 1 && !top && sx * bx > hw - T - SW - 0.15) continue;
-      put(5, bx, y + h - 0.15, 0, 0.14, 0.15, d - 2 * T, 0x5c432d);
+      put(5, bx, y + h - 0.15, 0, 0.14, 0.15, d - 2 * T, 0x5c432d), (parts.at(-1).beam = true);
     }
     if (top) {
       put(1, 0, y + h, 0, w, SL, d, INNER);
@@ -766,7 +766,7 @@ function town() {
       put(17, 0, deck, 0, w, SLAB, d, 0xcdb592, 'slab');
       for (let i = 0; i < Math.floor(w / 1.25); i++) {
         const bx = -hw + 0.7 + i * 1.25;
-        put(5, bx, deck - 0.17, 0, 0.15, 0.17, d + 0.75, 0x6a4c33);
+        put(5, bx, deck - 0.17, 0, 0.15, 0.17, d + 0.75, 0x6a4c33), (parts.at(-1).beam = true);
       }
       // Escalera por afuera: escalones macizos hasta la terraza.
       const sx = stair === 'w' ? -1 : 1,
@@ -807,7 +807,7 @@ function town() {
         wall(false, near - (sx * T) / 2, -hd + T, hd - T, roof, uh, [hole(-hd * 0.1, DOOR), hole(hd * 0.52, WIN)]);
         wall(false, -sx * (hw - T / 2 - 0.02), -hd + T, hd - T, roof, uh, [hole(-hd * 0.3, WIN), hole(hd * 0.4, WIN)]);
         put(17, ux, roof + uh, 0, uw + 0.3, 0.2, d + 0.3, 0xcdb592, 'slab');
-        for (let i = 0; i < 4; i++) put(5, ux - uw / 2 + 0.5 + (i * (uw - 1)) / 3, roof + uh - 0.15, 0, 0.13, 0.15, d + 0.7, 0x6a4c33);
+        for (let i = 0; i < 4; i++) put(5, ux - uw / 2 + 0.5 + (i * (uw - 1)) / 3, roof + uh - 0.15, 0, 0.13, 0.15, d + 0.7, 0x6a4c33), (parts.at(-1).beam = true);
         furn('volcada', ux, roof, hd * 0.1, 0.0), block(ux, roof, hd * 0.1, 1.55, 0.86, 0.3);
         furn('catre', ux, roof, -hd + T + 0.6, 0, 1, (tone + 1) % 4), block(ux, roof, -hd + T + 0.6, 1.95, 0.46, 0.92);
         furn('alfombra', ux, roof + 0.006, -hd * 0.2, 0.1, 0.6, CLOTHS[(tone + 2) % 4]);
