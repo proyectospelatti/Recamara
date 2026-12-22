@@ -3,7 +3,8 @@ import { bodyGeometry, restInverses } from './cuerpo.js';
 import { textile } from './camuflaje.js';
 import * as T from 'three';
 import { parts, makeTex, photograph } from './parts.js';
-import { isShort, REVOLVER } from './shared.js';
+import { isShort, REVOLVER, KIT } from './shared.js';
+import { setRest, REST } from './gunplay.js';
 import { setBipod } from './kit.js';
 import { desert } from './map.js';
 
@@ -1614,7 +1615,8 @@ export function makeSoldier(team, rifle, role = 0) {
       tumble = 0;
     }
     const slot=rifle.userData.slot||0;
-    const open=!isShort(slot)&&slot!==5&&!seated&&!mount&&reload<.1;
+    const post=setRest(slot,(rifle.userData.kit||0)&KIT.GRIP).glove==='hold';
+    const open=!isShort(slot)&&slot!==5&&!post&&!(seated&&driver)&&!mount&&(reload<.1||reload>.93)&&!(toss>0);
     hands[0].visible=lod.levels[0].object.visible && open;
     hands[1].visible=lod.levels[0].object.visible && !open;
     hands[2].visible=lod.levels[0].object.visible && slot!==5;
@@ -1958,8 +1960,11 @@ export function makeSoldier(team, rifle, role = 0) {
         .set(0.203 * s, 0.499, -0.012)
         .applyQuaternion(chest.quaternion)
         .add(chest.position);
+      // La izquierda va al mismo lugar del arma que en primera persona.
+      if (i) arm.position.set(0.019, 0.002, 0.006);
+      else if (isShort(slot) || slot === 5) arm.position.set(-0.006, 0.029, -0.045);
+      else arm.position.copy(REST.pos).x -= 0.004;
       arm.position
-        .set(i ? 0.019 : -0.006, i ? 0.002 : 0.029, i ? 0.006 : isShort(slot) || slot === 5 ? -.045 : -0.324)
         .applyQuaternion(rifle.quaternion)
         .add(rifle.position);
       if (i === 0 && slot !== 5) {
@@ -2083,6 +2088,17 @@ export function makeSoldier(team, rifle, role = 0) {
         .set(i ? 0.023 : -0.041, -0.025, 0.062)
         .applyQuaternion(arm.quaternion)
         .add(arm.position);
+      // El brazo no se estira: si no llega, la mano se corre hacia atrás por el guardamanos (o se
+      // queda más cerca del cuerpo, si no está en el arma).
+      const far = target.subVectors(point, start).length() - 0.606;
+      if (far > 0 && !(post && i === 0 && !(haul > 0))) {
+        if (i === 0 && open && !(haul > 0) && !(wrap > 0)) {
+          hint.set(0, 0, 1).applyQuaternion(rifle.quaternion);
+          hint.multiplyScalar(min(0.13, far / max(0.35, -hint.dot(target) / (far + 0.606))));
+        } else hint.copy(target).setLength(-far);
+        arm.position.add(hint);
+        point.add(hint);
+      }
       solve(Larm + i, Lsleeve + i, start, point, pole, 0.311, 0.297);
     }
   };

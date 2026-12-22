@@ -88,7 +88,9 @@ function textile(team = 'own') {
 }
 
 // Secciones elípticas en milímetros. Un único búfer por mano, compartido entre soldados.
-function build(pose,detail){
+function build(name,detail){
+  // Con * al final, la misma mano sin manga: el brazo con codo lo pone sleeve.js.
+  const bare=name.endsWith('*'),pose=bare?name.slice(0,-1):name;
   const pos=[],col=[],uv=[],idx=[],spot=[],fingers=[];
   function tube(color,rows,axis=[0,1,0],sides=detail?14:8){
     const points=rows.map(r=>V(...r)), curve=new T.CatmullRomCurve3(points);
@@ -137,7 +139,7 @@ function build(pose,detail){
       // La mano que recarga se aleja mucho: su manga sigue más allá para no mostrar el corte.
       far=pose==='mag'||pose==='hold'?.034:pose==='rail'?.032:.015;
     const section=(t,r)=>[...start.clone().lerp(end,t).toArray(),r,r*.91];
-    if(!reach&&pose!=='knife')tube(0x676947,Array.from({length:58},(_,i)=>section(.12+i*far,49+i*(far>.02?1.05:.69)+Math.sin(i*.9)*2)),[0,1,0],32);
+    if(!reach&&!bare&&pose!=='knife')tube(0x676947,Array.from({length:58},(_,i)=>section(.12+i*far,49+i*(far>.02?1.05:.69)+Math.sin(i*.9)*2)),[0,1,0],32);
     for(const [a,b,r,c] of [[0,.155,44,rubber],[.02,.13,46,suede],[.039,.109,48,grip],[.052,.093,48.6,0x514f40]]){
       tube(c,[section(a,r-2),section(a+.006,r),section(b-.006,r+1),section(b,r-1)],[0,1,0],22);
     }
@@ -208,7 +210,8 @@ export function glove(pose,detail=false,team='own'){
 
 // Dónde termina el puño de la mano de apoyo y hacia dónde sale el antebrazo (en el espacio de la mano).
 export const CUFF=V(-.1015,-.0336,.085), CUFF_OUT=V(-.822,-.217,.527).normalize();
-// Lo mismo para la mano derecha (cuchillo).
+// Lo mismo para la mano izquierda cerrada (cargador, pistola, empuñadura vertical) y la derecha.
+export const CUFF_L=V(-.0526,-.0393,.0905), CUFF_L_OUT=V(-.186,-.183,.295).normalize();
 export const CUFF_R=V(.0526,-.0393,.0905), CUFF_R_OUT=V(.186,-.183,.295).normalize();
 // Tela de las mangas y los guantes, para las piezas que se arman en otros módulos.
 export const cloth=()=>textile();

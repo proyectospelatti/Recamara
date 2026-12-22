@@ -1,4 +1,4 @@
-import {glove,CUFF, CUFF_R, CUFF_R_OUT,CUFF_OUT} from './gloves.js';
+import {glove,CUFF, CUFF_L, CUFF_L_OUT, CUFF_R, CUFF_R_OUT,CUFF_OUT} from './gloves.js';
 import {sleeve} from './sleeve.js';
 import { buildWrap } from './vendaje.js';
 import * as T from 'three';
@@ -298,13 +298,18 @@ export function firstPerson() {
     rig = group(),
     gun = rifle(true),
     lh = group(), rh = group();
-  const rail=glove('rail',true),reach=glove('reach',true),support=glove('support',true),hold=glove('hold',true),loading=glove('mag',true),
+  // Mano izquierda sin manga: el brazo es uno solo, con codo, y sirve para todas las poses. Con la
+  // manga pegada al guante, al recargar se veía un palo recto cruzando la pantalla.
+  const reach=glove('reach',true),support=glove('support*',true),hold=glove('hold*',true),loading=glove('mag*',true),
     trigger=glove('trigger',true),blade=glove('knife',true);
-  lh.add(rail,reach,support,hold,loading);
+  lh.add(reach,support,hold,loading);
   rh.add(trigger,blade);
   rig.add(gun, lh, rh);
-  // Brazo con codo para la recarga del lanzacohetes (en el espacio de la cámara).
-  const arm=sleeve(reach.material);
+  // Brazo izquierdo con codo (en el espacio de la cámara).
+  const arm=sleeve(reach.material,64,26),
+    armFrom=new T.Vector3(),
+    armOut=new T.Vector3();
+  let cuffMix=0;
   arm.visible=false;
   scene.add(arm);
   // El del cuchillo: también con codo, así el tajo nunca muestra dónde termina la manga.
@@ -778,8 +783,7 @@ export function firstPerson() {
     // Mano izquierda.
     const handGlove = tubeHand ? (reload < 0.07 || reload > 0.865 ? 'hold' : 'reach') : pose ? pose.glove : REST.glove;
     loading.visible = handGlove === 'mag';
-    reach.visible = handGlove === 'reach';
-    rail.visible = handGlove === 'rail';
+    reach.visible = handGlove === 'reach' || handGlove === 'rail';
     support.visible = handGlove === 'support';
     hold.visible = handGlove === 'hold';
     blade.visible = isKnife;
@@ -879,11 +883,15 @@ export function firstPerson() {
       _a.copy(CUFF_R).applyQuaternion(_qa).add(_b.copy(rh.position).applyQuaternion(rig.quaternion)).add(rig.position);
       armR.userData.pose(_a,_b.copy(CUFF_R_OUT).applyQuaternion(_qa),SHOULDER_R,1);
     }
-    arm.visible=handGlove==='reach';
+    arm.visible=lh.visible;
     if(arm.visible){
+      // La palma abierta y el puño cerrado tienen la muñeca en otro lado: se pasa de una a otra sin salto.
+      const flat=reach.visible?1:0;
+      cuffMix+=(flat-cuffMix)*(1-Math.exp(-dt*26));
       _qa.copy(rig.quaternion).multiply(lh.quaternion);
-      _a.copy(CUFF).applyQuaternion(_qa).add(_b.copy(lh.position).applyQuaternion(rig.quaternion)).add(rig.position);
-      arm.userData.pose(_a,_b.copy(CUFF_OUT).applyQuaternion(_qa),SHOULDER);
+      armOut.lerpVectors(CUFF_L_OUT,CUFF_OUT,cuffMix).normalize().applyQuaternion(_qa);
+      armFrom.copy(flat?CUFF:CUFF_L).applyQuaternion(_qa).add(_b.copy(lh.position).applyQuaternion(rig.quaternion)).add(rig.position);
+      arm.userData.pose(armFrom,armOut,SHOULDER);
     }
     rig.updateMatrixWorld(true);
     flash.getWorldPosition(draw.muzzle);
