@@ -10,16 +10,18 @@ import { vehicleDetail } from './lejos.js';
 import * as T from 'three';
 import { blenderModel } from './modelos.js';
 import { makeSoldier } from './soldier.js';
-import { fling, drop, updateRagdolls, ragdollOf } from './ragdoll.js';
+import { fling, slump, drop, updateRagdolls, ragdollOf } from './ragdoll.js';
+import { layDown } from './heridos.js';
+import { rideWrap } from './vendaje.js';
 import { makeWorld, vehicleSurface } from './world.js';
 import { height, bases, vehicles as garages, roadDistance, mapId, MAPS, desert } from './map.js';
 import { stepVehicle, stepPlayer, braking, eyeHeight, strideOf, poseOf, POSE, DT, gunKit, loadoutOf, cleanLoadout, velocity, WEAPONS, weaponOf, familyOf, aimTurret, CANNON, AUTOCANNON, COAX, knockTrees, felled, isQuad, isTruck, GUNNER, looseOf, HMG, HMG_UP, hmgFloor, lightArmor, kindOf, wrapTime, KNIFE, gunSeat, gunYaw, gunPitch, gunPivot, gunFloor, heavyArmor, shellsOf } from './shared.js';
 import { V, shadow, applyEnv } from './parts.js';
 import { rifle, firstPerson } from './rifle.js';
 import { truck, updateTruck, kickTruck, gunnerHands } from './truck.js';
-import { showCabin, hideCabin } from './cabin.js';
+import { showCabin, hideCabin, barArms } from './cabin.js';
 import { cloth, ownTeam } from './gloves.js';
-import { jeep, drivingHands, hideHands, handsShown, updateJeep, deformJeep, trimDetail } from './jeep.js';
+import { jeep, drivingHands, hideHands, handsShown, wheelArms, updateJeep, deformJeep, trimDetail } from './jeep.js';
 import { quad, updateQuad } from './quad.js';
 import { armor, updateArmor, fireArmor } from './armor.js';
 import { cancelNade, $, ctl, touch, bind, controlPacket, rest, lock, handHeld } from './controls.js';
@@ -414,6 +416,9 @@ let selfBody = null,
   selfBodyAt = 0,
   blownSince = 0;
 const deathCam = { pos: V(), look: V(), back: V(), ready: false };
+// Cómo estaba tirado mi cuerpo hace un instante, para que lo que venga siga desde ahí.
+const lastLying = { at: -1e9, k: 0, fall: 0, yaw: 0 };
+// m: explosión (fling) o remate (finish, con la dirección del tiro).
 function selfFling(m) {
   if (!me) return;
   if (!selfBody || selfBody.userData.team !== me.team) {
@@ -426,11 +431,17 @@ function selfFling(m) {
   if (gun) (fitKit(gun, me.kit), equip(gun, me.gun));
   drop(selfBody);
   selfBody.position.set(me.x, me.y, me.z);
-  selfBody.rotation.set(0, ctl.yaw, 0);
-  selfBody.animate({ t: 0, dt: 0.016, crouch: me.crouch ? 1 : 0, prone: me.prone ? 1 : 0, pitch: ctl.pitch, low: 0 });
+  const wasDown = performance.now() - lastLying.at < 900 && lastLying.k > 0.05;
+  selfBody.rotation.set(0, wasDown ? lastLying.yaw : ctl.yaw, 0);
+  if (wasDown) {
+    layDown(selfBody, { x: me.x, y: me.y, z: me.z, yaw: lastLying.yaw }, lastLying.k);
+    selfBody.userData.setQuirk?.(id);
+    selfBody.animate({ t: lastLying.t, dt: 0.016, down: lastLying.k, fall: lastLying.fall });
+  } else selfBody.animate({ t: 0, dt: 0.016, crouch: me.crouch ? 1 : 0, prone: me.prone ? 1 : 0, pitch: ctl.pitch, low: 0 });
   selfBody.visible = true;
   scene.add(selfBody);
-  fling(selfBody, m.x, m.y, m.z, m.s, m.seed);
+  if (m.kind === 'finish') slump(selfBody, m.dx, m.dy, m.dz, m.seed);
+  else fling(selfBody, m.x, m.y, m.z, m.s, m.seed);
   selfBodyAt = performance.now();
   // La cámara arranca donde estaban los ojos y se aleja por detrás del cuerpo.
   deathCam.pos.copy(cam.position);
@@ -943,7 +954,7 @@ function ownTrigger(dt) {
 function onEvent(m) {
   if(m.kind==='shot')m.speed=m.weapon===1?(m.gun===9?HMG.speed:850):velocity(m.gun,m.quiet);
   // Los disparos ajenos y las explosiones se muestran al ritmo en que se dibuja a los demás.
-  if (((m.kind === 'shot' && m.id !== id) || m.kind === 'blast' || m.kind === 'fling' || ((m.kind === 'cannon' || m.kind === 'rocket') && m.id !== id)) && !m.late) {
+  if (((m.kind === 'shot' && m.id !== id) || m.kind === 'blast' || m.kind === 'fling' || (m.kind === 'finish' && m.victim !== id) || ((m.kind === 'cannon' || m.kind === 'rocket') && m.id !== id)) && !m.late) {
     setTimeout(() => ws && onEvent({ ...m, late: true }), INTERP * 1000);
     return;
   }
@@ -1136,6 +1147,14 @@ function onEvent(m) {
     else {
       const o = others.get(m.id);
       if (o && o.root.parent && o.root.visible !== false) fling(o.root, m.x, m.y, m.z, m.s, m.seed);
+    }
+  }
+  // Rematado en el piso: el cuerpo se afloja desde la postura en que estaba.
+  if (m.kind === 'finish') {
+    if (m.victim === id) selfFling(m);
+    else {
+      const o = others.get(m.victim);
+      if (o && o.root.parent && o.root.visible !== false && !ragdollOf(o.root)) slump(o.root, m.dx, m.dy, m.dz, m.seed);
     }
   }
   if (m.kind === 'hit') audio.hitMarker(m.head, m.kill);
@@ -1433,7 +1452,9 @@ function ownRider(t, dt, show) {
     steer: (carState[car.id] || car).steer || 0,
     reload: progress('r' + id, weaponOf(me.gun, me.kit).reload, serverNow()),
     fire: max(0, flash),
-    seated: true,
+    wrap: me.wrap > 0 ? 1 : 0,
+    seated: !manning(),
+    mount: manning(),
     driver: me.seat === 0,
     quad: isQuad(car),
     twist,
@@ -1446,9 +1467,11 @@ let downRig = null,
   downPose = 0,
   downHaul = 0;
 const downEye = V();
+let proneWas = 0; // si lo bajaron estando cuerpo a tierra
 function ownDown(t, dt) {
   const on = me.hp <= 0 && me.down && !me.blown && me.respawn > 0.3 && state.phase === 'playing' && !(selfBody?.parent && ragdollOf(selfBody));
   if (!on) {
+    if (me.hp > 0) proneWas = +!!me.prone;
     if (downRig) downRig.visible = false;
     downFor = downPose = downHaul = 0;
     return null;
@@ -1466,12 +1489,15 @@ function ownDown(t, dt) {
   fitKit(gun, me.kit);
   equip(gun, me.gun);
   downFor += dt;
-  downPose = mix(downPose, 1, 1 - Math.exp(-dt * 5));
+  downPose = min(1, downFor * 1.6);
   downHaul = mix(downHaul, me.hauled ? 1 : 0, 1 - Math.exp(-dt * 5));
   downRig.visible = true;
   downRig.position.set(me.x, me.y, me.z);
   downRig.rotation.set(0, me.yaw, 0);
-  downRig.animate({ t, dt, prone: 1 - downHaul, dead: downHaul > 0.01 ? downHaul : 0, wounded: downPose * (1 - downHaul) });
+  layDown(downRig, me, downPose);
+  if (downFor === dt) downRig.userData.setQuirk?.(id);
+  downRig.animate({ t, dt, dead: downHaul > 0.01 ? downHaul : 0, down: downPose * (1 - downHaul), fall: me.fall, prone: proneWas * (1 - downPose) });
+  Object.assign(lastLying, { at: performance.now(), k: downPose * (1 - downHaul), fall: me.fall, yaw: me.yaw, t });
   face.scale.setScalar(1);
   downRig.updateWorldMatrix(true, true);
   face.getWorldPosition(downEye);
@@ -1586,9 +1612,12 @@ function animatePlayers(t, dt) {
     const ip = sample('p', p.id, rt) || p;
     let root = o.root,
       v = carState[p.vehicle];
-    // Caído: primero se desploma y, al rato, queda boca arriba apretándose la herida.
-    o.downT = p.hp === 0 && p.down ? (o.downT || 0) + dt : 0;
-    o.dead = p.hauled ? min(1, o.dead + dt * 2.2) : p.hp === 0 ? (o.downT > 2 && p.respawn > 0.3 ? max(0, o.dead - dt * 1.4) : min(1, o.dead + dt * 1.65)) : 0;
+    // Caído o noqueado: se le aflojan las piernas y va directo a su postura (p.fall). Arrastrado,
+    // boca arriba. Rematado, se queda como estaba hasta que el cuerpo se suelta.
+    const lying = !p.hauled && p.vehicle < 0 && ((p.hp === 0 && p.down) || p.ko > 0.25),
+      gone = p.hp === 0 && !p.down && o.lie > 0;
+    if (!gone) o.lie = lying ? min(1, (o.lie || 0) + dt * 1.6) : max(0, (o.lie || 0) - dt * (p.hauled ? 3 : 1.7));
+    o.dead = p.hauled ? min(1, o.dead + dt * 2.2) : p.hp > 0 ? 0 : lying || gone ? max(0, o.dead - dt * 2) : min(1, o.dead + dt * 1.65);
     o.fire = max(0, o.fire - dt * 10);
     // Cuerpo despedido por una explosión: lo mueve la física (ragdoll.js) hasta que reaparece.
     if (ragdollOf(root)) {
@@ -1602,8 +1631,10 @@ function animatePlayers(t, dt) {
         continue;
       }
     }
-    o.prone=mix(o.prone||0,+!!((p.prone || o.downT > 1.3) && !p.hauled),f); o.crouch = mix(o.crouch, +p.crouch, f);
-    root.visible = dist(me, p) < 465 && (!o.dead || p.respawn > 2) && !(v && v.kind === 1 && (p.seat !== gunSeat(v) || (car?.id === v.id && ctl.gunner && me.seat === 0)));
+    if (!(p.hp <= 0 || lying)) o.prone = mix(o.prone || 0, +!!p.prone, f);
+    else if (o.lie >= 1) o.prone = +(p.hp > 0);
+    o.crouch = mix(o.crouch, +p.crouch, f);
+    root.visible = dist(me, p) < 465 && (p.hp > 0 || p.respawn > (p.down ? 0.3 : 2)) && !(v && v.kind === 1 && (p.seat !== gunSeat(v) || (car?.id === v.id && ctl.gunner && me.seat === 0)));
     if (!root.visible) continue;
     let strafe = 0,
       back = null;
@@ -1630,6 +1661,7 @@ function animatePlayers(t, dt) {
       back = o.tz;
       root.position.set(ip.x, ip.y, ip.z);
       root.rotation.set(0, ip.yaw, 0);
+      layDown(root, { x: ip.x, y: ip.y, z: ip.z, yaw: ip.yaw }, max(o.lie || 0, o.dead));
     }
     root.getObjectByName('shade').visible = !v;
     // Pasos de los demás en el instante en que el pie toca el suelo en la animación.
@@ -1688,7 +1720,8 @@ function animatePlayers(t, dt) {
       haul: (o.haul = mix(o.haul || 0, p.drag ? 1 : 0, 1 - Math.exp(-dt * 7))) > 0.01 ? o.haul : 0,
       wrap: (o.tying = mix(o.tying || 0, p.wrap > 0 ? 1 : 0, 1 - Math.exp(-dt * 9))) > 0.01 ? o.tying : 0,
       wrapMate: !!p.wrapMate,
-      wounded: (o.wound = mix(o.wound || 0, +((p.hp === 0 && p.down && !p.hauled && o.downT > 1.2) || p.ko > 0.25), 1 - Math.exp(-dt * 6))) > 0.01 ? o.wound : 0,
+      down: o.lie > 0 ? o.lie : 0,
+      fall: p.fall,
     });
     o.jolt = null;
     seep(p, ip, dt, near);
@@ -1839,7 +1872,7 @@ function match(t, dt) {
   animatePlayers(t, dt);
   // Al reaparecer (o reanimado) se suelta el cuerpo propio.
   if (selfBody?.parent && me.hp > 0) clearSelfBody();
-  updateRagdolls(dt);
+  updateRagdolls(dt, state.vehicles.map((v) => ({ ...(carState[v.id] || v), id: v.id, w: kindOf(v).w, h: kindOf(v).h, d: kindOf(v).d })));
   // Mientras frena con envión sigue dando pasos aunque ya no apriete nada.
   const coast = me.brake > 0 && Math.hypot(me.vx || 0, me.vz || 0) > 0.6;
   const moving = (me.moving || coast) && me.ground && me.hp > 0 && !car,
@@ -1848,7 +1881,9 @@ function match(t, dt) {
     armored = car?.kind === 1 && !mg,
     shoot = me.hp > 0 && me.seat !== 0 && !armored && !mg && !me.drag && !(me.ragdoll > 0) && !(koLeft > 0);
   if (mg) ctl.gunner = false;
-  gunnerHands(mg ? vehicles[car.id] : null, mg);
+  // El artillero suelta las empuñaduras para vendarse.
+  const mgTies = mg && me.hp > 0 && me.wrap > 0;
+  gunnerHands(mg ? vehicles[car.id] : null, mg && !mgTies);
   // Cambio de arma con animación (guardar y desenfundar) y equipo montado al punto medio.
   if (me.gun !== shownGun) {
     if (shownGun < 0) {
@@ -2024,6 +2059,10 @@ function match(t, dt) {
       roll: carObj.rotation.z,
     }, dt, cloth());
   } else hideCabin();
+  // Vendarse manejando: la mano derecha suelta el volante (o el manubrio) y la izquierda sigue.
+  const tying = me.hp > 0 && me.wrap > 0 ? progress('w' + id, wrapTime(me.role || 0, me.wrapMate), serverNow()) : 0,
+    helms = car && me.seat === 0 && !armored && !jeepThird ? (isQuad(car) ? barArms : wheelArms) : null;
+  rideWrap(helms?.(), (f) => helms?.(f), tying, dt, t);
   ownRider(t, dt, !!jeepThird && !!carObj);
   const ragdollK = me.ragdoll > 0 ? Math.min(1, (me.ragdoll / Math.max(0.01, me.ragdollMax || 1)) * 2.2) : 0;
   const ragdollSpin = me.ragdoll > 0 ? Math.sin(me.ragdoll * 7.5) * ragdollK : 0;
@@ -2214,7 +2253,8 @@ function match(t, dt) {
   drawGun.braced = !!(me.prone || (me.crouch && ctl.ads));
   drawGun.reloadTime = weaponOf(me.gun, me.kit).reload;
   drawGun.stage = gunStage;
-  if (shoot && !jeepThird)
+  drawGun.bare = mgTies;
+  if ((shoot || mgTies) && !jeepThird)
     drawGun(
       renderer,
       aspect,

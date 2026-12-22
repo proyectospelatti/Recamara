@@ -1,8 +1,11 @@
 import {kindOf,lightArmor,heavyArmor,eyeHeight,isTruck,mans,looseOf,gunPivot,onCar,gunYaw,TOP} from './shared.js';
 import {rayBox} from './collision.js';
+import {fallHit} from './caidos.js';
 const {abs,sin,cos,max,min}=Math;
 const clamp=(v,a,b)=>max(a,min(b,v));
 export function soldierHit(q,x,y,z,dx,dy,dz,drop){
+  // Herido o noqueado: el cuerpo está como se lo ve, en la postura en que cayó.
+  if(q.vehicle<0 && ((q.hp<=0 && q.down) || q.ko>0))return fallHit(q,x,y,z,dx,dy,dz,drop);
   const a=cos(q.yaw||0),b=sin(q.yaw||0),hx=x-q.x,hz=z-q.z,hy=y-q.y-eyeHeight(q);
   const u=hx*a-hz*b,w=hx*b+hz*a,du=dx*a-dz*b,dw=dx*b+dz*a;
   const headY=hy-drop*(u*du+hy*dy+w*dw)**2;

@@ -6,7 +6,18 @@
 // (reload-el: 0,03 · 0,36 · 0,60 · 0,93 y pistol-el: 0 · 0,31 · 0,56 · 0,73 · 0,93), así lo que
 // se oye es lo que se ve.
 import * as T from 'three';
-import { familyOf } from './shared.js';
+import { familyOf, isShort } from './shared.js';
+
+// Dónde descansa la mano izquierda en el arma que se está usando y con qué guante.
+export const REST = { pos: new T.Vector3(0, 0.027, -0.307), glove: 'rail' };
+export function setRest(slot, grip) {
+  const post = slot === 6 ? POST.tube : grip && !isShort(slot) && slot !== 5 ? POST.kit : null;
+  REST.glove = isShort(slot) ? 'support' : post ? 'hold' : 'rail';
+  if (post) REST.pos.copy(post);
+  else if (isShort(slot)) REST.pos.copy(SUPPORT);
+  else (REST.pos.copy(RAIL).y += RISE[slot] ?? 0);
+  return REST;
+}
 
 const clamp01 = (x) => Math.max(0, Math.min(1, x));
 export const smooth = (x) => ((x = clamp01(x)), x * x * (3 - 2 * x));
@@ -38,6 +49,11 @@ export function track(keys, u, out) {
 const V = (x, y, z) => new T.Vector3(x, y, z),
   E = (x, y, z) => new T.Quaternion().setFromEuler(new T.Euler(x, y, z));
 const RAIL = V(0, 0.027, -0.307),
+  // Cuánto sube la mano de apoyo en cada arma: la palma tiene que tocar el guardamanos, y no
+  // todos bajan hasta la misma altura (antes quedaba entre 7 y 30 mm por debajo).
+  RISE = { 0: 0.02, 1: 0.014, 2: 0.015, 7: 0.006, 8: 0.009, 10: 0.013, 11: 0.017, 12: 0.013, 13: 0.02, 14: 0.014 },
+  // Con empuñadura vertical (la del LC-90 o la que se monta en el riel) la mano la toma en puño.
+  POST = { tube: V(-0.005, 0.03, -0.299), kit: V(-0.005, 0.012, -0.374) },
   SUPPORT = V(-0.025, -0.014, -0.024),
   LEVEL = new T.Quaternion(),
   POUCH = V(-0.2, -0.42, 0.04),
@@ -53,7 +69,7 @@ const PISTOL_AXIS = V(0, -0.961, 0.276);
 const GUNS = {
   // AR-4: cargador recto; vacío, cae solo y se cierra con una palmada en el retén izquierdo.
   0: {
-    time: LONG, mag: 'mag#', abs: true, seat: V(0, 0.026, -0.1), hold: V(-0.018, -0.091, -0.007), axis: V(0, -1, 0.12).normalize(),
+    time: LONG, mag: 'mag#', abs: true, seat: V(0, 0.026, -0.1), hold: V(-0.024, -0.091, -0.013), axis: V(0, -1, 0.12).normalize(),
     tilt: E(0.22, 0, 0.08), end: 'slap', at: V(-0.036, 0.06, -0.045), atQ: E(0.1, 0.1, -0.35),
     gun: [[0, 0, 0, 0, 0, 0, 0], [0.14, -0.04, 0.012, -0.02, 0.2, -0.16, -0.42], [0.32, -0.055, 0.02, -0.02, 0.28, -0.2, -0.62], [0.38, -0.05, 0.0, -0.01, 0.2, -0.2, -0.66], [0.53, -0.055, 0.03, 0, 0.36, -0.24, -0.54], [0.62, -0.05, 0.026, 0, 0.3, -0.2, -0.5], [0.8, -0.02, 0.0, 0, 0.09, -0.06, -0.16], [1, 0, 0, 0, 0, 0, 0]],
     dry: [[0, 0, 0, 0, 0, 0, 0], [0.12, -0.03, 0.03, -0.02, 0.3, -0.1, -0.3], [0.3, -0.045, 0.045, -0.02, 0.36, -0.16, -0.5], [0.4, -0.05, 0.02, -0.01, 0.24, -0.2, -0.62], [0.53, -0.055, 0.03, 0, 0.36, -0.24, -0.54], [0.62, -0.05, 0.026, 0, 0.3, -0.22, -0.5], [0.8, -0.03, 0.025, 0.01, 0.16, -0.34, -0.3], [0.92, -0.02, 0.02, 0.01, 0.12, -0.3, -0.2], [1, 0, 0, 0, 0, 0, 0]],
@@ -86,13 +102,13 @@ const GUNS = {
   },
   // AL-100: sube la tapa, saca la caja, cuelga otra, acomoda la cinta, golpea la tapa y carga.
   7: {
-    time: { grab: 0.24, out: 0.35, pouch: 0.47, meet: 0.56, seat: 0.604, last: 0.928 }, mag: 'ammoBox', seat: V(0, 0, 0), hold: V(-0.05, -0.055, -0.1),
+    time: { grab: 0.24, out: 0.35, pouch: 0.47, meet: 0.56, seat: 0.604, last: 0.928 }, mag: 'ammoBox', seat: V(0, 0, 0), hold: V(-0.062, -0.055, -0.1),
     axis: V(-0.35, -0.93, 0).normalize(), tilt: E(0.05, 0, 0.28), end: 'cover', at: V(-0.045, 0.1, 0.0), atQ: E(0.15, 0.1, -0.3),
     gun: [[0, 0, 0, 0, 0, 0, 0], [0.07, -0.03, -0.02, 0, 0.1, -0.05, -0.12], [0.2, -0.04, -0.05, -0.03, 0.12, -0.12, -0.3], [0.34, -0.03, -0.03, -0.03, 0.14, -0.18, -0.42], [0.41, -0.02, -0.045, -0.02, 0.08, -0.18, -0.4], [0.58, -0.035, -0.02, -0.03, 0.18, -0.18, -0.38], [0.7, -0.04, -0.05, -0.03, 0.06, -0.1, -0.24], [0.8, -0.04, -0.045, -0.02, 0.04, -0.06, -0.14], [0.9, -0.03, 0.0, 0.0, 0.06, 0.08, 0.1], [1, 0, 0, 0, 0, 0, 0]],
   },
   // TP-8: la derecha abre el cerrojo, la izquierda cambia el cargador y la derecha lo cierra.
   8: {
-    time: LONG, mag: 'mag8', seat: V(0, 0, 0), hold: V(-0.018, -0.062, -0.08), axis: V(0, -1, 0.08).normalize(), tilt: E(0.2, 0, 0.05), end: 'bolt',
+    time: LONG, mag: 'mag8', seat: V(0, 0, 0), hold: V(-0.018, -0.03, -0.08), axis: V(0, -1, 0.08).normalize(), tilt: E(0.2, 0, 0.05), end: 'bolt',
     gun: [[0, 0, 0, 0, 0, 0, 0], [0.09, -0.04, 0.03, -0.05, 0.12, 0.14, 0.24], [0.17, -0.04, 0.03, -0.045, 0.14, 0.1, 0.16], [0.32, -0.05, 0.03, -0.03, 0.24, -0.1, -0.4], [0.39, -0.045, 0.01, -0.02, 0.18, -0.12, -0.46], [0.54, -0.05, 0.035, -0.02, 0.3, -0.14, -0.4], [0.63, -0.045, 0.03, -0.02, 0.22, -0.08, -0.28], [0.8, -0.04, 0.035, -0.05, 0.12, 0.14, 0.24], [0.91, -0.03, 0.025, -0.04, 0.09, 0.11, 0.2], [1, 0, 0, 0, 0, 0, 0]],
   },
 };
@@ -101,8 +117,8 @@ const GUNS = {
 // montarla (con el arma vacía); open: queda abierta sin balas.
 const BOX = { seat: V(0, 0.026, -0.1), hold: V(-0.018, -0.091, -0.007), abs: true };
 Object.assign(GUNS, {
-  10: { ...GUNS[1], ...BOX, mag: 'mag10', end: 'right', at: null, dry: null, reach: [0.05, 0.066, -0.12], pull: 0.036 },
-  11: { ...GUNS[1], ...BOX, mag: 'mag11', rock: false, axis: V(0, -1, 0.02).normalize(), tilt: E(0.16, 0, 0.06), end: 'right', at: null, dry: null, reach: [0.052, 0.064, -0.122], pull: 0.036, open: true },
+  10: { ...GUNS[1], ...BOX, mag: 'mag10', hold: V(-0.025, -0.091, -0.016), end: 'right', at: null, dry: null, reach: [0.05, 0.066, -0.12], pull: 0.036 },
+  11: { ...GUNS[1], ...BOX, mag: 'mag11', hold: V(-0.026, -0.091, -0.009), rock: false, axis: V(0, -1, 0.02).normalize(), tilt: E(0.16, 0, 0.06), end: 'right', at: null, dry: null, reach: [0.052, 0.064, -0.122], pull: 0.036, open: true },
   12: { ...GUNS[2], ...BOX, mag: 'mag12', at: V(-0.055, 0.103, -0.303) },
   13: { ...GUNS[1], ...BOX, mag: 'mag13', rock: false, axis: V(0, -1, 0.05).normalize(), tilt: E(0.18, 0, 0.05), at: V(-0.05, 0.083, -0.212) },
   14: { ...GUNS[1], ...BOX, mag: 'mag14', hold: V(-0.06, -0.088, 0.004), end: 'right', at: null, dry: null, reach: [0.05, 0.066, -0.12], pull: 0.036 },
@@ -150,8 +166,8 @@ export function reloadPose(slot, u, dry) {
     wheel = g.end === 'wheel',
     t = g.time,
     short = t === SHORT,
-    rest = short ? SUPPORT : RAIL,
-    restGlove = short ? 'support' : 'rail';
+    rest = REST.pos,
+    restGlove = REST.glove;
   track(dry && g.dry ? g.dry : g.gun, u, P.gun);
   // Durante la recarga el arma sube y se aleja: la boca del cargador queda a la vista.
   const up = smoother(u / 0.17) * smoother((1 - u) / 0.2),
@@ -236,7 +252,7 @@ export function reloadPose(slot, u, dry) {
         pull = smooth((u - 0.095) / 0.065);
       reachTo(go, g.at, g.atQ, -0.03, -0.02, 0);
       P.hand.z += g.pull * pull;
-      P.glove = go > 0.45 ? 'mag' : 'rail';
+      P.glove = go > 0.45 ? 'mag' : restGlove;
     } else if (slot === 7 && u < 0.2) {
       // AL-100: levanta la tapa por atrás.
       const go = span(u, 0, 0.055),
@@ -245,7 +261,7 @@ export function reloadPose(slot, u, dry) {
       P.hand.y += 0.2 * up;
       P.hand.z -= 0.05 * up;
       P.hand.x -= 0.04 * up;
-      P.glove = go > 0.4 ? 'mag' : 'rail';
+      P.glove = go > 0.4 ? 'mag' : restGlove;
     } else {
       if (kind === 2 && dry) {
         P.hand.copy(g.at).z += g.pull;
@@ -298,7 +314,7 @@ export function reloadPose(slot, u, dry) {
       if (u > 0.82) {
         const k = span(u, 0.82, 0.93);
         reachTo(k, rest, LEVEL, -0.09, -0.03, 0);
-        if (k > 0.5) P.glove = 'rail';
+        if (k > 0.5) P.glove = restGlove;
       }
     } else if (dry && g.at) {
       const pullFrom = g.end === 'rack' ? 0.855 : 0.81,

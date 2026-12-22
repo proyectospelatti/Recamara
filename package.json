@@ -4,7 +4,7 @@
   "description": "Valle Norte · Conquista multijugador",
   "scripts": {
     "start": "node src/server.js",
-    "test": "node --import ./test-server/binarios.mjs --test test-server/armas.test.js test-server/escaleras.test.js test-server/simulation.test.js test-server/blindaje.test.js test-server/lanzacohetes.test.js test-server/clases.test.js test-server/bots.test.js test-server/ragdoll.test.js test-server/audio-vehiculos.test.js test-server/freno.test.js test-server/inercia.test.js test-server/camioneta.test.js test-server/entorno.test.js test-server/vendas.test.js test-server/retroceso.test.js test-server/aberturas.test.js test-server/arrastrar.test.js test-server/noqueo.test.js test-server/online-bots.test.js test-server/bots-pasajeros.test.js test-server/postura.test.js test-server/reaparicion.test.js test-server/armeria.test.js test-server/tanque.test.js",
+    "test": "node --import ./test-server/binarios.mjs --test test-server/armas.test.js test-server/escaleras.test.js test-server/simulation.test.js test-server/blindaje.test.js test-server/lanzacohetes.test.js test-server/clases.test.js test-server/bots.test.js test-server/ragdoll.test.js test-server/audio-vehiculos.test.js test-server/freno.test.js test-server/inercia.test.js test-server/camioneta.test.js test-server/entorno.test.js test-server/vendas.test.js test-server/retroceso.test.js test-server/aberturas.test.js test-server/arrastrar.test.js test-server/noqueo.test.js test-server/online-bots.test.js test-server/bots-pasajeros.test.js test-server/postura.test.js test-server/reaparicion.test.js test-server/armeria.test.js test-server/tanque.test.js test-server/remate.test.js test-server/vendas-vehiculo.test.js",
     "build": "node build.mjs"
   },
   "type": "module",

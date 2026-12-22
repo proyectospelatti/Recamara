@@ -165,3 +165,50 @@ test('Ragdoll: con muchos cuerpos a la vez, los más viejos se asientan y no se 
   assert.ok(ms < 4, 'un cuadro con 6 cuerpos tarda ' + ms.toFixed(2) + ' ms');
   for (const r of roots) drop(r);
 });
+
+test('Ragdoll: las piernas no se cruzan ni entran en el torso, las rodillas no se doblan al revés', () => {
+  const v = (b, i, j, u) => b.p[i].clone().lerp(b.p[j], u),
+    gap = (b, [i, j], [k, l]) => {
+      let m = 9;
+      for (let u = 0; u <= 1; u += 0.125) for (let w = 0; w <= 1; w += 0.125) m = Math.min(m, v(b, i, j, u).distanceTo(v(b, k, l, w)));
+      return m;
+    };
+  let frames = 0,
+    crossed = 0,
+    back = 0;
+  for (let k = 0; k < 6; k++) {
+    const r = body(700 + k, 12 + k * 2, -60),
+      b = ragdollOf(r);
+    for (let t = 0; t < 4 && !b.asleep; t += 1 / 60) {
+      updateRagdolls(1 / 60);
+      if (t < 0.4) continue;
+      frames++;
+      if (gap(b, [9, 11], [10, 12]) < 0.13 || gap(b, [11, 13], [12, 14]) < 0.11 || gap(b, [11, 13], [0, 1]) < 0.17 || gap(b, [12, 14], [0, 1]) < 0.17) crossed++;
+      const right = b.p[4].clone().sub(b.p[3]).normalize();
+      for (let i = 0; i < 2; i++) {
+        const thigh = b.p[11 + i].clone().sub(b.p[9 + i]).normalize(),
+          front = right.clone().cross(thigh);
+        if (front.lengthSq() > 0.2 && b.p[13 + i].clone().sub(b.p[11 + i]).normalize().dot(front.normalize()) > 0.35) back++;
+      }
+    }
+    assert.ok(b.asleep, 'se queda quieto');
+    drop(r);
+  }
+  assert.ok(crossed < frames * 0.02, 'cruzadas ' + crossed + ' de ' + frames);
+  assert.ok(back < frames * 0.02, 'rodillas al revés ' + back + ' de ' + frames);
+});
+test('Ragdoll: choca contra un vehículo en vez de atravesarlo', () => {
+  const x = 20, z = -60, g = height(x, z), r = makeSoldier(0);
+  r.position.set(x, g, z);
+  r.animate({ t: 0, dt: 0.016, low: 1 });
+  const car = { id: 1, x: x + 2.6, y: g, z, yaw: 0, w: 1, h: 1.6, d: 2.2 };
+  fling(r, x - 0.8, g + 0.3, z, 0.8, 5);
+  const b = ragdollOf(r);
+  let inside = 0;
+  for (let t = 0; t < 5; t += 1 / 60) {
+    updateRagdolls(1 / 60, [car]);
+    for (const p of b.p) if (Math.abs(p.x - car.x) < 0.95 && Math.abs(p.z - car.z) < 2.1 && p.y < g + 1.5) inside++;
+  }
+  assert.equal(inside, 0);
+  drop(r);
+});

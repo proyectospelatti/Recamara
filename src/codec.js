@@ -19,7 +19,7 @@ const PLAYER = 41,
 export function encodeState(s) {
   const grenades = s.grenades || [];
   const buf = new ArrayBuffer(
-      HEAD + s.players.length * (PLAYER+9) + s.vehicles.length * (VEHICLE + 7) + s.vehicles.filter((v) => v.kind === 1).length * TANK + 2 + s.points.length * POINT + grenades.length * GRENADE,
+      HEAD + s.players.length * (PLAYER+10) + s.vehicles.length * (VEHICLE + 7) + s.vehicles.filter((v) => v.kind === 1).length * TANK + 2 + s.points.length * POINT + grenades.length * GRENADE,
     ),
     d = new DataView(buf);
   let o = 0;
@@ -152,6 +152,8 @@ export function encodeState(s) {
   for (const v of s.vehicles) d.setUint8(o++, (v.lost || 0) & 255);
   // Postura continua (0 de pie, 1 agachado, 2 cuerpo a tierra).
   for (const p of s.players) d.setUint8(o++, Math.round((p.pose ?? (p.prone ? 2 : p.crouch ? 1 : 0)) * 120));
+  // En qué postura quedó cada herido (caidos.js).
+  for (const p of s.players) d.setUint8(o++, p.fall || 0);
   // Blindados: munición cargada, proyectiles de cada tipo, ametralladora de la escotilla y golpes
   // en la torreta.
   for (const v of s.vehicles)
@@ -277,7 +279,8 @@ export function decodeState(buf, roster) {
   if (d.byteLength >= o + 2 + np) for (const p of players) p.ko = d.getUint8(o + 2 + players.indexOf(p)) / 24;
   if (d.byteLength >= o + 2 + np + nv) vehicles.forEach((v, i) => (v.lost = d.getUint8(o + 2 + np + i)));
   if (d.byteLength >= o + 2 + 2 * np + nv) players.forEach((p, i) => (p.pose = d.getUint8(o + 2 + np + nv + i) / 120));
-  o += 2 + 2 * np + nv;
+  if (d.byteLength >= o + 2 + 3 * np + nv) players.forEach((p, i) => (p.fall = d.getUint8(o + 2 + 2 * np + nv + i)));
+  o += 2 + 3 * np + nv;
   for (const v of vehicles)
     if (v.kind === 1 && d.byteLength >= o + TANK) {
       const a = (d.getUint16(o + 3) * TAU) / 65535;

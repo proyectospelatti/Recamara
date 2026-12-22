@@ -44,6 +44,7 @@ export function sleeve(material, RINGS = FULL, SIDES = ROUND) {
   mesh.frustumCulled = false;
   mesh.name = 'sleeve';
   mesh.userData.elbow = E.clone();
+  mesh.userData.wrist = E.clone();
   // wrist: centro del puño; out: hacia dónde sale el antebrazo de la mano; shoulder: hombro.
   mesh.userData.pose = (wrist, out, shoulder, side = -1, fixed = null) => {
     reach.subVectors(shoulder, wrist);
@@ -66,6 +67,7 @@ export function sleeve(material, RINGS = FULL, SIDES = ROUND) {
       end.subVectors(shoulder, E).setLength(UPPER).add(E);
     }
     mesh.userData.elbow.copy(E);
+    mesh.userData.wrist.copy(wrist);
     back.copy(shoulder).add(D.set(0.08 * side, -0.16, 0.3));
     const sx = end.x, sy = end.y, sz = end.z;
     // Curva: sale siguiendo la muñeca, dobla redondeado en el codo y termina en el hombro.
@@ -104,7 +106,9 @@ export function sleeve(material, RINGS = FULL, SIDES = ROUND) {
       const toElbow = (s - FORE) / 0.06,
         crease = Math.exp(-toElbow * toElbow),
         // Puño ajustado, antebrazo lleno, manga floja en el codo y brazo más grueso.
-        base = 0.0465 + 0.0105 * Math.sin(Math.min(1, s / 0.15) * Math.PI * 0.5) + 0.012 * T.MathUtils.smoothstep(s, FORE - 0.05, FORE + 0.16) - 0.004 * crease;
+        base = 0.0465 + 0.0105 * Math.sin(Math.min(1, s / 0.15) * Math.PI * 0.5) + 0.012 * T.MathUtils.smoothstep(s, FORE - 0.05, FORE + 0.16) - 0.004 * crease -
+          // La boca de la manga entra debajo del puño del guante: nunca queda abierta a la vista.
+          0.009 * (1 - T.MathUtils.smoothstep(s, 0, 0.03));
       for (let k = 0; k <= SIDES; k++) {
         const a = (k / SIDES) * Math.PI * 2,
           i = (j * (SIDES + 1) + k) * 3,

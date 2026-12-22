@@ -670,7 +670,12 @@ export function makeFx(scene) {
   // ¿Qué se golpeó en el punto final del disparo?
   function surface(p, dir, players, vehicles) {
     for (const q of players) {
-      if (q.hp <= 0 || q.vehicle >= 0) continue;
+      if ((q.hp <= 0 && !q.down) || q.vehicle >= 0) continue;
+      if (q.hp <= 0 || q.ko > 0) {
+        // Tendido: el cuerpo ocupa más a lo largo y casi nada de alto.
+        if (hypot(q.x - p.x, q.z - p.z) < 1.2 && p.y > q.y + 0.06 && p.y < q.y + 1.05) return { kind: 'flesh', n: dir.clone().negate() };
+        continue;
+      }
       if (hypot(q.x - p.x, q.z - p.z) < 0.55 && p.y > q.y - 0.1 && p.y < q.y + 1.95) return { kind: 'flesh', n: dir.clone().negate() };
     }
     for (const v of vehicles) {
