@@ -1,8 +1,9 @@
+import { countdownTick } from './sound.js';
 import { WEAPONS, isShort, weaponOf as built } from './shared.js';
 import * as T from 'three';
 import { $, touch, ctl, handHeld } from './controls.js';
 import { desert, lanes, pointLabels, points, bases, height, bounds, objects, road, flank, outer } from './map.js';
-import { CAPTURE_RADIUS, GOAL, USE_RADIUS, JEEP_HP, kindOf, isQuad, isTruck, GUNNER, ROLES, MEDIC, DRAG } from './shared.js';
+import { CAPTURE_RADIUS, MATCH_TIME, USE_RADIUS, JEEP_HP, kindOf, isQuad, isTruck, GUNNER, ROLES, MEDIC, DRAG } from './shared.js';
 // Rivales marcados por un tirador del equipo: id -> hasta cuándo (ms).
 const marks = new Map();
 export const spotted = (id, dur) => marks.set(id, performance.now() + dur * 1000);
@@ -253,6 +254,30 @@ function project(el, target, cam, h) {
 }
 const namesSQ=['Alfa','Bravo','Charlie','Delta'];
 const squadMate=(p,q)=>p.squad!=null&&p.team===q.team&&p.squad===q.squad;
+// Resumen al terminar: puntaje y los tres mejores de la partida.
+let finalFor = '';
+function finalBoard(state, me) {
+  const top = [...state.players].sort((a, b) => b.kills - a.kills || a.deaths - b.deaths).slice(0, 3),
+    esc = (s) => String(s).replace(/[<&>"]/g, (c) => '&#' + c.charCodeAt(0) + ';'),
+    rank = [...state.players].sort((a, b) => b.kills - a.kills || a.deaths - b.deaths).findIndex((q) => q.id === me.id) + 1;
+  $('final').innerHTML =
+    '<div class="fs"><b style="color:var(--blue)">' + state.scores[0] + '</b><i></i><b style="color:var(--red)">' + state.scores[1] + '</b></div>' +
+    '<div class="tops">' + top.map((q, i) => '<div class="t' + (q.id === me.id ? ' me' : '') + '" style="--c:' + color(q.team) + ';--i:' + i + '"><em>' + (i + 1) + '</em><b>' + glyph(q) + ' ' + esc(q.name) + '</b><span>' + q.kills + ' bajas · ' + q.deaths + ' muertes</span></div>').join('') + '</div>' +
+    (rank > 3 ? '<p>Quedaste ' + rank + '.º de ' + state.players.length + ' · ' + me.kills + ' bajas · ' + me.deaths + ' muertes</p>' : '');
+}
+// Estado de la partida para el menú de pausa.
+export function matchCard(state, me) {
+  const secs = Math.ceil(state.left ?? 0),
+    lead = state.scores[me.team] - state.scores[1 - me.team],
+    best = Math.max(1, ...state.scores),
+    names = pointLabels;
+  return (
+    '<div class="mcTime"><b>' + Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0') + '</b><span>' + (state.phase === 'waiting' ? 'ESPERANDO RIVALES' : lead > 0 ? 'VAN GANANDO POR ' + lead : lead < 0 ? 'VAN PERDIENDO POR ' + -lead : 'EMPATADOS') + '</span></div>' +
+    [0, 1].map((i) => '<div class="mcBar" style="--c:' + color(i) + ';--v:' + state.scores[i] / best + '"><span>' + team[i] + (me.team === i ? ' · VOS' : '') + '</span><i><u></u></i><b>' + state.scores[i] + '</b></div>').join('') +
+    '<div class="mcZones">' + state.points.map((pt, i) => '<div style="--c:' + (pt.owner < 0 ? '#9aa39b' : color(pt.owner)) + '"><b>' + 'ABC'[i] + '</b><span>' + (names?.[i] ?? '') + '</span></div>').join('') + '</div>' +
+    '<div class="mcMe"><div><b>' + me.kills + '</b>BAJAS</div><div><b>' + me.deaths + '</b>MUERTES</div><div><b>' + (me.kills / Math.max(1, me.deaths)).toFixed(1) + '</b>PROMEDIO</div></div>'
+  );
+}
 function scoreboard(state, me) {
   const list = $('list');
   list.replaceChildren();
@@ -277,6 +302,7 @@ function scoreboard(state, me) {
 // ---------------------------------------------------------------------------------------------
 // Estado de los avisos. Todo lo que anima se dispara con clases (CSS hace el trabajo) y solo
 // se escribe en el DOM cuando el valor cambia.
+let secsWas = -1;
 let message = '',
   shown = '',
   tone = '',
@@ -390,7 +416,7 @@ export function events(m, state, myId) {
   let t = performance.now(),
     nick = (id) => state?.players.find((q) => q.id === id)?.name || 'Soldado',
     me = state?.players.find((q) => q.id === myId);
-  if (m.kind === 'start') note('CONQUISTA  ·  PRIMERO A ' + GOAL);
+  if (m.kind === 'start') note('CONQUISTA  ·  ' + MATCH_TIME / 60 + ' MINUTOS');
   if (m.kind === 'capture') {
     const ours = me && me.team === m.team;
     note((ours ? 'TOMAMOS ' : team[m.team] + ' TOMÓ ') + place(m.point), m.team ? 'ambar' : 'azul');
@@ -487,12 +513,30 @@ export function hud(state, p, cam, ping, ads) {
   const deg = (((-yaw * 180) / Math.PI) % 360 + 360) % 360;
   txt($('heading'), String(Math.round(deg) % 360).padStart(3, '0') + '°  ' + cardinal[Math.round(deg / 45) % 8]);
   prop($('radar'), '--yaw', (-deg).toFixed(1) + 'deg');
-  // Marcador: barras hacia 300, rombos con el avance de cada zona.
+  // Reloj de la partida, con avisos y los últimos segundos en rojo.
+  const left = state.left ?? 0,
+    secs = Math.ceil(left - 0.05),
+    over = state.phase === 'playing' && left <= 0;
+  txt($('clock'), over ? 'TIEMPO EXTRA' : Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0'));
+  cls($('clock'), 'soon', state.phase === 'playing' && secs <= 60);
+  cls($('clock'), 'over', over);
+  cls($('clock'), 'held', state.phase === 'waiting');
+  if (state.phase === 'playing' && secs !== secsWas) {
+    if (secsWas > secs && secsWas - secs < 5) {
+      const lead = state.scores[p.team] - state.scores[1 - p.team],
+        how = lead > 0 ? 'VAMOS GANANDO' : lead < 0 ? 'VAMOS PERDIENDO' : 'EMPATADOS';
+      for (const [at, text] of [[300, 'QUEDAN 5 MINUTOS'], [60, 'ÚLTIMO MINUTO'], [0, 'TIEMPO EXTRA  ·  DEFINE EL PRÓXIMO PUNTO']]) if (secsWas > at && secs <= at) note(at ? text + '  ·  ' + how : text);
+      if (secs <= 10 && secs > 0) countdownTick(secs);
+    }
+    secsWas = secs;
+  }
+  const best = Math.max(100, state.scores[0], state.scores[1]);
+  // Marcador: barras relativas al que va ganando, rombos con el avance de cada zona.
   for (let i = 0; i < 2; i++) {
     const side = $(i ? 'sideRed' : 'sideBlue'),
       sc = state.scores[i];
     txt($(i ? 'red' : 'blue'), sc);
-    prop(side, '--fill', clamp(sc / GOAL).toFixed(3));
+    prop(side, '--fill', clamp(sc / best).toFixed(3));
     cls(side, 'mine', p.team === i);
     cls(side, 'lead', sc > state.scores[1 - i]);
     if (scoreWas[i] >= 0 && sc > scoreWas[i] && sc - scoreWas[i] >= 2) replay(side, 'bump');
@@ -568,6 +612,9 @@ export function hud(state, p, cam, ping, ads) {
   const deathEl = $('death'),
     end = state.phase === 'ended';
   show(deathEl, !live || end);
+  show($('final'), end);
+  if (end && finalFor !== state.winner + ':' + state.scores) (finalFor = state.winner + ':' + state.scores), finalBoard(state, p);
+  if (!end) finalFor = '';
   if (!deathEl.hidden) {
     const left = end ? state.reset : p.respawn;
     respawnMax = Math.max(respawnMax, left || 0);
@@ -595,7 +642,7 @@ export function hud(state, p, cam, ping, ads) {
     );
     const count = deathEl.querySelector('.count');
     txt(count.firstElementChild, reviving ? Math.round(p.revive * 100) + '%' : Math.max(0, Math.ceil(left || 0)));
-    txt(count.lastElementChild, end ? 'NUEVA RONDA' : reviving ? 'REANIMANDO' : bleed ? 'TE DESANGRÁS' : 'REAPARICIÓN');
+    txt(count.lastElementChild, end ? 'RONDA' : reviving ? 'REANIMANDO' : bleed ? 'TE DESANGRÁS' : 'REAPARICIÓN');
     prop(count, '--left', (reviving ? clamp(p.revive) : clamp((left || 0) / (bleed ? MEDIC.bleed : respawnMax || 1))).toFixed(3));
     if (bleed) {
       // Médico más cerca de su equipo y botón para rendirse (no antes de minRespawn).

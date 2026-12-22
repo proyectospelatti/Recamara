@@ -59,7 +59,7 @@
  <div id="tags"></div>
  <div id="scores">
   <div class="side" id="sideBlue"><span>AZUL</span><b id="blue">0</b><i><u></u></i></div>
-  <div id="territory"></div>
+  <div id="mid"><div id="clock">15:00</div><div id="territory"></div></div>
   <div class="side" id="sideRed"><span>ÁMBAR</span><b id="red">0</b><i><u></u></i></div>
  </div>
  <div id="notice"></div><div id="log"></div>
@@ -96,15 +96,16 @@
  </div>
  <div id="tip"></div>
  <div id="pace" hidden aria-live="polite"></div>
- <div id="mapPanel" hidden><div id="board"><div><canvas width="1200" height="840" id="map"></canvas><div class="mapfooter">VALLE NORTE &nbsp; / &nbsp; 600 × 420 m &nbsp; · &nbsp; TOCÁ PARA CERRAR</div></div><div id="list"></div></div></div>
- <div id="death" hidden><h2></h2><p></p><div class="count"><b></b><small></small></div><div class="downInfo"><span id="medicNear"></span><button id="giveup" type="button"></button></div></div>
+ <div id="mapPanel" hidden><div id="board"><div><canvas width="1200" height="840" id="map"></canvas><div class="mapfooter">VALLE NORTE &nbsp; / &nbsp; 820 × 574 m &nbsp; · &nbsp; TOCÁ PARA CERRAR</div></div><div id="list"></div></div></div>
+ <div id="death" hidden><h2></h2><p></p><div class="count"><b></b><small></small></div><div id="final" hidden></div><div class="downInfo"><span id="medicNear"></span><button id="giveup" type="button"></button></div></div>
 </section>
 <section id="dialog" hidden>
  <article>
   <header><svg><use href="#badge"/></svg> COTA 17 <i></i> MANUAL DE CAMPO</header>
   <h2>CONTROL DEL VALLE</h2>
-  <p>Ocupá A, B y C. Cada zona suma un punto por segundo y cada baja suma dos. Gana el primer equipo en llegar a 300.</p>
+  <p>Ocupá A, B y C. Cada zona suma un punto por segundo y cada baja suma dos. Las partidas duran 15 minutos: gana el equipo con más puntos cuando se acaba el tiempo.</p>
   <div id="lobbyInfo"><h3>CONEXIÓN</h3><p>En la PC iniciá el servidor incluido. En el celular, conectado a la misma red, ingresá la dirección que aparece en la consola. Para jugar por Internet, usá la dirección de tu servidor WSS.</p></div>
+  <div id="matchCard" hidden></div>
   <div class="row"><button id="back" class="cta">VOLVER</button><button id="openControls">CONTROLES</button><button id="openSettings">AJUSTES</button><button id="openDeploy">CLASE · ESCUADRÓN</button><button id="openArmory">ARMERÍA</button><button id="disconnect" hidden>SALIR</button></div>
  </article>
 </section>
@@ -133,6 +134,9 @@
     <div class="ctlRow"><span class="keys"><kbd>G</kbd></span><b>Granada: mantené y soltá</b></div>
     <div class="ctlRow"><span class="keys"><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></span><b>Cambiar arma</b></div>
     <div class="ctlRow"><span class="keys"><kbd>L</kbd></span><b>Láser táctico</b></div>
+    <div class="ctlRow"><span class="keys"><kbd>4</kbd></span><b>Lanzacohetes (Apoyo)</b></div>
+    <div class="ctlRow"><span class="keys"><kbd>X</kbd></span><b>Arrastrar a un herido</b></div>
+    <div class="ctlRow"><span class="keys"><kbd>E</kbd></span><b>Reanimar (mantener, Médico)</b></div>
    </div>
    <div class="ctlGroup">
     <h4>VEHÍCULOS Y MAPA</h4>
@@ -150,16 +154,21 @@
     <div class="ctlRow"><span class="keys"><kbd>Joystick</kbd></span><b>Moverse o conducir</b></div>
     <div class="ctlRow"><span class="keys"><kbd>A fondo</kbd></span><b>Correr hacia adelante</b></div>
     <div class="ctlRow"><span class="keys"><kbd>Derecha</kbd></span><b>Arrastrar para mirar</b></div>
+    <div class="ctlRow"><span class="keys"><kbd>Flecha</kbd></span><b>Saltar</b></div>
+    <div class="ctlRow"><span class="keys"><kbd>Soldado</kbd></span><b>Agacharse o cuerpo a tierra</b></div>
+    <div class="ctlRow"><span class="keys"><kbd>Minimapa</kbd></span><b>Abrir mapa y tabla</b></div>
    </div>
    <div class="ctlGroup">
     <h4>ACCIONES</h4>
     <div class="ctlRow"><span class="keys"><kbd>Bala</kbd></span><b>Disparar y ajustar mira</b></div>
     <div class="ctlRow"><span class="keys"><kbd>Mira</kbd></span><b>Apuntar</b></div>
+    <div class="ctlRow"><span class="keys"><kbd>Granada</kbd></span><b>Mantené para apuntar, soltá para lanzar</b></div>
+    <div class="ctlRow"><span class="keys"><kbd>Flecha circular</kbd></span><b>Recargar</b></div>
     <div class="ctlRow"><span class="keys"><kbd>ARMA</kbd></span><b>Cambiar arma</b></div>
+    <div class="ctlRow"><span class="keys"><kbd>ARRASTRAR</kbd></span><b>Llevar a un herido a cubierto</b></div>
     <div class="ctlRow"><span class="keys"><kbd>SUBIR / BAJAR</kbd></span><b>Usar vehículo</b></div>
     <div class="ctlRow"><span class="keys"><kbd>FRENO</kbd></span><b>Freno de mano (mantener)</b></div>
     <div class="ctlRow"><span class="keys"><kbd>Asiento</kbd></span><b>Pasar al volante o a la ametralladora</b></div>
-    <div class="ctlRow"><span class="keys"><kbd>Minimapa</kbd></span><b>Abrir mapa y tabla</b></div>
    </div>
   </div>
   <div class="row"><button type="button" id="controlsDone" class="cta">LISTO</button></div>

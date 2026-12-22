@@ -18,7 +18,7 @@ const PLAYER = 41,
 export function encodeState(s) {
   const grenades = s.grenades || [];
   const buf = new ArrayBuffer(
-      HEAD + s.players.length * (PLAYER+5) + s.vehicles.length * (VEHICLE + 6) + s.points.length * POINT + grenades.length * GRENADE,
+      HEAD + s.players.length * (PLAYER+5) + s.vehicles.length * (VEHICLE + 6) + 2 + s.points.length * POINT + grenades.length * GRENADE,
     ),
     d = new DataView(buf);
   let o = 0;
@@ -137,6 +137,8 @@ export function encodeState(s) {
     d.setInt8(o++, Math.max(-127, Math.min(127, Math.round((v.slip || 0) * 80))));
     d.setUint8(o++, v.hand ? 1 : 0);
   }
+  // Tiempo que le queda a la partida, en décimas de segundo.
+  d.setUint16(o, Math.min(65535, Math.round((s.left ?? 0) * 10)));
   return buf;
 }
 
@@ -237,8 +239,10 @@ export function decodeState(buf, roster) {
       v.slip = d.getInt8(o++) / 80;
       v.hand = !!d.getUint8(o++);
     }
+  const left = d.byteLength >= o + 2 ? d.getUint16(o) / 10 : 0;
   return {
     t: 'state',
+    left,
     time: d.getFloat64(1),
     phase: PHASES[d.getUint8(9)],
     winner: d.getInt8(10),

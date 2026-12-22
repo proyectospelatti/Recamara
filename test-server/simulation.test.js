@@ -8,7 +8,7 @@ import { WebSocket } from 'ws';
 import { Match, createGameServer, lanAddresses } from '../src/server.js';
 import { readMessage, encodeState, decodeState } from '../src/codec.js';
 import { bases, height, points, vehicles as garages, bounds, solids } from '../src/map.js';
-import { DT, RISE, HOLD, GOAL, MEDIC, stepPlayer, stepVehicle, clearVehicle, eyeHeight, inBase, seatCount, isQuad } from '../src/shared.js';
+import { DT, RISE, HOLD, MATCH_TIME, MEDIC, stepPlayer, stepVehicle, clearVehicle, eyeHeight, inBase, seatCount, isQuad } from '../src/shared.js';
 
 const setAt = (p, x, z) => Object.assign(p, { x, z, y: height(x, z), protect: 0, vy: 0, ground: true });
 const mock = () => ({
@@ -157,13 +157,17 @@ test('Captura, disputa, pausa sin rivales, victoria y nueva partida', () => {
   setAt(a.p, 135, 45);
   advance(m, 240);
   assert.equal(m.points[2].owner, 0);
-  while (m.phase === 'playing' && m.time < 430) m.tick();
+  // La partida se define por tiempo.
+  assert.ok(m.left > MATCH_TIME - 60 && m.left < MATCH_TIME);
+  m.left = 2;
+  for (let i = 0; m.phase === 'playing' && i < 200; i++) m.tick();
   assert.equal(m.phase, 'ended');
   assert.equal(m.winner, 0);
-  assert.ok(m.scores[0] >= GOAL);
+  assert.ok(m.scores[0] > m.scores[1]);
   advance(m, 300);
   assert.equal(m.phase, 'playing');
   assert.deepEqual(m.scores, [0, 0]);
+  assert.ok(m.left > MATCH_TIME - 12, 'el reloj vuelve a empezar');
   assert.ok(m.points.every((pt) => pt.owner === -1));
   assert.ok(inBase(a.p, 0));
 });

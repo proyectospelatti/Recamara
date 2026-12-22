@@ -14,7 +14,8 @@ export const HOLD = 24 * DT;
 // prone: tirarse cuerpo a tierra corta el envión más rápido. time: tope de la ventana.
 // Fuera de esa ventana caminar, trotar y cambiar de dirección siguen siendo instantáneos.
 export const BRAKE = { time: 0.6, decel: 19, prone: 32 };
-export const GOAL = 300;
+// Duración de cada partida, en segundos: gana quien tenga más puntos cuando se acaba el tiempo.
+export const MATCH_TIME = 15 * 60;
 export const CAPTURE_RADIUS = 16;
 export const BASE_RADIUS = 20;
 export const USE_RADIUS = 4.6;

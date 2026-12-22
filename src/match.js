@@ -5,7 +5,7 @@ import { crossed, nearPanes, bumped, tickDoors, restore, snapshot } from './open
 import { mapId, bases, points, vehicles as garages, height, bounds, solids } from './map.js';
 import {
   DT,
-  GOAL,
+  MATCH_TIME,
   USE_RADIUS,
   CAPTURE_RADIUS,
   gunKit, weaponOf, lightArmor, velocity, WEAPONS, SECONDARIES, allowedGun, cleanPrimary, cleanSecondary, cleanLoadout,
@@ -103,6 +103,7 @@ export class Match {
     restore();
     this.phase = 'waiting';
     this.started = false;
+    this.left = MATCH_TIME;
     this.scores = [0, 0];
     this.winner = -1;
     this.untilReset = 0;
@@ -1429,7 +1430,9 @@ export class Match {
       if (pt.owner !== -1 && !pt.contested && !this.scoreTimer) this.scores[pt.owner]++;
     }
     if (!this.scoreTimer) this.scoreTimer = 1;
-    if (max(...this.scores) >= GOAL && this.scores[0] !== this.scores[1]) {
+    // Empatados al final: tiempo extra, define el próximo punto.
+    this.left = max(0, this.left - DT);
+    if (this.left < 1e-6 && this.scores[0] !== this.scores[1]) {
       this.phase = 'ended';
       this.untilReset = 10;
       this.winner = this.scores[0] > this.scores[1] ? 0 : 1;
@@ -1599,6 +1602,7 @@ export class Match {
       vehicles: this.vehicles,
       points: this.points,
       grenades: this.grenades,
+      left: this.left,
     };
   }
   publish() {

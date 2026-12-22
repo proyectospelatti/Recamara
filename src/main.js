@@ -21,7 +21,7 @@ import { jeep, drivingHands, hideHands, handsShown, updateJeep, deformJeep, trim
 import { quad, updateQuad } from './quad.js';
 import { armor, updateArmor, fireArmor } from './armor.js';
 import { cancelNade, $, ctl, touch, bind, controlPacket, rest, lock } from './controls.js';
-import { hud, events, wipe, note, dist, spotted } from './hud.js';
+import { matchCard, hud, events, wipe, note, dist, spotted } from './hud.js';
 import { buildDeploy } from './deploy.js';
 import { openPracticeSetup } from './practice-setup.js';
 import { ROLES, isShort, MEDIC, seatAt } from './shared.js';
@@ -483,6 +483,18 @@ function pause() {
   $('lobbyInfo').hidden = !!state;
   $('disconnect').hidden = !state;
   $('back').textContent = state ? 'CONTINUAR' : 'VOLVER';
+  // En partida: cómo va, en lugar del manual.
+  const playing = !!(state && me);
+  $('dialog').classList.toggle('ingame', playing);
+  $('matchCard').hidden = !playing;
+  document.querySelector('#dialog h2').textContent = playing ? 'PAUSA' : 'CONTROL DEL VALLE';
+  document.querySelector('#dialog header').lastChild.textContent = playing ? ' PARTIDA EN CURSO' : ' MANUAL DE CAMPO';
+  if (playing) refreshCard();
+}
+function refreshCard() {
+  if ($('dialog').hidden || !state || !me) return;
+  $('matchCard').innerHTML = matchCard(state, me);
+  setTimeout(refreshCard, 500);
 }
 bind(pause);
 $('pause').onclick = $('guide').onclick = pause;

@@ -1479,6 +1479,10 @@ export function hurl(soft = false) {
   voice({ at: 0.004, dur: 0.02, freq: 5200, q: 4, vol: 0.3, wet: 0.03 });
   voice({ at: 0.08, dur: soft ? 0.16 : 0.2, freq: soft ? 700 : 900, sweep: soft ? 1100 : 2100, q: 0.9, vol: soft ? 0.16 : 0.3, wet: 0.02 });
 }
+// Últimos diez segundos: un golpe seco por segundo, más agudo al final.
+export function countdownTick(n) {
+  voice({ tone: true, type: 'triangle', dur: 0.09, freq: n <= 3 ? 1180 : 820, to: n <= 3 ? 1100 : 780, vol: 0.2, bus: 'ui' });
+}
 export function pin() {
   const played = sample(pinSound, null, rnd(0.55, 0.62), rnd(0.97, 1.03), 1, { wet: 0.03 });
   sample(pinSound2, null, rnd(0.4, 0.46), rnd(0.97, 1.03), 1, { wet: 0.03 });

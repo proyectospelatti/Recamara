@@ -3477,3 +3477,113 @@ article p {
 #menu header #mapName, #menu header #mapSwap { white-space: nowrap; }
 #menu header { flex-wrap: nowrap; }
 #menu header svg, #menu header i { flex-shrink: 0; }
+
+/* ---------- Reloj de la partida ---------- */
+#mid {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.28rem;
+}
+#clock {
+  font: 800 1.3rem/1 Narrow;
+  letter-spacing: 0.06em;
+  font-variant-numeric: tabular-nums;
+  color: #eef0e4;
+  text-shadow: 0 1px 4px #000a;
+}
+#clock.held { opacity: 0.5; }
+#clock.soon { color: #ff8a62; animation: tick 1s ease-in-out infinite; }
+#clock.over { color: var(--gold); font-size: 1rem; letter-spacing: 0.14em; }
+@keyframes tick { 0%, 70%, 100% { transform: none; } 15% { transform: scale(1.16); } }
+#mid #territory { transform: scale(0.86); transform-origin: 50% 0; }
+/* ---------- Resumen final ---------- */
+#final {
+  display: grid;
+  justify-items: center;
+  gap: 0.8rem;
+}
+#final[hidden], #matchCard[hidden] { display: none; }
+#final .fs {
+  display: flex;
+  align-items: center;
+  gap: 1.1rem;
+  font: 800 3.6rem/1 Narrow;
+  font-variant-numeric: tabular-nums;
+}
+#final .fs i { width: 2.4rem; height: 3px; background: #fff5; transform: rotate(-58deg); }
+#final .tops { display: flex; gap: 0.7rem; }
+#final .t {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.05rem 0.7rem;
+  align-items: center;
+  min-width: 13rem;
+  padding: 0.55rem 1rem 0.6rem;
+  background: var(--glass);
+  clip-path: var(--plate);
+  box-shadow: inset 3px 0 var(--c);
+  animation: slide 0.45s ease-out backwards;
+  animation-delay: calc(0.25s + var(--i) * 0.12s);
+}
+#final .t em { grid-row: 1 / 3; font: 800 2rem Narrow; color: var(--c); font-style: normal; }
+#final .t b { font: 700 1.15rem Narrow; letter-spacing: 0.04em; }
+#final .t span { font-size: 0.8rem; color: #c3c8be; }
+#final .t.me { background: linear-gradient(100deg, #efb85c33, var(--glass)); }
+#final p { font-size: 0.95rem; color: #d8dbd2; }
+/* ---------- Menú de pausa ---------- */
+#dialog.ingame article {
+  display: grid;
+  grid-template-columns: 17rem 1fr;
+  grid-template-rows: auto auto 1fr;
+  gap: 0 2rem;
+  width: min(56rem, 96vw);
+}
+#dialog.ingame header { grid-column: 1 / 3; }
+#dialog.ingame h2 { grid-column: 1; margin: 0.4rem 0 0.7rem; }
+#dialog.ingame article > p { display: none; }
+#dialog.ingame #matchCard { grid-column: 2; grid-row: 2 / 4; align-self: start; margin-top: 0.7rem; }
+#dialog.ingame .row { grid-column: 1; flex-direction: column; margin: 0; gap: 0.45rem; }
+#dialog.ingame .row button {
+  flex: none;
+  width: 100%;
+  padding: 0.62rem 0.9rem;
+  text-align: left;
+  justify-content: flex-start;
+  font-size: 1.2rem;
+  border: 1px solid #ffffff24;
+}
+#dialog.ingame .row .cta { border-color: transparent; padding: 0.75rem 0.9rem; }
+#dialog.ingame #disconnect { color: #ff9d80; border-color: #ff7a5c55; margin-top: 0.3rem; }
+#dialog .row button { white-space: nowrap; }
+#matchCard { display: grid; gap: 0.75rem; }
+.mcTime { display: flex; align-items: baseline; gap: 0.9rem; }
+.mcTime b { font: 800 3rem/1 Narrow; font-variant-numeric: tabular-nums; }
+.mcTime span { font: 700 1rem Narrow; letter-spacing: 0.14em; color: var(--gold); }
+.mcBar { display: grid; grid-template-columns: 7.4rem 1fr 3.2rem; align-items: center; gap: 0.7rem; font: 700 1rem Narrow; letter-spacing: 0.08em; color: var(--c); }
+.mcBar i { height: 0.55rem; background: #ffffff14; overflow: hidden; }
+.mcBar u { display: block; height: 100%; background: var(--c); transform: scaleX(var(--v)); transform-origin: left; transition: transform 0.5s; }
+.mcBar b { font: 800 1.5rem Narrow; text-align: right; font-variant-numeric: tabular-nums; }
+.mcZones, .mcMe { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.5rem; }
+.mcZones div { display: flex; align-items: center; gap: 0.55rem; padding: 0.42rem 0.6rem; background: #0b1213; box-shadow: inset 0 -2px var(--c); font: 700 0.86rem Narrow; letter-spacing: 0.05em; min-width: 0; }
+.mcZones b { font: 800 1.25rem Narrow; color: var(--c); }
+.mcZones span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mcMe div { display: grid; justify-items: center; padding: 0.5rem; background: #ffffff0a; font: 600 0.68rem Barlow; letter-spacing: 0.16em; color: #b9bdb3; }
+.mcMe b { font: 800 1.7rem/1.1 Narrow; letter-spacing: 0; color: #f2f4ea; }
+/* Mapa abierto: arriba de todo lo demás. */
+#game #mapPanel { z-index: 40; }
+.controlsCard .row { margin-top: 0; }
+.controlsCard .row .cta { width: auto; min-width: 14rem; }
+.ctlRow { padding-block: 0.12rem; }
+@media (max-height: 430px) {
+  #dialog.ingame article { padding: 1rem 1.5rem; grid-template-columns: 14.5rem 1fr; }
+  #dialog.ingame .row button { padding: 0.46rem 0.8rem; }
+  #final .t { min-width: 10.5rem; }
+}
+/* Los paneles van siempre arriba del radar y del escuadrón. */
+#dialog, #controlsModal, #settings, #armory { z-index: 60; }
+.mcBar i { display: block; width: 100%; position: relative; opacity: 1; }
+.mcBar u { width: 100%; text-decoration: none; }
+.controlsCard { width: min(1080px, 96vw); }
+.ctlRow b { text-align: right; }
+#game:has(#final:not([hidden])) :is(#tip, #squadPanel, #radar, #heading, #vitals, #touch, #use, #aim) { opacity: 0 !important; pointer-events: none; }
