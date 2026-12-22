@@ -39,6 +39,9 @@ export const MAX_PLAYERS = 32,
 const DROP = 9.81 / (2 * 850 ** 2);
 const { sin, cos, hypot, min, max, abs } = Math;
 const clamp = (x, a, b) => min(b, max(a, x));
+// Fuerza de onda (0 a 1) a partir de la cual una explosión que mata despide el cuerpo y lo deja
+// muerto del todo: con granada, a unos 4 m o menos; con cohete, unos 2 m; con el cañón, unos 3 m.
+const BLOWN = 0.45;
 const dist = (p, q) => hypot(q.x - p.x, q.z - p.z);
 const countdown = (t) => (t > DT + 1e-8 ? t - DT : 0);
 const axis = (x) => (Number.isFinite(x) ? clamp(x, -1, 1) : 0);
@@ -200,7 +203,7 @@ export class Match {
     c.role=cleanRole(c.nextRole);
     c.primary=cleanPrimary(c.nextPrimary,c.role);
     c.secondary=cleanSecondary(c.nextSecondary);
-    c.p.role=c.role;c.reviving=0;c.p.down=false;c.p.revive=0;c.p.stun=0;c.helping=null;
+    c.p.role=c.role;c.reviving=0;c.p.down=false;c.p.revive=0;c.p.stun=0;c.helping=null;c.p.blown=false;
     const { p } = c,
       gun = c.primary,
       w = WEAPONS[gun],
@@ -493,12 +496,30 @@ export class Match {
     c.reviving = 0;
     c.helping = null;
     p.reload = p.protect = p.rise = p.ragdoll = p.brake = 0;
+    p.blown = false;
     p.ads = p.moving = p.sprint = false;
     c.pending = false;
     p.calm = 0;
     attacker.kills++;
     this.scores[attacker.team] += 2;
     this.event('kill', { killer: attacker.id, victim: p.id, weapon });
+  }
+  // Muerto por una explosión fuerte: el cuerpo sale despedido (ragdoll) y ya no se puede
+  // reanimar. Todos reciben el centro de la explosión, la fuerza y la misma semilla, así cada
+  // pantalla calcula el mismo vuelo.
+  fling(c, x, y, z, strength) {
+    const p = c.p;
+    if (p.hp > 0) return;
+    p.blown = true;
+    // No queda caído arrastrándose: muerto del todo, reaparece en la base como antes de reanimar.
+    p.down = false;
+    p.revive = 0;
+    p.respawn = min(p.respawn, MEDIC.minRespawn);
+    c.reviving = 0;
+    if (c.medic?.helping === c) c.medic.helping = null;
+    c.medic = null;
+    const r2 = (v) => Math.round(v * 100) / 100;
+    this.event('fling', { id: p.id, x: r2(x), y: r2(y), z: r2(z), s: r2(clamp(strength, 0.2, 1.2)), seed: (Math.random() * 1e9) | 0 });
   }
   flight(delay,apply){
     if(delay<=DT)return apply();
@@ -714,6 +735,7 @@ export class Match {
       if (target && target.p.hp > 0 && target.p.team !== p.team && target.p.protect <= 0) {
         target.p.hp = 0;
         this.kill(target, p, 4);
+        this.fling(target, tx, ty, tz, 1.15);
         hits++;
         kills++;
       }
@@ -791,7 +813,10 @@ export class Match {
       v.respawn = v.kind === 1 ? 30 : 20;
       for (const id of [...v.seats]) {
         if (this.clients.has(id)) {
-          this.kill(this.clients.get(id), attacker, -1);
+          const c = this.clients.get(id);
+          this.kill(c, attacker, -1);
+          // Los ocupantes salen despedidos desde el centro del vehículo que explota.
+          this.fling(c, v.x, v.y + 0.4, v.z, v.kind === 1 ? 0.9 : 0.75);
           killed = true;
         }
       }
@@ -883,6 +908,7 @@ export class Match {
     if (target && target.p.hp>0 && target.p.team !== p.team && target.p.protect <= 0) {
       target.p.hp = 0;
       this.kill(target, p, 2);
+      this.fling(target, tx, ty, tz, 1.2);
       hits++;
       kills++;
     }
@@ -1019,7 +1045,9 @@ export class Match {
         uy = (cy - g.y - 0.25) / (d || 1),
         uz = (q.z - g.z) / (d || 1);
       const cover = obstacleDistance(g.x, g.y + 0.25, g.z, ux, uy, uz, d) < d - 0.3 ? 0.15 : 1;
-      const damage = min(q.hp, Math.round(power * (1 - d / radius) ** 1.3 * cover * (self ? 0.6 : 1)));
+      // Fuerza de la onda en ese punto (0 a 1): de ella sale el daño y, si mata, cuánto vuela.
+      const wave = (1 - d / radius) ** 1.3 * cover;
+      const damage = min(q.hp, Math.round(power * wave * (self ? 0.6 : 1)));
       if (damage <= 0) continue;
       q.hp -= damage;
 
@@ -1029,6 +1057,8 @@ export class Match {
       if (q.hp <= 0) {
         if (!self) kills++;
         this.kill(target, self ? { ...attacker, kills: 0, team: 1 - q.team } : attacker, 1);
+        // Onda fuerte: vuela y queda muerto. Si apenas lo remata, cae herido y se puede reanimar.
+        if (wave >= BLOWN) this.fling(target, g.x, g.y, g.z, wave);
       }
     }
     for (const v of this.vehicles) {
@@ -1062,6 +1092,11 @@ export class Match {
     for (const c of all) {
       const p = c.p;
       if (p.hp <= 0) {
+        // Muerto por una explosión fuerte: no hay nada que reanimar.
+        if (p.blown) {
+          c.reviving = p.revive = 0;
+          continue;
+        }
         // Caído: un médico de su equipo lo levanta si se queda al lado manteniendo apretado
         // REANIMAR, sin moverse ni recibir daño. Si suelta, se aleja o lo hieren, se corta.
         const busy = c.medic && c.medic.helping === c ? c.medic : null;

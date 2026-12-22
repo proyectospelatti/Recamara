@@ -1377,6 +1377,9 @@ export function makeSoldier(team, rifle, role = 0) {
   });
   rifle = rifle || new T.Group();
   root.add(rifle);
+  // Para el cuerpo suelto (ragdoll.js): huesos y arma del soldado.
+  root.userData.bones = bones;
+  root.userData.gun = rifle;
   const hip = bones[pelvis],
     chest = bones[torso],
     face = bones[head];

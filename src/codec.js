@@ -65,7 +65,8 @@ export function encodeState(s) {
     // Hasta 31 s (el caído se desangra en 20 s), de a 1/8 s.
     d.setUint8(o + 20, u8(p.respawn, 8));
     d.setUint8(o + 21, u8(p.protect, 40));
-    d.setInt8(o + 22, p.vehicle);
+    // -2: muerto por una explosión fuerte (sin reanimar); a pie, como -1.
+    d.setInt8(o + 22, p.hp <= 0 && p.blown ? -2 : p.vehicle);
     d.setInt8(o + 23, p.seat);
     d.setUint16(o + 24, Math.min(65535, p.kills));
     d.setUint16(o + 26, Math.min(65535, p.deaths));
@@ -173,7 +174,8 @@ export function decodeState(buf, roster) {
       reload: d.getUint8(o + 19) / 100,
       respawn: d.getUint8(o + 20) / 8,
       protect: d.getUint8(o + 21) / 40,
-      vehicle: d.getInt8(o + 22),
+      vehicle: Math.max(-1, d.getInt8(o + 22)),
+      blown: d.getInt8(o + 22) === -2,
       seat: d.getInt8(o + 23),
       kills: d.getUint16(o + 24),
       deaths: d.getUint16(o + 26),

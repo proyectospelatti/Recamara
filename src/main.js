@@ -4,6 +4,7 @@ import {soldierHit,vehicleHit} from './targets.js';
 import {equip} from './variants.js';
 import * as T from 'three';
 import { makeSoldier } from './soldier.js';
+import { fling, drop, updateRagdolls, ragdollOf } from './ragdoll.js';
 import { makeWorld, vehicleSurface } from './world.js';
 import { height, bases, vehicles as garages, roadDistance } from './map.js';
 import { stepVehicle, stepPlayer, braking, eyeHeight, DT, gunKit, loadoutOf, cleanLoadout, velocity, WEAPONS, aimTurret, CANNON, AUTOCANNON, COAX, knockTrees, isQuad, lightArmor, kindOf } from './shared.js';
@@ -284,6 +285,41 @@ const armory = buildArmory($('armory'), {
 $('armoryOpen').onclick = $('openArmory').onclick = () => armory.open();
 // Despliegue: clase y escuadrón. Se abre sola al entrar y al caer.
 let deathSeen = -1;
+// Cuerpo propio cuando una explosión me despide: se ve volar desde atrás antes del despliegue.
+let selfBody = null,
+  selfBodyAt = 0,
+  blownSince = 0;
+const deathCam = { pos: V(), look: V(), back: V(), ready: false };
+function selfFling(m) {
+  if (!me) return;
+  if (!selfBody || selfBody.userData.team !== me.team) {
+    if (selfBody) (drop(selfBody), selfBody.removeFromParent());
+    selfBody = makeSoldier(me.team, rifle(), me.role || 0);
+    selfBody.userData.team = me.team;
+  }
+  selfBody.userData.setRole?.(me.role || 0);
+  const gun = selfBody.userData.gun;
+  if (gun) (fitKit(gun, me.kit), equip(gun, me.gun));
+  drop(selfBody);
+  selfBody.position.set(me.x, me.y, me.z);
+  selfBody.rotation.set(0, ctl.yaw, 0);
+  selfBody.animate({ t: 0, dt: 0.016, crouch: me.crouch ? 1 : 0, prone: me.prone ? 1 : 0, pitch: ctl.pitch, low: 0 });
+  selfBody.visible = true;
+  scene.add(selfBody);
+  fling(selfBody, m.x, m.y, m.z, m.s, m.seed);
+  selfBodyAt = performance.now();
+  // La cámara arranca donde estaban los ojos y se aleja por detrás del cuerpo.
+  deathCam.pos.copy(cam.position);
+  deathCam.back.set(Math.sin(ctl.yaw), 0, Math.cos(ctl.yaw));
+  deathCam.look.set(me.x, me.y + 1, me.z);
+  deathCam.ready = true;
+}
+function clearSelfBody() {
+  if (!selfBody) return;
+  drop(selfBody);
+  selfBody.removeFromParent();
+  deathCam.ready = false;
+}
 const deploy = buildDeploy({
   getLoadout: () => loadout,
   setLoadout(l) {
@@ -316,6 +352,7 @@ ctl.onLaser = () => {
   if (me && me.kit & LASER && me.hp > 0) audio.laserToggle();
 };
 function discard(o) {
+  drop(o.root);
   o.root.removeFromParent();
   available[o.team].push(o.root);
 }
@@ -621,7 +658,7 @@ function aid(m) {
 function onEvent(m) {
   if(m.kind==='shot')m.speed=m.weapon===1?850:velocity(m.gun,m.quiet);
   // Los disparos ajenos y las explosiones se muestran al ritmo en que se dibuja a los demás.
-  if (((m.kind === 'shot' && m.id !== id) || m.kind === 'blast' || ((m.kind === 'cannon' || m.kind === 'rocket') && m.id !== id)) && !m.late) {
+  if (((m.kind === 'shot' && m.id !== id) || m.kind === 'blast' || m.kind === 'fling' || ((m.kind === 'cannon' || m.kind === 'rocket') && m.id !== id)) && !m.late) {
     setTimeout(() => ws && onEvent({ ...m, late: true }), INTERP * 1000);
     return;
   }
@@ -738,6 +775,14 @@ function onEvent(m) {
   if (m.kind === 'blast') {
     fx.blast(m);
     shake = max(shake, 1.3 * (1 - Math.hypot(m.x - cam.position.x, m.y - cam.position.y, m.z - cam.position.z) / 32));
+  }
+  // Muerto por una explosión fuerte: el cuerpo sale despedido (ragdoll), igual en todas las pantallas.
+  if (m.kind === 'fling') {
+    if (m.id === id) selfFling(m);
+    else {
+      const o = others.get(m.id);
+      if (o && o.root.parent && o.root.visible !== false) fling(o.root, m.x, m.y, m.z, m.s, m.seed);
+    }
   }
   if (m.kind === 'hit') audio.hitMarker(m.head, m.kill);
   if (m.kind === 'capture' || m.kind === 'start') audio.beep();
@@ -1045,6 +1090,18 @@ function animatePlayers(t, dt) {
     o.downT = p.hp === 0 && p.down ? (o.downT || 0) + dt : 0;
     o.dead = p.hp === 0 ? (o.downT > 1.3 && p.respawn > 0.3 ? max(0, o.dead - dt * 1.4) : min(1, o.dead + dt * 1.65)) : 0;
     o.fire = max(0, o.fire - dt * 10);
+    // Cuerpo despedido por una explosión: lo mueve la física (ragdoll.js) hasta que reaparece.
+    if (ragdollOf(root)) {
+      if (p.hp > 0 || p.vehicle >= 0) drop(root);
+      else {
+        root.visible = dist(me, p) < 465 && p.respawn > 2;
+        root.getObjectByName('shade').visible = false;
+        const flash = root.getObjectByName('flash');
+        if (flash) flash.visible = false;
+        o.wasDead = true;
+        continue;
+      }
+    }
     o.prone=mix(o.prone||0,+!!(p.prone || o.downT > 1.3),f); o.crouch = mix(o.crouch, +p.crouch, f);
     root.visible = dist(me, p) < 465 && (!o.dead || p.respawn > 2) && !(v && v.kind === 1);
     if (!root.visible) continue;
@@ -1248,6 +1305,9 @@ function match(t, dt) {
     lag -= DT;
   }
   animatePlayers(t, dt);
+  // Al reaparecer (o reanimado) se suelta el cuerpo propio.
+  if (selfBody?.parent && me.hp > 0) clearSelfBody();
+  updateRagdolls(dt);
   // Mientras frena con envión sigue dando pasos aunque ya no apriete nada.
   const coast = me.brake > 0 && Math.hypot(me.vx || 0, me.vz || 0) > 0.6;
   const moving = (me.moving || coast) && me.ground && me.hp > 0 && !car,
@@ -1407,6 +1467,18 @@ function match(t, dt) {
       (me.stun > 0 && me.hp > 0 ? Math.sin(performance.now() / 260) * 0.05 * min(1, me.stun / MEDIC.stun) : 0),
     'YXZ',
   );
+  // Despedido por una explosión: la cámara sale de los ojos y sigue al cuerpo desde atrás y arriba.
+  const body = selfBody?.parent && me.hp <= 0 ? ragdollOf(selfBody) : null;
+  if (body && deathCam.ready) {
+    const pelvis = body.p[0],
+      k = 1 - Math.exp(-dt * 3.2);
+    const want = V(pelvis.x, pelvis.y, pelvis.z).addScaledVector(deathCam.back, 3.6);
+    want.y = max(pelvis.y + 1.9, height(want.x, want.z) + 0.6);
+    deathCam.pos.lerp(want, k);
+    deathCam.look.lerp(pelvis, 1 - Math.exp(-dt * 7));
+    cam.position.copy(deathCam.pos);
+    cam.lookAt(deathCam.look);
+  }
   // Marca donde apunta de verdad el cañón (la torreta llega con retraso).
   const mark = $('barrel');
   $('game').classList.toggle('gunner',!!optic);
@@ -1645,7 +1717,9 @@ function match(t, dt) {
   raise *= Math.exp(-dt * 12);
   hud(state, me, cam, ping, zoom);
   // Despliegue: al caer se abre sola una vez por muerte; al reaparecer o ser reanimado se cierra.
-  if (me.hp <= 0 && state.phase === 'playing' && deathSeen !== me.deaths) {
+  // Si me despidió una explosión, el despliegue espera a que se vea el vuelo.
+  blownSince = me.hp <= 0 && me.blown ? blownSince || performance.now() : 0;
+  if (me.hp <= 0 && state.phase === 'playing' && deathSeen !== me.deaths && !(blownSince && performance.now() - blownSince < 1900)) {
     deathSeen = me.deaths;
     if (!deploy.visible && $('dialog').hidden) deploy.open('death');
   }

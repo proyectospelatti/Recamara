@@ -783,7 +783,7 @@ export function hud(state, p, cam, ping, ads) {
   }
   // Compañeros caídos (el médico los ve de lejos) y rivales marcados por un tirador.
   for (let q of state.players) {
-    if (q.team === p.team && q.id !== p.id && q.hp <= 0 && q.respawn > 0.4 && state.phase === 'playing') {
+    if (q.team === p.team && q.id !== p.id && q.hp <= 0 && !q.blown && q.respawn > 0.4 && state.phase === 'playing') {
       const d = dist(q, p);
       if (d < ((p.role ?? 0) === 1 ? 70 : 25)) {
         tag(q, '✚  ' + ((p.role ?? 0) === 1 ? 'REANIMAR' : 'CAÍDO') + '  ·  ' + Math.round(d) + ' m', 0.7);

@@ -908,7 +908,7 @@ export class Bots {
       if (q === p || q.team !== p.team || q.vehicle >= 0) continue;
       // Caídos primero; después heridos cerca (la curación es a 6 m sin que reciban fuego).
       const d = dist(p, q) + (q.hp > 0 ? 12 : 0);
-      if (q.hp <= 0 ? q.respawn < 1.7 : q.hp > 55 || d > 26) continue;
+      if (q.hp <= 0 ? q.respawn < 1.7 || q.blown : q.hp > 55 || d > 26) continue;
       if (d < bd) (bd = d), (best = q);
     }
     return best;
