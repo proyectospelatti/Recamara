@@ -13,7 +13,7 @@ import { makeSoldier } from './soldier.js';
 import { fling, drop, updateRagdolls, ragdollOf } from './ragdoll.js';
 import { makeWorld, vehicleSurface } from './world.js';
 import { height, bases, vehicles as garages, roadDistance, mapId, MAPS, desert } from './map.js';
-import { stepVehicle, stepPlayer, braking, eyeHeight, strideOf, DT, gunKit, loadoutOf, cleanLoadout, velocity, WEAPONS, weaponOf, familyOf, aimTurret, CANNON, AUTOCANNON, COAX, knockTrees, felled, isQuad, isTruck, GUNNER, looseOf, HMG, HMG_UP, hmgFloor, lightArmor, kindOf, wrapTime, KNIFE } from './shared.js';
+import { stepVehicle, stepPlayer, braking, eyeHeight, strideOf, poseOf, POSE, DT, gunKit, loadoutOf, cleanLoadout, velocity, WEAPONS, weaponOf, familyOf, aimTurret, CANNON, AUTOCANNON, COAX, knockTrees, felled, isQuad, isTruck, GUNNER, looseOf, HMG, HMG_UP, hmgFloor, lightArmor, kindOf, wrapTime, KNIFE } from './shared.js';
 import { V, shadow, applyEnv } from './parts.js';
 import { rifle, firstPerson } from './rifle.js';
 import { truck, updateTruck, kickTruck, gunnerHands } from './truck.js';
@@ -1661,11 +1661,8 @@ function animatePlayers(t, dt) {
       }
       root.userData.footfall = 0;
     }
-    // Al agacharse, ropa y equipo que se acomodan.
-    if (p.crouch && o.wasCrouch === false && !v && p.hp > 0 && near < 25) audio.crouch({ x: ip.x, y: ip.y + 0.6, z: ip.z });
-    // Y al pararse después de estar agachado.
-    if (!p.crouch && o.wasCrouch === true && !v && p.hp > 0 && near < 25) audio.stand({ x: ip.x, y: ip.y + 1, z: ip.z });
-    o.wasCrouch = !!p.crouch;
+    // Al cambiar de postura, ropa y equipo que se acomodan mientras dura el movimiento.
+    if (!v && p.hp > 0 && !p.ko && near < 25) poseSound(o, p, { x: ip.x, y: ip.y + 0.6, z: ip.z });
     // Equipo que golpetea al trotar (1) o al correr (2).
     const free = (p.moving || p.brake > 0) && p.ground && !v && p.hp > 0 && near < 40;
     audio.gear(p.id, ip, !free ? 0 : p.sprint ? 2 : p.crouch || p.ads ? 0 : 1);
@@ -1688,6 +1685,21 @@ function animatePlayers(t, dt) {
       if (beam) beamOf(gun, ip, o, p);
     }
   }
+}
+// Suena una vez por tramo (de pie ↔ agachado ↔ tirado), justo cuando empieza a moverse.
+const ownPose = {};
+function poseSound(o, p, pos) {
+  const now = poseOf(p),
+    was = o.poseWas ?? now,
+    dir = Math.sign(now - was);
+  o.poseWas = now;
+  if (!dir) return void (o.poseDir = 0);
+  const low = dir > 0 ? now > 1 : now >= 1, // tramo entre agachado y tirado
+    leg = dir * (low ? 2 : 1);
+  if (o.poseDir === leg) return;
+  o.poseDir = leg;
+  const from = dir > 0 ? (low ? 1 : 0) : low ? 2 : 1;
+  audio.posture(pos, from, from + dir, dir > 0 ? (low ? POSE.drop : POSE.duck) : low ? POSE.lift : POSE.rise);
 }
 const sat01 = (x) => Math.max(0, Math.min(1, x));
 // Velocidad de giro del cuerpo de otro jugador, suavizada.
@@ -1730,7 +1742,6 @@ scopeTarget.texture.colorSpace = T.SRGBColorSpace;
 const ownEye = V(),
   ownHit = V();
 let aimWas = false,
-  crouchWas = false,
   triggerWas = false;
 // Cámara en tercera persona (4×4, cuatri y blindado): no atraviesa casas, paredes, techos,
 // rocas, árboles, el suelo ni otros vehículos. Se tiran cinco rayos desde el pivote hacia
@@ -2257,12 +2268,10 @@ function match(t, dt) {
     crashSpeed[s.id] = d.speed;
   }
   audio.gear('me', null, run ? 2 : moving && !me.crouch && !me.ads ? 1 : 0);
-  if (me.crouch && !crouchWas && !car && me.hp > 0) audio.crouch();
-  if (!me.crouch && crouchWas && !car && me.hp > 0) audio.stand();
+  if (!car && me.hp > 0 && !(me.ko > 0)) poseSound(ownPose, me, null);
   // Gatillo sin balas (y sin recarga en curso): un clic por cada vez que se aprieta.
   if (ctl.fire && !triggerWas && shoot && !me.ammo && !(me.reload > 0) && !me.throwing) audio.empty(me.gun);
   triggerWas = ctl.fire;
-  crouchWas = !!me.crouch;
   audio.exert(dt,run,me.hp>0 && !car); audio.heart(me.hp);
   audio.update();
   if (!car && me.hp > 0) {

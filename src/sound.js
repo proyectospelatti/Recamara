@@ -1094,16 +1094,25 @@ export function shellby(pos, at, closeness) {
     important: true,
   });
 }
-// Agacharse: ropa y equipo que se acomodan. pos nula es el propio; los demás se oyen de cerca.
-export function crouch(pos = null) {
-  if (pos && far(pos) > 25) return;
-  sample(crouchSound, pos, pos ? rnd(0.55, 0.65) : rnd(0.42, 0.5), rnd(0.95, 1.05), 2, { wet: 0.03 });
-}
-// Pararse después de estar agachado: la parte más suave de la misma grabación, el equipo
-// que se acomoda al subir. Se oye igual que agacharse: el propio y los demás de cerca.
-export function stand(pos = null) {
-  if (pos && far(pos) > 25) return;
-  sample(standSound, pos, pos ? rnd(0.5, 0.6) : rnd(0.38, 0.46), rnd(1.02, 1.1), 2, { wet: 0.03 });
+// Cambio de postura (agacharse, tirarse, pararse): el roce de la ropa y el equipo acompaña todo el
+// movimiento, que dura dur segundos, entra de a poco y termina con el apoyo suave de la bota, la
+// rodilla o el cuerpo. from y to: 0 de pie, 1 agachado, 2 cuerpo a tierra.
+export function posture(pos, from, to, dur) {
+  if (!a || (pos && far(pos) > 25)) return;
+  const down = to > from,
+    floor = from > 1 || to > 1,
+    k = (pos ? 1.25 : 1) * (floor ? 1.15 : 0.85);
+  const cloth = take('mundo/venda-vuelta', 2);
+  if (cloth) clip(cloth, pos, 0.2 * k, rnd(0.72, 0.84) * (0.5 / Math.max(0.35, dur)) ** 0.25, 2, 25, 0.02);
+  // Tela: soplo grave que crece y se apaga a lo largo del movimiento.
+  voice({ pos, dur: dur * 1.05, attack: dur * 0.42, freq: down ? 620 : 430, sweep: down ? 330 : 640, q: 0.6, vol: 0.1 * k, wet: 0.02, range: 22, ref: 2 });
+  voice({ pos, at: dur * 0.3, dur: dur * 0.6, attack: dur * 0.24, freq: 1500, sweep: 900, q: 0.5, vol: 0.03 * k, range: 14, ref: 2 });
+  // Correas y cargadores que se acomodan, apenas.
+  sample(down ? crouchSound : standSound, pos, 0.1 * k, rnd(0.86, 0.95), 2, { wet: 0.02 });
+  setTimeout(() => {
+    const step = take('pasos/tierra', 6);
+    if (step) clip(step, pos, (floor && down ? 0.26 : 0.13) * k, floor && down ? rnd(0.6, 0.7) : rnd(0.78, 0.9), 2, 22, 0.02);
+  }, dur * (down ? 860 : 240));
 }
 // Bala que pasa cerca: chasquido supersónico y silbido. pos = punto más cercano, at = cuándo pasa.
 let nextCrack = 0,
