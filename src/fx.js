@@ -656,7 +656,7 @@ export function makeFx(scene) {
       wide = 1 + min(1.6, dist / 160); // de lejos se engorda un poco para que no desaparezca
     glow.add({ pos: from, vel, grav: 9.81, dir: d, life, size: [0.2 * wide, 0.2 * wide], stretch: tail, color: c.halo, alpha: 0.5, frame: STREAK, curve: 0.1 });
     glow.add({ pos: from, vel, grav: 9.81, dir: d, life, size: [0.055 * wide, 0.055 * wide], stretch: tail * 0.72, color: c.core, alpha: 1, frame: STREAK, curve: 0.1 });
-    glow.add({ pos: from.clone().addScaledVector(d, tail * 0.6), vel, grav: 9.81, life, size: [0.42 * wide, 0.42 * wide], color: c.halo, alpha: 0.85, frame: GLOW, curve: 0.1 });
+    glow.add({ pos: from.clone().addScaledVector(d, tail * 0.6), vel, grav: 9.81, life, size: [0.15 * wide, 0.15 * wide], color: c.halo, alpha: 0.8, frame: GLOW, curve: 0.1 });
     // Al llegar, la base sigue ardiendo: a veces rebota y se va dando tumbos.
     if (len < 510)
       pending.push({ at: len / speed, run: () => {

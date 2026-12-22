@@ -25,9 +25,11 @@ const DYE = {
   black: [0x222622, 0x25231f],
   rubber: [0x30322e, 0x3a342b],
   steel: [0x494a43, 0x54503f],
-  mask: [0x3e4239, 0x564e41],
+  mask: [0x2c302a, 0x3b3329],
+  scarf: [0x86795a, 0x5f5240],
   skin: [0xa07d66, 0xa07d66],
   glass: [0x131b20, 0x1b140c],
+  lens: [0x2f86a6, 0xe07a24], // lente espejada con el color del bando
 };
 // Pose en la que se modeló: por hueso, la inversa de su matriz (lleva del cuerpo al hueso).
 export function restInverses() {

@@ -1,5 +1,5 @@
 # Soldado de Cota 17, modelado en Blender: cuerpo continuo, uniforme con pliegues simulados como tela,
-# equipo acolchado y cara esculpida. Usa el mismo esqueleto (15 huesos) y las animaciones del juego.
+# equipo acolchado y la cara cubierta. Usa el mismo esqueleto (15 huesos) y las animaciones del juego.
 #   python blender/soldado.py
 import os, sys, json, math, struct, zlib, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -158,8 +158,8 @@ def uv_tela(v, c):
     return np.stack([.37 + v[:, 0] * (.95 if c < 100 else -.95), v[:, 1] * 1.42 + (.43 if c >= 100 else 0)], 1)
 
 # ---------- Salida ----------
-COL = ['cloth', 'web', 'trim', 'band', 'leather', 'velcro', 'edge', 'black', 'rubber', 'steel', 'mask', 'skin', 'glass', 'knit', 'lip']
-MAT = {'cloth': (1, 0, 0, 0), 'web': (0, 1, 0, 0), 'trim': (0, 1, 0, 0), 'velcro': (0, 1, 0, 0), 'edge': (0, 1, 0, 0), 'band': (0, 1, 0, 0), 'mask': (0, 1, 0, 0), 'skin': (0, 0, 1, 0), 'lip': (0, 0, 1, 0), 'glass': (0, 0, 0, 1)}
+COL = ['cloth', 'web', 'trim', 'band', 'leather', 'velcro', 'edge', 'black', 'rubber', 'steel', 'mask', 'skin', 'glass', 'knit', 'lip', 'scarf', 'lens']
+MAT = {'cloth': (1, 0, 0, 0), 'web': (0, 1, 0, 0), 'trim': (0, 1, 0, 0), 'velcro': (0, 1, 0, 0), 'edge': (0, 1, 0, 0), 'band': (0, 1, 0, 0), 'mask': (0, 1, 0, 0), 'skin': (0, 0, 1, 0), 'lip': (0, 0, 1, 0), 'glass': (0, 0, 0, 1), 'lens': (0, 0, 0, 1), 'scarf': (0, 1, 0, 0)}
 class Nivel:
     def __init__(s): s.p = []       # (v, t, normales por esquina, color, huesos, pesos)
     def pon(s, me, col, huesos, pesos=None, liso=62):
@@ -217,7 +217,9 @@ Q = 0        # nivel de detalle: 0 cerca, 1 medio, 2 lejos
 N = None     # nivel que se está armando
 def pieza(me, col, b, liso=62, espejo=False):
     """Pone una malla dada en coordenadas del hueso b."""
-    R, o = REST[b]; m = Matrix(np.vstack([np.hstack([R, o[:, None]]), [0, 0, 0, 1]]).tolist())
+    R, o = REST[b]
+    if b == HEAD: o = o + A([0, -.02, .003])      # la cabeza más metida entre los hombros: cuello corto
+    m = Matrix(np.vstack([np.hstack([R, o[:, None]]), [0, 0, 0, 1]]).tolist())
     me.transform(m); me.update(); N.pon(me, col, b, liso=liso)
 def acolchado(col, b, c, t, r=.012, giro=(0, 0, 0), inflado=.0, vueltas=3, corte=0):
     """Bolsillo o panel de tela: caja de cantos muy redondos, apenas inflada."""
@@ -266,81 +268,68 @@ def lamina(col, b, f, g, lo, hi, paso, tris, clave, liso=80):
     esculpido(clave, col, b, lambda P: np.maximum(f(P), g(P)), lo, hi, paso, tris, liso=liso)
 
 def cabeza():
-    def cara(P):
-        X = P.copy(); X[..., 0] = np.abs(X[..., 0])
-        d = elip(P, (0, .045, .008), (.081, .098, .103))
-        d = une(d, elip(P, (0, -.045, -.026), (.066, .062, .08)), .045)
-        d = une(d, cono(X, (0, -.103, -.088), (.012, -.102, -.085), .0195, .0185), .03)       # mentón
-        d = une(d, cono(X, (.066, -.038, .0), (.022, -.1, -.074), .013, .012), .028)            # mandíbula
-        d = une(d, elip(X, (.047, -.022, -.074), (.02, .016, .022)), .026)                      # pómulos
-        d = une(d, cono(X, (.0, .02, -.0985), (.047, .02, -.078), .0095, .0085), .016)          # cejas
-        d = resta(d, elip(X, (.031, .0, -.108), (.0165, .0115, .0145)), .014)                   # cuencas
-        d = une(d, elip(X, (.031, -.0005, -.0865), (.013, .0115, .0125)), .003)                 # ojos cerrados
-        nariz = une(cono(P, (0, .01, -.1), (0, -.034, -.1225), .0072, .0088), elip(P, (0, -.0375, -.1225), (.0102, .0088, .0092)), .008)
-        nariz = une(nariz, elip(X, (.0118, -.042, -.1085), (.0062, .0068, .0098)), .006)
-        d = une(d, nariz, .011)
-        d = resta(d, elip(X, (.0058, -.0475, -.1145), (.0034, .0036, .0055)), .003)
-        d = une(d, elip(P, (0, -.0665, -.097), (.021, .0068, .0135)), .009)                      # labios
-        d = une(d, elip(P, (0, -.0795, -.0965), (.018, .0074, .0135)), .008)
-        d = resta(d, cono(X, (0, -.0728, -.1125), (.024, -.0738, -.1), .0014, .0011), .0035)
-        d = resta(d, elip(P, (0, -.0905, -.108), (.014, .0045, .008)), .009)
-        d = resta(d, cono(X, (.0175, -.044, -.109), (.031, -.072, -.092), .0016, .0012), .008)
-        d = une(d, cono(P, (0, -.05, .025), (0, -.2, .048), .056, .06), .03)                    # cuello
-        oreja = np.maximum(elip(X, (.084, -.012, .012), (.011, .032, .02)), -elip(X, (.096, -.008, .006), (.009, .018, .011)))
-        return une(d, oreja, .006)
-    esculpido('cara', 'skin', HEAD, cara, [-.11, -.17, -.145], [.11, .155, .125], .0034, [2400, 560, 120])
-    # Casco de corte alto con funda.
+    """Operador con la cara cubierta: pasamontañas con arrugas, antiparras de lente espejada, casco bajo
+    de corte alto con funda, auriculares de almohadilla gruesa y linterna. Nada de piel a la vista."""
+    def capucha(P):
+        X = P.copy(); X[..., 0] = np.abs(X[..., 0]); x, y, z = P[..., 0], P[..., 1], P[..., 2]
+        d = elip(P, (0, .045, .008), (.083, .1, .105))
+        d = une(d, elip(P, (0, -.043, -.026), (.07, .064, .083)), .045)
+        d = une(d, cono(X, (0, -.1, -.086), (.016, -.098, -.083), .022, .02), .035)             # mentón
+        d = une(d, cono(X, (.07, -.036, .0), (.026, -.094, -.072), .016, .015), .03)            # mandíbula
+        d = une(d, elip(X, (.046, -.026, -.076), (.022, .018, .022)), .03)                      # pómulos
+        d = une(d, cono(P, (0, .012, -.1), (0, -.034, -.119), .009, .0135), .022)               # nariz bajo la tela
+        d = une(d, elip(P, (0, -.072, -.094), (.026, .014, .016)), .02)                         # boca
+        d = une(d, cono(P, (0, -.05, .025), (0, -.2, .046), .06, .064), .03)
+        # Tela tirante: pliegues que nacen en la nariz y en el mentón y se van hacia la nuca.
+        a = np.arctan2(x, -z); lejos = np.clip(1 - np.abs(y + .06) / .07, 0, 1)
+        d = d - .0016 * np.sin(y * 210 + 3.2 * np.abs(a) + 1.2 * np.sin(a * 5)) * lejos * paso_suave((np.abs(a) - .25) / .5)
+        d = d - .0011 * np.sin(np.abs(a) * 17 + y * 60) * np.clip(1 - np.abs(y + .105) / .035, 0, 1)
+        return d + .0016 * np.exp(-((x) / .0016) ** 2) * (y < -.03) * (y > -.125) * (z < -.05)     # costura del medio
+    esculpido('capucha', 'mask', HEAD, capucha, [-.115, -.19, -.15], [.115, .16, .125], .0036, [2300, 560, 130])
+    # Casco: más bajo y más ancho que alto, con el frente recto.
     def casco(P, g=0.):
-        d = elip(P, (0, .062, -.008), (.118 + g, .134 + g, .146 + g)); d = une(d, elip(P, (0, .045, .05), (.108 + g, .098 + g, .092 + g)), .03)
-        return d
+        d = elip(P, (0, .05, -.004), (.1235 + g, .117 + g, .146 + g)); d = une(d, elip(P, (0, .04, .052), (.1135 + g, .094 + g, .094 + g)), .035)
+        return une(d, elip(P, (0, .098, -.05), (.084 + g, .058 + g, .086 + g)), .03)
     def borde(P):
         x, z = np.abs(P[..., 0]), P[..., 2]
-        # Frente a la altura de la ceja, sube sobre la oreja y baja en la nuca.
-        alto = .038 + .034 * np.exp(-((z + .005) / .052) ** 2) - .062 * paso_suave((z - .045) / .06) - .01 * np.exp(-((z + .13) / .04) ** 2) * np.exp(-(x / .06) ** 2)
+        alto = .041 + .03 * np.exp(-((z + .002) / .05) ** 2) - .068 * paso_suave((z - .045) / .06) - .006 * np.exp(-((z + .13) / .04) ** 2) * np.exp(-(x / .06) ** 2)
         return (alto - P[..., 1]) * .8
-    fino = lambda P: np.maximum(np.maximum(casco(P), -casco(P, -.0125)), borde(P))
-    def rugoso(P): return np.maximum(np.maximum(casco(P) - .0011 * np.sin(P[..., 0] * 95 + 5 * P[..., 1] * 9) * np.sin(P[..., 2] * 70 + P[..., 1] * 60), -casco(P, -.0115)), borde(P))
-    esculpido('casco', 'cloth', HEAD, rugoso, [-.14, -.05, -.18], [.14, .21, .17], .0042, [1700, 520, 170])
-    def ribete(P): return np.sqrt(np.maximum(np.abs(casco(P, -.0055)) - .0, 0) ** 2 + borde(P) ** 2) - .0072
-    esculpido('ribete', 'trim', HEAD, ribete, [-.14, -.05, -.18], [.14, .13, .17], .0038, [560, 200, 0])
-    # Rieles, velcros, soporte y visor nocturno levantado.
+    def rugoso(P): return np.maximum(np.maximum(casco(P) - .001 * np.sin(P[..., 0] * 88 + P[..., 1] * 45) * np.sin(P[..., 2] * 66 + P[..., 1] * 60) + .0016 * np.exp(-((np.abs(P[..., 0]) - .047) / .0022) ** 2) * (P[..., 1] > .09), -casco(P, -.0115)), borde(P))
+    esculpido('casco', 'cloth', HEAD, rugoso, [-.145, -.05, -.18], [.145, .19, .17], .0042, [1900, 540, 170])
+    def ribete(P): return np.sqrt(np.maximum(np.abs(casco(P, -.0055)), 0) ** 2 + borde(P) ** 2) - .0072
+    esculpido('ribete', 'trim', HEAD, ribete, [-.145, -.05, -.18], [.145, .13, .17], .0038, [560, 200, 0])
     for s in (-1, 1):
-        def riel(P, s=s): return np.maximum(np.maximum(np.maximum(casco(P, .0065), -casco(P, -.002)), np.abs(P[..., 1] - (.088 + .06 * (P[..., 2] + .02) ** 2 / .02 * .12)) - .0105), np.maximum(np.abs(P[..., 2] + .012) - .062, -P[..., 0] * s + .05))
-        esculpido('riel%d' % s, 'black', HEAD, riel, [-.14, .05, -.1], [.14, .13, .07], .0034, [420, 90, 0])
-        for z in ((-.055, -.03, .005, .03) if Q == 0 else ()): acolchado('steel', HEAD, (s * .1245, .089, z), (.004, .008, .012), .0015, (0, 0, 0))
-        acolchado('velcro', HEAD, (s * .098, .142, .028), (.004, .045, .06), .0018, (0, 0, s * .82))
-        acolchado('band', HEAD, (s * .1025, .1405, .028), (.0035, .022, .034), .0012, (0, 0, s * .82))
-        # Auriculares con arco y almohadilla.
-        torno('mask', HEAD, [(-.017, .024), (-.013, .031), (.004, .033), (.014, .028), (.018, .018)] if s > 0 else [(-.018, .018), (-.014, .028), (-.004, .033), (.013, .031), (.017, .024)], (s * .1, .008, .008), 'x', 22)
-        torno('black', HEAD, sorted([(-s * .019, .032), (-s * .011, .034)]), (s * .098, .008, .008), 'x', 20)
-        tubo('black', HEAD, [(s * .118, .028, .006), (s * .126, .06, .004), (s * .122, .084, .0)], .0042)
-        tubo('trim', HEAD, [(s * .094, .035, -.05), (s * .083, -.045, -.05), (s * .056, -.098, -.07), (s * .02, -.123, -.09), (0, -.126, -.093)], .0055, 7, 4)
-        tubo('trim', HEAD, [(s * .092, .02, .055), (s * .084, -.045, -.0), (s * .078, -.062, -.04)], .005, 7, 4)
-        torno('black', HEAD, [(0, .0165), (.003, .0195), (.03, .0185), (.034, .0165), (.05, .0155), (.054, .0175), (.066, .0175), (.068, .0145)], (s * .027, .176, -.142), 'z', 20)
-        torno('glass', HEAD, [(-.0006, .015), (.002, .015)], (s * .027, .176, -.1425), 'z', 18)
-    acolchado('black', HEAD, (0, .098, -.1535), (.038, .042, .012), .004, (-.3, 0, 0)); acolchado('steel', HEAD, (0, .118, -.158), (.022, .032, .016), .003, (-.35, 0, 0))
-    acolchado('black', HEAD, (0, .15, -.135), (.05, .022, .034), .006, (-.2, 0, 0)); acolchado('black', HEAD, (0, .176, -.115), (.034, .013, .018), .004)
-    acolchado('velcro', HEAD, (0, .1, .143), (.075, .042, .005), .002, (.32, 0, 0)); acolchado('trim', HEAD, (0, .082, .153), (.062, .036, .024), .007, (.2, 0, 0), .003)
-    # Antiparras: marco de goma que apoya en la cara y una sola lente curva.
-    def lente(P, g=0.):
-        x, y, z = np.abs(P[..., 0]), P[..., 1], P[..., 2]
-        c = np.sqrt((x / 1.0) ** 2 + ((z + .008) / 1.17) ** 2) - (.105 + g)
-        alto = np.abs(y - .001 + .1 * np.clip(x - .06, 0, 1)) - (.0315 + g * 1.4) * (1 - .32 * paso_suave((x - .045) / .055))
-        nariz = .0165 + g - np.sqrt((x) ** 2 + (y + .04) ** 2) if g <= 0 else .0125 - np.sqrt(x ** 2 + (y + .042) ** 2)
-        return c, alto, nariz, z
-    def marco(P): c, al, na, z = lente(P, .005); c2, a2, n2, _ = lente(P, -.0035); ab = np.maximum(a2, n2); return np.maximum(np.maximum(np.maximum(np.maximum(c - .002, -(c + .024)), al), na), np.maximum(-ab, z + .012))
-    nu, nv = [(36, 10), (16, 4), (8, 2)][Q]; pv, pt = [], []
-    for i in range(nu + 1):
-        an = (i / nu * 2 - 1) * 1.42; x = .1065 * math.sin(an); ax = abs(x); k = 1 - .32 * float(paso_suave(np.float64((ax - .045) / .055))); cy = .001 - .1 * max(0, ax - .06)
-        arr = cy + .033 * k; ab = cy - .033 * k; ab = max(ab, -.042 + math.sqrt(max(0, .0135 ** 2 - x * x))) if ax < .0135 else ab
-        for j in range(nv + 1):
-            w = j / nv; y = ab + (arr - ab) * w; cur = .004 * (1 - (2 * w - 1) ** 2); q = 1 + cur / .1065; pv.append((x * q, y, -.008 - .1065 * 1.17 * math.cos(an) * q))
-    for i in range(nu):
-        for j in range(nv): c0 = i * (nv + 1) + j; pt.append((c0, c0 + 1, c0 + nv + 2, c0 + nv + 1))
-    pieza(malla(pv, pt), 'glass', HEAD, liso=180); esculpido('marco', 'black', HEAD, marco, [-.12, -.05, -.15], [.12, .05, .0], .0036, [700, 200, 0])
-    def correa(P): d = np.sqrt((P[..., 0] / .117) ** 2 + ((P[..., 2] - .01) / .142) ** 2) - 1; return np.maximum(np.maximum(np.abs(d) * .12 - .0022, np.abs(P[..., 1] - .01 - .2 * np.clip(P[..., 2], -.05, .1)) - .012), -P[..., 2] - .035)
-    esculpido('correa', 'trim', HEAD, correa, [-.13, -.03, -.05], [.13, .06, .17], .004, [420, 120, 0])
-    tubo('black', HEAD, [(-.108, -.008, -.01), (-.1, -.05, -.05), (-.066, -.074, -.105), (-.034, -.0745, -.121)], .0026, 6); acolchado('black', HEAD, (-.031, -.074, -.1225), (.018, .012, .011), .005) if Q < 2 else None
+        def riel(P, s=s): return np.maximum(np.maximum(np.maximum(casco(P, .0068), -casco(P, -.002)), np.abs(P[..., 1] - (.083 + .036 * (P[..., 2] + .015))) - .0115), np.maximum(np.abs(P[..., 2] + .012) - .068, -P[..., 0] * s + .05))
+        esculpido('riel%d' % s, 'black', HEAD, riel, [-.145, .05, -.1], [.145, .13, .07], .0034, [420, 90, 0])
+        for z in ((-.058, -.034, .008, .034) if Q == 0 else ()): acolchado('steel', HEAD, (s * .1305, .084, z), (.004, .008, .012), .0015)
+        # Auriculares gruesos con almohadilla y arco al riel.
+        torno('trim', HEAD, sorted([(s * -.024, .031), (s * -.016, .038), (s * -.004, .036)]), (s * .099, .002, .01), 'x', 22)
+        torno('mask', HEAD, [(-.02, .03), (-.014, .036), (.006, .037), (.017, .031), (.022, .02)] if s > 0 else [(-.022, .02), (-.017, .031), (-.006, .037), (.014, .036), (.02, .03)], (s * .108, .002, .01), 'x', 22)
+        acolchado('black', HEAD, (s * .131, .002, .01), (.006, .03, .022), .003)
+        tubo('black', HEAD, [(s * .125, .026, .01), (s * .135, .055, .006), (s * .13, .082, .0)], .0046)
+        tubo('trim', HEAD, [(s * .098, .038, -.05), (s * .09, -.03, -.05), (s * .062, -.094, -.066), (s * .024, -.126, -.088), (0, -.13, -.092)], .0058, 7, 4)
+    # Micrófono de brazo, placa frontal, linterna a la derecha, velcros y batería en la nuca.
+    tubo('black', HEAD, [(-.118, -.014, -.01), (-.108, -.052, -.056), (-.072, -.078, -.108), (-.036, -.077, -.127)], .0028, 6)
+    if Q < 2: acolchado('black', HEAD, (-.032, -.076, -.1285), (.022, .014, .013), .006)
+    acolchado('black', HEAD, (0, .096, -.1475), (.046, .046, .013), .005, (-.42, 0, 0)); acolchado('steel', HEAD, (0, .1, -.1545), (.024, .03, .008), .003, (-.42, 0, 0)) if Q < 2 else None
+    torno('black', HEAD, [(-.05, .0125), (-.047, .0145), (-.03, .0145), (-.028, .012), (.028, .012), (.03, .0105)], (.1395, .09, -.02), 'z', 16); torno('lens', HEAD, [(-.0508, .0105), (-.0485, .0105)], (.1395, .09, -.02), 'z', 14)
+    acolchado('velcro', HEAD, (0, .1665, -.004), (.062, .004, .07), .002, (0, 0, 0)); acolchado('band', HEAD, (0, .1693, -.004), (.04, .004, .046), .0015)
+    acolchado('trim', HEAD, (0, .068, .152), (.074, .046, .026), .009, (.24, 0, 0), .003); acolchado('band', HEAD, (0, .073, .1665), (.034, .02, .004), .0015, (.24, 0, 0))
+    # Antiparras: marco grueso de goma con respiraderos y una lente curva que deja ver el marco alrededor.
+    R0, ZC, KZ = .108, -.004, 1.13
+    def plano(P):
+        x, y, z = P[..., 0], P[..., 1], P[..., 2] - ZC; c = np.sqrt(x ** 2 + (z / KZ) ** 2); u = R0 * np.arctan2(np.abs(x), -z / KZ)
+        f = (((u / .087) ** 4 + (np.abs(y - .002 + .07 * np.clip(u - .045, 0, 1)) / .0385) ** 4) ** .25 - 1) * .036
+        return c, np.maximum(f, .0205 - np.sqrt((u * .92) ** 2 + (y + .045) ** 2)), u, y, z
+    def marco(P):
+        c, f, u, y, z = plano(P); cuerpo = np.maximum(np.maximum(c - .1145, .09 - c), f - .0035); hueco = np.maximum(f + .0072, .1 - c)
+        resp = np.maximum(np.maximum(np.abs((u * 95) % 1 - .5) * .0105 - .0028, np.abs(y - .037) - .004), .104 - c)
+        return np.maximum(np.maximum(np.maximum(cuerpo, -hueco), -resp), z)
+    esculpido('marco', 'black', HEAD, marco, [-.12, -.055, -.15], [.12, .055, .01], .0032, [1200, 320, 70])
+    def lente(P): c, f, u, y, z = plano(P); return np.maximum(np.maximum(np.abs(c - .1105 + .9 * (y - .002) ** 2) - .0019, f + .0058), z)
+    esculpido('lente', 'lens', HEAD, lente, [-.12, -.055, -.15], [.12, .055, .01], .0032, [700, 200, 50], liso=180)
+    def correa(P): d = np.sqrt((P[..., 0] / .1215) ** 2 + ((P[..., 2] - .01) / .15) ** 2) - 1; return np.maximum(np.maximum(np.abs(d) * .12 - .0024, np.abs(P[..., 1] - .008 - .2 * np.clip(P[..., 2], -.05, .1)) - .015), -P[..., 2] - .03)
+    esculpido('correa', 'trim', HEAD, correa, [-.135, -.03, -.05], [.135, .06, .18], .004, [420, 120, 0])
 
 def torso():
     B = TORSO
@@ -359,10 +348,17 @@ def torso():
         y = P[..., 1]; r = np.sqrt((P[..., 0] / 1.27) ** 2 + P[..., 2] ** 2); d = np.abs(r - .1385 - .004 * np.cos(y * 150)) - .0085
         return np.maximum(d, np.maximum(.172 - y, y - .352))
     esculpido('faja', 'trim', B, faja, [-.21, .16, -.17], [.21, .36, .17], .006, [900, 280, 80])
-    def cuello(P):
-        d = np.sqrt((P[..., 0] / 1.1) ** 2 + (P[..., 2] - .004) ** 2 ) - (.079 + .1 * np.clip(.59 - P[..., 1], 0, .1)); d = np.abs(d - .003 * np.sin(P[..., 1] * 210 + 4 * P[..., 0] * 20)) - .008
-        return np.maximum(d, np.maximum(.545 - P[..., 1], P[..., 1] - .6 - .12 * P[..., 2]))
-    esculpido('cuello', 'mask', B, cuello, [-.12, .53, -.12], [.12, .63, .12], .0048, [620, 180, 40])
+    # Pañuelo táctico: dos vueltas de tela gruesa alrededor del cuello, con el nudo flojo a un costado.
+    def panuelo(P):
+        x, y, z = P[..., 0], P[..., 1], P[..., 2]; a = np.arctan2(x, -z - .002); r = np.sqrt((x / 1.12) ** 2 + (z + .002) ** 2)
+        pl = np.sin(y * 190 + 2.4 * np.sin(a * 2 + 1) + a * 3); pl2 = np.sin(y * 165 - 3 * np.sin(a * 2 + .4) - a * 2)
+        arriba = np.sqrt((r - .0865) ** 2 + ((y - .556 - .13 * z - .007 * np.sin(a * 2 + .6)) / 1.3) ** 2) - .0265 - .0034 * pl
+        abajo = np.sqrt((r - .1) ** 2 + ((y - .516 - .22 * z + .008 * np.sin(a * 2 - .5)) / 1.05) ** 2) - .0285 - .0036 * pl2
+        d = une(arriba, abajo, .008)
+        d = une(d, elip(P, (-.045, .487, -.125), (.036, .034, .026)) - .0028 * np.sin(x * 210 + y * 120), .012)                    # nudo
+        punta = np.maximum(np.abs(z + .163 - .5 * (x + .05) ** 2) - .0075 - .0024 * np.sin(x * 170 + y * 25), np.maximum(np.abs(x + .052 + .2 * (y - .47)) - .03 - .25 * (.47 - y), np.maximum(.392 + .25 * np.abs(x + .05) - y, y - .485)))
+        return une(d, punta, .012)
+    esculpido('panuelo', 'scarf', B, panuelo, [-.16, .37, -.2], [.16, .62, .15], .0044, [2000, 480, 110])
     for s in (-1, 1):
         def hombrera(P, s=s):
             q = P.copy(); d = np.abs(q[..., 0] - s * (.105 + .12 * np.clip(.53 - q[..., 1], 0, .1))) - .03
@@ -478,11 +474,16 @@ def miembros():
             for k in range(7):
                 y = -.012 + k * .0195; z = -.0665 + .0255 * min(1, k / 2.2) ** .7 - .001 * k; tubo('black', bo, [(-.024, y + .004, z + .012), (0, y - .002, z), (.024, y + .004, z + .012)], .0024, 5, 3)
                 for q in (-1, 1): torno('steel', bo, [(-.003, .0036), (.0, .0036)], (q * .026, y + .004, z + .012), 'z', 8)
+        # Hombrera balística: dos capas de tela rígida que abrazan el hombro y ensanchan la silueta.
+        def hombro(P, g=0., y0=-.112, c=(0, 0, 0)):
+            e = elip(P, (s * .01, -.038, 0), (.0755 + g, .094 + g, .081 + g)); return np.maximum(np.maximum(np.abs(e) - .0072, y0 + .35 * np.abs(P[..., 2]) - P[..., 1]), np.maximum(-P[..., 0] * s - .006, P[..., 1] - .046))
+        esculpido('hombro%d' % i, 'web', ar, lambda P: hombro(P) - .001, [-.12, -.15, -.12], [.12, .08, .12], .0046, [620, 200, 60])
+        esculpido('hombro_b%d' % i, 'trim', ar, lambda P: hombro(P, .005, -.056) - .001, [-.12, -.15, -.12], [.12, .08, .12], .0046, [420, 130, 0])
         # Brazalete de color del bando, codera y parche del hombro.
-        def brazo(P): return np.maximum(np.abs(np.sqrt(P[..., 0] ** 2 + P[..., 2] ** 2) - .0665) - .0035, np.abs(P[..., 1] + .2) - .0165) - .001
+        (bx, bz), (rx, rz) = manga(ar, -.2); print('manga', bx, bz, rx, rz)
+        def brazo(P): return np.maximum(np.abs(np.sqrt(((P[..., 0] - bx) / rx) ** 2 + ((P[..., 2] - bz) / rz) ** 2) - 1) * min(rx, rz) - .0035, np.abs(P[..., 1] + .2) - .0165) - .001
         esculpido('brazal', 'band', ar, brazo, [-.09, -.24, -.09], [.09, -.16, .09], .0046, [300, 100, 44])
-        acolchado('velcro', ar, (s * .069, -.1, 0), (.006, .078, .07), .002, (0, 0, s * .06)); acolchado('band', ar, (s * .073, -.085, 0), (.004, .03, .044), .0012, (0, 0, s * .06)) if Q < 2 else None
-        acolchado('edge', ar, (s * .0735, -.124, 0), (.004, .014, .044), .0012, (0, 0, s * .06)) if Q == 0 else None
+        acolchado('velcro', ar, (s * .0835, -.084, 0), (.006, .036, .05), .002, (0, 0, -s * .5)); acolchado('band', ar, (s * .0865, -.08, 0), (.005, .022, .036), .0012, (0, 0, -s * .5)) if Q < 2 else None
         def codo(P):
             e = np.sqrt((P[..., 0] / .05) ** 2 + ((P[..., 1] + .012) / .066) ** 2 + ((P[..., 2] - .04) / .034) ** 2) - 1; return np.maximum(e * .034, .038 - P[..., 2])
         esculpido('codo', 'trim', sl, codo, [-.07, -.09, .02], [.07, .07, .09], .004, [240, 90, 0])
@@ -495,9 +496,13 @@ def miembros():
                 return une(d, cono(P, (s * -.03, .02, .02), (s * -.018, .024, -.03), .0125, .0105), .01)
             esculpido('mano%d' % i, 'leather', ha, mano, [-.07, -.08, -.07], [.07, .06, .08], .0048, [0, 300, 60])
 
+def manga(b, y):
+    """Centro y radios de la manga ya simulada a esa altura del hueso: el brazalete la abraza justo."""
+    R, o = REST[b]; L = (TELA - o) @ R; m = (np.abs(L[:, 1] - y) < .014) & (np.hypot(L[:, 0], L[:, 2]) < .1) & (DE == b); q = L[m][:, [0, 2]]
+    a, z = np.percentile(q, 3, 0), np.percentile(q, 97, 0); return (a + z) / 2, (z - a) / 2 + .0015
 def armar():
-    global N, Q
-    ropa = simular(); niveles = []
+    global N, Q, TELA, DE
+    ropa = simular(); niveles = []; TELA = arrays(ropa)[0]; hu, pe = pesos_cuerpo(TELA); DE = hu[np.arange(len(hu)), pe.argmax(1)]
     for q, tris in enumerate((8200, 2300, 720)):
         Q, N = q, Nivel(); me = reducir(ropa.copy(), tris); v, _ = arrays(me); hu, pe = pesos_cuerpo(v); N.pon(me, 'cloth', hu, pe, 180)
         cabeza(); torso(); cintura(); miembros(); niveles.append(N)

@@ -1172,7 +1172,7 @@ function roleMold(team, role, far = 0) {
     }
     p.rod(0x9ea3a0, [-0.13, 0.36, -0.175], [-0.125, 0.43, -0.178], 0.006, 0.004, 6);
     for (const s of [-1, 1]) p.ring(0xc7452c, [-0.13 + s * 0.013, 0.345, -0.178], 0.012, 0.0036, [0, 0, 0], 10);
-    cross(h, 0.062, 0.12, -0.132, 0.5, Math.PI - 0.42, 0.42);
+    cross(h, 0.06, 0.092, -0.119, 0.5, Math.PI - 0.5, 0.52);
     cross(h, 0, 0.118, 0.142, 0.55, 0, -0.42);
   } else if (role === 2) {
     // APOYO: hombreras y cuello blindados, cinta cruzada, cajas de munición y el LC-90 en la espalda.
@@ -1253,13 +1253,13 @@ function roleMold(team, role, far = 0) {
     // Ala blanda de sombrero, apenas caída a los lados, y flecos alrededor del casco
     for (let i = 0; i < 18; i++) {
       const a = (i / 18) * Math.PI * 2;
-      h.b(i % 3 ? col.camo : col.camo2, [Math.sin(a) * 0.142, 0.078 - 0.016 * Math.abs(Math.sin(a)), Math.cos(a) * 0.172], [0.062, 0.012, 0.075], [0.24, a, 0], 0.004);
+      h.b(i % 3 ? col.camo : col.camo2, [Math.sin(a) * 0.127, 0.066 - 0.012 * Math.abs(Math.sin(a)), Math.cos(a) * 0.145], [0.062, 0.012, 0.075], [0.24, a, 0], 0.004);
     }
     for (let i = 0; i < 40; i++) {
       const a = rnd() * Math.PI * 2,
         front = Math.cos(a) < -0.45,
         up = rnd();
-      frond(h, Math.sin(a) * (0.142 - 0.05 * up), 0.11 + 0.08 * up, Math.cos(a) * (0.174 - 0.06 * up), front ? 0.035 + rnd() * 0.02 : 0.07 + rnd() * 0.06, 0.02 + rnd() * 0.014, -0.5 - 0.5 * up, a, (rnd() - 0.5) * 0.8, i);
+      frond(h, Math.sin(a) * (0.127 - 0.05 * up), 0.085 + 0.07 * up, Math.cos(a) * (0.146 - 0.05 * up), front ? 0.035 + rnd() * 0.02 : 0.07 + rnd() * 0.06, 0.02 + rnd() * 0.014, -0.5 - 0.5 * up, a, (rnd() - 0.5) * 0.8, i);
     }
   }
   const mold = { chest: [c.end('canvas'), p.end('polymer')], head: [h.end('canvas')] };
@@ -1351,7 +1351,11 @@ float sWear=0.,sF=0.;
   c=mix(c,k,sSkin/max(.001,vStuff.z));}
  if(sMask>.01){float rib=.5+.5*sin(vRest.x*1500.);c=mix(c,uKnit*(.8+.3*mix(.5,rib,sNear))*(.85+.3*sBig)*(.55+.6*l/.25),clamp(sMask,0.,1.));}
  // Lente: oscuro, lo que se ve es el reflejo.
+ // Lente espejada: cielo arriba, horizonte y suelo abajo, con dos franjas de brillo en diagonal.
+ float sMir=sGlass*smoothstep(.06,.16,l);vec3 sLen=c;
  c=mix(c,vec3(.012,.014,.016)+c*.35,sGlass);
+ if(sMir>.0){float h=vRest.y-.008+.12*abs(vRest.x)*abs(vRest.x)*8.;vec3 m=mix(sLen*.16,sLen*.62,smoothstep(-.03,-.004,h));m=mix(m,sLen*1.15+.1,smoothstep(-.004,.0,h)*(1.-smoothstep(.0,.03,h)));
+  float b=vRest.x+vRest.y*.7;m+=(.34*smoothstep(.004,.0,abs(b-.034)-.007)+.2*smoothstep(.003,.0,abs(b-.054)-.002));c=mix(c,m,sMir);}
  // Barro y polvo.
  float y=vRest.y;
  float d=isBone(7.,8.)*.85+isBone(5.,6.)*mix(.85,.12,smoothstep(-.4,-.05,y))+isBone(5.,6.)*.55*smoothstep(-.1,0.,y)*smoothstep(.02,-.05,vRest.z)
