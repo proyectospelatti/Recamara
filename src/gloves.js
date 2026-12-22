@@ -126,9 +126,11 @@ function build(pose,detail){
   const reach=pose==='reach',support=pose==='rail'||reach,right=pose==='trigger'||pose==='knife',s=right?1:-1;
   const wrist=support?[-58,-22,57]:[s*34,-21,61];
   if(detail){
-    const start=V(...wrist),end=reach?V(-1400,-420,980):support?V(-496,-138,338):V(s*220,-204,356);
+    const start=V(...wrist),end=reach?V(-1400,-420,980):support?V(-496,-138,338):V(s*220,-204,356),
+      // La mano que recarga se aleja mucho: su manga sigue más allá para no mostrar el corte.
+      far=pose==='mag'?.034:pose==='rail'?.032:.015;
     const section=(t,r)=>[...start.clone().lerp(end,t).toArray(),r,r*.91];
-    tube(0x676947,Array.from({length:58},(_,i)=>section(.12+i*.015,49+i*.69+Math.sin(i*.9)*2)),[0,1,0],32);
+    tube(0x676947,Array.from({length:58},(_,i)=>section(.12+i*far,49+i*.69+Math.sin(i*.9)*2)),[0,1,0],32);
     for(const [a,b,r,c] of [[0,.155,44,rubber],[.02,.13,46,suede],[.039,.109,48,grip],[.052,.093,48.6,0x514f40]]){
       tube(c,[section(a,r-2),section(a+.006,r),section(b-.006,r+1),section(b,r-1)],[0,1,0],22);
     }

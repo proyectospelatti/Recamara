@@ -329,6 +329,74 @@ export function materialFor(style = 'paint') {
   return matCache.get(style);
 }
 
+// Pintura de camuflaje para vehículos: manchas grandes proyectadas sobre la chapa según hacia
+// dónde mira cada cara, así siguen de una pieza a la otra. Multiplica el color de la pieza;
+// las insignias, los faros y las luces quedan como están.
+const camoTex = [];
+function camoTexture(team) {
+  if (camoTex[team]) return camoTex[team];
+  const n = 256,
+    data = new Uint8Array(n * n * 4),
+    // Factores sobre el color base (128 = igual): marrón, casi negro y claro.
+    tones = team
+      ? [[118, 104, 88], [84, 76, 66], [152, 150, 144]]
+      : [[148, 108, 82], [50, 52, 50], [150, 154, 132]];
+  for (let y = 0; y < n; y++)
+    for (let x = 0; x < n; x++) {
+      const u = x / n,
+        v = y / n,
+        // Deformar las coordenadas da bordes sinuosos, no manchas redondas.
+        wx = (vnoise(u * 6, v * 6, 6, 811) - 0.5) * 0.16,
+        wy = (vnoise(u * 6, v * 6, 6, 823) - 0.5) * 0.16,
+        a = fbm(u + wx, v + wy, 3, 839, 2),
+        b = fbm(u + wy, v - wx, 3, 853, 2),
+        c = fbm(u - wx, v + wy, 4, 877, 2);
+      const t = a > 0.56 ? tones[0] : b > 0.6 ? tones[1] : c > 0.63 ? tones[2] : null,
+        i = 4 * (y * n + x);
+      data[i] = t ? t[0] : 128;
+      data[i + 1] = t ? t[1] : 128;
+      data[i + 2] = t ? t[2] : 128;
+      data[i + 3] = 255;
+    }
+  const tex = new T.DataTexture(data, n, n);
+  tex.wrapS = tex.wrapT = T.RepeatWrapping;
+  tex.magFilter = T.LinearFilter;
+  tex.minFilter = T.LinearMipmapLinearFilter;
+  tex.generateMipmaps = true;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return (camoTex[team] = tex);
+}
+export function camoFor(style, team) {
+  const key = 'camo-' + style + team;
+  if (matCache.has(key)) return matCache.get(key);
+  const m = materialFor(style).clone(),
+    tex = camoTexture(team ? 1 : 0);
+  m.onBeforeCompile = (s) => {
+    s.uniforms.camoMap = { value: tex };
+    s.vertexShader =
+      'varying vec3 vCamoP;varying vec3 vCamoN;\n' +
+      s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvCamoP=position;vCamoN=normal;');
+    s.fragmentShader =
+      'uniform sampler2D camoMap;varying vec3 vCamoP;varying vec3 vCamoN;\n' +
+      s.fragmentShader.replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        {
+          vec3 an=abs(vCamoN);
+          vec2 cuv=an.y>.62?vCamoP.xz:an.x>.62?vCamoP.zy+vec2(.31,.17):vCamoP.xy+vec2(.63,.41);
+          vec3 tone=texture2D(camoMap,cuv*.29).rgb*1.99;
+          float hi=max(vColor.r,max(vColor.g,vColor.b));
+          float keep=step(vColor.b,vColor.g*1.15)*step(vColor.r,vColor.g*2.3)*(1.-smoothstep(.5,.62,hi));
+          diffuseColor.rgb*=mix(vec3(1.),tone,keep*.92);
+        }`,
+      );
+  };
+  m.customProgramCacheKey = () => key;
+  matCache.set(key, m);
+  return m;
+}
+
 // Mapa de entorno procedural (PMREM): da reflejos realistas al acero, miras y vidrios.
 export function applyEnv(scene, renderer, studio = false) {
   if (!renderer || !scene) return;
@@ -387,7 +455,9 @@ export function applyEnv(scene, renderer, studio = false) {
   scene.environment = store[key];
 }
 
-export function parts() {
+// round: subdivisiones de los bordes redondeados. 2 para lo que se ve de cerca (armas, manos),
+// 1 para vehículos y equipo (mismo aspecto, un tercio de los triángulos), 0 los deja rectos.
+export function parts(round = 2) {
   let g = [];
   function add(geo, c, p, r) {
     if (geo.index) {
@@ -410,7 +480,7 @@ export function parts() {
     g.push(geo);
   }
   function b(c, p, d, r, k = 0) {
-    add(k ? new RoundedBoxGeometry(...d, 2, k) : new T.BoxGeometry(...d), c, p, r);
+    add(k && round ? new RoundedBoxGeometry(...d, round, k) : new T.BoxGeometry(...d), c, p, r);
   }
   function e(c, p, d, r, n = 12) {
     add(new T.SphereGeometry(1, n, Math.round(n * 0.7)).scale(...d), c, p, r);

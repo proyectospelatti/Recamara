@@ -1,5 +1,6 @@
 import {glove} from './gloves.js';
 import * as T from 'three';
+import { parts } from './parts.js';
 
 // Infantry. Everything, including the fabric swatches, is authored here in metres.
 // A complete LOD fits in one skinned draw. Joints are hidden at fabric overlaps.
@@ -641,11 +642,11 @@ function tailor(team, level) {
               0.05 + 0.12 * sheen + edge * 0.1,
             );
           } else {
-            // Iridio azul-plata / humo para equipo oliva.
+            // Humo con un reflejo azulado contenido para equipo oliva.
             c.setRGB(
-              0.045 + 0.16 * sheen + edge * 0.18,
-              0.075 + 0.26 * sheen + edge * 0.24,
-              0.095 + 0.34 * sheen + edge * 0.28,
+              0.03 + 0.085 * sheen + edge * 0.12,
+              0.042 + 0.125 * sheen + edge * 0.15,
+              0.05 + 0.155 * sheen + edge * 0.17,
             );
           }
         }
@@ -1150,194 +1151,207 @@ function clothPBR() {
   return { bumpMap: make(bmp), roughnessMap: make(rgh) };
 }
 let ripPBR;
-const roleMats = new Map();
-function getRoleMats(team) {
-  if (roleMats.has(team)) return roleMats.get(team);
-  const dark = new T.MeshStandardMaterial({ color: team ? 0x5c4f3b : 0x2f3528, roughness: 0.85, metalness: 0.08 });
-  const cloth = new T.MeshStandardMaterial({ color: team ? 0x9b8662 : 0x4b563a, roughness: 0.94, metalness: 0.02 });
-  const camo = new T.MeshStandardMaterial({ color: team ? 0x7d6d4c : 0x3b492d, roughness: 0.96, metalness: 0.02 });
-  const camo2 = new T.MeshStandardMaterial({ color: team ? 0xb09a72 : 0x5c6943, roughness: 0.95, metalness: 0.02 });
-  const armor = new T.MeshStandardMaterial({ color: team ? 0x6f6047 : 0x394031, roughness: 0.65, metalness: 0.25 });
-  const white = new T.MeshStandardMaterial({ color: 0xe8e8e4, roughness: 0.68, metalness: 0.04 });
-  const red = new T.MeshStandardMaterial({ color: 0xb82020, roughness: 0.55, metalness: 0.08 });
-  const brass = new T.MeshStandardMaterial({ color: 0xb99a4a, roughness: 0.35, metalness: 0.78 });
-  const tube = new T.MeshStandardMaterial({ color: 0x4b5535, roughness: 0.62, metalness: 0.22 });
-  const metal = new T.MeshStandardMaterial({ color: 0x2b2d2e, roughness: 0.42, metalness: 0.72 });
-  const accent = new T.MeshStandardMaterial({ color: team ? 0xff9e71 : 0x84d5fa, roughness: 0.5, metalness: 0.15 });
-  const mats = { dark, cloth, camo, camo2, armor, white, red, brass, tube, metal, accent };
-  roleMats.set(team, mats);
-  return mats;
+// Equipo propio de cada clase, para reconocerla de lejos y de espaldas. Cada clase se arma una
+// sola vez por bando y se fusiona en pocas mallas (tela, metal y polímero) que comparten todos.
+const kitMolds = new Map();
+function roleMold(team, role, far = 0) {
+  const key = far * 8 + team * 4 + role;
+  if (kitMolds.has(key)) return kitMolds.get(key);
+  const col = {
+      dark: team ? 0x5c4f3b : 0x2f3528,
+      cloth: team ? 0x9b8662 : 0x4b563a,
+      camo: team ? 0x7d6d4c : 0x3b492d,
+      camo2: team ? 0xb09a72 : 0x5c6943,
+      armor: team ? 0x6f6047 : 0x394031,
+      strap: team ? 0x4b4030 : 0x23291f,
+      white: 0xd9d8cf,
+      red: 0xb0241f,
+      brass: 0xb99a4a,
+      tube: 0x4b5535,
+      metal: 0x2b2d2e,
+      black: 0x17191a,
+      accent: team ? 0xff9e71 : 0x84d5fa,
+    },
+    // De lejos, los mismos volúmenes con bordes rectos.
+    c = parts(far ? 0 : 1), // tela, en el pecho
+    p = parts(far ? 0 : 1), // piezas duras, en el pecho
+    h = parts(far ? 0 : 1); // casco
+  let seed = 77 + (key % 8) * 131;
+  const rnd = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+  // Cruz roja sobre blanco mirando hacia n (0 atrás, 1 adelante) o a un costado.
+  const cross = (to, x, y, z, k, yaw = 0, rx = 0) => {
+    const at = (dz) => [x + Math.sin(yaw) * dz, y, z + Math.cos(yaw) * dz];
+    to.b(col.white, [x, y, z], [0.084 * k, 0.084 * k, 0.012], [rx, yaw, 0], 0.004);
+    to.b(col.red, at(0.0055), [0.058 * k, 0.019 * k, 0.006], [rx, yaw, 0]);
+    to.b(col.red, at(0.0055), [0.019 * k, 0.058 * k, 0.006], [rx, yaw, 0]);
+  };
+  if (role === 0) {
+    // ASALTO: cizalla y soga en la espalda, granadas de humo, y panel de brecha con el parche.
+    c.b(col.cloth, [0.045, 0.425, -0.186], [0.1, 0.07, 0.022], null, 0.008);
+    p.b(col.accent, [0.045, 0.428, -0.199], [0.066, 0.036, 0.006], null, 0.002);
+    for (const s of [-1, 1]) p.b(col.black, [0.045 + s * 0.01, 0.428, -0.203], [0.028, 0.007, 0.004], [0, 0, s * 0.6]);
+    c.b(col.dark, [-0.085, 0.41, -0.192], [0.062, 0.09, 0.042], null, 0.012);
+    for (const s of [0, 1]) {
+      // Granadas de humo en el costado
+      p.rod(s ? col.cloth : col.metal, [-0.205, 0.2, -0.1 + s * 0.055], [-0.205, 0.29, -0.1 + s * 0.055], 0.022, 0.022, 12);
+      p.rod(s ? col.accent : 0xc9c4ae, [-0.205, 0.24, -0.1 + s * 0.055], [-0.205, 0.256, -0.1 + s * 0.055], 0.0228, 0.0228, 12);
+      p.rod(col.metal, [-0.205, 0.29, -0.1 + s * 0.055], [-0.205, 0.312, -0.1 + s * 0.055], 0.011, 0.009, 8);
+    }
+    // Cizalla cruzada sobre la mochila
+    const A = [-0.13, 0.62, 0.335],
+      B = [0.09, 0.2, 0.345];
+    for (const s of [-1, 1]) {
+      p.rod(0x8c2f22, [A[0] + s * 0.012, A[1] - 0.09, A[2]], [B[0] + s * 0.024, B[1], B[2]], 0.0085, 0.0095, 8);
+      p.rod(col.black, [B[0] - 0.045 + s * 0.02, B[1] + 0.09, B[2]], [B[0] + s * 0.024, B[1] - 0.005, B[2]], 0.0125, 0.0125, 8);
+    }
+    p.b(0x6d706c, [A[0] + 0.004, A[1] - 0.05, A[2]], [0.036, 0.1, 0.016], [0, 0, 0.48], 0.004);
+    c.b(col.strap, [-0.045, 0.45, 0.345], [0.09, 0.02, 0.03], [0, 0, 0.48], 0.004);
+    // Soga enrollada colgada de la mochila
+    for (let i = 0; i < 4; i++) c.ring(i % 2 ? 0x8d7f5c : 0x776a4b, [0.115, 0.27, 0.318 + i * 0.011], 0.052 + (i % 2) * 0.006, 0.0085, [0, 0, 0], 16);
+    c.b(col.strap, [0.115, 0.327, 0.334], [0.022, 0.032, 0.056], null, 0.004);
+    p.rod(col.metal, [-0.17, 0.5, 0.16], [-0.2, 0.78, 0.19], 0.0035, 0.0022, 6);
+  } else if (role === 1) {
+    // MÉDICO: botiquín blanco sobre la mochila, bolsillos con cruz, torniquetes y tijera.
+    c.b(col.white, [0, 0.29, 0.352], [0.25, 0.235, 0.088], null, 0.03);
+    c.b(0xb9b8ad, [0, 0.378, 0.354], [0.256, 0.026, 0.096], null, 0.01);
+    for (const s of [-1, 1]) {
+      c.b(col.strap, [s * 0.086, 0.29, 0.356], [0.019, 0.24, 0.092], null, 0.006);
+      p.b(col.black, [s * 0.086, 0.33, 0.404], [0.027, 0.03, 0.008], null, 0.003);
+      c.b(col.white, [s * 0.152, 0.27, 0.332], [0.052, 0.15, 0.078], null, 0.02);
+      // Brazaletes con cruz
+      cross(p, s * 0.305, 0.43, 0, 0.78, (s * Math.PI) / 2);
+    }
+    cross(p, 0, 0.29, 0.399, 1.25);
+    c.rod(col.cloth, [-0.13, 0.155, 0.31], [0.13, 0.155, 0.31], 0.04, 0.042, 14);
+    for (const x of [-0.08, 0.08]) c.b(col.strap, [x, 0.155, 0.31], [0.02, 0.088, 0.088], null, 0.02);
+    cross(p, 0.062, 0.425, -0.194, 0.78, Math.PI);
+    // Torniquetes naranjas y tijera en el pecho
+    for (const x of [-0.05, -0.09]) {
+      c.b(0xd0672a, [x, 0.415, -0.192], [0.026, 0.084, 0.02], null, 0.006);
+      p.rod(col.black, [x, 0.385, -0.206], [x, 0.44, -0.206], 0.0045, 0.0045, 6);
+    }
+    p.rod(0x9ea3a0, [-0.13, 0.36, -0.175], [-0.125, 0.43, -0.178], 0.006, 0.004, 6);
+    for (const s of [-1, 1]) p.ring(0xc7452c, [-0.13 + s * 0.013, 0.345, -0.178], 0.012, 0.0036, [0, 0, 0], 10);
+    cross(h, 0, 0.115, -0.2, 0.62, Math.PI, 0.42);
+    cross(h, 0, 0.1, 0.148, 0.62);
+  } else if (role === 2) {
+    // APOYO: hombreras y cuello blindados, cinta cruzada, cajas de munición y el LC-90 en la espalda.
+    for (const s of [-1, 1]) {
+      p.b(col.armor, [s * 0.292, 0.5, 0.0], [0.05, 0.15, 0.19], [0, 0, -s * 0.2], 0.022);
+      p.b(col.armor, [s * 0.302, 0.4, 0.0], [0.042, 0.075, 0.17], [0, 0, -s * 0.06], 0.018);
+      p.b(col.strap, [s * 0.305, 0.44, 0.0], [0.046, 0.014, 0.18], [0, 0, -s * 0.12], 0.004);
+      for (const z of [-0.06, 0.06]) p.rod(col.metal, [s * 0.31, 0.54, z], [s * 0.322, 0.538, z], 0.007, 0.007, 8);
+      // Cajas de munición a los costados del vientre
+      p.b(col.dark, [s * 0.1, 0.235, -0.252], [0.105, 0.115, 0.066], null, 0.012);
+      p.b(col.strap, [s * 0.1, 0.284, -0.254], [0.112, 0.022, 0.074], null, 0.006);
+    }
+    for (let i = 0; i < 9; i++) {
+      const a = -1.95 + i * 0.488;
+      p.b(col.armor, [Math.sin(a) * 0.135, 0.575, 0.012 - Math.cos(a) * -0.125], [0.07, 0.07, 0.026], [0, a, 0], 0.01);
+    }
+    // Cinta de cartuchos en bandolera
+    for (let i = 0; i < 15; i++) {
+      const k = i / 14,
+        x = -0.135 + 0.27 * k,
+        y = 0.5 - 0.17 * k,
+        z = -0.196 - 0.026 * Math.sin(k * Math.PI) - 0.028 * k;
+      p.rod(col.brass, [x - 0.012, y - 0.022, z], [x + 0.012, y + 0.022, z], 0.0062, 0.0058, 7);
+      p.rod(0x8f5b38, [x + 0.012, y + 0.022, z], [x + 0.018, y + 0.034, z], 0.0045, 0.0015, 7);
+      if (i % 2) p.b(col.black, [x, y - 0.002, z + 0.005], [0.022, 0.009, 0.005], [0, 0, -0.5]);
+    }
+    // LC-90 en diagonal: tubo, abrazaderas, tobera, mira plegada y cohete de repuesto.
+    const at = (t, off = 0) => [0.17 - 0.36 * t + off, 0.12 + 0.62 * t, 0.372];
+    p.rod(col.tube, at(-0.12), at(1.02), 0.041, 0.041, 18);
+    for (const t of [0.12, 0.45, 0.8]) p.rod(col.metal, at(t), at(t + 0.035), 0.0455, 0.0455, 18);
+    p.rod(0xc9a33a, at(0.9), at(0.92), 0.0422, 0.0422, 18);
+    p.rod(col.metal, at(-0.12), at(-0.21), 0.043, 0.06, 18);
+    p.rod(col.black, at(1.02), at(1.045), 0.047, 0.046, 18);
+    p.b(col.metal, [at(0.62)[0] + 0.045, at(0.62)[1] + 0.03, 0.385], [0.034, 0.055, 0.04], [0, 0, 0.53], 0.006);
+    const mate = (t) => [at(t)[0] + 0.082, at(t)[1] + 0.052, 0.35];
+    p.rod(0x5d6256, mate(0.1), mate(0.62), 0.024, 0.024, 12);
+    p.rod(col.red, mate(0.62), mate(0.645), 0.0345, 0.0345, 12);
+    p.rod(0x5d6256, mate(0.645), mate(0.83), 0.036, 0.003, 14);
+    for (const t of [0.25, 0.7]) c.b(col.strap, [at(t)[0] + 0.03, at(t)[1] + 0.018, 0.365], [0.19, 0.026, 0.104], [0, 0, 0.53], 0.012);
+  } else {
+    // TIRADOR: ala de sombrero, flecos de camuflaje, telémetro y antena larga.
+    const frond = (to, x, y, z, len, w, rx, ry, rz, i) => {
+      const tint = [col.camo, col.camo2, team ? 0x94815a : 0x4f5f36, team ? 0x66573b : 0x2f3a24, team ? 0xa8905f : 0x78773f][i % 5];
+      // Hoja angosta que termina en punta, doblada al medio.
+      const g = new T.BufferGeometry(),
+        a = w / 2;
+      const q = [-a, 0, 0, a, 0, 0, a * 0.7, -len * 0.55, 0.012, -a * 0.7, -len * 0.55, 0.012, 0, -len, 0.002],
+        ix = [0, 1, 2, 0, 2, 3, 3, 2, 4],
+        flat = [],
+        uv = [];
+      for (const side of [0, 1])
+        for (let t = 0; t < ix.length; t += 3)
+          for (const v of side ? [ix[t], ix[t + 2], ix[t + 1]] : [ix[t], ix[t + 1], ix[t + 2]]) {
+            flat.push(q[v * 3], q[v * 3 + 1], q[v * 3 + 2]);
+            uv.push(q[v * 3] * 6 + 0.5, q[v * 3 + 1] * 6);
+          }
+      g.setAttribute('position', new T.Float32BufferAttribute(flat, 3));
+      g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
+      g.computeVertexNormals();
+      to.add(g, tint, [x, y, z], [rx, ry, rz]);
+    };
+    // Capa sobre los hombros y flecos que caen por la espalda y los brazos
+    for (const s of [-1, 1]) c.b(col.camo, [s * 0.18, 0.545, 0.03], [0.2, 0.05, 0.24], [0, 0, -s * 0.24], 0.024);
+    c.b(col.camo2, [0, 0.55, 0.13], [0.26, 0.07, 0.12], [0.2, 0, 0], 0.03);
+    for (let i = 0; i < 90; i++) {
+      const x = -0.27 + 0.54 * rnd(),
+        back = rnd() < 0.74,
+        row = rnd();
+      if (back) frond(c, x * 0.85, 0.57 - row * 0.26, 0.2 + 0.15 * smoothStep(row * 3.4) + rnd() * 0.012, 0.13 + rnd() * 0.1, 0.028 + rnd() * 0.02, -0.12 - rnd() * 0.25, (rnd() - 0.5) * 0.7, (rnd() - 0.5) * 0.7, i);
+      else {
+        const s = x < 0 ? -1 : 1;
+        frond(c, s * (0.285 + rnd() * 0.02), 0.56 - row * 0.09, -0.08 + rnd() * 0.18, 0.1 + rnd() * 0.08, 0.022 + rnd() * 0.014, 0, s * (1.2 + rnd() * 0.6), s * 0.2, i);
+      }
+    }
+    p.b(col.camo2, [0.07, 0.425, -0.2], [0.082, 0.062, 0.044], null, 0.012);
+    for (const x of [0.052, 0.088]) p.rod(0x27343a, [x, 0.425, -0.222], [x, 0.425, -0.228], 0.0125, 0.0125, 12);
+    p.rod(col.metal, [0.17, 0.5, 0.17], [0.2, 0.95, 0.2], 0.004, 0.002, 6);
+    // Ala blanda de sombrero, apenas caída a los lados, y flecos alrededor del casco
+    for (let i = 0; i < 18; i++) {
+      const a = (i / 18) * Math.PI * 2;
+      h.b(i % 3 ? col.camo : col.camo2, [Math.sin(a) * 0.142, 0.078 - 0.016 * Math.abs(Math.sin(a)), Math.cos(a) * 0.172], [0.062, 0.012, 0.075], [0.24, a, 0], 0.004);
+    }
+    for (let i = 0; i < 40; i++) {
+      const a = rnd() * Math.PI * 2,
+        front = Math.cos(a) < -0.45,
+        up = rnd();
+      frond(h, Math.sin(a) * (0.142 - 0.05 * up), 0.11 + 0.08 * up, Math.cos(a) * (0.174 - 0.06 * up), front ? 0.035 + rnd() * 0.02 : 0.07 + rnd() * 0.06, 0.02 + rnd() * 0.014, -0.5 - 0.5 * up, a, (rnd() - 0.5) * 0.8, i);
+    }
+  }
+  const mold = { chest: [c.end('canvas'), p.end('polymer')], head: [h.end('canvas')] };
+  for (const list of Object.values(mold)) for (const m of list) m.castShadow = m === mold.chest[0] || role === 2;
+  kitMolds.set(key, mold);
+  return mold;
 }
-function crossBadge(mats, scale = 1) {
-  const g = new T.Group();
-  const bg = new T.Mesh(new T.BoxGeometry(0.082 * scale, 0.082 * scale, 0.012 * scale), mats.white);
-  const h = new T.Mesh(new T.BoxGeometry(0.056 * scale, 0.019 * scale, 0.016 * scale), mats.red);
-  const v = new T.Mesh(new T.BoxGeometry(0.019 * scale, 0.056 * scale, 0.016 * scale), mats.red);
-  g.add(bg, h, v);
-  return g;
-}
+const smoothStep = (x) => ((x = Math.max(0, Math.min(1, x))), x * x * (3 - 2 * x));
 function buildRoleKits(team, chest, face) {
-  const m = getRoleMats(team);
-  const chestKits = [0, 1, 2, 3].map(() => new T.Group());
-  const headKits = [0, 1, 2, 3].map(() => new T.Group());
-
-  // 0: ASALTO — parche táctico, cargador frontal inclinado y antena corta en hombro.
-  {
-    const c = chestKits[0];
-    const patch = new T.Mesh(new T.BoxGeometry(0.072, 0.044, 0.01), m.accent);
-    patch.position.set(0.06, 0.44, -0.186);
-    c.add(patch);
-    const bar1 = new T.Mesh(new T.BoxGeometry(0.03, 0.008, 0.014), m.metal);
-    bar1.position.set(0.05, 0.44, -0.188);
-    bar1.rotation.z = 0.52;
-    const bar2 = bar1.clone();
-    bar2.position.x = 0.07;
-    bar2.rotation.z = -0.52;
-    c.add(bar1, bar2);
-    const pouch = new T.Mesh(new T.BoxGeometry(0.11, 0.075, 0.045), m.dark);
-    pouch.position.set(-0.075, 0.255, -0.192);
-    c.add(pouch);
-    const ant = new T.Mesh(new T.CylinderGeometry(0.004, 0.005, 0.16, 6), m.metal);
-    ant.position.set(-0.155, 0.59, 0.13);
-    c.add(ant);
-  }
-
-  // 1: MÉDICO — mochila de trauma blanca con cruz roja, brazaletes y cruz en pecho y casco.
-  {
-    const c = chestKits[1];
-    const h = headKits[1];
-    const pack = new T.Mesh(new T.BoxGeometry(0.24, 0.29, 0.115), m.white);
-    pack.position.set(0, 0.335, 0.205);
-    pack.castShadow = true;
-    const packTrim = new T.Mesh(new T.BoxGeometry(0.255, 0.05, 0.125), m.cloth);
-    packTrim.position.set(0, 0.455, 0.205);
-    const backCross = crossBadge(m, 1.35);
-    backCross.position.set(0, 0.33, 0.264);
-    const roll = new T.Mesh(new T.CylinderGeometry(0.036, 0.036, 0.21, 10), m.cloth);
-    roll.rotation.z = Math.PI / 2;
-    roll.position.set(0, 0.17, 0.205);
-    const chestCross = crossBadge(m, 0.85);
-    chestCross.position.set(0.055, 0.435, -0.188);
-    c.add(pack, packTrim, backCross, roll, chestCross);
-    for (const s of [-1, 1]) {
-      const band = new T.Mesh(new T.BoxGeometry(0.016, 0.068, 0.088), m.white);
-      band.position.set(s * 0.228, 0.45, 0);
-      const armCross = crossBadge(m, 0.58);
-      armCross.rotation.y = s * Math.PI / 2;
-      armCross.position.set(s * 0.236, 0.45, 0);
-      c.add(band, armCross);
-    }
-    const helmCross = crossBadge(m, 0.72);
-    helmCross.position.set(0, 0.118, -0.128);
-    helmCross.rotation.x = -0.35;
-    h.add(helmCross);
-  }
-
-  // 2: APOYO — hombreras y collarín blindados, cajas de munición y lanzacohetes LC-90 en la espalda.
-  {
-    const c = chestKits[2];
-    // Hombreras y cuello blindados.
-    for (const s of [-1, 1]) {
-      const pad = new T.Mesh(new T.BoxGeometry(0.065, 0.14, 0.19), m.armor);
-      pad.position.set(s * 0.235, 0.475, 0.01);
-      pad.rotation.z = -s * 0.18;
-      pad.castShadow = true;
-      const rim = new T.Mesh(new T.BoxGeometry(0.072, 0.025, 0.2), m.dark);
-      rim.position.set(s * 0.238, 0.415, 0.01);
-      rim.rotation.z = -s * 0.18;
-      c.add(pad, rim);
-    }
-    const collar = new T.Mesh(new T.CylinderGeometry(0.118, 0.138, 0.065, 10, 1, true, Math.PI * 0.65, Math.PI * 1.7), m.armor);
-    collar.material = m.armor;
-    collar.position.set(0, 0.558, 0.015);
-    c.add(collar);
-    // Cajas de munición de la AL-100 y cinta de cartuchos en el pecho.
-    for (const s of [-1, 1]) {
-      const box = new T.Mesh(new T.BoxGeometry(0.115, 0.11, 0.065), m.dark);
-      box.position.set(s * 0.095, 0.25, -0.196);
-      c.add(box);
-    }
-    for (let i = 0; i < 6; i++) {
-      const shell = new T.Mesh(new T.CylinderGeometry(0.007, 0.007, 0.052, 6), m.brass);
-      shell.position.set(-0.085 + i * 0.034, 0.38, -0.192);
-      shell.rotation.z = 0.15;
-      c.add(shell);
-    }
-    // Mochila grande de munición + tubo LC-90 en diagonal sobre la espalda.
-    const pack = new T.Mesh(new T.BoxGeometry(0.28, 0.32, 0.125), m.dark);
-    pack.position.set(0, 0.33, 0.205);
-    pack.castShadow = true;
-    c.add(pack);
-    const rpg = new T.Group();
-    const shaft = new T.Mesh(new T.CylinderGeometry(0.034, 0.034, 0.86, 10), m.tube);
-    const bell = new T.Mesh(new T.CylinderGeometry(0.035, 0.056, 0.12, 10), m.metal);
-    bell.position.y = -0.45;
-    const ring1 = new T.Mesh(new T.CylinderGeometry(0.042, 0.042, 0.035, 10), m.metal);
-    ring1.position.y = 0.18;
-    const ring2 = ring1.clone();
-    ring2.position.y = -0.18;
-    const head = new T.Mesh(new T.ConeGeometry(0.058, 0.19, 10), m.camo);
-    head.position.y = 0.51;
-    const band = new T.Mesh(new T.CylinderGeometry(0.056, 0.056, 0.022, 10), m.red);
-    band.position.y = 0.43;
-    const sight = new T.Mesh(new T.BoxGeometry(0.045, 0.055, 0.06), m.metal);
-    sight.position.set(0.045, 0.11, 0.02);
-    rpg.add(shaft, bell, ring1, ring2, head, band, sight);
-    rpg.position.set(0.03, 0.42, 0.285);
-    rpg.rotation.set(0.05, 0.08, 0.52);
-    rpg.castShadow = true;
-    c.add(rpg);
-  }
-
-  // 3: TIRADOR — ala/boonie y tiras ghillie en el casco, capa de camuflaje en hombros y antena larga.
-  {
-    const c = chestKits[3];
-    const h = headKits[3];
-    // Capa/bufanda ghillie sobre los hombros y la parte alta de la espalda.
-    const cowl = new T.Mesh(new T.BoxGeometry(0.41, 0.065, 0.24), m.camo);
-    cowl.position.set(0, 0.505, 0.05);
-    cowl.castShadow = true;
-    c.add(cowl);
-    for (let i = 0; i < 7; i++) {
-      const x = -0.15 + i * 0.05;
-      const strip = new T.Mesh(new T.BoxGeometry(0.046, 0.16 + (i % 2) * 0.07, 0.024), i % 2 ? m.camo2 : m.camo);
-      strip.position.set(x, 0.41 - (i % 2) * 0.03, 0.18 + (i % 3) * 0.008);
-      strip.rotation.set(0.18, 0, (i - 3) * 0.09);
-      c.add(strip);
-    }
-    // Estuche de telémetro en el pecho + antena larga de reconocimiento.
-    const optic = new T.Mesh(new T.BoxGeometry(0.085, 0.07, 0.055), m.camo2);
-    optic.position.set(0.08, 0.39, -0.19);
-    const ant = new T.Mesh(new T.CylinderGeometry(0.003, 0.004, 0.36, 5), m.metal);
-    ant.position.set(0.16, 0.67, 0.14);
-    c.add(optic, ant);
-    // Ala de sombrero/boonie camuflado y tiras de follaje sobre el casco.
-    const brim = new T.Mesh(new T.CylinderGeometry(0.152, 0.172, 0.018, 12), m.camo);
-    brim.position.set(0, 0.088, 0.005);
-    brim.scale.set(1.04, 1, 1.12);
-    brim.castShadow = true;
-    const crown = new T.Mesh(new T.CylinderGeometry(0.118, 0.128, 0.06, 10), m.camo2);
-    crown.position.set(0, 0.135, 0.005);
-    h.add(brim, crown);
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2 + 0.3;
-      const tuft = new T.Mesh(new T.BoxGeometry(0.065, 0.028, 0.045), i % 2 ? m.camo : m.camo2);
-      tuft.position.set(Math.sin(a) * 0.11, 0.145 + (i % 2) * 0.018, Math.cos(a) * 0.11 + 0.01);
-      tuft.rotation.set(0.4 * Math.cos(a), a, 0.35 * Math.sin(a));
-      h.add(tuft);
-    }
-  }
-
-  for (let i = 0; i < 4; i++) {
-    chest.add(chestKits[i]);
-    face.add(headKits[i]);
-  }
+  let worn = [],
+    now = -1;
   return (role = 0) => {
     const r = Number.isInteger(role) && role >= 0 && role <= 3 ? role : 0;
-    for (let i = 0; i < 4; i++) {
-      chestKits[i].visible = i === r;
-      headKits[i].visible = i === r;
-    }
+    if (r === now) return;
+    now = r;
+    for (const m of worn) m.removeFromParent();
+    const near = roleMold(team, r, 0),
+      far = roleMold(team, r, 1);
+    worn = [];
+    for (const [bone, part] of [[chest, 'chest'], [face, 'head']])
+      near[part].forEach((m, i) => {
+        if (!m.isMesh) return;
+        const lod = new T.LOD();
+        lod.addLevel(m.clone(), 0, 0.1);
+        const back = far[part][i].clone();
+        back.castShadow = false;
+        lod.addLevel(back, 14, 0.1);
+        // A más de 70 m no se distingue: se deja de dibujar.
+        lod.addLevel(new T.Group(), 70, 0.1);
+        bone.add(lod);
+        worn.push(lod);
+      });
   };
 }
 export function makeSoldier(team, rifle, role = 0) {
@@ -1433,6 +1447,20 @@ export function makeSoldier(team, rifle, role = 0) {
     lungeV = 0,
     lurch = 0,
     lurchV = 0;
+  // Cargador (o caja) del arma que lleva puesta, para moverlo con la mano al recargar.
+  const PIECE = { 3: 'pmag', 4: 'pmag', 7: 'ammoBox', 8: 'mag8' },
+    pieces = {},
+    inverse = new T.Quaternion();
+  let carrying = null;
+  function loadPiece(slot) {
+    if (pieces[slot]) return pieces[slot];
+    const o = slot < 3 ? rifle.getObjectByName('mag') : rifle.getObjectByName('variant' + slot)?.getObjectByName(PIECE[slot]);
+    if (o) {
+      o.userData.home ??= o.position.clone();
+      pieces[slot] = o;
+    }
+    return o;
+  }
   root.animate = ({
     t = 0,
     dt = 0.016,
@@ -1679,11 +1707,41 @@ export function makeSoldier(team, rifle, role = 0) {
         .set(i ? 0.019 : -0.006, i ? 0.002 : 0.029, i ? 0.006 : rifle.userData.slot>=3 && rifle.userData.slot<=5 ? -.045 : -0.324)
         .applyQuaternion(rifle.quaternion)
         .add(rifle.position);
-      if (i === 0 && reload > 0) {
-        const pouch = sat(min((reload - 0.16) * 6, (0.64 - reload) * 6));
-        target.set(-0.097, 0.296, -0.242).applyQuaternion(chest.quaternion).add(chest.position);
-        hint.set(-0.053, -0.103, -0.138).applyQuaternion(rifle.quaternion).add(rifle.position);
-        arm.position.lerp(hint, sat(exchange * 1.7)).lerp(target, pouch);
+      if (i === 0 && slot !== 5) {
+        const load = loadPiece(slot);
+        if (carrying && (carrying !== load || !(reload > 0))) {
+          // Terminó o cambió de arma: el cargador vuelve a su lugar.
+          carrying.position.copy(carrying.userData.home);
+          carrying.visible = carrying.name !== 'mag' || slot < 3;
+          carrying = null;
+        }
+        if (reload > 0 && slot !== 6) {
+          // Mismos momentos que en primera persona (gunplay.js): toma el cargador, lo saca, va al
+          // chaleco, trae otro, lo traba y cierra el arma. El cargador viaja en la mano.
+          const pouch = smoothStep((reload - 0.33) / 0.1) * (1 - smoothStep((reload - 0.46) / 0.11)),
+            top = smoothStep((reload - 0.7) / 0.1) * (1 - smoothStep((reload - 0.92) / 0.07));
+          target.set(-0.097, 0.296, -0.242).applyQuaternion(chest.quaternion).add(chest.position);
+          hint.set(-0.053, -0.103, -0.138).applyQuaternion(rifle.quaternion).add(rifle.position);
+          arm.position.lerp(hint, smoothStep(reload / 0.2) * (1 - smoothStep((reload - 0.66) / 0.1))).lerp(target, pouch);
+          hint.set(-0.07, 0.1, slot === 3 || slot === 4 ? 0 : -0.12 + 0.07 * smoothStep((reload - 0.82) / 0.08)).applyQuaternion(rifle.quaternion).add(rifle.position);
+          arm.position.lerp(hint, top);
+          if (load) {
+            const away = reload > 0.33 && reload < 0.585;
+            load.visible = !(reload > 0.42 && reload < 0.47);
+            load.position.copy(load.userData.home);
+            if (away) {
+              inverse.copy(rifle.quaternion).invert();
+              point.copy(arm.position).sub(rifle.position).applyQuaternion(inverse);
+              load.position.add(point.sub(hint.set(-0.053, -0.103, -0.138)));
+            }
+            carrying = load;
+          }
+        } else if (reload > 0) {
+          const pouch = sat(min((reload - 0.16) * 6, (0.64 - reload) * 6));
+          target.set(-0.097, 0.296, -0.242).applyQuaternion(chest.quaternion).add(chest.position);
+          hint.set(-0.053, -0.103, -0.138).applyQuaternion(rifle.quaternion).add(rifle.position);
+          arm.position.lerp(hint, sat(exchange * 1.7)).lerp(target, pouch);
+        }
       }
       if (i === 0 && toss > 0) {
         // Lanzamiento realista: la mano lleva la granada atrás y arriba del hombro y luego se extiende hacia adelante.

@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { parts, group, rad, shadow, label } from './parts.js';
+import { parts, group, rad, shadow, label, camoFor } from './parts.js';
 import { height } from './map.js';
 const black = 0x1c201f,
   tire = 0x272826,
@@ -192,7 +192,7 @@ export function weather(geo, base = 0) {
 export function jeep(team) {
   if (cache[team]) return cache[team].clone();
   let v = group(),
-    { b, rod, ring, e, end } = parts(),
+    { b, rod, ring, e, end } = parts(1),
     olive = team ? 0x907b56 : 0x535844,
     lit = team ? 0xa8936a : 0x666c55,
     canvas = team ? 0xa39270 : 0x5f604a,
@@ -222,9 +222,10 @@ export function jeep(team) {
     rod(0xf0ead0, [s * 0.52, 0.86, -2.072], [s * 0.52, 0.86, -2.085], 0.028, 0.028, 10);
     // Ensanches negros más anchos para cubrir las ruedas y guardabarros trasero (mudflap)
     for (const z of [-1.4, 1.4])
-      for (let k = 0; k < 5; k++) {
-        const a = -1.2 + k * 0.6;
-        b(black, [s * 0.955, 0.43 + 0.56 * Math.cos(a), z + 0.56 * Math.sin(a)], [0.13, 0.06, 0.37], [a, 0, 0]);
+      for (let k = 0; k < 9; k++) {
+        const a = -1.24 + k * 0.31;
+        b(black, [s * 0.955, 0.43 + 0.55 * Math.cos(a), z + 0.55 * Math.sin(a)], [0.13, 0.045, 0.2], [a, 0, 0], 0.012);
+        if (k % 2) rod(grey, [s * 1.02, 0.43 + 0.55 * Math.cos(a), z + 0.55 * Math.sin(a)], [s * 1.026, 0.43 + 0.55 * Math.cos(a), z + 0.55 * Math.sin(a)], 0.012, 0.012, 6);
       }
     b(black, [s * 0.93, 0.46, 1.98], [0.24, 0.34, 0.03]);
     // Laterales con puertas, bisagras, manijas y estribo
@@ -260,6 +261,23 @@ export function jeep(team) {
     rod(olive, [s * 0.88, 1.2, -0.72], [s * 0.87, 1.78, -0.68], 0.035);
   }
   rod(olive, [-0.86, 1.98, 0.7], [0.86, 1.98, 0.7], 0.035);
+  // Defensa tubular con malacate, protección de faros y ganchos.
+  for (const s of [-1, 1]) {
+    rod(black, [s * 0.46, 0.66, -2.3], [s * 0.42, 1.16, -2.24], 0.028);
+    rod(black, [s * 0.42, 1.16, -2.24], [s * 0.36, 1.2, -2.12], 0.024);
+    rod(black, [s * 0.44, 0.92, -2.27], [s * 0.82, 0.9, -2.2], 0.02);
+    for (const y of [0.94, 1.04]) rod(black, [s * 0.575, y, -2.13], [s * 0.775, y, -2.13], 0.007, 0.007, 6);
+    for (const x of [0.64, 0.71]) rod(black, [s * x, 0.89, -2.13], [s * x, 1.09, -2.13], 0.007, 0.007, 6);
+    ring(0x9c3b28, [s * 0.75, 0.58, -2.3], 0.05, 0.014, [rad, 0, 0], 12);
+  }
+  rod(black, [-0.42, 1.16, -2.24], [0.42, 1.16, -2.24], 0.026);
+  b(dark, [0, 0.8, -2.25], [0.44, 0.13, 0.13], null, 0.02);
+  rod(steel, [-0.13, 0.8, -2.26], [0.13, 0.8, -2.26], 0.058, 0.058, 14);
+  for (let i = 0; i < 7; i++) ring(0x8c8f88, [-0.105 + i * 0.035, 0.8, -2.26], 0.06, 0.007, [0, rad, 0], 12);
+  // Planchas para arena a la izquierda, contra la caja, con sus agujeros.
+  b(steel, [-0.93, 1.42, 1.42], [0.028, 0.3, 1.24], null, 0.008);
+  for (let i = 0; i < 9; i++) for (const y of [1.35, 1.49]) rod(black, [-0.943, y, 0.9 + i * 0.13], [-0.949, y, 0.9 + i * 0.13], 0.036, 0.036, 10);
+  for (const z of [1.02, 1.82]) b(black, [-0.95, 1.42, z], [0.02, 0.36, 0.035]);
   // Capó con nervio central y bisagras
   b(olive, [0, 1.1, -1.41], [0.9, 0.16, 1.32], null, 0.04);
   b(lit, [0, 1.186, -1.41], [0.5, 0.02, 1.2], null, 0.01);
@@ -322,17 +340,24 @@ export function jeep(team) {
   }
   const body = end('paint');
   weather(body.geometry);
+  body.material = camoFor('paint', team);
   body.name = 'body';
   v.add(body);
   // Capota de lona en malla aparte ('canvas' mate tejida, sin remaches ni reflejos metálicos).
   {
-    const { b: cb, rod: cr, end: ce } = parts();
+    const { b: cb, rod: cr, end: ce } = parts(1);
     cb(canvas, [0, 1.56, 1.42], [1.74, 0.72, 1.5], null, 0.14);
     cb(canvas, [0, 1.94, 1.42], [1.34, 0.12, 1.46], null, 0.08);
     for (const z of [0.76, 1.42, 2.08]) {
       cb(canvas, [0, 1.56, z], [1.77, 0.74, 0.055], null, 0.14);
       cb(canvas, [0, 1.95, z], [1.36, 0.13, 0.055], null, 0.08);
     }
+    // Red de camuflaje enrollada y atada sobre el techo, con un bolso al lado.
+    for (let i = 0; i < 11; i++)
+      cr(i % 3 ? (team ? 0x85754f : 0x4b5238) : team ? 0x6a5c40 : 0x363c2a, [-0.52 + i * 0.1, 2.075 + 0.012 * Math.sin(i * 2.3), 1.16 + 0.012 * Math.cos(i * 1.7)], [-0.41 + i * 0.1, 2.075 + 0.012 * Math.sin(i * 2.3 + 1), 1.16], 0.092 + 0.01 * Math.sin(i * 3.1), 0.098, 9);
+    for (const x of [-0.32, 0.36]) cb(black, [x, 2.075, 1.16], [0.03, 0.215, 0.215], null, 0.05);
+    cb(team ? 0x7d6a48 : 0x4a4d38, [-0.12, 2.09, 1.66], [0.72, 0.19, 0.34], null, 0.07);
+    for (const x of [-0.32, 0.08]) cb(black, [x, 2.09, 1.66], [0.03, 0.2, 0.35], null, 0.05);
     // Rollo de lona recogida atrás y correas laterales con hebilla.
     cr(dark, [-0.74, 1.28, 2.185], [0.74, 1.28, 2.185], 0.042, 0.042, 10);
     for (const s of [-1, 1]) {
@@ -483,7 +508,11 @@ export function char(obj, on) {
     }
     if (!m.material?.color) return;
     if (!m.userData.ownMat) {
-      m.material = m.material.clone();
+      const from = m.material;
+      m.material = from.clone();
+      // clone() no copia el camuflaje, que vive en el sombreador.
+      m.material.onBeforeCompile = from.onBeforeCompile;
+      m.material.customProgramCacheKey = from.customProgramCacheKey;
       m.userData.ownMat = true;
       m.userData.tint = m.material.color.getHex();
     }

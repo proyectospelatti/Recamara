@@ -697,10 +697,7 @@ article p {
   transform: none;
 }
 #game.driver #tip {
-  bottom: 1.3rem;
-  left: auto;
-  right: 4vw;
-  transform: none;
+  bottom: 8.2rem;
 }
 #game.driver #joystick {
   bottom: 6rem;
@@ -2923,7 +2920,7 @@ article p {
     animation-duration: 0.01s !important;
     animation-iteration-count: 1 !important;
   }
-=======
+}
 /* Paso al caminar (rueda del mouse): aparece un momento al cambiarlo. */
 #pace {
   position: absolute;
@@ -3034,7 +3031,7 @@ article p {
 #game #death.bleed {
   background: radial-gradient(ellipse at center, transparent 48%, rgba(120, 10, 4, 0.34) 78%, rgba(60, 4, 2, 0.78) 100%);
   justify-content: flex-end;
-  padding-bottom: 12dvh;
+  padding-bottom: max(12dvh, 8.6rem);
   animation: bleedPulse 1.15s ease-in-out infinite;
 }
 #game #death.bleed.reviving {
@@ -3190,4 +3187,34 @@ article p {
   #game #reviveBtn {
     animation: none;
   }
+}
+
+/* Menú: práctica y controles comparten fila, así entra completo en pantallas bajas y no se
+   pisa con la línea de abajo ni corta el encabezado. */
+#join #practice {
+  grid-column: 2;
+  grid-row: 3;
+  letter-spacing: 0.08em;
+  padding: 0 0.5rem;
+  white-space: nowrap;
+}
+#join #controlsOpen {
+  grid-column: 1;
+  grid-row: 3;
+  margin: 0;
+}
+#join #controlsOpen em {
+  display: none;
+}
+#menu footer {
+  left: auto;
+  right: var(--edge);
+  bottom: calc(var(--edge) + 1.9rem);
+}
+#game.driver #tip {
+  bottom: 8.2rem;
+}
+/* Herido: el número queda solo dentro del anillo (la leyenda no entraba). */
+#death.bleed:not(.reviving) .count small {
+  display: none;
 }

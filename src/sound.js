@@ -559,6 +559,13 @@ function trim(buf, lead = 0.02) {
     n = buf.length,
     chans = [];
   for (let c = 0; c < buf.numberOfChannels; c++) chans.push(buf.getChannelData(c));
+  // Algunas tomas vienen con un desvío constante que hace un chasquido al empezar y al cortar.
+  for (const d of chans) {
+    let mean = 0;
+    for (let i = 0; i < n; i++) mean += d[i];
+    mean /= n || 1;
+    if (abs(mean) > 0.002) for (let i = 0; i < n; i++) d[i] -= mean;
+  }
   const loud = (i, th) => chans.some((d) => abs(d[i]) > th);
   let s = 0,
     e = n - 1;
@@ -1090,10 +1097,52 @@ export function combatShout(kind, pos = null) {
   }
 }
 // Recarga por etapas, al ritmo de los 2.4 s del AR-4.
-export function reload(pos = null, gun=0) {
+// dry: arma vacía. Con bala en recámara no se cierra ningún cerrojo, así que la grabación se
+// corta antes de ese golpe (el TP-8 siempre trabaja el cerrojo).
+let ownReload = null;
+export function stopReload() {
+  if (!ownReload || !a) return;
+  try {
+    ownReload.choke.gain.setTargetAtTime(0.0001, a.currentTime, 0.03);
+    ownReload.src.stop(a.currentTime + 0.18);
+  } catch {}
+  ownReload = null;
+}
+// Piezas que se oyen aparte de la grabación, en el momento en que la animación las mueve.
+export function mech(kind) {
+  const o = { wet: 0.03 };
+  if (kind === 'lidUp') {
+    voice({ ...o, dur: 0.03, freq: 3100, q: 3, vol: 0.3 });
+    voice({ ...o, at: 0.05, dur: 0.16, freq: 1500, sweep: 2300, q: 1.6, vol: 0.16 });
+  } else if (kind === 'lidDown') {
+    voice({ ...o, dur: 0.09, freq: 420, filter: 'lowpass', vol: 0.75 });
+    voice({ ...o, dur: 0.04, freq: 2600, q: 2, vol: 0.55 });
+    voice({ ...o, at: 0.035, dur: 0.03, freq: 4100, q: 3, vol: 0.28 });
+  } else if (kind === 'boltBack') {
+    voice({ ...o, dur: 0.03, freq: 3400, q: 3.2, vol: 0.34 });
+    voice({ ...o, at: 0.05, dur: 0.11, freq: 1900, sweep: 1200, q: 1.8, vol: 0.24 });
+    voice({ ...o, at: 0.15, dur: 0.035, freq: 1500, q: 1.6, vol: 0.4 });
+  } else if (kind === 'boltHome') {
+    voice({ ...o, dur: 0.09, freq: 1300, sweep: 2100, q: 1.8, vol: 0.24 });
+    voice({ ...o, at: 0.085, dur: 0.04, freq: 950, q: 1.2, vol: 0.5 });
+    voice({ ...o, at: 0.15, dur: 0.028, freq: 3000, q: 3, vol: 0.38 });
+  } else if (kind === 'magFall') {
+    // El cargador vacío golpea el piso, a los pies.
+    voice({ ...o, dur: 0.06, freq: 520, filter: 'lowpass', vol: 0.32 });
+    voice({ ...o, dur: 0.05, freq: 2200, q: 2, vol: 0.16 });
+    voice({ ...o, at: 0.11, dur: 0.04, freq: 1700, q: 2, vol: 0.09 });
+  }
+}
+export function reload(pos = null, gun = 0, dry = true) {
   if (!pos ? random() < 0.78 : random() < 0.32) combatShout('reload', pos);
   const s=gun===3||gun===4 ? kitClips.pistol : kitClips.reload;
-  if(s && clip(s,pos,0.72,s.dur/([2.4,2.7,2.1,1.6,1.85,1,3.4,5.2,3.6][gun]||2.4),3,40))return;
+  const cut = dry || gun === 8 ? 1 : gun === 3 || gun === 4 ? 0.88 : 0.86;
+  if (!pos) stopReload();
+  const played = s && clip(s, pos, 0.72, s.dur / ([2.4, 2.7, 2.1, 1.6, 1.85, 1, 3.4, 5.2, 3.6][gun] || 2.4), 3, 40, 0.12, { cut, choke: !pos });
+  if (played) {
+    if (!pos && played.choke) ownReload = played;
+    return;
+  }
   const o = { pos, ref: 3, wet: 0.04 };
   voice({ ...o, at: 0.3, dur: 0.03, freq: 3200, q: 2, vol: 0.4 }); // botón del cargador
   voice({ ...o, at: 0.36, dur: 0.14, freq: 1500, q: 1.2, vol: 0.22, sweep: 900 }); // sale el cargador
@@ -1455,7 +1504,6 @@ import flyMp3 from './sonidos/fly-el.mp3';
 import pistolMp3 from './sonidos/pistol-el.mp3';
 import bounceMp3 from './sonidos/bounce-el.mp3';
 import woodMp3 from './sonidos/wood-el.mp3';
-import sfxMp3 from './sonidos/sfx-el.mp3';
 import laserMp3 from './sonidos/laser-encender.mp3';
 import coaxMp3 from './sonidos/disparo-coaxial.mp3';
 import swapMp3 from './sonidos/cambio-arma.mp3';
@@ -1490,7 +1538,7 @@ const lastSil = [];
 function loadKitSamples() {
   for (const [k, bytes] of [
     ['reload', reloadMp3], ['drop', dropMp3], ['fly', flyMp3], ['pistol', pistolMp3],
-    ['bounce', bounceMp3], ['wood', woodMp3], ['sfx', sfxMp3],
+    ['bounce', bounceMp3], ['wood', woodMp3],
     ['laser', laserMp3], ['coax', coaxMp3], ['swap', swapMp3], ['treeFall', treeFallMp3],
     ['uiClick', uiClickMp3], ['uiOpen', uiOpenMp3], ['woodStep', woodStepMp3],
     ['land', landMp3], ['hitConfirm', hitConfirmMp3],
@@ -1533,7 +1581,8 @@ function clip(s, pos, vol, rate, ref, range, wet = 0.12, o = {}) {
   if (pos && d > range) return true;
   if (full(o)) return true;
   const t = a.currentTime + (pos ? d / SPEED_OF_SOUND : 0),
-    len = s.dur / rate;
+    // cut: fracción de la grabación que se usa (con un fundido al final).
+    len = (s.dur * (o.cut ?? 1)) / rate;
   const src = a.createBufferSource();
   src.buffer = s.buf;
   src.playbackRate.value = rate;
@@ -1614,7 +1663,7 @@ export function shotQuiet(pos = null, gun = 0) {
   lastCombat = a ? a.currentTime : 0;
   const p = SIL[gun] || SIL[0];
   const k = rnd(0.97, 1.03);
-  const take = silTake(gun) || silTake(0) || kitClips.sfx;
+  const take = silTake(gun) || silTake(0);
   // Los ajenos cuentan como importantes: en un tiroteo no se pierden por el límite de voces.
   const played = clip(take, pos, (own ? p.own : p.other) * rnd(0.94, 1.04), k, 5, p.range, own ? 0.05 : 0.08, { priority: own, important: !own, choke: own });
   if (played) {

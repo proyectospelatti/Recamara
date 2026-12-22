@@ -3,6 +3,7 @@ import * as T from 'three';
 import { parts, label, group, rad, V, applyEnv } from './parts.js';
 import { fitKit, scopeLensMaterial, SUPP, LASER, SCOPE } from './kit.js';
 import { rocketModel } from './rocket-model.js';
+import { reloadPose, reloadHits, hasReload, carryPose, cutPose, KICK } from './gunplay.js';
 const k = 0x1a1d1c,
   d = 0x303331,
   g = 0x51554e,
@@ -189,6 +190,9 @@ export function rifle(detail = false) {
   muzzleBore.rotation.y = Math.PI;
   root.add(muzzleBore);
   // Alza de apertura y guion protegido, montados sobre el riel.
+  // Alza y guion van por separado: en la AL-100 el alza sube con la tapa de alimentación.
+  const sight=group();
+  sight.name='sight';
   for(const z of [.026,-.387]){
     b(d,[0,.14,z],[.041,.028,.034],null,round);
     rod(g,[-.022,.15,z],[.022,.15,z],.005);
@@ -196,13 +200,15 @@ export function rifle(detail = false) {
       b(k,[sign*.015,.165,z],[.005,.032,.013],[0,0,-sign*.12],.001);
       if(detail)rod(l,[sign*.022,.15,z],[sign*.024,.15,z],.003);
     }
+    if(z>0){
+      ring(k,[0,.174,.026],.012,.0025,undefined,detail?40:12);
+      b(k,[0,.154,.026],[.012,.014,.012]);
+      if(detail){const rear=end('metal');rear.name='rear';sight.add(rear);}
+    }
   }
-  ring(k,[0,.174,.026],.012,.0025,undefined,detail?40:12);
-  b(k,[0,.154,.026],[.012,.014,.012]);
   b(k,[0,.163,-.387],[.004,.021,.005]);
   b(0xd5c695,[0,.173,-.387],[.003,.002,.005]);
-  const sight=end('metal');
-  sight.name='sight';
+  sight.add(end('metal'));
   root.add(sight);
   for (let i = 0; i < 4; i++) {
     b(i === 0 ? g : d, [0, -i * 0.033, -0.005 * i * i], [0.037, 0.046, 0.06], [i * 0.18, 0, 0], round);
@@ -329,9 +335,9 @@ export function firstPerson() {
     lurch = 0,
     lurchV = 0;
   // Retroceso con resorte amortiguado: empuje atrás, cabeceo arriba y un desvío lateral al azar.
-  const recoil = { z: 0, vz: 0, p: 0, vp: 0, y: 0, vy: 0 };
+  const recoil = { z: 0, vz: 0, p: 0, vp: 0, y: 0, vy: 0, r: 0, vr: 0 };
   const spring = (k, d, dt) => {
-    for (const [x, v] of [['z', 'vz'], ['p', 'vp'], ['y', 'vy']]) {
+    for (const [x, v] of [['z', 'vz'], ['p', 'vp'], ['y', 'vy'], ['r', 'vr']]) {
       recoil[v] += (-k * recoil[x] - d * recoil[v]) * dt;
       recoil[x] += recoil[v] * dt;
     }
@@ -352,7 +358,39 @@ export function firstPerson() {
   const act = { slot: -1, node: null, shotAt: -9, lastRound: false, held: false, releaseAt: -9 };
   const clamp01 = (x) => Math.max(0, Math.min(1, x));
   const smooth = (x) => ((x = clamp01(x)), x * x * (3 - 2 * x));
-  function moveAction(t) {
+  // Recarga en curso: vacía o no (se decide al empezar), dónde va y el arma con la que empezó.
+  const load = { on: false, dry: false, u: 0, slot: -1, cut: 0, slashAt: -1e9, vel: new T.Vector3() };
+  const piece = (name) => {
+    const key = 'piece-' + (gun.userData.slot || 0) + name;
+    let o = gun.userData[key];
+    if (!o) {
+      o = name === 'mag' ? mag : gun.getObjectByName('variant' + gun.userData.slot)?.getObjectByName(name);
+      if (!o) return null;
+      o.userData.home = o.position.clone();
+      gun.userData[key] = o;
+    }
+    return o;
+  };
+  // Tapa de la AL-100: gira en su bisagra delantera y se lleva el alza y la mira montada.
+  const HINGE = new T.Vector3(0, 0.1, -0.25),
+    lidQ = new T.Quaternion();
+  function openCover(angle) {
+    if (gun.userData.slot !== 7 && !gun.userData.lidMoved) return;
+    if (gun.userData.slot !== 7) angle = 0;
+    lidQ.setFromAxisAngle(tmpA.set(1, 0, 0), angle);
+    const cover = gun.getObjectByName('variant7')?.getObjectByName('cover');
+    if (cover) cover.quaternion.copy(lidQ);
+    for (const o of [sightRear, ...gun.children.filter((c) => c.name.startsWith('kit-') && !/supp|laser/.test(c.name))]) {
+      if (!o) continue;
+      o.quaternion.copy(lidQ);
+      o.position.copy(HINGE).applyQuaternion(lidQ).negate().add(HINGE);
+    }
+    gun.userData.lidMoved = angle !== 0;
+  }
+  const tmpA = new T.Vector3(),
+    tmpQ = new T.Quaternion(),
+    sightRear = gun.getObjectByName('rear');
+  function moveAction(t, man = null) {
     const slot = gun.userData.slot;
     if (act.slot !== slot || !act.node) {
       act.slot = slot;
@@ -367,9 +405,16 @@ export function firstPerson() {
       bolt = slot === 8;
     // Sin balas queda abierta. lastRound cubre el instante hasta que llega del servidor que el
     // cargador quedó vacío, así no vuelve adelante para después irse atrás de nuevo.
-    const wantHold = !!canHold && (gun.userData.dry || (act.lastRound && u >= 0 && u < 0.7));
+    const wantHold = !!canHold && !(t - (act.manualAt ?? -9) < 0.4) && (gun.userData.dry || (act.lastRound && u >= 0 && u < 0.7));
     if (act.held && !wantHold) act.releaseAt = t;
     act.held = wantHold;
+    if (man) {
+      // Durante la recarga lo mueve la coreografía; al terminar no vuelve a trabarse.
+      act.manualAt = t;
+      act.held = false;
+      act.releaseAt = -9;
+      act.lastRound = false;
+    }
     const r = t - act.releaseAt;
     let back = 0,
       lift = 0;
@@ -382,6 +427,14 @@ export function firstPerson() {
         lift *= 1 - smooth((u - 0.76) / 0.1);
       }
       if (wantHold && u > 1) lift = back = 1;
+      if (man) (lift = man.lift), (back = man.back);
+      else if (!wantHold) {
+        // Sonido del cerrojo al trabajarlo después de cada tiro.
+        const was = act.cycle ?? 9;
+        if (was < 0.42 && u >= 0.42) draw.stage?.(8, 0.13, false);
+        if (was < 0.7 && u >= 0.7) draw.stage?.(8, 0.875, false);
+      }
+      act.cycle = u;
       if (r >= 0 && r < 0.26) {
         back = Math.max(back, 1 - smooth(r / 0.14));
         lift = Math.max(lift, 1 - smooth((r - 0.14) / 0.1));
@@ -391,6 +444,7 @@ export function firstPerson() {
       let grab = smooth((u - 0.2) / 0.09) * (wantHold && u > 0.5 ? 1 : 1 - smooth((u - 0.86) / 0.12));
       if (wantHold && u > 1) grab = 1;
       if (r >= 0 && r < 0.4) grab = Math.max(grab, 1 - smooth((r - 0.24) / 0.12));
+      if (man) grab = man.grab;
       if (grab > 0) {
         const c = Math.cos(1.05 * lift),
           sn = Math.sin(1.05 * lift),
@@ -409,6 +463,14 @@ export function firstPerson() {
       else if (u >= up && u < up + down) back = 1 - ((u - up) / down) ** 2;
       if (wantHold && (u >= up || u < 0 || gun.userData.dry)) back = 1;
       if (r >= 0 && r < down) back = Math.max(back, 1 - (r / down) ** 2);
+      if (man) back = (man.back * (man.travel || travel)) / travel;
+      if (man && man.grab > 0) {
+        // AL-100: la derecha deja la empuñadura y tira de la palanca de carga.
+        const reachK = man.grab;
+        rh.position.x += reachK * 0.055;
+        rh.position.y += reachK * 0.075;
+        rh.position.z += reachK * (-0.2 + travel * back);
+      }
     }
     act.node.position.z = (act.node.userData.pivot?.[2] ?? 0) + travel * back;
     if (slot === 7) {
@@ -420,7 +482,7 @@ export function firstPerson() {
         belt.position.set(sx * k, sy * k, sz * k);
       }
     }
-    return bolt ? Math.max(lift, back) : 0;
+    return bolt && !man ? Math.max(lift, back) : 0;
   }
   const draw = function (renderer, aspect, t, ads, run, moving, fire, reload, dy, toss = 0, lift = 0, swap = 1) {
     if (fire > last + 0.3) {
@@ -434,26 +496,21 @@ export function firstPerson() {
       kick = (Math.random() - 0.5) * 0.02;
       act.shotAt = t;
       act.lastRound = !!gun.userData.lastRound;
-      recoil.vz += 0.75;
-      recoil.vp += 1.4 + Math.random() * 0.5;
-      recoil.vy += (Math.random() - 0.5) * 1.1;
-      // El lanzacohetes casi no patea (sin retroceso), pero el chorro sacude todo el tubo.
-      // Rifle de cerrojo: un culatazo largo que levanta el arma; la ametralladora, más asentada.
-      if (gun.userData.slot === 8) {
-        recoil.vz += 1.3;
-        recoil.vp += 2.6;
-      } else if (gun.userData.slot === 7) recoil.vp -= 0.5;
-      if (gun.userData.slot === 6) {
-        recoil.vz += 0.9;
-        recoil.vp += 1.6;
-        recoil.vy += (Math.random() - 0.5) * 1.6;
-      }
+      // Cada arma patea distinto desde la cadera; apuntando el golpe es parejo, para que la
+      // mira se comporte siempre igual.
+      const kc = KICK[gun.userData.slot] || KICK[0],
+        at = Math.min(1, ads);
+      recoil.vz += kc.z;
+      recoil.vp += (kc.p * (1 - at) + Math.min(kc.p, 2.4) * at) * (0.85 + Math.random() * 0.3);
+      recoil.vy += (Math.random() - 0.5) * kc.y;
+      recoil.vr += (Math.random() * 0.7 + 0.3) * (Math.random() < 0.7 ? -1 : 1) * kc.r * (1 - 0.7 * at);
     }
     last = fire;
     kick *= 0.8;
     const dt = clock < 0 ? 0.016 : Math.min(0.05, Math.max(0.001, t - clock));
     clock = t;
-    for (let i = 0; i < 2; i++) spring(260, 22, dt / 2);
+    const kick0 = KICK[gun.userData.slot] || KICK[0];
+    for (let i = 0; i < 2; i++) spring(kick0.k, kick0.d, dt / 2);
     [runBlend, runVel] = ease(runBlend, runVel, run, 13, dt);
     run = Math.min(1, Math.max(0, runBlend));
     [moveBlend, moveVel] = ease(moveBlend, moveVel, moving, 12, dt);
@@ -488,7 +545,7 @@ export function firstPerson() {
     stride = (stride + dt * (10 + 4.5 * run)) % (Math.PI * 2);
     const s = 1 - ads,
       // El lanzacohetes tiene su propia recarga (más abajo): no hereda el giro de la del fusil.
-      r = gun.userData.slot === 6 ? 0 : Math.sin(Math.PI * reload),
+      r = gun.userData.slot === 6 || hasReload(gun.userData.slot) ? 0 : Math.sin(Math.PI * reload),
       w = Math.sin(stride) * moving,
       hop = Math.abs(Math.cos(stride)) * moving * run;
     sway = T.MathUtils.lerp(sway, -targetY*.4, 1-Math.exp(-dt*13));
@@ -518,7 +575,7 @@ export function firstPerson() {
     rig.rotation.set(
       0.008 * s + 0.055 * fire + 0.23 * r - 0.42 * run * s + 0.008 * w * s + recoil.p * (0.35 + 0.65 * s),
       0.01 * s + sway * s + 0.5 * run * s - 0.2 * r + recoil.y * 0.4,
-      -0.033 * s - 0.68 * r + 0.42 * run * s + 0.05 * run * w * s,
+      -0.033 * s - 0.68 * r + 0.42 * run * s + 0.05 * run * w * s + recoil.r * 0.5,
       'YXZ',
     );
     rig.rotation.x += lagP - 0.05 * settle;
@@ -574,33 +631,101 @@ export function firstPerson() {
       gun.userData.reloadRocket.visible=false;
     }
     if(gun.userData.slot===5){
-      const u=(performance.now()-(gun.userData.slash||-1000))/400;
-      const slash=u<1?Math.sin(Math.PI*u):0;
-      rig.rotation.y+=slash*.94;rig.position.x-=slash*.29;rig.position.z-=slash*.25;
+      const at=gun.userData.slash??-1e9;
+      if(at!==load.slashAt){
+        // Golpes seguidos se encadenan; después de una pausa se empieza de nuevo por el tajo.
+        load.cut=at-load.slashAt<1300?load.cut+1:0;
+        load.slashAt=at;
+      }
+      const u=(performance.now()-at)/480;
+      if(u>=0&&u<1){
+        const c=cutPose(load.cut,u);
+        rig.position.x+=c[0];rig.position.y+=c[1];rig.position.z+=c[2];
+        rig.rotation.x+=c[3];rig.rotation.y+=c[4];rig.rotation.z+=c[5];
+      }
     }
     rig.rotation.z += 0.004 * bx - lagY * 0.35;
-    let a = Math.sin(Math.PI * Math.min(1, reload * 1.7)),
-      grab = Math.min(1, reload * 9, (1 - reload) * 4);
-    mag.position.set(0, tube ? 0.026 : 0.026 - a * 0.255, tube ? -0.1 : -0.1 + 0.04 * a);
-    const loadingMag=grab>.5;
-    loading.visible=!tube&&loadingMag;
-    // Lanzacohetes: la mano izquierda nunca desaparece; mientras recarga usa la manga larga.
-    reach.visible=!!tubeHand;
-    rail.visible=!pistol&&!reach.visible&&(tube||!loadingMag);
-    support.visible=pistol&&!loadingMag;
-    const isKnife=gun.userData.slot===5;
-    blade.visible=isKnife;
-    trigger.visible=!isKnife;
-    rh.position.set(0,isKnife?.086:0,isKnife?.012:0);
-    if(tubeHand){
+    const slot = gun.userData.slot || 0,
+      staged = reload > 0 && hasReload(slot),
+      isKnife = slot === 5;
+    let pose = null;
+    if (staged) {
+      if (!load.on || load.slot !== slot || reload < load.u - 0.2) Object.assign(load, { on: true, dry: !!gun.userData.dry, u: 0, slot });
+      pose = reloadPose(slot, reload, load.dry);
+      reloadHits(slot, load.dry, load.u, reload, (z, p, y, roll, at) => {
+        draw.stage?.(slot, at, load.dry);
+        recoil.vz += z;
+        recoil.vp += p;
+        recoil.vy += y;
+        recoil.vr += roll;
+      });
+      load.u = reload;
+      const g = pose.gun;
+      rig.position.x += g[0];
+      rig.position.y += g[1];
+      rig.position.z += g[2];
+      rig.rotation.x += g[3];
+      rig.rotation.y += g[4];
+      rig.rotation.z += g[5];
+    }
+    // Cargador (o caja): lo lleva la mano, cae solo o está puesto.
+    if (load.on) {
+      const o = piece(load.slot === slot ? (pose?.mag ?? (slot < 3 ? 'mag' : slot < 5 ? 'pmag' : slot === 7 ? 'ammoBox' : 'mag8')) : 'mag');
+      if (o) {
+        const seat = o === mag ? tmpA.set(0, 0, 0) : o.userData.home;
+        if (pose) {
+          o.position.copy(pose.magPos);
+          if (o !== mag) o.position.add(seat);
+          o.quaternion.copy(pose.magQ);
+          if (pose.falling) {
+            // Caída libre en el mundo: la gravedad se pasa al sistema del arma, que está ladeada.
+            const s = pose.falling * (draw.reloadTime || 2);
+            load.vel.set(0, -1, 0).applyQuaternion(tmpQ.copy(rig.quaternion).invert());
+            o.position.addScaledVector(load.vel, 0.35 * s + 4.9 * s * s);
+            o.rotateX(-1.6 * s);
+            o.rotateZ(1.1 * s);
+          }
+          o.visible = pose.magOn;
+        } else {
+          if (o === mag) o.position.set(0, 0.026, -0.1);
+          else o.position.copy(seat);
+          o.quaternion.identity();
+          o.visible = o !== mag || slot < 3;
+        }
+      }
+      if (slot === 7) {
+        openCover(pose ? pose.cover : 0);
+        const belt = gun.getObjectByName('variant7')?.getObjectByName('belt');
+        if (belt) belt.visible = pose ? pose.belt : true;
+      }
+      if (!pose) {
+        load.on = false;
+        load.u = 0;
+      }
+    }
+    // Mano izquierda.
+    const handGlove = tubeHand ? 'reach' : pose ? pose.glove : pistol ? 'support' : 'rail';
+    loading.visible = handGlove === 'mag';
+    reach.visible = handGlove === 'reach';
+    rail.visible = handGlove === 'rail';
+    support.visible = handGlove === 'support';
+    blade.visible = isKnife;
+    trigger.visible = !isKnife;
+    rh.position.set(0, isKnife ? 0.086 : 0, isKnife ? 0.012 : 0);
+    if (tubeHand) {
       lh.position.copy(tubeHand.hp);
       lh.quaternion.copy(tubeHand.hq);
-    }else if(pistol)lh.position.set(-.025,-.014-.2*a,-.024);
-    else lh.position.set(-.018*grab,.027-.25*a-.092*grab,-.307+.2*grab+.03*a);
-    if(!tubeHand)lh.rotation.set(0,0,0.24 * r);
+    } else if (pose) {
+      lh.position.copy(pose.hand);
+      lh.quaternion.copy(pose.handQ);
+    } else {
+      if (pistol) lh.position.set(-0.025, -0.014, -0.024);
+      else lh.position.set(0, 0.027, -0.307);
+      lh.quaternion.identity();
+    }
     rig.rotation.z += kick;
     // Cerrojo del TP-8 abierto: el arma se inclina un poco hacia la mano que lo trabaja.
-    const open = moveAction(t);
+    const open = moveAction(t, pose);
     if (open) {
       // Para trabajar el cerrojo el arma se inclina, sube y se aleja un poco: así el cerrojo
       // queda a la vista desde la cadera. Apuntando apenas se mueve y la mira sigue en el ojo.
@@ -622,17 +747,23 @@ export function firstPerson() {
     }
     // Cambio de arma: guarda la actual hacia abajo y levanta la nueva con asentamiento.
     if (swap < 1) {
-      const dip =
-        swap < 0.5
-          ? (swap * 2) ** 2
-          : (1 - (swap - 0.5) * 2) ** 2;
-      rig.position.y -= 0.36 * dip;
-      rig.position.x += 0.08 * dip;
-      rig.position.z += 0.06 * dip;
-      rig.rotation.x -= 0.72 * dip;
-      rig.rotation.y += 0.18 * dip;
-      rig.rotation.z -= 0.42 * dip;
+      const c = carryPose(slot, swap);
+      rig.position.x += c[0];
+      rig.position.y += c[1];
+      rig.position.z += c[2];
+      rig.rotation.x += c[3];
+      rig.rotation.y += c[4];
+      rig.rotation.z += c[5];
+      // Al sacar, la mano de apoyo llega un instante después y toma el arma.
+      if (swap >= 0.5 && !tube) {
+        const late = 1 - smooth((swap - 0.62) / 0.33);
+        lh.position.y -= 0.2 * late;
+        lh.position.x -= 0.07 * late;
+        lh.position.z += 0.05 * late;
+      }
+      if (swap >= 0.5 && load.swap < 0.5) recoil.vr += slot === 7 ? 0.9 : 0.5;
     }
+    load.swap = swap;
     // Mantener el centro óptico sobre la línea de visión al apoyar la culata.
     if(ads>.4 && !toss && !reload && swap>=.85){
       const eye=tube?V(-.078,.204,-.065):lens?lens.position:V(0,pistol?.12:holo?.194:.174,holo?.039:.026);

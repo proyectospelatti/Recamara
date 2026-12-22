@@ -1186,7 +1186,7 @@ export class Match {
     c.reviving = 0;
     c.helping = null;
     // Se levanta donde está, con poca vida, aturdido un momento y sin protección.
-    Object.assign(p, { hp: MEDIC.reviveHp, respawn: 0, protect: 0, ragdoll: 0, vy: 0, y: height(p.x, p.z), vehicle: -1, seat: -1, reload: 0, rise: 0, throwing: 0, down: false, revive: 0, stun: MEDIC.stun, prone: true, crouch: true });
+    Object.assign(p, { hp: MEDIC.reviveHp, respawn: 0, protect: 0, ragdoll: 0, vy: 0, vehicle: -1, seat: -1, reload: 0, rise: 0, throwing: 0, down: false, revive: 0, stun: MEDIC.stun, prone: true, crouch: true });
     Object.assign(c, { queue: [], rest: 0, pending: false, shot: 0, input: idle(p) });
     this.scores[p.team] += 1;
     this.event('revive', { id: medic.p.id, to: p.id });

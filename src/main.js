@@ -131,6 +131,14 @@ const crashSpeed = [],
   smokeAt = [];
 // Superficie bajo los pies: sobre una estructura es piso duro; si no, camino o pasto.
 const surfaceAt = (x, y, z) => (y > height(x, z) + 0.2 ? 'hard' : roadDistance(x, z) < 3.2 ? 'gravel' : 'grass');
+// Ruidos de piezas que la animación del arma dispara en su momento justo.
+function gunStage(slot, at, dry) {
+  if (slot === 7 && at === 0.13) audio.mech('lidUp');
+  else if (slot === 7 && at === 0.8) audio.mech('lidDown');
+  else if (slot === 8 && at === 0.13) audio.mech('boltBack');
+  else if (slot === 8 && at === 0.875) audio.mech('boltHome');
+  else if (dry && at > 0.25 && at < 0.32 && slot !== 1 && slot < 5) setTimeout(() => audio.mech('magFall'), 420);
+}
 const drawGun = firstPerson(),
   vehicles = garages.map((g) => {
     let m = g.kind === 1 ? armor(g.team, g.light) : g.quad ? quad(g.team) : jeep(g.team);
@@ -909,7 +917,9 @@ function sync(s) {
     history = [];
     rest();
   }
-  if (p.reload > 0 && !old?.reload) p.gun === 6 ? rockets.reload(null) : audio.reload(null,p.gun);
+  if (p.reload > 0 && !old?.reload) p.gun === 6 ? rockets.reload(null) : audio.reload(null, p.gun, !p.ammo);
+  // Recarga cortada (cambió de arma, subió a un vehículo o cayó): el sonido se corta también.
+  if (old?.reload > 0.2 && !p.reload) audio.stopReload();
   history = history.filter((m) => m.seq > p.seq).slice(-15);
   for (const m of history) predict(m);
   for (let [k, other] of others) {
@@ -1140,7 +1150,7 @@ function animatePlayers(t, dt) {
       audio.door({ x: ip.x, y: ip.y + 1, z: ip.z }, w?.kind === 1);
     }
     o.vehicle = p.vehicle;
-    if (p.reload > 0 && !o.reloading && near < 40) p.gun === 6 ? rockets.reload({ x: p.x, y: p.y + 1.2, z: p.z }) : audio.reload({ x: p.x, y: p.y + 1.2, z: p.z },p.gun);
+    if (p.reload > 0 && !o.reloading && near < 40) p.gun === 6 ? rockets.reload({ x: p.x, y: p.y + 1.2, z: p.z }) : audio.reload({ x: p.x, y: p.y + 1.2, z: p.z }, p.gun, !p.ammo);
     o.reloading = p.reload > 0;
     if (p.hp <= 0 && !o.wasDead && near < 42) audio.combatShout('down', { x: p.x, y: p.y + 1.3, z: p.z });
     o.wasDead = p.hp <= 0;
@@ -1610,6 +1620,8 @@ function match(t, dt) {
   // Lanzacohetes: la punta del cohete asoma en la boca solo si está cargado.
   drawGun.gun.userData.loaded = me.ammo > 0 || (me.reload > 0 && me.reload < 1.5);
   drawGun.gun.userData.dry = me.ammo === 0;
+  drawGun.reloadTime = WEAPONS[me.gun].reload;
+  drawGun.stage = gunStage;
   if (shoot && !jeepThird)
     drawGun(
       renderer,
@@ -1719,7 +1731,10 @@ function match(t, dt) {
   // Despliegue: al caer se abre sola una vez por muerte; al reaparecer o ser reanimado se cierra.
   // Si me despidió una explosión, el despliegue espera a que se vea el vuelo.
   blownSince = me.hp <= 0 && me.blown ? blownSince || performance.now() : 0;
-  if (me.hp <= 0 && state.phase === 'playing' && deathSeen !== me.deaths && !(blownSince && performance.now() - blownSince < 1900)) {
+  // Caído se puede arrastrar y ver si viene un médico: el despliegue espera a que se rinda o a
+  // que falten pocos segundos para reaparecer.
+  const bleeding = me.down && me.respawn > 5.5;
+  if (me.hp <= 0 && !bleeding && state.phase === 'playing' && deathSeen !== me.deaths && !(blownSince && performance.now() - blownSince < 1900)) {
     deathSeen = me.deaths;
     if (!deploy.visible && $('dialog').hidden) deploy.open('death');
   }

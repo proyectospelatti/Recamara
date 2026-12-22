@@ -1181,3 +1181,53 @@ test('El 4×4 lleva cuatro: chofer, acompañante y dos atrás', () => {
   const quad = d.vehicles.find((w) => isQuad(w));
   if (quad) assert.equal(quad.seats.length, 2);
 });
+
+test('el CSS del juego tiene todas las llaves cerradas', async () => {
+  // Una llave perdida al juntar ramas dejó sin efecto todo lo que venía después.
+  const { readFileSync } = await import('node:fs');
+  const css = readFileSync(new URL('../src/game.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.ok(!/^(=======|<<<<<<<|>>>>>>>)/m.test(css), 'quedó un conflicto de Git sin resolver');
+  let depth = 0;
+  for (const c of css) {
+    if (c === '{') depth++;
+    else if (c === '}') depth--;
+    assert.ok(depth >= 0, 'llave de cierre de más');
+  }
+  assert.equal(depth, 0);
+});
+test('reanimado en altura se levanta donde cayó, sin atravesar el piso', async () => {
+  const { solids, height: ground } = await import('../src/map.js');
+  const box = solids.find((b) => b.kind === 'container');
+  const m = new Match();
+  m.practice = true;
+  const sock = () => ({ readyState: 1, bufferedAmount: 0, send() {} });
+  const medic = m.join(sock(), 'Medico', 0, { role: 1 }, 0),
+    hurt = m.join(sock(), 'Herido', 0, { role: 0 }, 0),
+    enemy = m.join(sock(), 'Rival', 0, { role: 0 }, 1);
+  const top = box.y + box.h;
+  Object.assign(hurt.p, { x: box.x, z: box.z, y: top + 0.05, vy: 0 });
+  Object.assign(medic.p, { x: box.x + 0.5, z: box.z, y: top + 0.05, vy: 0 });
+  let seq = 0;
+  const run = (n, extra = {}) => {
+    for (let i = 0; i < n; i++) {
+      m.input(medic, { seq: ++seq, f: 0, s: 0, yaw: 0, pitch: 0, ...extra });
+      m.input(hurt, { seq, f: 0, s: 0, yaw: 0, pitch: 0 });
+      m.tick();
+    }
+  };
+  run(10);
+  m.kill(hurt, enemy.p, 0);
+  run(10);
+  const y = hurt.p.y;
+  assert.ok(y > ground(box.x, box.z) + 1);
+  run(100, { revive: true });
+  assert.ok(hurt.p.hp > 0, 'lo reanimó');
+  run(20);
+  assert.ok(Math.abs(hurt.p.y - y) < 0.3, 'sigue sobre el contenedor');
+});
+test('ningún id repetido en la página (dejaba el contador de balas clavado en 30)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const html = readFileSync(new URL('../src/index.html', import.meta.url), 'utf8');
+  const ids = [...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(ids.filter((id, i) => ids.indexOf(id) !== i), []);
+});

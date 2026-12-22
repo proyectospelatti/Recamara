@@ -255,14 +255,30 @@ function model(slot) {
       brass = 0xb08a3e;
     // Cajón de mecanismos y tapa de alimentación con su bisagra y traba.
     metal.b(gun, [0, 0.078, -0.09], [0.054, 0.056, 0.32], null, 0.005);
-    metal.b(park, [0, 0.106, -0.07], [0.058, 0.02, 0.22], null, 0.004);
+    // Tapa de alimentación: pieza aparte con la bisagra adelante; se levanta al recargar.
+    const lid = parts(),
+      lidIn = parts();
+    lid.b(park, [0, 0.106, -0.07], [0.058, 0.02, 0.22], null, 0.004);
     metal.rod(blk, [-0.03, 0.104, 0.04], [0.03, 0.104, 0.04], 0.006, 0.006, 10);
     steel.b(0x7d817c, [0.031, 0.1, -0.18], [0.006, 0.014, 0.03], null, 0.002);
-    for (let i = 0; i < 6; i++) metal.b(blk, [0, 0.117, -0.0 - i * 0.03], [0.05, 0.004, 0.012]);
+    for (let i = 0; i < 6; i++) lid.b(blk, [0, 0.117, -0.0 - i * 0.03], [0.05, 0.004, 0.012]);
     // Riel corto sobre la tapa, a la altura de las miras de las demás armas.
-    metal.b(blk, [0, 0.116, -0.115], [0.032, 0.02, 0.27], null, 0.002);
+    lid.b(blk, [0, 0.116, -0.115], [0.032, 0.02, 0.27], null, 0.002);
     for (let i = 0; i < 24; i++)
-      metal.b(i % 4 === 0 ? 0x454a46 : 0x333735, [0, 0.129, 0.01 - i * 0.01125], [0.037, 0.008, 0.007]);
+      lid.b(i % 4 === 0 ? 0x454a46 : 0x333735, [0, 0.129, 0.01 - i * 0.01125], [0.037, 0.008, 0.007]);
+    // Por dentro: garras que mueven la cinta, y debajo la bandeja donde se apoya.
+    lidIn.b(0x9ea29d, [0, 0.0945, -0.09], [0.03, 0.004, 0.12], null, 0.001);
+    for (const z of [-0.06, -0.1, -0.13]) lidIn.b(0x6c706a, [0.006, 0.092, z], [0.02, 0.005, 0.01]);
+    metal.b(0x15181a, [0, 0.1, -0.08], [0.046, 0.008, 0.19]);
+    steel.b(0x7d817c, [-0.004, 0.1045, -0.092], [0.042, 0.002, 0.05], null, 0.0006);
+    const cover = group();
+    cover.name = 'cover';
+    cover.position.set(0, 0.1, -0.25);
+    const coverIn = group();
+    coverIn.position.set(0, -0.1, 0.25);
+    coverIn.add(lid.end('metal'), lidIn.end('steel'));
+    cover.add(coverIn);
+    out.add(cover);
     // Ventana de expulsión, palanca de carga derecha y selector.
     metal.b(blk, [0.028, 0.072, -0.12], [0.005, 0.024, 0.09]);
     act.b(0x8c908b, [0.0285, 0.072, -0.142], [0.004, 0.019, 0.04], null, 0.001);
@@ -271,10 +287,15 @@ function model(slot) {
     poly.rod(blk, [0.034, 0.088, -0.225], [0.052, 0.088, -0.225], 0.007, 0.006, 10);
     metal.b(blk, [-0.028, 0.062, -0.012], [0.005, 0.01, 0.03], [0.3, 0, 0]);
     // Caja de munición con tapa, refuerzos y la cinta de cartuchos que sube al cajón.
-    poly.b(tan, [-0.012, 0.0, -0.1], [0.07, 0.1, 0.12], null, 0.008);
-    poly.b(tanDark, [-0.012, 0.052, -0.1], [0.074, 0.012, 0.124], null, 0.004);
-    for (const z of [-0.06, -0.14]) poly.b(tanDark, [-0.012, 0.0, z], [0.073, 0.094, 0.008], null, 0.002);
-    poly.b(tanDark, [-0.049, -0.005, -0.1], [0.004, 0.05, 0.07], null, 0.002);
+    const can = parts();
+    can.b(tan, [-0.012, 0.0, -0.1], [0.07, 0.1, 0.12], null, 0.008);
+    can.b(tanDark, [-0.012, 0.052, -0.1], [0.074, 0.012, 0.124], null, 0.004);
+    for (const z of [-0.06, -0.14]) can.b(tanDark, [-0.012, 0.0, z], [0.073, 0.094, 0.008], null, 0.002);
+    can.b(tanDark, [-0.049, -0.005, -0.1], [0.004, 0.05, 0.07], null, 0.002);
+    const ammoBox = group();
+    ammoBox.name = 'ammoBox';
+    ammoBox.add(can.end('polymer'));
+    out.add(ammoBox);
     // Cinta: en cada disparo sube un eslabón hacia el cajón.
     const beltSteel = parts(),
       beltMetal = parts();
@@ -348,8 +369,19 @@ function model(slot) {
     metal.b(blk, [0.021, 0.092, -0.09], [0.004, 0.02, 0.06]);
     // Chasis: cuerpo bajo el cajón, pozo del cargador y cargador de 5.
     metal.b(fde, [0, 0.06, -0.08], [0.05, 0.04, 0.28], null, 0.005);
-    metal.b(blk, [0, 0.02, -0.075], [0.04, 0.06, 0.06], null, 0.004);
-    metal.b(fdeDark, [0, -0.012, -0.075], [0.044, 0.01, 0.064], null, 0.003);
+    const clipMetal = parts(),
+      clipBrass = parts();
+    clipMetal.b(blk, [0, 0.02, -0.075], [0.034, 0.06, 0.056], null, 0.004);
+    clipMetal.b(fdeDark, [0, -0.012, -0.075], [0.044, 0.01, 0.064], null, 0.003);
+    clipBrass.rod(0xb08a3e, [0, 0.053, -0.05], [0, 0.053, -0.085], 0.0062, 0.006, 10);
+    clipBrass.rod(0x9a6a3c, [0, 0.053, -0.085], [0, 0.053, -0.1], 0.0045, 0.0012, 10);
+    const mag8 = group();
+    mag8.name = 'mag8';
+    mag8.add(clipMetal.end('metal'), clipBrass.end('steel'));
+    out.add(mag8);
+    // Boca del cargador, fija al chasis.
+    metal.b(fdeDark, [0, 0.036, -0.041], [0.046, 0.018, 0.008], null, 0.002);
+    metal.b(fdeDark, [0, 0.036, -0.109], [0.046, 0.018, 0.008], null, 0.002);
     // Guardamonte, gatillo y empuñadura con apoyo para el pulgar.
     metal.b(fde, [0, 0.017, 0.012], [0.014, 0.007, 0.064]);
     steel.b(0x7c807c, [0, 0.032, 0.02], [0.007, 0.022, 0.006], [0.28, 0, 0]);
@@ -530,7 +562,18 @@ function model(slot) {
   metal.rod(blk, [-0.02, 0.03, 0.002], [-0.025, 0.03, 0.002], 0.005, 0.005, 8);
   // Empuñadura ergonómica (inclinada hacia atrás) + base de cargador + cachas de nogal en P-45.
   frameParts.b(frameCol, [0, 0.004, 0.01], [0.039, 0.12, 0.05], [-0.28, 0, 0], 0.005);
-  metal.b(blk, [0, -0.056, 0.027], [0.042, 0.014, 0.054], [-0.28, 0, 0], 0.003);
+  // Cargador: cuerpo dentro de la empuñadura, base a la vista y un cartucho arriba.
+  const clip = parts(),
+    brass = parts();
+  clip.b(blk, [0, -0.056, 0.027], [0.042, 0.014, 0.054], [-0.28, 0, 0], 0.003);
+  clip.b(is45 ? 0x84877f : 0x3a3e3b, [0, -0.004, 0.0125], [0.024, 0.1, 0.034], [-0.28, 0, 0], 0.002);
+  for (let i = 0; i < 4; i++)
+    for (const s of [-1, 1]) brass.rod(0xb08a3e, [s * 0.0118, 0.02 - i * 0.018, 0.006 + i * 0.005], [s * 0.0126, 0.02 - i * 0.018, 0.006 + i * 0.005], 0.0026, 0.0026, 6);
+  brass.rod(0xb08a3e, [0, 0.048, 0.008], [0, 0.05, -0.012], 0.0055, 0.0045, 8);
+  const pmag = group();
+  pmag.name = 'pmag';
+  pmag.add(clip.end('metal'), brass.end('steel'));
+  out.add(pmag);
   if (is45) {
     for (const s of [-1, 1]) {
       wood.b(walnut, [s * 0.0205, 0.005, 0.01], [0.005, 0.095, 0.038], [-0.28, 0, 0], 0.002);

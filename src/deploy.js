@@ -21,7 +21,7 @@ const INFO = [
     tag: 'SOSTÉN DEL ESCUADRÓN',
     text: 'Mantiene vivos a los suyos y vuelve rápido a la pelea.',
     gear: [['BOTIQUÍN', 'Cura a 6 m'], ['GRANADA', '× 1']],
-    skill: ['REANIMAR', 'Parate al lado de un compañero caído un segundo y medio y lo levantás. Curás solo con estar cerca.'],
+    skill: ['REANIMAR', 'Mantené apretado al lado de un caído 2,5 segundos y lo levantás. Curás solo con estar cerca.'],
     stats: [5, 3, 9, 9],
   },
   {
