@@ -29,6 +29,14 @@ const fin = (p) => !!p && Number.isFinite(p.x) && Number.isFinite(p.z) && (p.y =
 let core = null; // { a, bus, L, mobile, isOn }
 const clips = new Map(); // ruta -> { buf, start, dur, gain, loop }
 const voices = new Map(); // id del vehículo -> Voice
+// Tope de vehículos sonando a la vez. Se decide una vez por cuadro en sweepVehicles: los
+// que quedan afuera no arman su componente. Antes se armaba, se mataba en el barrido y se
+// volvía a armar en el cuadro siguiente: con más vehículos cerca que el tope (andando por
+// el mapa, con bots manejando) eran decenas de componentes por segundo, cada uno con unos
+// 30 nodos y bucles sonando 1 s más; la memoria y el hilo de audio no daban abasto y el
+// juego se cerraba al rato.
+const near = new Map(); // id -> distancia en este cuadro (los que están en alcance)
+let allowed = null; // ids que pueden sonar (null: todavía no hubo barrido)
 const lastPick = new Map();
 const listener = { x: 0, y: 0, z: 0, vx: 0, vz: 0, t: 0 };
 
@@ -181,8 +189,15 @@ class Loop {
   stop(t) {
     if (!this.src) return;
     this.g.gain.setTargetAtTime(0, t, 0.03);
+    const src = this.src;
+    // Al terminar se suelta del todo, así no queda colgada del volumen del bucle.
+    src.onended = () => {
+      try {
+        src.disconnect();
+      } catch {}
+    };
     try {
-      this.src.stop(t + 0.25);
+      src.stop(t + 0.25);
     } catch {}
     this.src = null;
     this.k = {};
@@ -229,6 +244,7 @@ function shot(list, dest, vol, rate, at = 0) {
   }
   src.onended = () => {
     try {
+      src.disconnect();
       g.disconnect();
     } catch {}
   };
@@ -581,14 +597,17 @@ class Voice {
     return [...this.layers.map((x) => x.loop), this.decel, ...Object.values(this.surf), this.slow, this.fast, this.trans, this.shake, this.skid, this.squeal, this.servo].filter(Boolean);
   }
   kill(t, fast = false) {
+    if (this.dead) return;
+    this.dead = true;
     this.out.gain.setTargetAtTime(0, t, fast ? 0.03 : 0.25);
     const end = fast ? 0.15 : 1;
     for (const l of this.loops()) l.stop(t + end);
+    // Se suelta todo lo que cuelga de los buses del juego, no solo la salida.
     setTimeout(() => {
-      try {
-        this.out.disconnect();
-        this.p3d.disconnect();
-      } catch {}
+      for (const n of [this.out, this.p3d, this.toPan, this.toDirect, this.send])
+        try {
+          n.disconnect();
+        } catch {}
     }, (end + 0.5) * 1000);
   }
 }
@@ -619,11 +638,17 @@ export function vehicle(id, s) {
     voices.delete(id);
     v = null;
   }
-  const audible = inside || d < (cfg.alcance || 250);
+  // Un poco más de alcance para seguir sonando que para empezar: en el borde no se arma y
+  // se desarma a cada paso.
+  const range = cfg.alcance || 250,
+    audible = inside || d < (v ? range * 1.1 : range);
+  if (audible && s.alive) near.set(id, inside ? 0 : d);
   if (!v) {
     // Se arma aunque esté apagado: así, cuando alguien sube, suena el arranque. Apagado y
     // quieto no gasta nada (los bucles se crean recién cuando tienen volumen).
     if (!audible || !s.alive) return;
+    // Fuera del tope de este cuadro no se arma (el propio vehículo siempre suena).
+    if (!inside && (allowed ? !allowed.has(id) : voices.size >= vehicleLimit())) return;
     try {
       v = new Voice(id, type, cfg, s);
       voices.set(id, v);
@@ -667,20 +692,28 @@ export function sweepVehicles() {
       v.kill(t);
       voices.delete(id);
     }
-  const limit = core.mobile ? CONFIG.optimizacion.vehiculosMovil : CONFIG.optimizacion.vehiculosPC;
-  if (voices.size > limit) {
-    const order = [...voices.values()].sort((p, q) => p.dist - q.dist);
-    for (const v of order.slice(limit)) {
-      v.kill(t);
-      voices.delete(v.id);
-    }
-  }
+  // Quiénes pueden sonar: los más cercanos de los que están en alcance. Los que ya suenan
+  // cuentan como un 20 % más cerca, así dos parecidos no se turnan a cada cuadro.
+  if (near.size) {
+    const limit = vehicleLimit();
+    const order = [...near].sort((p, q) => (voices.has(p[0]) ? p[1] * 0.8 : p[1]) - (voices.has(q[0]) ? q[1] * 0.8 : q[1]));
+    allowed = new Set(order.slice(0, limit).map((e) => e[0]));
+    for (const [id, v] of voices)
+      if (!allowed.has(id) && v.dist !== 0) {
+        v.kill(t);
+        voices.delete(id);
+      }
+    near.clear();
+  } else allowed = null;
 }
+const vehicleLimit = () => max(1, (core?.mobile ? CONFIG.optimizacion.vehiculosMovil : CONFIG.optimizacion.vehiculosPC) || 4);
 export function silenceVehicles() {
   if (!core?.a) return;
   const t = core.a.currentTime;
   for (const v of voices.values()) v.kill(t, true);
   voices.clear();
+  near.clear();
+  allowed = null;
 }
 // Choque: grabación fuerte o leve según el golpe, en el lugar del choque. Si el oyente
 // va adentro de ese vehículo suena directo y algo más grave.
@@ -747,6 +780,7 @@ function oneShot(list, pos, vol, rate, ref, range) {
   }
   src.onended = () => {
     try {
+      src.disconnect();
       node.disconnect();
       send.disconnect();
     } catch {}
