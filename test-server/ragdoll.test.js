@@ -19,6 +19,14 @@ const mock = () => ({
 const run = (m, n) => {
   for (let i = 0; i < n; i++) m.tick();
 };
+let holdSeq = 0;
+// El médico mantiene apretado REANIMAR.
+const hold = (m, c, n, extra) => {
+  for (let i = 0; i < n; i++) {
+    m.input(c, { seq: ++holdSeq, f: 0, s: 0, yaw: c.p.yaw, pitch: 0, ...extra });
+    m.tick();
+  }
+};
 const put = (c, x, z, extra = {}) =>
   Object.assign(c.p, { x, z, y: height(x, z), vehicle: -1, seat: -1, protect: 0, ragdoll: 0, rise: 0, reload: 0, ...extra });
 const kinds = (c, kind) => c.ws.events.filter((e) => e?.t === 'event' && e.kind === kind);
@@ -57,11 +65,14 @@ test('Explosión fuerte: el cuerpo sale despedido, todos reciben el mismo vuelo 
   assert.equal(q.blown, true);
   assert.equal(q.vehicle, -1);
   assert.equal(s.players.find((p) => p.id === medic.p.id).blown, false);
-  // El médico al lado no lo puede levantar: reaparece en la base.
-  run(m, Math.ceil(MEDIC.revive * 30) + 5);
+  // No queda caído arrastrándose y el médico al lado no lo puede levantar: reaparece en la base
+  // con la espera de siempre, no con la del caído que se desangra.
+  assert.equal(ally.p.down, false);
+  assert.ok(ally.p.respawn <= MEDIC.minRespawn);
+  hold(m, medic, Math.ceil(MEDIC.revive * 30) + 5, { revive: true });
   assert.equal(ally.p.hp, 0);
   assert.equal(kinds(ally, 'revive').length, 0);
-  run(m, 6 * 30);
+  run(m, MEDIC.minRespawn * 30);
   assert.ok(ally.p.hp > 0, 'reapareció');
   assert.equal(ally.p.blown, false);
 });
@@ -74,7 +85,8 @@ test('Explosión que apenas remata a un herido: cae sin volar y el médico lo re
   assert.equal(ally.p.hp, 0);
   assert.notEqual(ally.p.blown, true);
   assert.equal(kinds(medic, 'fling').length, 0);
-  run(m, Math.ceil(MEDIC.revive * 30) + 3);
+  assert.equal(ally.p.down, true, 'queda caído');
+  hold(m, medic, Math.ceil(MEDIC.revive * 30) + 3, { revive: true });
   assert.equal(ally.p.hp, MEDIC.reviveHp, 'el médico lo levantó');
 });
 
