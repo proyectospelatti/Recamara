@@ -425,7 +425,7 @@ export const crewBrain = {
     const rel = wrap(yaw - v.yaw);
     if (time < b.fireAfter || pitch < gunFloor(v, rel) - 0.02 || pitch > HMG_UP || heat.hot) return out;
     const off = hypot(wrap(gunYaw(v) - yaw), gunPitch(v) - pitch);
-    if (off > max(0.012, (car && at.y === car.y + 0.95 ? 1.5 : 0.7) / d) * lvl.loose || this.allyInLine(c, at, d)) return out;
+    if (off > max(0.012, (car && at.y === car.y + 0.95 ? 1.5 : 0.7) / d) * lvl.loose || this.allyInLine(c, at, d) || this.carBetween(p, eye, at, at.y === car?.y + 0.95 || !b.target ? (car?.id ?? -1) : b.target.p.vehicle)) return out;
     if (time > b.coaxUntil && time > b.coaxRest) {
       b.coaxUntil = time + rand(0.6, 1.4);
       b.coaxRest = b.coaxUntil + rand(0.45, 1.1) * (lvl.recoil > 1.2 ? 1.5 : 1) * ((heat.heat || 0) > 0.55 ? 2.2 : 1);
@@ -502,6 +502,15 @@ export const crewBrain = {
     const err = abs(wrap(v.yaw + (v.ty || 0) - desYaw)) + abs((v.tp || 0) - out.pitch);
     const tol = max(0.006, (infantry ? 1.6 : 1.1) / d) * lvl.loose;
     if (time < b.fireAfter) return;
+    // Otro vehículo atravesado: el proyectil le pegaría a él.
+    const shut = this.carBetween({ x: v.x, z: v.z, vehicle: v.id }, v.y + CANNON.pivot, at, infantry ? (man?.vehicle ?? -1) : (car?.id ?? -1));
+    if (shut && !blind) {
+      // Tapado un rato: deja ese lugar y busca otro desde donde tirar.
+      b.shutSince ??= time;
+      if (time - b.shutSince > 1.2) (b.nest = null), (b.shutSince = time);
+      return;
+    }
+    b.shutSince = undefined;
     if (err < tol && v.cool <= 0 && (!infantry || d > 10) && !this.allyInLine(c, at, d)) out.fire = true;
     // Coaxial en ráfagas cortas contra infantería y vehículos sin blindaje, sin recalentarla.
     if (blind || !(infantry || car.kind === 0) || d > (light ? 120 : 150) || v.hot || (v.heat || 0) > 0.6) return;

@@ -2,7 +2,7 @@ import {stoneVertices} from './stone.js';
 import * as T from 'three';
 import { trunk, palm, broadCrown, pineCrown, cypressCrown, shrub, foliage, broadleaf, needles, scales } from './trees.js';
 import { life } from './vida.js';
-import { height, smoothHeight, objects, solids, points, bases, vehicles, road, flank, outer, roadDistance, laneDistance, seeded, desert, bounds, inside, soil } from './map.js';
+import { height, smoothHeight, objects, solids, points, bases, vehicles, road, flank, outer, roadDistance, laneDistance, seeded, desert, bounds, inside, soil, MILL, millHole, millOpen } from './map.js';
 import { furnish } from './props.js';
 import { surfaceArray, surfU, SURF_PARS, LAYERS } from './materials.js';
 
@@ -1582,14 +1582,125 @@ function buildVillage(scene) {
       box(x, H, z, w + 0.92, 0.17, d + 0.92, feld, 4);
       box(x, y, z, w * 0.29, level - y, d * 0.29, feld, 4);
     } else if (kind === 'mill') {
-      rod([x, y, z], [x, H, z], 3.19, 2.16, white, 1, 22, true);
-      rod([x, H, z], [x, H + 3.36, z], 2.64, 0.09, 0x805039, 0, 19);
-      rod([x, H - 0.82, z], [x, H - 0.43, z], 2.39, 2.39, wood, 0, 21);
-      front(x, y, z + 3.24, 1.47, 2.55, 7);
-      side(x + 2.95, H - 7, z, 1.04, 1.56, 6);
+      // Hueco: pared redonda con sus vanos, escalera de caracol, piso alto y balcón (medidas en map.js).
+      const M = MILL,
+        S = tau / M.n,
+        U = y + M.floor,
+        R = (Y) => M.foot + ((M.neck - M.foot) * (Y - y)) / h,
+        P = (r, j, Y) => [x + r * cos(j * S), Y, z + r * sin(j * S)],
+        frame = 0x5a4029,
+        stone = 0xb6b29f;
+      // Tramo de pared entre dos alturas, por afuera, por adentro o los dos cantos.
+      const skin = (j, a, b, out, t, tint, k = 1) => {
+        const r = out ? R : (Y) => R(Y) - M.wall,
+          [p, q] = out ? [j + k, j] : [j, j + k];
+        face(P(r(a), p, a), P(r(a), q, a), P(r(b), q, b), P(r(b), p, b), t, tint);
+      };
+      const lip = (j0, j1, Y, up, tint, r0 = R(Y) - M.wall, r1 = R(Y)) => {
+        for (let j = j0; j < j1; j++) up ? face(P(r0, j, Y), P(r0, j + 1, Y), P(r1, j + 1, Y), P(r1, j, Y), 5, tint) : face(P(r1, j, Y), P(r1, j + 1, Y), P(r0, j + 1, Y), P(r0, j, Y), 5, tint);
+      };
+      const cheek = (j, a, b, s) => {
+        const A = P(R(a) - M.wall, j, a), B = P(R(a), j, a), C = P(R(b), j, b), D = P(R(b) - M.wall, j, b);
+        s > 0 ? face(A, B, C, D, 1, white) : face(B, A, D, C, 1, white);
+      };
+      for (const [y0, y1, holes, t] of [[y, U, [M.door, ...M.low], 1], [U, y + M.roof, [M.exit, ...M.high], 1]]) {
+        for (let j = 0; j < M.n; j++) {
+          const o = millOpen(holes, j),
+            bands = o ? [[y0, y0 + o.y0], [y0 + o.y1, y1]] : [[y0, y1]];
+          for (const [a, b] of bands) if (b - a > 0.01) skin(j, a, b, true, t, white), skin(j, a, b, false, t, 0xe9e0cc);
+        }
+        for (const o of holes) {
+          const [a, b] = [o.at - o.half, o.at + o.half],
+            Y0 = y0 + o.y0,
+            Y1 = y0 + o.y1;
+          cheek(a, Y0, Y1, 1), cheek(b, Y0, Y1, -1);
+          lip(a, b, Y1, false, white);
+          if (o.y0) lip(a, b, Y0, true, stone);
+          // Marco de madera por afuera y por adentro.
+          for (const off of [0.03, -M.wall - 0.03]) {
+            const r = (Y) => R(Y) + off;
+            for (const j of [a, b]) beam(P(r(Y0), j, Y0 - 0.05), P(r(Y1), j, Y1 + 0.05), 0.12, frame, 5);
+            for (const Y of o.y0 ? [Y0, Y1] : [Y1]) for (let j = a; j < b; j++) beam(P(r(Y), j, Y), P(r(Y), j + 1, Y), 0.13, frame, 5);
+          }
+        }
+      }
+      // Zócalo de piedra, cordones y la parte de arriba, ciega.
+      const zoc = (j) => millOpen([M.door], j);
+      for (let j = 0; j < M.n; j++) {
+        const c = P(4.33, j, 0), d2 = P(4.33, j + 1, 0), Y1 = y + (zoc(j) ? 0 : 0.55), i0 = P(R(y) - 0.02, j, 0), i1 = P(R(y) - 0.02, j + 1, 0);
+        face([d2[0], o.base, d2[2]], [c[0], o.base, c[2]], [c[0], Y1, c[2]], [d2[0], Y1, d2[2]], 3, stone);
+        face([i0[0], Y1, i0[2]], [i1[0], Y1, i1[2]], [d2[0], Y1, d2[2]], [c[0], Y1, c[2]], 3, stone);
+        const cut = (v) => [v[0], y, v[2]];
+        face(cut([x, 0, z]), cut(P(3.8, j + 1, 0)), cut(P(3.8, j, 0)), undefined, 5, 0xa67c54);
+        // Cielo raso.
+        face([x, y + M.roof - 0.02, z], P(R(y + M.roof) - 0.2, j, y + M.roof - 0.02), P(R(y + M.roof) - 0.2, j + 1, y + M.roof - 0.02), undefined, 5, 0x8d6a48);
+        skin(j, y + M.roof, H, true, 1, white);
+        beam(P(R(U) + 0.03, j, U - 0.12), P(R(U) + 0.03, j + 1, U - 0.12), 0.2, stone, 3);
+        // Piso alto: tablas arriba, vigas a la vista abajo, con el hueco de la escalera.
+        const inner = millHole(j + 0.5) ? M.stair[0] : R(U) - 0.2;
+        face([x, U, z], P(inner, j + 1, U), P(inner, j, U), undefined, 5, 0xb98f62);
+        face([x, U - M.slab, z], P(inner, j, U - M.slab), P(inner, j + 1, U - M.slab), undefined, 5, 0x7d5d3e);
+        if (inner < 3) {
+          face(P(inner, j, U - M.slab), P(inner, j + 1, U - M.slab), P(inner, j + 1, U), P(inner, j, U), 5, frame);
+          if (j % 2 === 0) beam(P(inner - 0.12, j, U), P(inner - 0.12, j, U + 0.95), 0.07, frame, 5);
+          beam(P(inner - 0.12, j, U + 0.95), P(inner - 0.12, j + 1, U + 0.95), 0.09, 0x6d4f35, 5);
+        }
+      }
+      {
+        const e = M.first - (M.steps - 1) * M.turn;
+        for (const q of [e, e + M.well * M.turn]) {
+          const g = Math.round(q);
+          face(P(M.stair[0], g, U - M.slab), P(R(U) - 0.2, g, U - M.slab), P(R(U) - 0.2, g, U), P(M.stair[0], g, U), 5, frame), face(P(R(U) - 0.2, g, U - M.slab), P(M.stair[0], g, U - M.slab), P(M.stair[0], g, U), P(R(U) - 0.2, g, U), 5, frame);
+        }
+        const g = e + M.well * M.turn + 0.5;
+        for (const r of [2.1, 2.7, 3.25]) beam(P(r, g, U), P(r, g, U + 0.95), 0.08, frame, 5);
+        beam(P(2.1, g, U + 0.95), P(R(U) - 0.3, g, U + 0.95), 0.09, 0x6d4f35, 5);
+      }
+      // Escalones: cuñas de tabla gruesa empotradas en la pared, con su pasamanos.
+      for (let i = 0; i < M.steps - 1; i++) {
+        const a = M.first - (i - 0.53) * M.turn,
+          c = M.first - (i + 0.53) * M.turn,
+          Y = y + (i + 1) * M.rise,
+          [r0, r1] = [M.stair[0], R(Y) - 0.2],
+          tint = i % 2 ? 0xa67c54 : 0xb0865c,
+          m = (a + c) / 2,
+          slab = (p, q) => {
+            face(P(r0, q, Y), P(r0, p, Y), P(r1, p, Y), P(r1, q, Y), 5, tint), face(P(r0, p, Y - 0.12), P(r0, q, Y - 0.12), P(r1, q, Y - 0.12), P(r1, p, Y - 0.12), 5, 0x6d4f35);
+            face(P(r0, q, Y - 0.12), P(r0, p, Y - 0.12), P(r0, p, Y), P(r0, q, Y), 5, tint);
+          };
+        slab(a, m), slab(m, c);
+        face(P(r1, a, Y - 0.12), P(r0, a, Y - 0.12), P(r0, a, Y), P(r1, a, Y), 5, 0x8a6342);
+        face(P(r0, c, Y - 0.12), P(r1, c, Y - 0.12), P(r1, c, Y), P(r0, c, Y), 5, 0x8a6342);
+        beam(P(r0 + 0.05, m, Y - 0.1), P(r0 + 0.05, m, Y + 0.9), 0.06, frame, 5);
+        if (i) beam(P(r0 + 0.05, m, Y + 0.9), P(r0 + 0.05, m + M.turn, Y + 0.9 - M.rise), 0.075, 0x6d4f35, 5);
+      }
+      // Eje del mecanismo, que baja por el centro del piso alto.
+      rod([x, U, z], [x, y + M.roof, z], 0.16, 0.16, frame, 5, 10);
+      // Balcón: tablas, ménsulas y pretil macizo de tablones con su pasamanos.
+      const B0 = M.exit.at - M.balcony, B1 = M.exit.at + M.balcony, L = M.ledge;
+      for (let j = B0; j < B1; j++) {
+        const r0 = R(U) - M.wall;
+        face(P(r0, j + 1, U), P(r0, j, U), P(L, j, U), P(L, j + 1, U), 5, 0xb98f62);
+        face(P(r0, j, U - 0.16), P(r0, j + 1, U - 0.16), P(L, j + 1, U - 0.16), P(L, j, U - 0.16), 5, 0x6d4f35);
+        const wood2 = j % 2 ? 0x8a6342 : 0x7d5b3c, top = U + M.rail - 0.05;
+        face(P(L, j + 1, U - 0.16), P(L, j, U - 0.16), P(L, j, top), P(L, j + 1, top), 5, wood2);
+        face(P(L - 0.09, j, U), P(L - 0.09, j + 1, U), P(L - 0.09, j + 1, top), P(L - 0.09, j, top), 5, wood2);
+        beam(P(L - 0.045, j, top), P(L - 0.045, j + 1, top), 0.15, frame, 5);
+      }
+      for (const [j, s] of [[B0, 1], [B1, -1]]) {
+        const top = U + M.rail - 0.05, a = P(R(U) - 0.1, j, 0), c = P(L, j, 0), at = (v, Y) => [v[0], Y, v[2]];
+        for (const f of [0, 1]) (f ? face(at(c, U - 0.16), at(a, U - 0.16), at(a, top), at(c, top), 5, 0x7d5b3c) : face(at(a, U - 0.16), at(c, U - 0.16), at(c, top), at(a, top), 5, 0x7d5b3c));
+        beam(at(a, top), at(c, top), 0.15, frame, 5);
+      }
+      for (const j of [B0 + 0.6, M.exit.at - 2, M.exit.at + 2, B1 - 0.6]) {
+        beam(P(R(U) - 0.1, j, U - 0.2), P(L, j, U - 0.2), 0.17, frame, 5);
+        beam(P(R(U - 1.35), j, U - 1.35), P(L - 0.35, j, U - 0.22), 0.14, frame, 5);
+      }
+      rod([x, H, z], [x, H + 3.36, z], 3.35, 0.09, 0x805039, 0, 30);
+      rod([x, H - 0.82, z], [x, H - 0.43, z], 3.12, 3.12, wood, 0, 30);
       const blades = batch(material),
         axis = PI * 0.32;
-      beam([x, H - 0.71, z], [x + 3.64 * sin(axis), H - 0.71, z + 3.64 * cos(axis)], 0.37, wood, 10);
+      beam([x, H - 0.71, z], [x + 4.4 * sin(axis), H - 0.71, z + 4.4 * cos(axis)], 0.37, wood, 10);
       for (let i = 0; i < 4; i++) {
         const s = sin((i * PI) / 2),
           c = cos((i * PI) / 2);
@@ -1602,7 +1713,7 @@ function buildVillage(scene) {
           blades.rod(p(l, -0.11), p(l, 0.9 + l * 0.06), 0.043, 0.043, wood, 0, 4);
       }
       rotor = blades.mesh();
-      rotor.position.set(x + 3.48 * sin(axis), H - 0.71, z + 3.48 * cos(axis));
+      rotor.position.set(x + 4.28 * sin(axis), H - 0.71, z + 4.28 * cos(axis));
       rotor.rotation.y = axis;
       scene.add(rotor);
     } else if (kind === 'steeple') {

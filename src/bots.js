@@ -16,6 +16,7 @@
 import { DT, WEAPONS, weaponOf, ROLES, CAPTURE_RADIUS, GRENADE, ROCKET, LAUNCHER, SNIPER, LMG, CANNON, eyeHeight, inBase, stepGrenade, kindOf, cleanKit, KIT, isQuad, isTruck, mans, onHatch, heavyArmor, freeSeat, HATCH, lightArmor, WOUND, MEDIC, seatAt, inArc } from './shared.js';
 import { points, bases, height, crops, vehicles as garages } from './map.js';
 import { obstacleDistance } from './collision.js';
+import { vehicleHit } from './targets.js';
 import { crewBrain } from './crew.js';
 import { findPath, lineClear, blockedAt, coversNear, nearestFree, carFree } from './nav.js';
 import { houseAt, stepIn, doorFor, postsNear } from './refugio.js';
@@ -430,6 +431,8 @@ export class Bots {
     const d = dist(p, q);
     // Agachado o parado entre el maíz, a más de unos metros no se lo ve.
     if (crops.length && this.hiddenBy(p.x, eye, p.z, q.x, q.y + eyeHeight(q) - 0.1, q.z) > 3.5) return null;
+    // Detrás de un blindado, de quien sea, tampoco.
+    if (this.carBetween(p, eye, { x: q.x, y: q.y + eyeHeight(q) - 0.05, z: q.z }, q.vehicle, true)) return null;
     if (this.visible(p.x, eye, p.z, q.x, q.y + chest(q), q.z, d)) return 'c';
     if (this.visible(p.x, eye, p.z, q.x, q.y + eyeHeight(q) - 0.02, q.z, d, 0.12)) return 'h';
     return null;
@@ -585,6 +588,8 @@ export class Bots {
         this.objective(c, b, out, (mv) => (move = mv), (lk) => (look = lk), (s) => (sprint = s));
       }
     }
+    if (aimPoint && !danger) this.reposition(c, b, aimPoint, out, (mv) => (move = mv));
+    else (b.open = null), (b.blocked = false), (b.blockedSince = undefined);
     // Mirar: al blanco o en la dirección elegida.
     let desYaw, desPitch;
     if (aimPoint) {
@@ -735,7 +740,8 @@ export class Bots {
     if (longGun) tol = max(size * 0.7, 0.003) * min(lvl.loose, 1.5);
     if (err > tol) return;
     // No tirar a través de un compañero.
-    if (this.allyInLine(c, at, d)) {
+    // Ni contra un vehículo que está en el medio: reposition() lo corre hasta tener ángulo.
+    if (b.blocked || this.masked(c, b, at, d)) {
       b.strafeUntil = 0;
       return;
     }
@@ -760,15 +766,96 @@ export class Bots {
       b.pauseUntil = time + (p.gun === SNIPER ? rand(0.35, 0.7) : p.gun === LAUNCHER ? 2 : rand(0.12, 0.3)) + 60 / W.rpm;
     }
   }
-  allyInLine(c, at, d) {
+  // ¿Hay un vehículo (aliado, rival, vacío o quemado) que frena el tiro antes del blanco? skip: el que lleva
+  // al blanco. armor: solo cuentan los blindados.
+  carBetween(p, eye, at, skip = -1, armor = false) {
+    const dx = at.x - p.x,
+      dy = at.y - eye,
+      dz = at.z - p.z,
+      len = hypot(dx, dy, dz) || 1,
+      ux = dx / len,
+      uz = dz / len;
+    for (const v of this.m.vehicles) {
+      if (v.absent || v.id === p.vehicle || v.id === skip || (armor && v.kind !== 1)) continue;
+      const rx = v.x - p.x,
+        rz = v.z - p.z,
+        along = rx * ux + rz * uz;
+      if (along < -4 || along > len + 4 || abs(rx * uz - rz * ux) > 4.2) continue;
+      if (vehicleHit(v, p.x, eye, p.z, ux, dy / len, uz, 0).t < len - 0.7) return true;
+    }
+    return false;
+  }
+  // Un compañero o un vehículo le tapan el tiro desde este punto.
+  masked(c, b, at, d, from = c.p, eye = c.p.y + eyeHeight(c.p)) {
+    if (this.allyInLine(c, at, d, from)) return true;
+    // Con algo de margen: por el filo de una puerta o entre los caños de la jaula no se tira.
+    const skip = at.vehicle ? b.vehicle?.id : (b.target?.p.vehicle ?? -1),
+      sx = (-(at.z - from.z) / d) * 0.28,
+      sz = ((at.x - from.x) / d) * 0.28;
+    for (const [k, h] of [[0, 0], [1, 0], [-1, 0], [0, -0.35]])
+      if (this.carBetween({ x: from.x + sx * k, z: from.z + sz * k, vehicle: c.p.vehicle }, eye, { x: at.x + sx * k, y: at.y + h, z: at.z + sz * k }, skip)) return true;
+    return false;
+  }
+  // El lugar más cercano desde donde el tiro sale limpio: a los costados del que tapa.
+  clearShot(c, b, at) {
+    const p = c.p,
+      d = hypot(at.x - p.x, at.z - p.z),
+      ux = (at.x - p.x) / max(d, 1),
+      uz = (at.z - p.z) / max(d, 1);
+    let best = null,
+      least = Infinity;
+    for (const side of [2, 3.5, 5.5, 8, 11.5])
+      for (const s of [-1, 1])
+        for (const fwd of [0, 3, -2.5]) {
+          const cost = hypot(side, fwd) + (s === b.openSide ? 0 : 0.6);
+          if (cost >= least) continue;
+          const x = p.x - uz * s * side + ux * fwd,
+            z = p.z + ux * s * side + uz * fwd,
+            y = height(x, z);
+          if (abs(y - p.y) > 2.5 || blockedAt(x, z) || !lineClear(p.x, p.z, x, z)) continue;
+          const D = hypot(at.x - x, at.z - z),
+            eye = y + 1.55;
+          if (this.masked(c, b, at, D, { x, z }, eye) || !this.visible(x, eye, z, at.x, at.y, at.z, D, at.vehicle ? 1.6 : 0.35)) continue;
+          least = cost;
+          best = { x, z, s };
+        }
+    if (best) b.openSide = best.s;
+    return best;
+  }
+  // Con el tiro tapado no se queda tirándole al de adelante: se corre hasta tener ángulo.
+  reposition(c, b, at, out, setMove) {
+    const p = c.p,
+      time = this.m.time,
+      d = hypot(at.x - p.x, at.z - p.z);
+    if (time > (b.maskAt ?? 0)) {
+      b.maskAt = time + 0.15;
+      b.blocked = this.masked(c, b, at, d);
+      if (b.blocked) b.blockedSince ??= time;
+      else if (b.blockedSince !== undefined && !b.open) b.blockedSince = undefined;
+    }
+    if (p.vehicle >= 0) return;
+    if (b.blocked && time - b.blockedSince > 0.3 && time > (b.openAt ?? 0)) {
+      b.openAt = time + 0.9;
+      b.open = this.clearShot(c, b, at);
+      b.openUntil = time + 3.5;
+    }
+    if (!b.open) return;
+    // Llegó, o el que tapaba se corrió y ya salió de atrás.
+    if (hypot(b.open.x - p.x, b.open.z - p.z) < 0.6 || time > b.openUntil) return (b.open = null), (b.blockedSince = undefined), void 0;
+    setMove(this.route(c, b, b.open.x, b.open.z, 'open'));
+    b.cover = null;
+    out.prone = false;
+    out.crouch = false;
+  }
+  allyInLine(c, at, d, from = c.p) {
     const p = c.p;
-    const ux = (at.x - p.x) / d,
-      uz = (at.z - p.z) / d;
+    const ux = (at.x - from.x) / d,
+      uz = (at.z - from.z) / d;
     for (const o of this.m.clients.values()) {
       const q = o.p;
       if (q === p || q.team !== p.team || q.hp <= 0 || q.vehicle >= 0) continue;
-      const rx = q.x - p.x,
-        rz = q.z - p.z,
+      const rx = q.x - from.x,
+        rz = q.z - from.z,
         along = rx * ux + rz * uz;
       if (along <= 0.3 || along >= d - 0.5) continue;
       if (abs(rx * uz - rz * ux) < 0.75) return true;

@@ -181,6 +181,116 @@ function add(kind, x, z, w, d, h, variant = 0, pad = 0.25) {
   o.phase=rand(); objects.push({ ...o, kind, variant });
   return true;
 }
+// Molino del Valle, hueco: planta baja con escalera de caracol contra la pared, piso alto con ventanas y
+// un balcón para tirar. Lo redondo se choca con columnas de cajas chicas; world.js dibuja la forma lisa
+// con estos mismos números. Los ángulos van en sectores de 6° (x = cos, z = sin).
+export const mills = [];
+export const MILL = {
+  n: 60, wall: 0.38, foot: 4.15, neck: 2.9, // radios de afuera, abajo y en la punta
+  rise: 0.29, steps: 16, first: 9, turn: 3.25, well: 8.6, stair: [2.22, 3.6], // escalera: baja de sector al subir
+  floor: 4.64, slab: 0.22, roof: 7.3, ledge: 5.25, rail: 0.98,
+  door: { at: 17, half: 2, y0: 0, y1: 2.2 }, exit: { at: 51, half: 2, y0: 0, y1: 2.12 }, balcony: 6,
+  low: [{ at: 5, half: 1, y0: 1.25, y1: 2.15 }, { at: 38, half: 1, y0: 1.05, y1: 2.0 }],
+  high: [{ at: 5, half: 1, y0: 0.98, y1: 1.98 }, { at: 17, half: 1, y0: 0.98, y1: 1.98 }, { at: 28, half: 1, y0: 0.98, y1: 1.98 }, { at: 40, half: 1, y0: 0.98, y1: 1.98 }],
+};
+const SECTOR = (Math.PI * 2) / MILL.n;
+// ¿Este sector (o ángulo en sectores) cae en el hueco de la escalera del piso alto?
+export const millHole = (a) => {
+  const end = MILL.first - (MILL.steps - 1) * MILL.turn;
+  return ((((a - end) % MILL.n) + MILL.n) % MILL.n) < MILL.well * MILL.turn;
+};
+export const millOpen = (list, j) => list.find((o) => abs(((((j + 0.5 - o.at) % MILL.n) + MILL.n * 1.5) % MILL.n) - MILL.n / 2) < o.half);
+function windmill(x, z, h) {
+  if (!clear(x, z, 9, 9, 0.25)) return false;
+  const rim = Array.from({ length: 16 }, (_, i) => height(x + 4.2 * Math.cos(i / 2.546), z + 4.2 * Math.sin(i / 2.546))),
+    base = min(...rim) - 0.25,
+    F = max(height(x, z), ...rim) + 0.06,
+    M = MILL,
+    list = [],
+    put = (px, y, pz, w, hh, d, kind = 'housewall') => {
+      if (hh < 0.03) return;
+      solids.push({ x: x + px, y, z: z + pz, w, h: hh, d, kind, house: list });
+      list.push(solids.at(-1));
+    },
+    ring = (r, y0, y1, holes, w) => {
+      for (let j = 0; j < M.n; j++) {
+        const a = (j + 0.5) * SECTOR,
+          o = millOpen(holes, j),
+          px = r * Math.cos(a),
+          pz = r * Math.sin(a);
+        if (!o) put(px, y0, pz, w, y1 - y0, w);
+        else {
+          if (o.y0 > 0) put(px, y0, pz, w, o.y0, w);
+          put(px, y0 + o.y1, pz, w, y1 - y0 - o.y1, w);
+        }
+      }
+    },
+    // Disco o sector de piso, en franjas.
+    deck = (y, t, inside, R, kind) => {
+      const q = 0.3;
+      for (let k = -Math.ceil(R / q); k <= R / q; k++) {
+        let from = null;
+        for (let i = -Math.ceil(R / q); i <= Math.ceil(R / q) + 1; i++) {
+          const on = inside(i * q, k * q);
+          if (on && from === null) from = i;
+          if (!on && from !== null) {
+            put(((from + i - 1) / 2) * q, y, k * q, (i - from) * q + 0.01, t, q + 0.01, kind);
+            from = null;
+          }
+        }
+      }
+    },
+    sector = (px, pz) => (Math.atan2(pz, px) / SECTOR + M.n) % M.n,
+    U = F + M.floor;
+  deck(base, F - base, (a, b) => Math.hypot(a, b) < 3.9, 4, 'housefloor');
+  // Umbral de la puerta, por si el terreno queda más abajo.
+  const da = M.door.at * SECTOR;
+  put(4.5 * Math.cos(da), base, 4.5 * Math.sin(da), 1.5, F - base - 0.14, 1.1, 'housefloor');
+  ring(3.9, F, U - M.slab, [M.door, ...M.low], 0.46);
+  ring(3.62, U, F + M.roof, [M.exit, ...M.high], 0.44);
+  for (let i = 0; i < M.steps - 1; i++)
+    for (const e of [-0.27, 0.27])
+      for (const r of [2.42, 2.9, 3.38]) {
+        const a = (M.first - (i + e) * M.turn) * SECTOR;
+        put(r * Math.cos(a), F + (i + 1) * M.rise - 0.26, r * Math.sin(a), 0.56, 0.26, 0.56, 'housefloor');
+      }
+  deck(U - M.slab, M.slab, (a, b) => {
+    const r = Math.hypot(a, b);
+    return r < 3.75 && !(r > M.stair[0] - 0.05 && millHole(sector(a, b)));
+  }, 3.8, 'slab');
+  const near = (a) => abs((((a - M.exit.at) % M.n) + M.n * 1.5) % M.n - M.n / 2);
+  deck(U - M.slab, M.slab, (a, b) => {
+    const r = Math.hypot(a, b);
+    return r >= 3.6 && r < M.ledge && near(sector(a, b)) < M.balcony;
+  }, M.ledge + 0.1, 'housefloor');
+  // Pretil del balcón y baranda del hueco.
+  for (let q = -M.balcony; q <= M.balcony; q += 0.5) {
+    const a = (M.exit.at + q) * SECTOR;
+    put((M.ledge - 0.08) * Math.cos(a), U, (M.ledge - 0.08) * Math.sin(a), 0.32, M.rail, 0.32);
+  }
+  for (const q of [-1, 1]) for (let r = 3.95; r < M.ledge; r += 0.25) put(r * Math.cos((M.exit.at + q * M.balcony) * SECTOR), U, r * Math.sin((M.exit.at + q * M.balcony) * SECTOR), 0.28, M.rail, 0.28);
+  for (let j = 0; j < M.n; j += 1.5) {
+    const a = (j + 0.2) * SECTOR;
+    if (millHole(j + 0.2) && true) put((M.stair[0] - 0.12) * Math.cos(a), U, (M.stair[0] - 0.12) * Math.sin(a), 0.2, 0.95, 0.2, 'housecover');
+  }
+  {
+    // La punta de arriba del hueco, para no caerse de espaldas.
+    const a = (M.first - (M.steps - 1) * M.turn + M.well * M.turn + 0.5) * SECTOR;
+    for (let r = M.stair[0]; r < 3.5; r += 0.2) put(r * Math.cos(a), U, r * Math.sin(a), 0.2, 0.95, 0.2, 'housecover');
+  }
+  // De ahí para arriba es macizo: el mecanismo y el techo.
+  const top = { x, z, w: 5.6, d: 5.6, y: F + M.roof, h: h - M.roof, kind: 'mill' };
+  solids.push(top);
+  for (const [y0, y1, R] of [[F, U - M.slab, 2.55], [U, F + M.roof, 2.35]]) rooms.push({ x0: x - R, x1: x + R, z0: z - R, z1: z + R, y0, y1, round: true });
+  const o = { x, z, y: F, h, base, w: 9, d: 9, kind: 'mill', variant: 0, phase: rand() };
+  objects.push(o);
+  mills.push(o);
+  prop('bolsas', x + 0.9, F, z - 0.9, 0.6, 1);
+  prop('barril', x - 1.0, F, z - 0.6, 0, 1);
+  put(0.9, F, -0.9, 0.9, 0.6, 0.6, 'housecover');
+  put(-1.0, F, -0.6, 0.55, 0.85, 0.55, 'housecover');
+  return true;
+}
 const barrier = (x, z, length, vertical = false, kind = 'wall', h = 1.25) =>
   add(kind, x, z, vertical ? 0.66 : length, vertical ? length : 0.66, h);
 // Lo que se puede romper o abrir y lo que se dibuja aparte (props.js):
@@ -442,7 +552,7 @@ else valley();
 
 function valley() {
   // Three very different silhouettes make the objectives legible from afar.
-add('mill', -140, 29, 6, 6, 12.6);
+windmill(-140, 29, 12.6);
 house(-156, 36, 11, 7, 1, 2);
 house(-120, 27, 10, 8, 2, 0);
 house(-143, 65, 14, 7, 1, 1);
@@ -1004,7 +1114,7 @@ export function roofOf(b) {
     return { type: 'gable', x, z, hw: w * 0.5 + 0.39, hd: d * 0.5 + 0.34, base: H - 0.1, top: H + rise, eave: H };
   }
   if (kind === 'silo') return { type: 'cone', x, z, r: w * 0.54, rTop: 0.23, base: H, top: H + 1.35 };
-  if (kind === 'mill') return { type: 'cone', x, z, r: 2.64, rTop: 0.09, base: H, top: H + 3.36 };
+  if (kind === 'mill') return { type: 'cone', x, z, r: 3.35, rTop: 0.09, base: H, top: H + 3.36 };
   if (kind === 'steeple') return { type: 'cone', x, z, r: 3.38, rTop: 0.14, base: H + 0.3, top: H + 7.9 };
   if (kind === 'tower') return { type: 'slab', x, z, hw: w * 0.5 + 0.46, hd: d * 0.5 + 0.46, base: H, top: H + 0.17 };
   return null;

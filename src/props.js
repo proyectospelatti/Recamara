@@ -204,7 +204,8 @@ function corners(scene) {
     idx.push(i, i + 1, i + 2, i, i + 2, i + 3);
   };
   const g = 0.016;
-  for (const { x0, x1, y0, y1, z0, z1 } of rooms) {
+  for (const { x0, x1, y0, y1, z0, z1, round } of rooms) {
+    if (round) continue; // sin rincones
     const a = x0 + g,
       b = x1 - g,
       c = z0 + g,

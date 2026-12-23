@@ -8,7 +8,7 @@ import {
   MATCH_TIME,
   USE_RADIUS,
   CAPTURE_RADIUS,
-  gunKit, weaponOf, lightArmor, velocity, WEAPONS, SECONDARIES, allowedGun, cleanPrimary, cleanSecondary, cleanLoadout,
+  gunKit, BRAKE, weaponOf, lightArmor, velocity, WEAPONS, SECONDARIES, allowedGun, cleanPrimary, cleanSecondary, cleanLoadout,
   ROLES, cleanRole, MEDIC, DRAG, SUPPORT, SPOT,
   JEEP_W,
   JEEP_D,
@@ -55,7 +55,7 @@ import {
   cleanKit, WOUND, KO, FINISH, wrapTime,
   seatSpot,
 } from './shared.js';
-import { doorstep, inner, corners, tripTime, toWorld, toLocal } from './subida.js';
+import { LEAP, doorstep, inner, corners, tripTime, toWorld, toLocal } from './subida.js';
 import { encodeState, encodeShot } from './codec.js';
 import { Bots } from './bots.js';
 
@@ -628,9 +628,9 @@ export class Match {
       way = this.clearWay(ax, a[1] + v.y, az, wx, wz) && this.clearWay(wx, v.y, wz, ax, az) ? 0 : 4;
     return { side: near, way, time: tripTime(v, k, p.seat, near, a, way) };
   }
-  startTrip(c, v, a, out) {
+  startTrip(c, v, a, out, leap = false) {
     const p = c.p,
-      { side, way, time } = this.route(p, v, a);
+      { side, way, time } = leap ? { side: a[0] < 0 ? -1 : 1, way: 5, time: LEAP.time } : this.route(p, v, a);
     Object.assign(p, { trip: time, tripT: time, tripOut: out, tripA: a, tripSide: side, tripWay: way, ads: false, sprint: false });
     c.pending = false;
     seatPlayer(p, v);
@@ -674,7 +674,14 @@ export class Match {
     const speed = abs(v.speed || 0);
     this.unseat(p);
     Object.assign(p, out);
-    if (speed >= 5.5) this.tumble(c, v, lx);
+    if (speed >= LEAP.roll) this.tumble(c, v, lx);
+    else if (speed > 1) {
+      // Cae parado y sigue unos pasos con el envión del vehículo.
+      p.vx = -sin(v.yaw) * v.speed + sign(lx) * cos(v.yaw) * 1.2;
+      p.vz = -cos(v.yaw) * v.speed - sign(lx) * sin(v.yaw) * 1.2;
+      p.brake = BRAKE.time;
+      p.ground = true;
+    }
   }
   // Al tirarse de un vehículo en movimiento: caída con inercia (evita salir disparando al instante).
   tumble(c, v, lx) {
@@ -697,12 +704,9 @@ export class Match {
     if (v) {
       const way = this.wayOut(p, v);
       if (!way) return;
-      // Andando rápido no hay tiempo de abrir la puerta: se tira.
-      if (abs(v.speed || 0) >= 5.5) {
-        this.unseat(p);
-        Object.assign(p, way.out);
-        this.tumble(c, v, way.at[0]);
-      } else this.startTrip(c, v, way.at, true);
+      // En marcha no se baja caminando: abre y salta para el costado. De un blindado sale igual por la
+      // escotilla, y se tira recién desde arriba.
+      this.startTrip(c, v, way.at, true, !v.kind && abs(v.speed || 0) >= LEAP.from);
       return;
     }
     if (p.ragdoll > 0) return;

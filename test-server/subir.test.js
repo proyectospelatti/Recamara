@@ -248,6 +248,45 @@ test('Vehículo en marcha: el que sube viaja con él, y al bajar en movimiento q
     }
 });
 
+test('Bajarse en marcha: despacio camina, más rápido salta y cae con envión, a fondo rueda', () => {
+  const [gx, gz] = field;
+  for (const id of [0, 8, 10])
+    for (const speed of [1, 4, 9, 18]) {
+      const { m, men } = stage(1),
+        [c] = men,
+        v = m.vehicles[id],
+        label = `${kindName(v)} a ${speed} m/s`;
+      put(v, gx, gz, 0);
+      stand(c, gx - 1.9, gz);
+      press(m, c);
+      while (c.p.trip > 0) m.tick();
+      for (let i = 0; i < 12; i++) m.tick();
+      put(v, gx, gz, 0);
+      v.speed = speed;
+      press(m, c);
+      assert.equal(c.p.tripWay === 5, speed >= 2.2, label + ': salta');
+      let n = 0,
+        rolled = false,
+        last = null;
+      while (c.p.trip > 0) {
+        last = { x: c.p.x, z: c.p.z };
+        v.speed = speed; // sin nadie frenando
+        m.tick();
+        assert.ok(Math.hypot(c.p.x - last.x, c.p.z - last.z) < 0.35 + speed * DT * 1.6, label + ': sin saltos');
+        n++;
+      }
+      if (speed >= 2.2) assert.ok(n <= 14, label + ': rápido');
+      assert.equal(c.p.vehicle, -1, label);
+      rolled = c.p.ragdoll > 0;
+      assert.equal(rolled, speed >= 6, label + ': rueda');
+      if (speed > 1) assert.ok(-c.p.vz > speed * 0.5, `${label}: conserva el envión (${c.p.vz})`);
+      const z0 = c.p.z;
+      for (let i = 0; i < 90; i++) m.tick();
+      if (speed > 1) assert.ok(z0 - c.p.z > speed * 0.05, label + ': sigue unos pasos');
+      assert.ok(stuck(m, c.p) < 0.06 && c.p.hp === 100, label);
+    }
+});
+
 test('Si algo corta la maniobra (muere, lo noquean, explota, se va) no queda nadie a medias', () => {
   const [gx, gz] = field;
   for (const out of [false, true])

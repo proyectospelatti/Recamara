@@ -420,7 +420,7 @@ for (const b of solids) {
   } else if (kind === 'silo') {
     list.push(vertical(b, x, y, z, h, w / 2, w / 2));
   } else if (kind === 'mill') {
-    list.push(vertical(b, x, y, z, h, 3.19, 2.16), vertical(b, x, H - 0.82, z, 0.39, 2.39, 2.39));
+    list.push(vertical(b, x, y, z, h, 3.43, 2.9), vertical(b, x, H - 0.82, z, 0.39, 3.12, 3.12));
   } else list.push({ ...b, of: b, kind: 'box' });
   // Techos, chimeneas y cornisas.
   const rf = roofOf(b);

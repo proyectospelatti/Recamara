@@ -4,7 +4,8 @@
 //   trip: segundos que faltan · tripT: cuánto dura · tripOut: si está bajando
 //   tripA: punto de afuera, en el marco del vehículo [x, y sobre v.y, z] · tripSide: lado (-1, 1)
 //   tripWay: 0 trepa derecho desde donde está (no hay lugar al lado de la puerta), 1 va directo a la
-//            puerta, 2 da la vuelta por adelante, 3 por atrás, 4 trepa por el medio del vehículo.
+//            puerta, 2 da la vuelta por adelante, 3 por atrás, 4 trepa por el medio del vehículo,
+//            5 salta en marcha: abre de un golpe y se tira para afuera.
 const { hypot, abs, sin, cos, max, min, sign, atan2 } = Math;
 const smooth = (u) => ((u = max(0, min(1, u))), u * u * (3 - 2 * u));
 export const WALK = 4.3; // paso apurado hasta la puerta, m/s
@@ -54,14 +55,17 @@ export function corners(k, a, door, way) {
 }
 const long = (pts) => pts.reduce((n, p, i) => (i ? n + hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) : 0), 0);
 const DECK = { jeep: 1.2, truck: 1.3, quad: 0.35, tank: 1.6, ifv: 1.55 };
-const scales = (way) => way === 0 || way === 4;
+export const LEAP = { time: 0.42, from: 2.2, roll: 6 }; // desde qué velocidad salta y desde cuál rueda, m/s
+const scales = (way) => way === 0 || way >= 4;
 // Trepando sin pasar por la puerta: por arriba de la chapa, derecho a su lugar.
 const over = (v, a, end, way) => {
+  if (way === 5) return [[(a[0] + end[0]) / 2, max(a[1], end[1]) + 0.35, (a[2] + end[2]) / 2]];
   const h = DECK[kindName(v)];
   return [way ? [0, h, 0] : [(a[0] + end[0]) / 2, h, (a[2] + end[2]) / 2]];
 };
 export function tripTime(v, k, seat, side, a, way) {
   const q = plan(v, seat, side);
+  if (way === 5) return LEAP.time;
   if (scales(way)) return max(q.time + 0.25, 0.45 + (hypot(a[0], a[2]) + (seat ? 1.6 : 0.8)) / 2.6);
   const door = doorstep(v, k, seat, side);
   return q.time + long([[a[0], a[2]], ...corners(k, a, door, way), door]) / WALK;
@@ -111,7 +115,7 @@ export function tripAt(p, v, k, seat, ground) {
   } else {
     u = max(0, min(1, (e - walkT) / mount));
     // Primero abre; recién con la puerta abierta se mete.
-    const go = smooth((u - (q.part ? 0.2 : 0.05)) / (q.part ? 0.68 : 0.95)),
+    const go = p.tripWay === 5 ? smooth(u / 0.92) : smooth((u - (q.part ? 0.2 : 0.05)) / (q.part ? 0.68 : 0.95)),
       base = (free ? a[1] + v.y : ground(dx, dz)) - v.y,
       { at } = along([[door[0], base, door[1]], ...(free ? over(v, a, end, p.tripWay) : q.climb), end], go);
     [x, z] = toWorld(v, at[0], at[2]);
@@ -120,6 +124,8 @@ export function tripAt(p, v, k, seat, ground) {
   }
   // La puerta empieza a abrirse al llegar y se cierra apenas entró; al bajar, la cierra ya parado.
   const near = max(0, e - walkT + 0.25),
-    open = q.part ? smooth(near / 0.38) * (1 - smooth((u - 0.8) / 0.2)) : 0;
-  return { x, y, z, yaw, walk, u, sit: u >= q.at, crouch: q.duck ? smooth(u / 0.4) : smooth(u / max(0.3, q.at)) * 0.55, part: q.part, open, hidden: q.at === 1 && u > (q.gone || 0.96) };
+    open = !q.part ? 0 : p.tripWay === 5 ? 1 - smooth((u - 0.55) / 0.45) : smooth(near / 0.38) * (1 - smooth((u - 0.8) / 0.2));
+    // Saltando va de cara para afuera, no de espaldas.
+  if (p.tripWay === 5) yaw += Math.PI;
+  return { x, y, z, yaw, walk, u, sit: u >= (p.tripWay === 5 ? 0.82 : q.at), crouch: q.duck ? smooth(u / 0.4) : smooth(u / max(0.3, q.at)) * 0.55, part: q.part, open, hidden: q.at === 1 && u > (q.gone || 0.96) };
 }

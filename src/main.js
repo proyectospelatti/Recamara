@@ -2020,7 +2020,14 @@ function matchFrame(t, dt) {
   }
   const scoped = !!(worn & SCOPE);
   // Con la mira 2× subir el arma tarda un poco más; durante el cambio se suelta el apuntado.
-  zoom = mix(zoom, +(ctl.ads && !ctl.nade && ((mg && me.hp > 0) || (shoot && shownGun !== 5 && !me.reload && swapT >= 0.85))), 1 - Math.exp(-dt * (scoped ? 10.5 : 16)));
+  // Vendándose tiene las manos en la venda: el arma baja aunque se siga apretando apuntar. En el celular
+  // el botón se suelta; en la PC vuelve a apuntar solo si al terminar todavía lo tiene apretado.
+  const tied = me.wrap > 0 && me.hp > 0;
+  if (tied && touch && ctl.ads) {
+    ctl.ads = false;
+    $('ads').classList.remove('active');
+  }
+  zoom = mix(zoom, +(ctl.ads && !tied && !ctl.nade && ((mg && me.hp > 0) || (shoot && shownGun !== 5 && !me.reload && swapT >= 0.85))), 1 - Math.exp(-dt * (scoped ? 10.5 : 16)));
   const optic=armored && me.seat===0 && ctl.gunner;
   const jeepThird = car && !armored && ctl.gunner;
   const vt = $('viewTank');
@@ -2034,8 +2041,8 @@ function matchFrame(t, dt) {
   $('launcher').classList.toggle('on', me.gun === 6);
   ctl.zoomSens = optic ? .32 : mg ? .55 : scoped ? ((me.kit & 8) ? .29 : .55) : 1;
   // Sonido del arma que sube a la cara al empezar a apuntar.
-  if (ctl.ads && shoot && !me.reload && !aimWas) audio.aim();
-  aimWas = ctl.ads && shoot && !me.reload;
+  if (ctl.ads && shoot && !tied && !me.reload && !aimWas) audio.aim();
+  aimWas = ctl.ads && shoot && !tied && !me.reload;
   // Caído: la cámara queda baja y apenas ladeada; muerto del todo, al piso.
   fall = mix(fall, me.hp > 0 ? 0 : me.down && me.respawn > 0.3 ? 0.14 : 1, 1 - Math.exp(-dt * 5));
   dazed(dt);
@@ -2358,7 +2365,7 @@ function matchFrame(t, dt) {
   // Lanzacohetes: la punta del cohete asoma en la boca solo si está cargado.
   drawGun.gun.userData.loaded = me.ammo > 0 || (me.reload > 0 && me.reload < 1.5);
   drawGun.gun.userData.dry = me.ammo === 0;
-  drawGun.braced = !!(me.prone || (me.crouch && ctl.ads));
+  drawGun.braced = !!(me.prone || (me.crouch && ctl.ads && !tied));
   drawGun.reloadTime = weaponOf(me.gun, me.kit).reload;
   drawGun.stage = gunStage;
   drawGun.bare = mgTies;
