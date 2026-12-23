@@ -660,6 +660,8 @@ $('sound').onclick = () => {
   audio.beep(on);
 };
 $('name').value = read('name') || 'Lince ' + (10 + Math.floor(Math.random() * 90));
+// El nombre queda guardado apenas se escribe, aunque no se llegue a entrar a una partida.
+$('name').addEventListener('input', () => $('name').value.trim() && write('name', $('name').value.trim()));
 $('server').value = location.host ? (location.pathname.startsWith('/j/')?location.origin+location.pathname:location.host) : read('host')||'';
 if(window.cotaPC && online()){
   const pc=window.cotaPC;
