@@ -7,6 +7,7 @@ import { LOOSE } from './shared.js';
 import { sleeve } from './sleeve.js';
 import { plate, loft, wing } from './bodywork.js';
 import { cloth } from './gloves.js';
+import { hull, wheel } from './livianos.js';
 const black = 0x1c201f,
   tire = 0x272826,
   grey = 0x555647,
@@ -592,354 +593,87 @@ export function loose(v, team, list, i, build, style = 'paint') {
   v.add(m);
   return m;
 }
-// Utilitario militar 4×4 de chasis largo: guardabarros chatos con faros redondos embutidos,
-// parrilla de barras, parabrisas rebatible, puertas bajas, snorkel y capota de lona atrás.
+// Utilitario militar 4×4 hecho en Blender: frente angular de tres listones, faros rectangulares
+// hundidos, guardabarros trapezoidales, puertas bajas de caño y jaula antivuelco.
 export function jeep(team) {
   if (cache[team]) return cache[team].clone();
-  let v = group(),
-    { b, rod, ring, e, end, add, split } = parts(1),
-    out = (s) => [s, 0, 0],
-    olive = team ? 0x907b56 : 0x535844,
-    lit = team ? 0xa8936a : 0x666c55,
-    shade = team ? 0x6a5a3e : 0x3b4032,
-    canvas = team ? 0xa39270 : 0x5f604a,
-    flag = team ? 0xdb7d36 : 0x509cb6;
-  const AX = 1.4;
+  const v = group(),
+    { rod, ring, end } = parts(1);
   v.add(shadow(3.4, 6.9));
-  // Chasis de largueros, ejes con diferencial, elásticos, amortiguadores y transmisión
-  for (const s of [-1, 1]) b(black, [s * 0.4, 0.6, 0.03], [0.08, 0.14, 4.2]);
-  for (const z of [-1.9, -0.8, 0.5, 1.9]) b(black, [0, 0.6, z], [0.8, 0.08, 0.1]);
-  for (const z of [-AX, AX]) {
-    rod(black, [-0.78, 0.46, z], [0.78, 0.46, z], 0.05);
-    e(black, [z < 0 ? 0.16 : 0, 0.46, z], [0.16, 0.14, 0.14]);
-    for (const s of [-1, 1]) {
-      for (let i = 0; i < 3; i++) b(dark, [s * 0.52, 0.55 + i * 0.017, z], [0.06, 0.011, 0.95 - i * 0.2]);
-      rod(z < 0 ? 0x8f3b2b : 0x3f5140, [s * 0.58, 0.47, z + 0.1], [s * 0.52, 0.9, z + 0.14], 0.028, 0.028, 9);
-    }
-  }
-  rod(steel, [0.14, 0.5, -1.25], [0.02, 0.56, 1.3], 0.03, 0.03, 10);
-  rod(0x5d4a3a, [-0.32, 0.54, 0.3], [-0.55, 0.52, 2.12], 0.032, 0.032, 10);
-  // Costados: guardabarros delantero, puerta baja y caja, cada uno con su pasarrueda y su junta
-  const arch = (q, z, r) => (q.lineTo(z + r, 0.6), q.absarc(z, 0.47, r, 0.25, Math.PI - 0.25, false));
-  for (const s of [-1, 1]) {
-    plate(add, olive, s * 0.88, 0.075, (q) => {
-      q.moveTo(-0.665, 0.62);
-      arch(q, -AX, 0.555);
-      q.lineTo(-2.06, 0.64);
-      q.lineTo(-2.1, 0.74);
-      q.lineTo(-2.1, 1.05);
-      q.quadraticCurveTo(-2.09, 1.105, -2.02, 1.112);
-      q.lineTo(-0.665, 1.15);
-    }, 0.014);
-    plate(add, olive, s * 0.888, 0.075, (q) => {
-      q.moveTo(0.41, 0.63);
-      q.lineTo(-0.645, 0.63);
-      q.lineTo(-0.645, 1.2);
-      q.lineTo(0.41, 1.2);
-    }, 0.014);
-    plate(add, olive, s * 0.88, 0.075, (q) => {
-      q.moveTo(2.14, 0.66);
-      arch(q, AX, 0.555);
-      q.lineTo(0.43, 0.62);
-      q.lineTo(0.43, 1.2);
-      q.lineTo(2.14, 1.2);
-    }, 0.014);
-    // Estampado de la puerta en X, nervios de la caja, tapa de nafta y ventilación del guardabarros
-    for (const [a, c] of [[[-0.55, 0.72], [0.3, 1.1]], [[-0.55, 1.1], [0.3, 0.72]]]) rib(add, lit, [s * 0.925, a[1], a[0]], [s * 0.925, c[1], c[0]], 0.034, 0.011, out(s));
-    ring(lit, [s * 0.925, 0.91, -0.125], 0.085, 0.011, [0, rad, 0], 22);
-    for (const z of [0.62, 0.78]) rib(add, lit, [s * 0.917, 0.91, z], [s * 0.917, 1.15, z], 0.032, 0.012, out(s));
-    rib(add, lit, [s * 0.917, 1.13, 0.86], [s * 0.917, 1.13, 2.07], 0.03, 0.012, out(s));
-    for (let i = 0; i < 5; i++) b(black, [s * 0.921, 0.94 + i * 0.028, -0.79], [0.012, 0.012, 0.14], [0, 0, s * 0.5], 0.003);
-    if (s > 0) {
-      ring(black, [0.92, 1.02, 1.99], 0.055, 0.008, [0, rad, 0], 18);
-      rod(shade, [0.915, 1.02, 1.99], [0.928, 1.02, 1.99], 0.047, 0.044, 16);
-    }
-    // Bisagras con sus bulones, manija embutida, burlete y tirante de cuero
-    for (const y of [0.78, 1.08]) {
-      b(shade, [s * 0.93, y, -0.655], [0.022, 0.06, 0.09], null, 0.006);
-      rod(black, [s * 0.945, y - 0.034, -0.655], [s * 0.945, y + 0.034, -0.655], 0.011, 0.011, 8);
-    }
-    b(black, [s * 0.924, 1.115, 0.27], [0.012, 0.05, 0.15], null, 0.005);
-    b(steel, [s * 0.936, 1.12, 0.27], [0.014, 0.018, 0.11], null, 0.005);
-    b(black, [s * 0.885, 1.212, -0.12], [0.06, 0.022, 1.04], null, 0.009);
-    b(shade, [s * 0.885, 1.212, 1.29], [0.085, 0.028, 1.7], null, 0.01);
-    for (const z of [0.55, 1.0, 1.75, 2.05]) rod(steel, [s * 0.922, 1.17, z], [s * 0.94, 1.17, z], 0.01, 0.014, 8);
-    // Estribo tubular con chapa antideslizante
-    bent(add, black, [[s * 0.74, 0.58, -0.78], [s * 0.95, 0.52, -0.72], [s * 0.95, 0.52, 0.74], [s * 0.74, 0.58, 0.8]], 0.029, 11, 0.12);
-    b(dark, [s * 0.9, 0.56, 0.0], [0.13, 0.016, 1.1], null, 0.005);
-    for (const z of [-0.6, 0.62]) rod(black, [s * 0.78, 0.585, z], [s * 0.95, 0.52, z], 0.02, 0.02, 8);
-    // Pasarruedas por dentro, aletines de goma con bulones y barreros
-    for (const z of [-AX, AX]) {
-      b(black, [s * 0.75, 1.04, z], [0.22, 0.02, 0.9]);
-      b(black, [s * 0.645, 0.82, z], [0.03, 0.44, 1.08]);
-      for (const d of [-1, 1]) b(black, [s * 0.75, 0.91, z + d * 0.49], [0.22, 0.32, 0.02], [d * 0.45, 0, 0]);
-      // Aletín de goma: labio plano que envuelve el arco, con el borde vuelto hacia abajo
-      const lip = [[0.9, 0.55], [0.925, 0.568], [0.985, 0.572], [1.012, 0.562], [1.016, 0.536]];
-      wing(add, black, s, [0.47, z], -1.31, 1.31, lip, 22);
-      wing(add, black, -s, [0.47, z], -1.31, 1.31, lip.map(([x, r]) => [-x + 0.004, r - 0.012]), 16);
-      for (let i = 0; i < 7; i++) {
-        const a = -1.14 + i * 0.38;
-        turn(add, steel, [[0, 0.012], [0.01, 0.01], [0.013, 0]], [s * 0.95, 0.47 + 0.568 * Math.cos(a), z + 0.568 * Math.sin(a)], [0, Math.cos(a), Math.sin(a)], 6);
-      }
-      flap(add, [s * 0.87, 0.65, z + 0.585], 0.27, 0.35);
-    }
-    // Banderín del bando y espejos
-    b(flag, [s * 0.931, 1.03, 1.0], [0.008, 0.1, 0.16], null, 0.002);
-    bent(add, black, [[s * 0.9, 1.19, -0.62], [s * 0.97, 1.24, -0.62], [s * 1.07, 1.3, -0.615], [s * 1.08, 1.4, -0.61]], 0.01, 7, 0.04, false, 3);
-    cut(add, black, rounded(0.13, 0.175, 0.03), 0.045, 0.012, [s * 1.08, 1.42, -0.6], [0, -s * 0.12, 0]);
-    cut(add, 0x9fb2ba, rounded(0.108, 0.15, 0.022), 0.005, 0, [s * 1.083, 1.42, -0.576], [0, -s * 0.12, 0]);
-    // Faro con carcasa, reflector, vidrio tallado y reja; giro arriba y posición abajo
-    lamp(add, 0xece7cc, black, [s * 0.655, 0.93, -2.108], [0, 0, -1], 0.098, 0.05, 24, shade);
-    // Reja que abraza el faro: dos varillas paradas y dos acostadas, dobladas hacia la carcasa
-    for (const q of [-1, 1]) {
-      bent(add, black, [[s * 0.655 + q * 0.036, 0.82, -2.108], [s * 0.655 + q * 0.036, 0.845, -2.152], [s * 0.655 + q * 0.036, 1.015, -2.152], [s * 0.655 + q * 0.036, 1.04, -2.108]], 0.0055, 6, 0.03, false, 2);
-      bent(add, black, [[s * 0.545, 0.93 + q * 0.036, -2.108], [s * 0.57, 0.93 + q * 0.036, -2.156], [s * 0.74, 0.93 + q * 0.036, -2.156], [s * 0.765, 0.93 + q * 0.036, -2.108]], 0.0055, 6, 0.03, false, 2);
-    }
-    lamp(add, 0xf29635, black, [s * 0.83, 0.985, -2.11], [0, 0, -1], 0.035, 0.03, 14);
-    lamp(add, 0xe6e2cb, black, [s * 0.83, 0.875, -2.11], [0, 0, -1], 0.025, 0.03, 12);
-    // Asientos de atrás sobre los cajones, con respaldo y agarradera
-    b(shade, [s * 0.6, 0.95, 1.4], [0.42, 0.3, 0.98], null, 0.03);
-    cut(add, 0x45443a, rounded(0.4, 0.62, 0.07), 0.09, 0.03, [s * 0.6, 1.14, 1.36], [-rad, 0, 0]);
-    for (let i = -1; i <= 1; i++) b(0x34342c, [s * 0.6 + i * 0.1, 1.187, 1.36], [0.006, 0.005, 0.56]);
-    cut(add, 0x45443a, rounded(0.4, 0.46, 0.1), 0.1, 0.035, [s * 0.6, 1.42, 1.72], [0.12, 0, 0]);
-    // Asientos delanteros con costuras y cabezal
-    cut(add, 0x45443a, rounded(0.56, 0.6, 0.09), 0.13, 0.04, [s * 0.46, 1.02, 0.14], [-rad, 0, 0]);
-    cut(add, 0x45443a, rounded(0.54, 0.58, 0.13), 0.12, 0.04, [s * 0.46, 1.34, 0.42], [0.14, 0, 0], 4);
-    // Rebordes laterales que abrazan al que maneja
-    for (const q of [-1, 1]) {
-      pack(add, 0x403f36, [s * 0.46 + q * 0.235, 1.29, 0.365], [0.07, 0.44, 0.09], [0.14, 0, 0], q + 2, 10, 0.7);
-      pack(add, 0x403f36, [s * 0.46 + q * 0.245, 1.075, 0.13], [0.07, 0.07, 0.52], null, q + 4, 10, 0.7);
-    }
-    for (let i = -2; i <= 2; i++) b(0x34342c, [s * 0.46 + i * 0.09, 1.36, 0.353], [0.006, 0.44, 0.006], [0.14, 0, 0]);
-    b(dark, [s * 0.46, 1.36, 0.486], [0.4, 0.4, 0.012], [0.14, 0, 0], 0.005);
-    for (const q of [-1, 1]) rod(steel, [s * 0.46 + q * 0.08, 1.6, 0.455], [s * 0.46 + q * 0.08, 1.7, 0.47], 0.008, 0.008, 7);
-    cut(add, 0x3c3b32, rounded(0.32, 0.15, 0.055), 0.1, 0.035, [s * 0.46, 1.73, 0.475], [0.14, 0, 0]);
-    // Jaula antivuelco: arco con codos, largueros al parabrisas y riostras
-    rod(black, [s * 0.815, 1.9, 0.69], [s * 0.862, 1.79, -0.67], 0.025, 0.025, 10);
-    rod(black, [s * 0.82, 1.7, 0.71], [s * 0.8, 1.22, 1.3], 0.025, 0.025, 10);
-    b(black, [s * 0.84, 1.225, 0.72], [0.1, 0.02, 0.12], null, 0.005);
-    // Parantes del parabrisas con su burlete
-    rod(olive, [s * 0.88, 1.2, -0.72], [s * 0.87, 1.78, -0.68], 0.033, 0.03, 10);
-    // Luces traseras redondas con aro, gancho de remolque y cadena de la compuerta
-    for (const [y, c] of [[1.06, 0xa43a26], [0.93, 0xf29635], [0.82, 0xe6e2cb]]) {
-      lamp(add, c, black, [s * 0.8, y, 2.172], [0, 0, 1], y > 1 ? 0.05 : 0.036, 0.04, 16);
-    }
-    // Traba de la compuerta: planchuela, pasador y perilla; bisagras abajo y grillete de remolque
-    b(shade, [s * 0.8, 1.165, 2.166], [0.1, 0.045, 0.012], null, 0.004);
-    bent(add, steel, [[s * 0.75, 1.165, 2.18], [s * 0.83, 1.165, 2.18], [s * 0.83, 1.13, 2.186]], 0.008, 7, 0.02, false, 2);
-    for (const x of [0.32, 0.64]) {
-      b(shade, [s * x, 0.725, 2.166], [0.07, 0.09, 0.012], null, 0.004);
-      rod(black, [s * x - 0.042, 0.7, 2.178], [s * x + 0.042, 0.7, 2.178], 0.013, 0.013, 8);
-    }
-    shackle(add, 0x9c3b28, black, [s * 0.72, 0.6, 2.27], 1);
-  }
-  bent(add, black, [[-0.84, 1.2, 0.72], [-0.838, 1.965, 0.7], [0.838, 1.965, 0.7], [0.84, 1.2, 0.72]], 0.034, 12, 0.15, false, 5);
-  // Frente: panel, parrilla hundida con malla y barras, y escudo del radiador
-  b(olive, [0, 0.72, -2.075], [1.74, 0.16, 0.06], null, 0.02);
-  for (const s of [-1, 1]) b(olive, [s * 0.665, 0.94, -2.07], [0.42, 0.34, 0.05], null, 0.02);
-  b(0x0c0e0d, [0, 0.94, -2.05], [0.94, 0.32, 0.04]);
-  for (let i = 0; i < 9; i++) b(dark, [0, 0.805 + i * 0.034, -2.085], [0.9, 0.013, 0.036], [0.3, 0, 0], 0.003);
-  for (let i = -6; i <= 6; i++) b(black, [i * 0.069, 0.94, -2.078], [0.01, 0.3, 0.02]);
-  for (const y of [0.782, 1.098]) b(lit, [0, y, -2.098], [0.96, 0.028, 0.03], null, 0.008);
-  for (const s of [-1, 1]) b(lit, [s * 0.47, 0.94, -2.098], [0.028, 0.34, 0.03], null, 0.008);
-  // Capó: guardabarros chatos y lomo central más alto, en una sola superficie
-  const top = (yf, yh, w = 1) => {
-    const half = [[0, yh + 0.018], [0.2, yh + 0.013], [0.4, yh], [0.452, yh - 0.012], [0.468, yf + 0.03], [0.5, yf + 0.012], [0.8, yf + 0.004], [0.87, yf - 0.006], [0.9, yf - 0.035], [0.905, yf - 0.08]];
-    return [...half.slice(1).reverse().map(([x, y]) => [-x * w, y]), ...half.map(([x, y]) => [x * w, y])];
-  };
-  loft(add, olive, [
-    { z: -2.125, p: top(1.075, 1.09, 0.985) },
-    { z: -2.11, p: top(1.105, 1.135, 0.995) },
-    { z: -2.05, p: top(1.122, 1.165) },
-    { z: -1.6, p: top(1.13, 1.18) },
-    { z: -1.1, p: top(1.138, 1.19) },
-    { z: -0.71, p: top(1.144, 1.198) },
-  ]);
-  for (const s of [-1, 1]) {
-    // Trabas de goma del capó, bisagras, rejillas y pisaderas antideslizantes sobre los guardabarros
-    for (const z of [-1.95, -1.0]) {
-      b(black, [s * 0.462, 1.18, z], [0.03, 0.055, 0.06], null, 0.01);
-      rod(steel, [s * 0.445, 1.212, z], [s * 0.482, 1.212, z], 0.008, 0.008, 8);
-    }
-    b(shade, [s * 0.68, 1.146, -1.32], [0.3, 0.008, 0.85], null, 0.003);
-    for (let i = 0; i < 13; i++) b(black, [s * 0.68, 1.152, -1.7 + i * 0.063], [0.27, 0.005, 0.014], [0, s * 0.5, 0]);
-    for (let i = 0; i < 5; i++) b(black, [s * 0.24, 1.205, -0.92 + i * 0.03], [0.2, 0.007, 0.011]);
-    b(shade, [s * 0.3, 1.213, -0.745], [0.1, 0.022, 0.05], null, 0.006);
-  }
-  // Pala y hacha con sus soportes y correas
-  loose(v, team, LOOSE.jeep, 2, ({ rod, add }) => {
-  rod(0x6b5236, [-0.32, 1.232, -1.92], [-0.32, 1.232, -1.05], 0.017);
-  loft(add, steel, [{ z: -2.05, p: [[-0.33, 1.226], [-0.32, 1.222], [-0.31, 1.226]] }, { z: -1.98, p: [[-0.4, 1.238], [-0.32, 1.222], [-0.24, 1.238]] }, { z: -1.85, p: [[-0.4, 1.242], [-0.32, 1.226], [-0.24, 1.242]] }, { z: -1.8, p: [[-0.34, 1.245], [-0.32, 1.246], [-0.3, 1.245]] }]);
-  }, 'metal');
-  loose(v, team, LOOSE.jeep, 3, ({ rod, b }) => {
-  rod(0x6b5236, [0.32, 1.23, -1.85], [0.32, 1.23, -1.12], 0.015);
-  b(0x8c2f22, [0.33, 1.23, -1.87], [0.09, 0.022, 0.07], null, 0.006);
-  b(steel, [0.395, 1.23, -1.87], [0.05, 0.014, 0.12], null, 0.004);
-  }, 'metal');
-  for (const x of [-0.32, 0.32]) for (const z of [-1.68, -1.25]) {
-    b(black, [x, 1.225, z], [0.07, 0.05, 0.03], null, 0.012);
-    b(steel, [x, 1.253, z], [0.026, 0.006, 0.034], null, 0.002);
-  }
-  // Paragolpes con malacate de cable, guía de rodillos, gancho y defensa curva
-  bar(add, black, [[0.525, -2.13], [0.525, -2.25], [0.548, -2.282], [0.592, -2.284], [0.602, -2.274], [0.638, -2.274], [0.648, -2.284], [0.692, -2.282], [0.715, -2.25], [0.715, -2.13]], 0.95, 0.035, 0.07);
-  sheet(add, dark, [[0.42, -1.86], [0.43, -2.0], [0.475, -2.12], [0.55, -2.2]], -0.52, 0.52, 0.016);
-  for (const x of [-0.3, 0, 0.3]) rib(add, dark, [x, 0.42, -1.92], [x, 0.455, -2.1], 0.05, 0.014, [0, -1, -0.2]);
-  winch(add, [0, 0.795, -2.2], -1, 0.145, 0.092);
-  for (const s of [-1, 1]) {
-    shackle(add, 0x9c3b28, black, [s * 0.74, 0.62, -2.275], -1);
-    // Vuelta de caño que protege el faro por afuera, y placa de apoyo sobre el paragolpes
-    bent(add, black, [[s * 0.4, 1.09, -2.245], [s * 0.85, 1.075, -2.215], [s * 0.86, 0.69, -2.2]], 0.021, 10, 0.12);
-    for (const x of [0.4, 0.86]) b(black, [s * x, 0.722, -2.2 - (x < 0.5 ? 0.04 : 0)], [0.1, 0.014, 0.09], null, 0.004);
-    // Faros auxiliares sobre la defensa
-    lamp(add, 0xe9e2bd, black, [s * 0.21, 1.25, -2.262], [0, 0, -1], 0.06, 0.075, 18);
-    rod(black, [s * 0.21, 1.17, -2.24], [s * 0.21, 1.2, -2.235], 0.012, 0.012, 7);
-  }
-  bent(add, black, [[-0.4, 0.7, -2.245], [-0.4, 1.17, -2.24], [0.4, 1.17, -2.24], [0.4, 0.7, -2.245]], 0.029, 12, 0.11, false, 5);
-  rod(black, [-0.4, 0.93, -2.243], [0.4, 0.93, -2.243], 0.02, 0.02, 10);
-  // Marco del parabrisas rebatible, división central y limpiaparabrisas articulados
-  b(olive, [0, 1.2, -0.72], [1.78, 0.08, 0.1], null, 0.014);
-  b(olive, [0, 1.77, -0.685], [1.76, 0.06, 0.07], null, 0.014);
-  b(olive, [0, 1.48, -0.7], [0.04, 0.52, 0.04], null, 0.008);
-  for (const s of [-1, 1]) {
-    rod(steel, [s * 0.45, 1.245, -0.765], [s * 0.45, 1.245, -0.74], 0.016, 0.016, 10);
-    rod(black, [s * 0.45, 1.25, -0.755], [s * 0.3, 1.45, -0.735], 0.007, 0.006, 6);
-    b(black, [s * 0.3, 1.45, -0.728], [0.011, 0.28, 0.016], [0, 0, s * 0.62], 0.003);
-  }
-  // Mampara y tablero (el detalle del interior propio lo suma cabin.js)
-  b(shade, [0, 1.0, -0.66], [1.68, 0.36, 0.08]);
-  b(black, [0, 1.18, -0.56], [1.62, 0.06, 0.26], null, 0.02);
-  b(dark, [-0.46, 1.2, -0.48], [0.4, 0.12, 0.04]);
-  for (let i = 0; i < 3; i++) rod(0xd8d2b4, [-0.6 + i * 0.14, 1.2, -0.458], [-0.6 + i * 0.14, 1.2, -0.455], 0.035, 0.035, 10);
-  rod(black, [-0.46, 1.158, -0.51], [-0.46, 1.27, -0.295], 0.035);
-  // Toma de aire elevada por el parante derecho, con sus abrazaderas
-  bent(add, black, [[0.87, 1.05, -1.36], [0.955, 1.075, -1.2], [0.968, 1.13, -0.83], [0.945, 1.87, -0.735]], 0.045, 14, 0.13, false, 5);
-  for (const [y, z] of [[1.36, -0.78], [1.68, -0.752]]) {
-    turn(add, steel, [[-0.012, 0.045], [-0.01, 0.0505], [0.01, 0.0505], [0.012, 0.045]], [0.9605 - (y - 1.36) * 0.031, y, z - 0.021], [-0.03, 1, 0.12], 14);
-    b(steel, [0.905, y, z - 0.005], [0.08, 0.02, 0.012], null, 0.003);
-  }
-  turn(add, black, [[0, 0.046], [0.012, 0.058], [0.05, 0.06], [0.06, 0.082], [0.11, 0.086], [0.135, 0.07], [0.146, 0.035], [0.148, 0]], [0.945, 1.85, -0.735], [0, 1, 0], 18);
-  for (let i = 0; i < 12; i++) b(dark, [0.945 + 0.0585 * Math.cos(i * 0.5236), 1.881, -0.735 + 0.0585 * Math.sin(i * 0.5236)], [0.008, 0.032, 0.005], [0, -i * 0.5236, 0]);
-  // Piso acanalado, compuerta estampada, paragolpes trasero y enganche
-  b(dark, [0, 0.82, 0.8], [1.66, 0.06, 2.6]);
-  for (let i = -6; i <= 6; i++) b(0x33352f, [i * 0.11, 0.853, 1.1], [0.05, 0.01, 1.9]);
-  b(olive, [0, 0.95, 2.13], [1.72, 0.5, 0.06], null, 0.018);
-  for (const s of [-1, 1]) for (const [a, c] of [[0.76, 1.13], [1.13, 0.76]]) rib(add, lit, [s * 0.08, a, 2.16], [s * 0.62, c, 2.16], 0.036, 0.011, [0, 0, 1]);
-  bar(add, black, [[0.54, 2.13], [0.54, 2.24], [0.56, 2.272], [0.592, 2.274], [0.6, 2.266], [0.64, 2.266], [0.648, 2.274], [0.68, 2.272], [0.7, 2.24], [0.7, 2.13]], 0.93, 0.03, -0.05);
-  b(steel, [0, 0.704, 2.2], [0.7, 0.006, 0.12]);
-  // Enganche: gancho de remolque giratorio con su traba
-  b(black, [0, 0.5, 2.235], [0.15, 0.13, 0.05], null, 0.01);
-  turn(add, dark, [[0, 0.036], [0.05, 0.03], [0.06, 0.022], [0.06, 0]], [0, 0.5, 2.255], [0, 0, 1], 12);
-  bent(add, steel, [[0, 0.5, 2.3], [0, 0.455, 2.34], [0, 0.455, 2.4], [0, 0.52, 2.41], [0, 0.54, 2.375]], 0.015, 8, 0.04, false, 3);
-  bent(add, dark, [[0, 0.51, 2.31], [0, 0.55, 2.335], [0, 0.545, 2.38]], 0.009, 7, 0.02, false, 2);
-  b(black, [0, 1.06, 2.2], [0.26, 0.28, 0.12], null, 0.03);
-  // Bidones atrás en su canasto y antena látigo con resorte
-  b(black, [0.62, 1.22, 2.24], [0.42, 0.03, 0.22], null, 0.006);
-  bent(add, black, [[0.42, 1.38, 2.16], [0.42, 1.38, 2.34], [0.82, 1.38, 2.34], [0.82, 1.38, 2.16]], 0.009, 7, 0.03, false, 3);
-  for (const x of [0.43, 0.81]) rod(black, [x, 1.22, 2.335], [x, 1.38, 2.335], 0.008, 0.008, 6);
-  loose(v, team, LOOSE.jeep, 0, ({ add }) => jerry(add, team ? 0x7d6b47 : 0x474e36, [0.62, 1.466, 2.245], 0.34, 0.46, 0.155));
-  b(black, [0.62, 1.44, 2.245], [0.35, 0.03, 0.166], null, 0.004);
-  rod(black, [-0.86, 1.2, 2.0], [-0.86, 1.3, 2.0], 0.024, 0.018, 10);
-  for (let i = 0; i < 6; i++) turn(add, steel, [[-0.006, 0.013], [0, 0.0185], [0.006, 0.013]], [-0.86, 1.31 + i * 0.013, 2.0], [0, 1, 0], 9);
-  rod(black, [-0.86, 1.38, 2.0], [-0.89, 3.0, 2.1], 0.0075, 0.003, 6);
-  // Planchas para arena del lado izquierdo, sujetas a la jaula
-  loose(v, team, LOOSE.jeep, 4, ({ b, rod, ring }) => {
-  b(steel, [-0.945, 1.4, 1.42], [0.022, 0.29, 1.24], null, 0.008);
-  for (let i = 0; i < 9; i++) for (const y of [1.335, 1.465]) {
-    rod(black, [-0.955, y, 0.9 + i * 0.13], [-0.959, y, 0.9 + i * 0.13], 0.034, 0.034, 12);
-    ring(0x8c8f88, [-0.957, y, 0.9 + i * 0.13], 0.036, 0.004, [0, rad, 0], 12);
-  }
-  }, 'metal');
-  for (const z of [1.02, 1.82]) {
-    b(black, [-0.955, 1.4, z], [0.026, 0.33, 0.035], null, 0.006);
-    b(steel, [-0.972, 1.4, z], [0.01, 0.045, 0.05], null, 0.003);
-  }
-  // Rueda de auxilio con su traba
-  let spare = rubber();
-  spare.position.set(-0.18, 1.1, 2.36);
+  hull(v, 'jeep', team, weather);
+  // Pala y hacha acostadas sobre el capó, a los lados de la toma de aire
+  const lie = (m) => ((m.rotation.x = -0.1), m);
+  lie(loose(v, team, LOOSE.jeep, 2, ({ rod, add }) => {
+    rod(0x6b5236, [-0.5, 1.232, -1.7], [-0.5, 1.232, -0.86], 0.016);
+    rod(0x54402a, [-0.56, 1.232, -0.85], [-0.44, 1.232, -0.85], 0.015);
+    loft(add, steel, [{ z: -1.84, p: [[-0.51, 1.226], [-0.5, 1.222], [-0.49, 1.226]] }, { z: -1.77, p: [[-0.58, 1.238], [-0.5, 1.222], [-0.42, 1.238]] }, { z: -1.65, p: [[-0.58, 1.242], [-0.5, 1.226], [-0.42, 1.242]] }, { z: -1.6, p: [[-0.52, 1.245], [-0.5, 1.246], [-0.48, 1.245]] }]);
+  }, 'metal'));
+  lie(loose(v, team, LOOSE.jeep, 3, ({ rod, b }) => {
+    rod(0x6b5236, [0.5, 1.23, -1.68], [0.5, 1.23, -0.9], 0.015);
+    b(0x8c2f22, [0.51, 1.23, -1.66], [0.09, 0.022, 0.07], null, 0.006);
+    b(steel, [0.575, 1.23, -1.66], [0.05, 0.014, 0.12], null, 0.004);
+  }, 'metal'));
+  // Bidones a los lados de la rueda de auxilio, cada uno en su canasto
+  const can = team ? 0x7d6b47 : 0x474e36;
+  for (const i of [0, 7]) loose(v, team, LOOSE.jeep, i, ({ add }) => jerry(add, can, LOOSE.jeep[i].at, 0.27, 0.44, 0.155));
+  const spare = wheel(team);
+  spare.position.set(...LOOSE.jeep[1].at);
   spare.rotation.y = rad;
   spare.name = 'loose';
   spare.userData.loose = 1;
   v.add(spare);
-  rod(black, [-0.18, 1.1, 2.2], [-0.18, 1.1, 2.54], 0.03, 0.03, 10);
-  for (const a of [0.5, 2.6, 4.7]) rod(steel, [-0.18, 1.1, 2.545], [-0.18 + 0.1 * Math.cos(a), 1.1 + 0.1 * Math.sin(a), 2.545], 0.014, 0.014, 8);
-  for (const s of [-1, 1]) {
-    for (const z of [-AX, AX]) {
-      let wheel = rubber();
-      wheel.position.set(0.878 * s, 0.43, z);
-      wheel.name = 'wheel';
-      v.add(wheel);
+  // Planchas para arena por fuera de la jaula, del lado izquierdo
+  loose(v, team, LOOSE.jeep, 4, ({ add }) => {
+    const p = new T.Shape();
+    const [hx, hy, hw] = [0.6, 0.14, 0.03];
+    p.moveTo(-hx + hw, -hy);
+    p.lineTo(hx - hw, -hy);
+    p.quadraticCurveTo(hx, -hy, hx, -hy + hw);
+    p.lineTo(hx, hy - hw);
+    p.quadraticCurveTo(hx, hy, hx - hw, hy);
+    p.lineTo(-hx + hw, hy);
+    p.quadraticCurveTo(-hx, hy, -hx, hy - hw);
+    p.lineTo(-hx, -hy + hw);
+    p.quadraticCurveTo(-hx, -hy, -hx + hw, -hy);
+    for (let i = 0; i < 9; i++) for (const y of [-0.066, 0.066]) {
+      const o = new T.Path();
+      o.absarc(-0.51 + i * 0.1275, y, 0.036, 0, Math.PI * 2, true);
+      p.holes.push(o);
     }
-  }
-  for (let z of [2.2, -2.2]) {
-    let tag = label(team ? 'V2 • 174' : 'V1 • 172');
-    tag.scale.set(0.42, 0.088, 1);
-    tag.position.set(z > 0 ? 0.42 : 0.4, 0.62, z > 0 ? 2.278 : -2.289);
+    const g = new T.ExtrudeGeometry(p, { depth: 0.018, bevelEnabled: true, bevelThickness: 0.004, bevelSize: 0.004, bevelSegments: 1, curveSegments: 7 });
+    g.rotateY(rad);
+    add(g, steel, LOOSE.jeep[4].at);
+  }, 'metal');
+  // Red enrollada sobre la jaula y bolso en el piso de la caja
+  loose(v, team, LOOSE.jeep, 5, ({ add }) => bedroll(add, [team ? 0x85754f : 0x4b5238, team ? 0x6a5c40 : 0x363c2a, black, steel], [-0.54, 2.065, 0.87], [0.54, 2.07, 0.87], 0.095, [0.2, 0.8], 16), 'canvas');
+  loose(v, team, LOOSE.jeep, 6, ({ add }) => {
+    const [x, y, z] = LOOSE.jeep[6].at;
+    pack(add, team ? 0x7d6a48 : 0x4a4d38, [x, y, z], [0.36, 0.24, 0.5], null, 1, 18, 0.5);
+    pack(add, team ? 0x6d5c3d : 0x3e4130, [x, y - 0.01, z - 0.27], [0.22, 0.15, 0.08], null, 2, 12, 0.45);
+  }, 'canvas');
+  for (const s of [-1, 1])
+    for (const z of [-1.4, 1.4]) {
+      const w = wheel(team);
+      w.position.set(0.878 * s, 0.43, z);
+      w.name = 'wheel';
+      v.add(w);
+    }
+  for (const z of [2.2, -2.2]) {
+    const tag = label(team ? 'V2 • 174' : 'V1 • 172');
+    tag.scale.set(0.36, 0.075, 1);
+    tag.position.set(z > 0 ? 0 : 0.36, z > 0 ? 0.62 : 0.6, z > 0 ? 2.256 : -2.324);
     if (z < 0) tag.rotation.y = Math.PI;
     v.add(tag);
   }
-  const [body, fine] = split('paint');
-  for (const m of [body, fine]) {
-    weather(m.geometry);
-    m.material = camoFor('paint', team);
-  }
-  body.name = 'body';
-  v.add(body, fine);
-  // Capota de lona sobre arcos, con los costados y la parte de atrás enrollados: los de atrás ven y
-  // tiran para afuera. Se hunde entre arco y arco y tiene costuras.
-  {
-    const { b: cb, rod: cr, ring: co, end: ce, add: ca } = parts(1),
-      rib = [0.74, 1.42, 2.1],
-      half = [[0, 2.0], [0.3, 1.992], [0.56, 1.965], [0.72, 1.915], [0.82, 1.83], [0.86, 1.74], [0.872, 1.66]],
-      sec = (z) => {
-        const near = Math.min(...rib.map((r) => Math.abs(z - r))),
-          sag = Math.min(1, near / 0.34) ** 1.4 * 0.026;
-        const pts = half.map(([x, y], i) => {
-          const w = 0.006 * Math.sin(z * 21 + i * 1.9) * Math.min(1, near * 6);
-          return [x * (1 - sag * 0.5) + w, y - sag * (1.2 - i * 0.12) + w * 0.6];
-        });
-        return [...pts.slice(1).reverse().map(([x, y]) => [-x, y]), ...pts];
-      },
-      rows = [];
-    for (let i = 0; i <= 28; i++) rows.push({ z: 0.68 + (i / 28) * 1.48, p: sec(0.68 + (i / 28) * 1.48) });
-    loft(ca, canvas, rows);
-    const hem = team ? 0x8d7d5c : 0x4c4e3b;
-    for (const s of [-1, 1]) {
-      // Costado enrollado con correas y hebillas
-      bedroll(ca, [canvas, hem, black, steel], [s * 0.885, 1.645, 0.69], [s * 0.885, 1.645, 2.16], 0.051, [0.12, 0.42, 0.72, 0.93], 12, [s * 0.4, 1, 0]);
-      // Costuras longitudinales
-      cr(hem, [s * 0.565, 1.968, 0.7], [s * 0.565, 1.968, 2.14], 0.0045, 0.0045, 5);
-    }
-    bedroll(ca, [canvas, hem, black, steel], [-0.8, 1.78, 2.17], [0.8, 1.78, 2.17], 0.053, [0.16, 0.5, 0.84], 12, [0, 1, 0.6]);
-    // Arcos de caño por dentro
-    for (const z of rib) {
-      const pts = half.slice().reverse().map(([x, y]) => [-x * 0.985, y - 0.022]).concat(half.slice(1).map(([x, y]) => [x * 0.985, y - 0.022]));
-      for (let i = 0; i < pts.length - 1; i++) cr(black, [...pts[i], z], [...pts[i + 1], z], 0.013, 0.013, 7);
-      for (const s of [-1, 1]) cr(black, [s * 0.86, 1.2, z], [s * 0.86, 1.65, z], 0.015, 0.015, 8);
-    }
-    // Red enrollada y bolso atados al techo
-    loose(v, team, LOOSE.jeep, 5, ({ add: ca }) => bedroll(ca, [team ? 0x85754f : 0x4b5238, team ? 0x6a5c40 : 0x363c2a, black, steel], [-0.52, 2.085, 1.16], [0.56, 2.09, 1.17], 0.1, [0.2, 0.8], 16), 'canvas');
-    const duffel = team ? 0x7d6a48 : 0x4a4d38;
-    loose(v, team, LOOSE.jeep, 6, ({ add: ca }) => {
-    pack(ca, duffel, [-0.1, 2.083, 1.72], [0.76, 0.2, 0.36], null, 1, 18, 0.5);
-    pack(ca, team ? 0x6d5c3d : 0x3e4130, [-0.1, 2.075, 1.545], [0.36, 0.14, 0.09], null, 2, 12, 0.45);
-    for (const x of [-0.32, 0.12]) bent(ca, black, [[x, 1.99, 1.53], [x, 2.17, 1.55], [x, 2.195, 1.72], [x, 2.17, 1.89], [x, 1.99, 1.91]], 0.012, 6, 0.08, false, 3);
-    }, 'canvas');
-    const tarp = ce('canvas');
-    weather(tarp.geometry);
-    tarp.material = tarp.material.clone();
-    tarp.material.side = T.DoubleSide;
-    tarp.name = 'tarp';
-    v.add(tarp);
-  }
   // Vidrios del parabrisas: malla aparte, transparente.
   const glass = new T.Mesh(
-    new T.BoxGeometry(0.82, 0.5, 0.008),
+    new T.BoxGeometry(0.79, 0.5, 0.008),
     new T.MeshStandardMaterial({ color: 0x9fb4b9, transparent: true, opacity: 0.22, roughness: 0.05, metalness: 0.4, depthWrite: false }),
   );
   for (const s of [-1, 1]) {
     const pane = glass.clone();
-    pane.position.set(s * 0.43, 1.485, -0.705);
-    pane.rotation.x = -0.06;
+    pane.position.set(s * 0.43, 1.4925, -0.7);
+    pane.rotation.x = 0.06;
     pane.name = 'glass';
     v.add(pane);
   }
@@ -1018,8 +752,8 @@ export function deformJeep(obj, dents) {
   const key = dents.map((d) => Math.round(d * 24)).join(',');
   if (obj.userData.dentKey === key) return;
   obj.userData.dentKey = key;
-  // La carrocería y sus piezas chicas se hunden juntas.
-  for (const name of ['body', 'detail']) dent(obj.getObjectByName(name), dents);
+  // La carrocería, las puertas y las piezas chicas se hunden juntas.
+  obj.traverse((m) => m.userData.dents && dent(m, dents));
   obj.userData.detailNow = -1;
 }
 function dent(body, dents) {

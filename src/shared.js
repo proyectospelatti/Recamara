@@ -215,13 +215,14 @@ const TRUCK_SEAT = [
 // at: centro respecto del vehículo; half: media caja; hp: cuánto aguanta; mass: qué tan pesada es.
 export const LOOSE = {
   jeep: [
-    { name: 'bidon', at: [0.62, 1.466, 2.245], half: [0.18, 0.26, 0.1], hp: 45, mass: 1, fuel: true },
-    { name: 'rueda', at: [-0.18, 1.1, 2.36], half: [0.43, 0.43, 0.14], hp: 120, mass: 1.7 },
-    { name: 'pala', at: [-0.32, 1.24, -1.52], half: [0.1, 0.05, 0.55], hp: 25, mass: 0.6 },
-    { name: 'hacha', at: [0.34, 1.24, -1.5], half: [0.09, 0.05, 0.43], hp: 25, mass: 0.6 },
-    { name: 'plancha', at: [-0.957, 1.4, 1.42], half: [0.05, 0.17, 0.64], hp: 70, mass: 1.1 },
-    { name: 'red', at: [0.02, 2.087, 1.165], half: [0.56, 0.12, 0.12], hp: 60, mass: 0.9 },
-    { name: 'bolso', at: [-0.1, 2.09, 1.68], half: [0.4, 0.14, 0.24], hp: 60, mass: 0.9 },
+    { name: 'bidon', at: [0.65, 1.035, 2.22], half: [0.14, 0.25, 0.1], hp: 45, mass: 1, fuel: true },
+    { name: 'rueda', at: [0, 1.12, 2.375], half: [0.43, 0.43, 0.14], hp: 120, mass: 1.7 },
+    { name: 'pala', at: [-0.5, 1.187, -1.34], half: [0.09, 0.05, 0.5], hp: 25, mass: 0.6 },
+    { name: 'hacha', at: [0.52, 1.19, -1.29], half: [0.09, 0.05, 0.4], hp: 25, mass: 0.6 },
+    { name: 'plancha', at: [-0.885, 1.4, 1.36], half: [0.04, 0.15, 0.61], hp: 70, mass: 1.1 },
+    { name: 'red', at: [0, 2.067, 0.87], half: [0.56, 0.12, 0.12], hp: 60, mass: 0.9 },
+    { name: 'bolso', at: [0, 0.965, 1.72], half: [0.18, 0.13, 0.3], hp: 60, mass: 0.9 },
+    { name: 'bidon', at: [-0.65, 1.035, 2.22], half: [0.14, 0.25, 0.1], hp: 45, mass: 1, fuel: true },
   ],
   truck: [
     { name: 'bidon', at: [0.52, 1.182, 0.67], half: [0.09, 0.26, 0.17], hp: 45, mass: 1, fuel: true },

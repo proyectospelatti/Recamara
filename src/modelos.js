@@ -66,13 +66,13 @@ export function blenderModel(name, detail = true) {
   return (built[key] = out);
 }
 
-// Otro archivo del mismo formato (cuatri.bin). Devuelve sus piezas sueltas: [{ node, mat, geo }], ya en
+// Otro archivo del mismo formato (cuatri.bin). Devuelve sus piezas sueltas: [{ of, node, mat, geo }], ya en
 // metros (scale deshace el achique con que se guardó).
 export function blenderParts(file, scale = 1) {
   const kept = [head, data, tint];
   head = null;
   open(file);
-  const out = head.tabla.map((row) => ({ node: row[1], mat: row[2], geo: geometry(row).scale(scale, scale, scale) }));
+  const out = head.tabla.map((row) => ({ of: row[0], node: row[1], mat: row[2], geo: geometry(row).scale(scale, scale, scale) }));
   [head, data, tint] = kept;
   return out;
 }

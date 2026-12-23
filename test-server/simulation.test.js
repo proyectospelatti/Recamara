@@ -278,7 +278,7 @@ test('Plazas, conducción, salida, colisión, abandono y destrucción del vehíc
   setAt(a.p, 0, -27);
   setAt(b.p, 0, -36);
   controls(m, a, { use: true });
-  controls(m, b, aim(b.p, car));
+  controls(m, b, aim(b.p, car, 0.75));
   advance(m, 4);
   assert.equal(car.hp, 0);
   assert.equal(car.respawn, 45);
@@ -547,7 +547,7 @@ test('Compensación de lag: se acierta donde el tirador veía al rival, con lím
   controls(m,a,{});advance(m,6);
   assert.ok(b.p.hp < hp, 'con rebobinado el disparo debe acertar');
   // Sin el dato de tiempo, el mismo disparo pasa por detrás.
-  advance(m, 12);
+  advance(m, 4);
   const hp2 = b.p.hp;
   b.p.x += 1.2;
   controls(m, a, { ...aim(a.p, aimAt) });

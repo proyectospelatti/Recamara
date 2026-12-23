@@ -1113,7 +1113,10 @@ function onEvent(m) {
     const obj = vehicles[m.vehicle],
       mine = car?.id === m.vehicle;
     if (obj) fireArmor(obj);
-    fx.cannon(m, cam);
+    // El proyectil nace en el servidor a 3,5 m del eje; el tubo del pesado llega más lejos.
+    const far = Math.hypot(m.tx - m.x, m.ty - m.y, m.tz - m.z) || 1,
+      nose = m.vehicle < 6 && far > 1.5 ? 0.72 / far : 0;
+    fx.cannon({ ...m, x: m.x + (m.tx - m.x) * nose, y: m.y + (m.ty - m.y) * nose, z: m.z + (m.tz - m.z) * nose }, cam);
     audio.cannon({ x: m.x, y: m.y, z: m.z }, mine, m.vehicle>=6, m.shell);
     // ¿El proyectil pasó cerca? Silbido que llega a lo más fuerte justo al pasar.
     if (!mine && me && me.hp > 0) {

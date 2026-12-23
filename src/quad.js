@@ -4,6 +4,7 @@ import { height } from './map.js';
 import { LOOSE } from './shared.js';
 import { loose, footing, char, weather, jerry } from './jeep.js';
 import { blenderParts } from './modelos.js';
+import { lensFor } from './livianos.js';
 import raw from './modelos/cuatri.bin';
 
 // Cuatriciclo táctico hecho en Blender (blender/cuatri.py) sobre las vistas de referencia: carrocería
@@ -17,16 +18,7 @@ const WHEELS = [
   ['wrR', 0.54, 0.31, 0.685, false],
 ];
 const cache = [];
-let parts = null,
-  glass = null;
-// Ópticas y espejos: brillan solos, así se leen también en la sombra.
-const lens = () =>
-  (glass ??= {
-    faro: new T.MeshStandardMaterial({ color: 0xc9d3da, emissive: 0xe8eef2, emissiveIntensity: 0.22, roughness: 0.1, metalness: 0.35 }),
-    stop: new T.MeshStandardMaterial({ color: 0xb3190f, emissive: 0x7a0d06, emissiveIntensity: 0.7, roughness: 0.2 }),
-    guino: new T.MeshStandardMaterial({ color: 0xf08a24, emissive: 0x7a3a06, emissiveIntensity: 0.5, roughness: 0.22 }),
-    espejo: new T.MeshStandardMaterial({ color: 0xaebcc2, roughness: 0.06, metalness: 0.95 }),
-  });
+let parts = null;
 function pieces(node, team) {
   parts ??= blenderParts(raw, 2);
   const paint = new T.Color(team ? 0x9c8761 : 0x5d634c);
@@ -39,7 +31,7 @@ function pieces(node, team) {
         for (let i = 0; i < c.count; i++) c.setXYZ(i, c.getX(i) * paint.r, c.getY(i) * paint.g, c.getZ(i) * paint.b);
         weather(g, 0.2);
       }
-      const m = new T.Mesh(g, mat === 'paint' ? camoFor('paint', team, -0.25, 0.7) : lens()[mat] || materialFor(mat));
+      const m = new T.Mesh(g, mat === 'paint' ? camoFor('paint', team, -0.25, 0.7) : lensFor(mat) || materialFor(mat));
       m.castShadow = m.receiveShadow = true;
       return m;
     });

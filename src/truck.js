@@ -4,6 +4,7 @@ import { loose, rubber, weather, updateJeep, turn, bent, bar, sheet, cut, rounde
 import { plate, loft, crown, wing } from './bodywork.js';
 import { sleeve } from './sleeve.js';
 import { cloth } from './gloves.js';
+import { hull, wheel } from './livianos.js';
 import { HMG, LOOSE } from './shared.js';
 // Camioneta 4×4 de cabina simple levantada, con una ametralladora pesada 12,7 sobre pedestal en
 // la caja. Frente hacia -Z; ejes a z = ±1,575. Diseño propio, con las proporciones de una pickup real.
@@ -104,259 +105,9 @@ export function heavyGun(name = 'gun') {
 export function truck(team) {
   if (cache[team]) return cache[team].clone();
   const v = group(),
-    { b, e, rod, ring, end, add, split } = parts(1),
-    paint = team ? 0x9a8762 : 0x596049,
-    lit = team ? 0xab9871 : 0x687057,
-    shade = team ? 0x6d5f45 : 0x3c4233;
-  const out = (s) => [s, 0, 0];
+    { b, rod, end, add } = parts(1);
   v.add(shadow(3.5, 7.5));
-  // Chasis de largueros, ejes, diferenciales, amortiguadores y elásticos
-  for (const s of [-1, 1]) b(black, [s * 0.42, 0.63, 0.05], [0.09, 0.15, 4.9]);
-  for (const z of [-2.1, -0.7, 0.55, 2.2]) b(black, [0, 0.63, z], [0.84, 0.09, 0.1]);
-  for (const z of [-AXLE, AXLE]) {
-    rod(black, [-0.76, 0.46, z], [0.76, 0.46, z], 0.052);
-    e(black, [z < 0 ? 0.2 : 0, 0.46, z], [0.17, 0.15, 0.15]);
-    for (const s of [-1, 1]) {
-      rod(z < 0 ? 0xa8412e : 0x3a4c3a, [s * 0.56, 0.48, z + 0.12], [s * 0.5, 0.92, z + 0.16], 0.03, 0.03, 9);
-      for (let i = 0; i < 3; i++) b(dark, [s * 0.52, 0.56 + i * 0.018, z], [0.06, 0.012, 1.0 - i * 0.22]);
-    }
-  }
-  rod(steel, [0.18, 0.5, -1.4], [0.02, 0.56, 1.5], 0.032, 0.032, 10);
-  rod(0x5d4a3a, [-0.3, 0.55, 0.4], [-0.52, 0.52, 2.5], 0.035, 0.035, 10);
-  b(dark, [-0.3, 0.55, 0.5], [0.2, 0.13, 0.55], null, 0.04);
-  // Costados delanteros: guardabarros con pasarrueda, hasta la puerta
-  const arch = (s, z, r) => {
-    s.lineTo(z + r, 0.62);
-    s.absarc(z, 0.5, r, 0.22, Math.PI - 0.22, false);
-  };
-  for (const s of [-1, 1]) {
-    plate(add, paint, s * 0.885, 0.07, (q) => {
-      q.moveTo(-0.79, 0.62);
-      arch(q, -AXLE, 0.57);
-      q.lineTo(-2.42, 0.62);
-      q.lineTo(-2.5, 0.78);
-      q.lineTo(-2.5, 1.1);
-      q.quadraticCurveTo(-2.47, 1.165, -2.36, 1.175);
-      q.lineTo(-0.79, 1.235);
-    });
-    // Puerta con el marco de la ventanilla abierta
-    plate(add, paint, s * 0.893, 0.07, (q) => {
-      q.moveTo(0.27, 0.6);
-      q.lineTo(-0.775, 0.6);
-      q.lineTo(-0.775, 1.235);
-      q.lineTo(0.27, 1.25);
-    });
-    // Parante trasero de la cabina y zócalo
-    plate(add, paint, s * 0.885, 0.07, (q) => {
-      q.moveTo(0.42, 0.6);
-      q.lineTo(0.285, 0.6);
-      q.lineTo(0.285, 1.25);
-      q.lineTo(0.42, 1.25);
-    });
-    // Se inclina hacia adentro para encontrarse con el techo
-    const post = [[0.918, 1.24, 0.275], [0.918, 1.24, 0.41], [0.775, 1.925, 0.35], [0.775, 1.925, 0.215]],
-      flat = [0, 1, 2, 3].map((i) => [s * post[i][0], post[i][1], post[i][2]]),
-      deep = flat.map(([x, y, z]) => [x - s * 0.06, y, z]),
-      quads = [flat, deep, [flat[0], flat[3], deep[3], deep[0]], [flat[1], flat[2], deep[2], deep[1]]],
-      pg = new T.BufferGeometry();
-    pg.setAttribute('position', new T.Float32BufferAttribute(quads.flatMap(([a, b2, c, d]) => [a, b2, c, a, c, d, a, c, b2, a, d, c].flat()), 3));
-    pg.computeVertexNormals();
-    add(pg, paint, [0, 0, 0]);
-    b(black, [s * 0.86, 0.575, -0.18], [0.1, 0.07, 1.22], null, 0.015);
-    bent(add, black, [[s * 0.78, 0.57, -0.84], [s * 0.985, 0.5, -0.78], [s * 0.985, 0.5, 0.4], [s * 0.78, 0.57, 0.46]], 0.03, 11, 0.12);
-    for (const z of [-0.6, 0.22]) rod(black, [s * 0.8, 0.56, z], [s * 0.985, 0.5, z], 0.02, 0.02, 8);
-    // Nervio de estampado, moldura, manija y bisagras
-    rib(add, lit, [s * 0.927, 1.08, -0.75], [s * 0.927, 1.08, 0.25], 0.03, 0.012, out(s));
-    rib(add, lit, [s * 0.927, 0.72, -0.75], [s * 0.927, 0.72, 0.25], 0.024, 0.009, out(s));
-    rib(add, lit, [s * 0.914, 1.06, 0.98], [s * 0.914, 1.06, 0.5], 0.03, 0.012, out(s));
-    rib(add, lit, [s * 0.914, 1.06, 2.17], [s * 0.914, 1.06, 2.54], 0.03, 0.012, out(s));
-    cut(add, shade, rounded(0.2, 0.062, 0.02), 0.012, 0.003, [s * 0.93, 1.14, 0.12], [0, s * rad, 0], 2);
-    bent(add, black, [[s * 0.93, 1.15, 0.045], [s * 0.955, 1.15, 0.055], [s * 0.955, 1.15, 0.185], [s * 0.93, 1.15, 0.195]], 0.009, 7, 0.02, false, 2);
-    rod(steel, [s * 0.93, 1.125, 0.19], [s * 0.94, 1.125, 0.19], 0.009, 0.009, 8);
-    for (const y of [0.78, 1.1]) {
-      b(shade, [s * 0.93, y, -0.785], [0.014, 0.075, 0.09], null, 0.004);
-      rod(black, [s * 0.942, y - 0.042, -0.785], [s * 0.942, y + 0.042, -0.785], 0.011, 0.011, 8);
-    }
-    // Parante delantero, marco superior y burlete de la ventanilla
-    rod(paint, [s * 0.86, 1.22, -0.98], [s * 0.735, 1.9, -0.47], 0.028, 0.023, 10);
-    rod(paint, [s * 0.735, 1.905, -0.48], [s * 0.745, 1.905, 0.28], 0.036, 0.036, 10);
-    b(black, [s * 0.888, 1.244, -0.25], [0.05, 0.016, 1.02]);
-    plate(add, black, s * 0.86, 0.02, (q) => {
-      q.moveTo(-0.8, 1.23);
-      q.lineTo(-0.72, 1.23);
-      q.lineTo(-0.72, 1.45);
-    }, 0);
-    // Espejo
-    bent(add, black, [[s * 0.88, 1.24, -0.75], [s * 1.0, 1.275, -0.76], [s * 1.12, 1.3, -0.76], [s * 1.12, 1.53, -0.76], [s * 1.0, 1.52, -0.76], [s * 0.83, 1.35, -0.86]], 0.0095, 7, 0.05, false, 3);
-    cut(add, black, rounded(0.15, 0.225, 0.035), 0.055, 0.016, [s * 1.09, 1.42, -0.738], null, 3);
-    cut(add, 0x9fb2ba, rounded(0.12, 0.19, 0.024), 0.006, 0, [s * 1.09, 1.42, -0.71], null, 3);
-    // Caja de carga: costado con pasarrueda, reborde y ganchos
-    plate(add, paint, s * 0.88, 0.07, (q) => {
-      q.moveTo(2.58, 0.66);
-      arch(q, AXLE, 0.57);
-      q.lineTo(0.46, 0.62);
-      q.lineTo(0.46, 1.3);
-      q.lineTo(2.58, 1.3);
-    });
-    b(black, [s * 0.875, 1.315, 1.52], [0.11, 0.035, 2.14], null, 0.012);
-    for (const z of [0.75, 1.55, 2.35]) ring(steel, [s * 0.925, 1.24, z], 0.03, 0.007, [0, rad, 0], 9);
-    b(shade, [s * 0.838, 1.13, 1.52], [0.02, 0.32, 2.1]);
-    b(shade, [s * 0.7, 1.045, AXLE], [0.28, 0.2, 1.0], null, 0.06);
-    // Aletines negros sobre las cuatro ruedas
-    for (const z of [-AXLE, AXLE]) {
-      const lip = [[0.9, 0.566], [0.93, 0.584], [0.99, 0.59], [1.02, 0.58], [1.024, 0.552]];
-      wing(add, black, s, [0.5, z], -1.33, 1.33, lip, 20);
-      wing(add, black, -s, [0.5, z], -1.33, 1.33, lip.map(([x, r]) => [-x + 0.004, r - 0.012]), 12);
-      b(black, [s * 0.76, 1.09, z], [0.24, 0.02, 0.9]);
-      b(black, [s * 0.66, 0.86, z], [0.03, 0.46, 1.1]);
-      for (const d of [-1, 1]) b(black, [s * 0.76, 0.95, z + d * 0.5], [0.24, 0.32, 0.02], [d * 0.45, 0, 0]);
-      for (let i = 0; i < 7; i++) {
-        const a = -1.14 + i * 0.38;
-        turn(add, steel, [[0, 0.012], [0.01, 0.01], [0.013, 0]], [s * 0.955, 0.5 + 0.586 * Math.cos(a), z + 0.586 * Math.sin(a)], [0, Math.cos(a), Math.sin(a)], 6);
-      }
-      flap(add, [s * 0.86, 0.67, z + 0.605], 0.28, 0.36);
-    }
-    // Faro, giro y luz trasera
-    // Marco rectangular con el faro redondo hundido, giro al costado y luz de posición
-    cut(add, black, rounded(0.31, 0.215, 0.03), 0.05, 0.012, [s * 0.665, 0.97, -2.503], null, 3);
-    lamp(add, 0xe9e6d2, black, [s * 0.665, 0.97, -2.532], [0, 0, -1], 0.082, 0.03, 20, steel);
-    cut(add, black, rounded(0.085, 0.215, 0.02), 0.05, 0.01, [s * 0.866, 0.97, -2.503], null, 2);
-    cut(add, 0xf29635, rounded(0.064, 0.12, 0.016), 0.03, 0.01, [s * 0.866, 1.002, -2.522], null, 2);
-    cut(add, 0xe9e6d2, rounded(0.064, 0.052, 0.014), 0.03, 0.01, [s * 0.866, 0.903, -2.522], null, 2);
-    // Farol trasero: marco negro con tres lentes
-    cut(add, black, rounded(0.095, 0.37, 0.018), 0.035, 0.008, [s * 0.866, 1.03, 2.592], null, 2);
-    for (const [y, h, c] of [[1.115, 0.16, 0xa92f22], [0.985, 0.07, 0xf29635], [0.895, 0.07, 0xf0ead0]]) cut(add, c, rounded(0.073, h, 0.014), 0.024, 0.009, [s * 0.866, y, 2.61], null, 1);
-  }
-  // Trompa: panel, parrilla hundida con barras y capó abovedado con toma de aire
-  b(paint, [0, 0.79, -2.47], [1.72, 0.16, 0.08], null, 0.02);
-  b(0x0d0f0f, [0, 0.98, -2.45], [1.02, 0.24, 0.06]);
-  b(black, [0, 1.095, -2.5], [1.06, 0.035, 0.05], null, 0.012);
-  b(black, [0, 0.87, -2.5], [1.06, 0.03, 0.05], null, 0.012);
-  for (let i = 0; i < 4; i++) b(dark, [0, 0.91 + i * 0.05, -2.505], [1.02, 0.018, 0.035]);
-  for (let i = -5; i <= 5; i++) b(dark, [i * 0.095, 0.985, -2.485], [0.012, 0.22, 0.03]);
-  loft(add, paint, [
-    { z: -2.53, p: crown(0.87, 1.085, 0.05, 0.0) },
-    { z: -2.52, p: crown(0.875, 1.135, 0.05, 0.004) },
-    { z: -2.46, p: crown(0.88, 1.178, 0.05, 0.014) },
-    { z: -2.2, p: crown(0.885, 1.205, 0.05, 0.03) },
-    { z: -1.6, p: crown(0.885, 1.232, 0.05, 0.042) },
-    { z: -1.0, p: crown(0.885, 1.255, 0.05, 0.048) },
-    { z: -0.88, p: crown(0.885, 1.24, 0.05, 0.03) },
-  ]);
-  for (const s of [-1, 1]) {
-    rod(shade, [s * 0.79, 1.197, -2.44], [s * 0.79, 1.262, -0.95], 0.005, 0.005, 5); // unión del capó
-    for (const [z0, y0, z1, y1] of [[-2.2, 1.227, -1.6, 1.2645], [-1.6, 1.2645, -1.02, 1.2905]]) rib(add, lit, [s * 0.42, y0, z0], [s * 0.42, y1, z1], 0.04, 0.011, [0, 1, 0]);
-    b(black, [s * 0.32, 1.283, -1.02], [0.3, 0.012, 0.07]);
-    rod(black, [s * 0.12, 1.29, -0.98], [s * 0.55, 1.43, -0.86], 0.007, 0.007, 6); // limpiaparabrisas
-  }
-  // Toma de aire: joroba que nace del capó y se abre adelante, con su reja
-  {
-    const hump = (w, y, base) => [[-w - 0.03, base], [-w, y - 0.02], [-w + 0.03, y], [0, y + 0.006], [w - 0.03, y], [w, y - 0.02], [w + 0.03, base]];
-    loft(add, paint, [
-      { z: -1.86, p: hump(0.185, 1.326, 1.24) },
-      { z: -1.84, p: hump(0.2, 1.336, 1.24) },
-      { z: -1.7, p: hump(0.205, 1.34, 1.25) },
-      { z: -1.5, p: hump(0.2, 1.327, 1.26) },
-      { z: -1.32, p: hump(0.17, 1.285, 1.265) },
-    ]);
-    b(0x0b0d0d, [0, 1.287, -1.855], [0.35, 0.07, 0.006]);
-    for (let i = 0; i < 3; i++) b(dark, [0, 1.272 + i * 0.019, -1.862], [0.35, 0.006, 0.01]);
-    bent(add, black, [[-0.215, 1.245, -1.862], [-0.186, 1.326, -1.862], [0.186, 1.326, -1.862], [0.215, 1.245, -1.862]], 0.007, 6, 0.03, false, 3);
-  }
-  // Mampara, tablero, volante y consola
-  b(shade, [0, 0.94, -0.9], [1.68, 0.62, 0.05]);
-  b(black, [0, 1.21, -0.79], [1.66, 0.11, 0.26], null, 0.045);
-  b(dark, [0, 1.08, -0.72], [1.62, 0.2, 0.14], null, 0.03);
-  b(black, [-0.41, 1.265, -0.745], [0.36, 0.07, 0.12], null, 0.03);
-  for (let i = 0; i < 3; i++) rod(i === 1 ? 0xd9d3b6 : 0xb9b498, [-0.52 + i * 0.11, 1.225, -0.653], [-0.52 + i * 0.11, 1.225, -0.647], 0.04, 0.04, 14);
-  b(0x23312c, [0.02, 1.14, -0.648], [0.2, 0.07, 0.008]);
-  for (const x of [-0.68, 0.2, 0.68]) b(0x0c0e0e, [x, 1.18, -0.65], [0.13, 0.05, 0.01]);
-  rod(black, [-0.41, 1.12, -0.72], [-0.41, 1.26, -0.57], 0.032, 0.032, 10);
-  rod(black, [0.02, 0.78, -0.42], [0.04, 1.06, -0.36], 0.012, 0.01, 8);
-  e(black, [0.04, 1.075, -0.357], [0.026, 0.026, 0.026]);
-  b(dark, [0, 0.8, -0.3], [0.2, 0.12, 0.7], null, 0.03);
-  // Radio con su soporte
-  b(0x3e4334, [0.13, 0.99, -0.64], [0.24, 0.09, 0.16], null, 0.012);
-  // Piso, butacas con cinturón y tapizado de puertas
-  b(dark, [0, 0.7, -0.25], [1.66, 0.05, 1.3]);
-  for (const s of [-1, 1]) {
-    // Butacas con el respaldo de hombros redondos y el cojín abultado
-    cut(add, 0x4c4a40, rounded(0.5, 0.5, 0.09), 0.15, 0.04, [s * 0.41, 0.88, -0.1], [-rad, 0, 0], 2);
-    cut(add, 0x4c4a40, rounded(0.48, 0.56, 0.13), 0.13, 0.04, [s * 0.41, 1.2, 0.17], [0.13, 0, 0], 3);
-    cut(add, 0x3f3d35, rounded(0.26, 0.14, 0.05), 0.08, 0.025, [s * 0.41, 1.55, 0.225], [0.1, 0, 0], 2);
-    rod(black, [s * 0.66, 1.62, 0.26], [s * 0.6, 0.98, 0.12], 0.012, 0.012, 6);
-    b(dark, [s * 0.845, 0.95, -0.25], [0.02, 0.5, 0.98]);
-    b(black, [s * 0.825, 1.1, -0.22], [0.05, 0.05, 0.4], null, 0.015);
-  }
-  // Pared trasera con luneta y techo
-  b(paint, [0, 0.93, 0.385], [1.72, 0.68, 0.05]);
-  b(paint, [0, 1.845, 0.31], [1.44, 0.11, 0.06], null, 0.02);
-  for (const s of [-1, 1]) b(paint, [s * 0.67, 1.54, 0.35], [0.2, 0.62, 0.05], [-0.1, 0, s * 0.08]);
-  loft(add, paint, [
-    { z: -0.555, p: crown(0.735, 1.885, 0.06, 0.012) },
-    { z: -0.53, p: crown(0.755, 1.93, 0.06, 0.022) },
-    { z: -0.44, p: crown(0.768, 1.955, 0.06, 0.03) },
-    { z: -0.1, p: crown(0.772, 1.965, 0.06, 0.036) },
-    { z: 0.24, p: crown(0.768, 1.952, 0.06, 0.03) },
-    { z: 0.335, p: crown(0.755, 1.925, 0.06, 0.02) },
-    { z: 0.36, p: crown(0.735, 1.87, 0.06, 0.01) },
-  ]);
-  b(dark, [0, 1.905, -0.1], [1.42, 0.02, 0.76]); // tapizado del techo
-  for (const s of [-1, 1]) rod(lit, [s * 0.4, 1.985, -0.4], [s * 0.4, 1.985, 0.22], 0.011, 0.011, 6);
-  // Barra de luces en el techo
-  for (const s of [-1, 1]) rod(black, [s * 0.6, 1.95, -0.42], [s * 0.6, 2.03, -0.44], 0.012, 0.012, 7);
-  bar(add, black, [[2.008, -0.425], [2.008, -0.475], [2.018, -0.488], [2.082, -0.488], [2.092, -0.475], [2.088, -0.43], [2.07, -0.41], [2.03, -0.41]], 0.66, 0.012);
-  for (let i = 0; i < 6; i++) {
-    cut(add, 0xe2dfca, rounded(0.176, 0.052, 0.016), 0.02, 0.008, [-0.525 + i * 0.21, 2.05, -0.492], null, 1);
-  }
-  // Snorkel por el parante derecho y antena látigo
-  bent(add, black, [[0.86, 1.13, -1.62], [0.955, 1.16, -1.44], [0.965, 1.2, -1.02], [0.83, 1.93, -0.5]], 0.043, 12, 0.13, false, 5);
-  // Boca del snorkel: cabezal que se abre hacia adelante, con reja
-  solid(add, black, [[1.9, 0.042, -0.47, -0.545], [1.955, 0.052, -0.455, -0.57], [2.0, 0.058, -0.45, -0.6], [2.08, 0.058, -0.455, -0.605], [2.1, 0.046, -0.475, -0.59]].map(([y, w, z1, z0]) => [[0.825 - w, y, z0 + 0.012], [0.825 - w + 0.012, y, z0], [0.825 + w - 0.012, y, z0], [0.825 + w, y, z0 + 0.012], [0.825 + w, y, z1 - 0.025], [0.825 + w - 0.03, y, z1], [0.825 - w + 0.03, y, z1], [0.825 - w, y, z1 - 0.025]]), 0.7);
-  for (let i = 0; i < 4; i++) b(dark, [0.825, 2.014 + i * 0.018, -0.604], [0.085, 0.006, 0.01]);
-  rod(black, [-0.86, 1.22, -1.15], [-0.86, 1.3, -1.15], 0.02, 0.014, 8);
-  rod(black, [-0.86, 1.3, -1.15], [-0.93, 2.75, -0.95], 0.006, 0.003, 5);
-  // Paragolpes con malacate y defensa de caños
-  bar(add, black, [[0.585, -2.5], [0.585, -2.625], [0.608, -2.658], [0.65, -2.66], [0.66, -2.65], [0.7, -2.65], [0.71, -2.66], [0.752, -2.658], [0.775, -2.625], [0.775, -2.5]], 0.94, 0.035, 0.07);
-  sheet(add, dark, [[0.47, -2.22], [0.48, -2.38], [0.525, -2.5], [0.6, -2.58]], -0.58, 0.58, 0.018);
-  for (const x of [-0.34, 0, 0.34]) rib(add, dark, [x, 0.471, -2.28], [x, 0.505, -2.47], 0.05, 0.014, [0, -1, -0.2]);
-  winch(add, [0, 0.853, -2.58], -1, 0.135, 0.088);
-  for (const s of [-1, 1]) {
-    bent(add, black, [[s * 0.44, 1.13, -2.622], [s * 0.89, 1.12, -2.59], [s * 0.9, 0.75, -2.575]], 0.022, 10, 0.12);
-    for (const x of [0.44, 0.9]) b(black, [s * x, 0.781, -2.58 - (x < 0.5 ? 0.035 : 0)], [0.1, 0.014, 0.09], null, 0.004);
-    lamp(add, 0xddd8bc, black, [s * 0.25, 1.085, -2.668], [0, 0, -1], 0.062, 0.07, 14);
-    rod(black, [s * 0.25, 1.19, -2.625], [s * 0.25, 1.14, -2.64], 0.011, 0.011, 7);
-    shackle(add, 0x9c3b28, black, [s * 0.74, 0.68, -2.65], -1);
-  }
-  bent(add, black, [[-0.44, 0.76, -2.625], [-0.44, 1.205, -2.62], [0.44, 1.205, -2.62], [0.44, 0.76, -2.625]], 0.03, 12, 0.12, false, 5);
-  rod(black, [-0.44, 0.955, -2.623], [0.44, 0.955, -2.623], 0.02, 0.02, 10);
-  // Caja: piso acanalado, frente, compuerta con cadenas y paragolpes trasero
-  b(dark, [0, 0.925, 1.52], [1.72, 0.05, 2.14]);
-  for (let i = -7; i <= 7; i++) b(0x3b3d37, [i * 0.112, 0.953, 1.52], [0.05, 0.014, 2.1]);
-  b(paint, [0, 1.12, 0.475], [1.7, 0.38, 0.05]);
-  b(paint, [0, 1.09, 2.59], [1.62, 0.4, 0.06], null, 0.015);
-  // Estampado de la compuerta: marco de media caña, manija embutida, bisagras y trabas
-  for (const s of [-1, 1]) {
-    rib(add, lit, [s * 0.68, 0.97, 2.619], [s * 0.68, 1.18, 2.619], 0.032, 0.011, [0, 0, 1]);
-    rib(add, lit, [s * 0.12, 0.96, 2.619], [s * 0.62, 1.17, 2.619], 0.032, 0.011, [0, 0, 1]);
-    rib(add, lit, [s * 0.12, 1.17, 2.619], [s * 0.62, 0.96, 2.619], 0.032, 0.011, [0, 0, 1]);
-    b(shade, [s * 0.5, 0.9, 2.626], [0.09, 0.07, 0.014], null, 0.005);
-    rod(black, [s * 0.5 - 0.055, 0.875, 2.636], [s * 0.5 + 0.055, 0.875, 2.636], 0.014, 0.014, 8);
-    b(shade, [s * 0.77, 1.25, 2.626], [0.06, 0.045, 0.014], null, 0.005);
-    shackle(add, 0x9c3b28, black, [s * 0.74, 0.65, 2.68], 1);
-  }
-  cut(add, shade, rounded(0.24, 0.075, 0.02), 0.012, 0.003, [0, 1.225, 2.624], null, 2);
-  bent(add, black, [[-0.09, 1.23, 2.628], [-0.085, 1.23, 2.652], [0.085, 1.23, 2.652], [0.09, 1.23, 2.628]], 0.009, 7, 0.02, false, 2);
-  bar(add, black, [[0.58, 2.56], [0.58, 2.66], [0.6, 2.69], [0.632, 2.692], [0.64, 2.684], [0.67, 2.684], [0.678, 2.692], [0.7, 2.69], [0.72, 2.66], [0.72, 2.56]], 0.92, 0.03, -0.05);
-  b(steel, [0, 0.725, 2.64], [0.6, 0.008, 0.1]);
-  b(black, [0, 0.545, 2.6], [0.15, 0.13, 0.05], null, 0.01);
-  turn(add, dark, [[0, 0.036], [0.05, 0.03], [0.06, 0.022], [0.06, 0]], [0, 0.535, 2.62], [0, 0, 1], 12);
-  bent(add, steel, [[0, 0.535, 2.665], [0, 0.49, 2.7], [0, 0.49, 2.76], [0, 0.555, 2.77], [0, 0.575, 2.735]], 0.015, 8, 0.04, false, 3);
-  // Arco antivuelco pegado a la cabina
-  for (const s of [-1, 1]) {
-    rod(black, [s * 0.79, 1.5, 0.51], [s * 0.82, 1.3, 1.05], 0.026, 0.026, 10);
-  }
-  bent(add, black, [[-0.8, 0.95, 0.52], [-0.785, 1.97, 0.5], [0.785, 1.97, 0.5], [0.8, 0.95, 0.52]], 0.034, 12, 0.15, false, 5);
+  hull(v, 'truck', team, weather);
   // Pedestal: base abulonada, columna con refuerzos y muñón
   const pz = HMG.z;
   b(gunmetal, [0, 0.968, pz], [0.52, 0.024, 0.52], null, 0.006);
@@ -409,13 +160,12 @@ export function truck(team) {
       z = pz + Math.sin(a) * r;
     rod(0xb98a3c, [x, 0.972, z], [x + 0.075 * Math.cos(i * 1.7), 0.972, z + 0.075 * Math.sin(i * 1.7)], 0.0105, 0.0105, 7);
   }
-  const [body, fine] = split('paint');
-  for (const m of [body, fine]) {
-    weather(m.geometry);
-    m.material = camoFor('paint', team);
-  }
-  body.name = 'body';
-  v.add(body, fine);
+  // Lo atornillado al piso de la caja: pedestal, munición y vainas servidas
+  const fixed = end('metal');
+  weather(fixed.geometry);
+  fixed.name = 'body';
+  fixed.userData.dents = true;
+  v.add(fixed);
   // Lona y red enrolladas (malla mate aparte)
   {
     const { add: ca, end: ce } = parts(1),
@@ -455,16 +205,15 @@ export function truck(team) {
   }
   for (const s of [-1, 1])
     for (const z of [-AXLE, AXLE]) {
-      const wheel = rubber();
-      wheel.position.set(0.86 * s, 0.46, z);
-      wheel.scale.setScalar(1.07);
-      wheel.name = 'wheel';
-      v.add(wheel);
+      const w = wheel(team);
+      w.position.set(0.878 * s, 0.43, z);
+      w.name = 'wheel';
+      v.add(w);
     }
   for (const z of [2.71, -2.69]) {
     const tag = label(team ? 'V2 • 612' : 'V1 • 610');
-    tag.scale.set(0.42, 0.088, 1);
-    tag.position.set(z > 0 ? -0.5 : 0.42, 0.655, z > 0 ? 2.695 : -2.664);
+    tag.scale.set(0.36, 0.075, 1);
+    tag.position.set(z > 0 ? 0 : 0.36, z > 0 ? 0.62 : 0.6, z > 0 ? 2.736 : -2.499);
     if (z < 0) tag.rotation.y = Math.PI;
     v.add(tag);
   }

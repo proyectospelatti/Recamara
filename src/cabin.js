@@ -564,11 +564,6 @@ function bars() {
     const hose = [V(s * 0.2, 0.17, -0.01), V(s * 0.14, 0.215, -0.08), V(s * 0.09, 0.14, -0.13), V(s * 0.05, -0.02, -0.11)],
       curve = new T.CatmullRomCurve3(hose);
     for (let i = 0; i < 12; i++) P.rod(black, curve.getPoint(i / 12).toArray(), curve.getPoint((i + 1) / 12).toArray(), 0.005, 0.005, 7);
-    P.b(0x24282a, [s * 0.32, 0.31, 0.0105], [0.082, 0.047, 0.003], [0, -s * 0.25, 0], 0.001);
-    const glass = new T.Mesh(new T.PlaneGeometry(0.078, 0.043), new T.MeshStandardMaterial({ color: 0xaebcc2, metalness: 0.95, roughness: 0.08, envMapIntensity: 1.3 }));
-    glass.position.set(s * 0.3225, 0.31, 0.0135);
-    glass.rotation.y = -s * 0.25;
-    g.add(glass);
     // Estrías de los puños y tope
     for (let i = 0; i < 9; i++) {
       const u = i / 8;
