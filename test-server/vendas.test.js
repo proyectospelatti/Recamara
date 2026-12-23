@@ -61,7 +61,7 @@ test('Vendarse: camina despacio, gasta una venda, corta el sangrado y viaja por 
   assert.ok(d.wound === 2 && d.bandages === 3 && Math.abs(d.wrap - a.p.wrap) < 0.03 && !d.wrapMate);
   const z = a.p.z;
   step(a, 1, { f: 1, sprint: true, ads: true });
-  assert.ok(Math.abs(z - a.p.z - WOUND.walk) < 0.25 && !a.p.sprint && !a.p.ads);
+  assert.ok(Math.abs(z - a.p.z - 4.4 * WOUND.walk) < 0.25 && !a.p.sprint && !a.p.ads);
   step(a, wrapTime(0, false));
   assert.deepEqual([a.p.wound, a.p.bandages, a.p.wrap], [0, 2, 0]);
   assert.ok(a.p.hp > hp + WOUND.heal - 4);

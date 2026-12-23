@@ -19,6 +19,7 @@ function open() {
   tint = head.paleta.map(([r, g, b]) => new T.Color(r / 255, g / 255, b / 255).convertSRGBToLinear());
 }
 export const isField = (name) => (open(), rows.has(name));
+export const fieldNames = () => (open(), [...rows.keys()].filter((k) => !k.endsWith('-')));
 export function fieldMold(name, lo = false) {
   open();
   const [, off, nv, io, ni] = rows.get(name + (lo ? '-' : '')),

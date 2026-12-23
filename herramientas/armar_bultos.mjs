@@ -11,7 +11,7 @@ import { cubitos, guardar } from './cubitos.mjs';
 
 // Lo blando, lo finito y lo que se aplasta con el pie no frena: telas, alambrados, plantas, huesos.
 // tope: hasta qué altura cuenta (arriba hay hojas o toldo).
-const KINDS = {
+export const KINDS = {
   cocina: {}, mesa: {}, silla: {}, aparador: {}, sillon: {}, estante: {}, tinaja: {}, balde: {}, barril: {}, lena: {}, cama: {}, ropero: {},
   maceta: { tope: 0.26 }, cantero: { tope: 0.26 }, banco: {}, tambor: {}, farol: {}, aljibe: {}, cajon: {}, catre: {},
   volcada: {}, ratona: {}, bolsas: {}, horno: {}, tanque: {}, aire: {}, escombros: {}, puesto: { tope: 1.15 }, frutas: {}, auto: {}, carro: {},
@@ -19,16 +19,13 @@ const KINDS = {
   tanque_quemado: {}, camion_quemado: {}, helicoptero: {}, ruina: {}, bebedero: {}, erizo: {}, neumaticos: {}, chatarra: {}, cardon: {}, apacheta: {},
 };
 const { min, max } = Math;
-const out = {};
-let total = 0;
-for (const [k, { tope = 1e9 }] of Object.entries(KINDS)) {
-  const g = mold(k),
+export function triangulos(k) {
+  const { tope = 1e9 } = KINDS[k],
+    g = mold(k),
     p = g.attributes.position,
     ix = g.index,
     n = (ix ? ix.count : p.count) / 3,
     tri = [];
-  const lo = [1e9, 1e9, 1e9],
-    hi = [-1e9, -1e9, -1e9];
   for (let t = 0; t < n; t++) {
     const v = [0, 1, 2].map((j) => {
       const i = ix ? ix.getX(t * 3 + j) : t * 3 + j;
@@ -36,8 +33,16 @@ for (const [k, { tope = 1e9 }] of Object.entries(KINDS)) {
     });
     if (v.every((q) => q[1] >= tope)) continue;
     tri.push(v);
-    for (const q of v) for (let a = 0; a < 3; a++) (lo[a] = min(lo[a], q[a])), (hi[a] = max(hi[a], q[a]));
   }
+  return tri;
+}
+const out = {};
+let total = 0;
+for (const k of process.argv[1].endsWith('armar_bultos.mjs') ? Object.keys(KINDS) : []) {
+  const tri = triangulos(k),
+    lo = [1e9, 1e9, 1e9],
+    hi = [-1e9, -1e9, -1e9];
+  for (const v of tri) for (const q of v) for (let a = 0; a < 3; a++) (lo[a] = min(lo[a], q[a])), (hi[a] = max(hi[a], q[a]));
   const big = max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]),
     c = big < 1.4 ? 0.07 : big < 2.6 ? 0.085 : big < 4 ? 0.1 : 0.13,
     g3 = cubitos(tri, c);
@@ -45,6 +50,8 @@ for (const [k, { tope = 1e9 }] of Object.entries(KINDS)) {
   total += out[k].length;
   console.log(k.padEnd(16), g3.M.join('x').padEnd(12), 'cubitos de', c, '·', out[k].length, 'letras');
 }
+if (total) {
 const text = Object.entries(out).map(([k, v]) => `  ${k}: ${v},`).join('\n');
 writeFileSync(new URL('../src/bultos-datos.js', import.meta.url), `// Generado por herramientas/armar_bultos.mjs a partir de los moldes: no editar a mano.\n// Por molde: lado del cubito, esquina (x, y, z), cantidad de cubitos en cada eje y las tiras\n// alternadas de vacío y lleno.\nexport const GRIDS = {\n${text}\n};\n`);
 console.log(Math.round(text.length / 1024), 'kB');
+}

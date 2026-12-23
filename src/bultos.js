@@ -1,8 +1,9 @@
 // Muebles, restos y máquinas contra las balas: cada uno frena con la forma que se dibuja (una
 // grilla de cubitos sacada del molde, ver herramientas/armar_bultos.mjs) y no con los cajones que
 // usa el cuerpo del soldado para caminar. Lo usan igual el servidor y los clientes.
-import { props, solids, objects, height } from './map.js';
+import { props, solids, objects, library, height } from './map.js';
 import { GRIDS } from './bultos-datos.js';
+import { LIB_GRIDS } from './bultos-liberation.js';
 const { abs, min, max, floor, sin, cos, hypot } = Math;
 
 // Inclinación con el terreno: cada cuánto se mide la pendiente (igual que al dibujar, props.js).
@@ -11,10 +12,11 @@ export const LEAN = { auto: 1.5, escombros: 0.7, tractor: 1.1, acoplado: 1.3, ar
 const STUFF = { tinaja: 'piedra', maceta: 'piedra', cantero: 'piedra', horno: 'piedra', escombros: 'piedra', aire: 'metalbox', farol: 'metalbox', tambor: 'metalbox', balde: 'metalbox', garita: 'metalbox', auto: 'metalbox' };
 
 const grids = new Map();
-function grid(k) {
-  let g = grids.get(k);
-  if (g || !GRIDS[k]) return g;
-  grids.set(k, (g = unpack(GRIDS[k])));
+function grid(k, from = GRIDS) {
+  const id = (from === GRIDS ? '' : 'lib:') + k;
+  let g = grids.get(id);
+  if (g || !from[k]) return g;
+  grids.set(id, (g = unpack(from[k])));
   return g;
 }
 // De las tiras guardadas a la grilla de cubitos.
@@ -70,9 +72,8 @@ export function frameOf(p) {
   return { X, Y, Z, s, o };
 }
 // Un bulto por objeto: caja que lo envuelve en el mundo, su marco y su grilla.
-function shape(p, of) {
-  const g = grid(p.k),
-    f = frameOf(p),
+function shape(p, of, g = grid(p.k)) {
+  const f = frameOf(p),
     lo = [1e9, 1e9, 1e9],
     hi = [-1e9, -1e9, -1e9];
   for (const i of [0, 1])
@@ -215,6 +216,16 @@ export function bultos() {
         }
     b.of = own || { kind: STUFF[p.k] || 'housecover', x: b.x, y: b.y, z: b.z, w: b.w, h: b.h, d: b.d };
     b.house = own?.house;
+    list.push(b);
+  }
+  // Los de Liberation (autos y colectivos quemados, paradas, torres...): cada uno trae sus propios cajones,
+  // que sirven para caminar; para las balas manda el modelo, con sus ventanas y sus huecos.
+  for (const it of library) {
+    const g = grid(it.k, LIB_GRIDS);
+    if (!g || !it.solids.length) continue;
+    const b = shape({ k: '', x: it.x, y: it.y, z: it.z, yaw: it.giro, s: 1 }, null, g);
+    b.of = it.solids.reduce((a, q) => (q.w * q.h * q.d > a.w * a.h * a.d ? q : a));
+    for (const s of it.solids) hollow.add(s);
     list.push(b);
   }
   return { list, hollow };

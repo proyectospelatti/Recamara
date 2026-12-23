@@ -15,6 +15,9 @@ export function shadowPace(renderer) {
   const map = renderer.shadowMap;
   return (every) => {
     map.autoUpdate = every <= 1 || ++n % every === 0;
+    // three pone al día los huesos una vez por número de cuadro, y el cálculo de sombras ya gasta el número
+    // siguiente: en el cuadro sin sombras el cuerpo quedaba un paso atrás de la mochila y del arma, y titilaba.
+    renderer.info.render.frame++;
   };
 }
 // Lo que se mueve entre un cálculo de sombras y el siguiente quedaba corrido de su propia sombra: el cuerpo se
@@ -36,6 +39,9 @@ function put(renderer, material, m) {
   if (!slot) return;
   renderer.state.useProgram(program.program);
   slot.setValue(renderer.getContext(), m);
+  // three carga la cámara de cada cuadro recién cuando él mismo cambia de programa: si se lo deja puesto,
+  // el cuerpo se dibujaría con la cámara del cuadro anterior y temblaría.
+  if (m !== NONE) renderer.state.useProgram(null);
 }
 // Engancha un cuerpo o vehículo. Se puede llamar en cada cuadro: solo revisa las piezas que se sumaron.
 export function tieShadow(root) {

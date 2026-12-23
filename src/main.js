@@ -2140,7 +2140,15 @@ function beamOf(gun, ip, o, p) {
   eye.getWorldPosition(eyeAt);
   gun.getWorldQuaternion(rq);
   gunDir.set(0, 0, -1).applyQuaternion(rq).normalize();
-  raycastLaser(eyeAt, gunDir, p.id, p.vehicle, hitAt);
+  // El propio, visto de atrás, termina donde marca la mira: ahí va a pegar la bala.
+  if (p.id === id) {
+    const up = ctl.pitch + raise;
+    raycastLaser(ownEye.set(me.x, me.y + eyeHeight(me), me.z), gunDir.set(-sin(ctl.yaw) * cos(up), sin(up), -cos(ctl.yaw) * cos(up)), p.id, p.vehicle, hitAt);
+    // Lo que se cruza entre el caño y ese punto también lo corta.
+    const far = gunDir.subVectors(hitAt, eyeAt).length();
+    gunDir.divideScalar(far || 1);
+    if (far > 1.2) raycastLaser(ownEye.copy(eyeAt), gunDir, p.id, p.vehicle, ownHit), ownHit.distanceTo(eyeAt) < far - 0.3 && hitAt.copy(ownHit);
+  } else raycastLaser(eyeAt, gunDir, p.id, p.vehicle, hitAt);
   lasers.set(p.id, eyeAt, hitAt, 1, cam, false, eye.userData.green);
 }
 // Mira 2×: cuánto se ve el ocular (0 a 1) y el campo visual al apuntar.

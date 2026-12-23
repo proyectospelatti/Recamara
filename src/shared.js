@@ -98,7 +98,7 @@ export const MEDIC = { radius: 6, heal: 7, calm: 1.5, reach: 2.6, revive: 2.5, r
 // segundos se corta sola) y desde heavy es una hemorragia, que mata si nadie la venda. Empieza wait
 // segundos después del último golpe, así no acorta los tiroteos. Mientras sangra no se recupera vida. rate: vida por segundo; self y mate: segundos que lleva vendarse o
 // vendar a un compañero (el médico tarda medic veces eso); heal: vida que devuelve.
-export const WOUND = { light: 14, heavy: 46, rate: [0, 0.8, 2.4], floor: 12, clot: 20, wait: 1, self: 3, mate: 2.4, medic: 0.62, heal: 12, reach: 2.1, lose: 2.7, walk: 2.1, kits: [3, 6, 3, 3] };
+export const WOUND = { light: 14, heavy: 46, rate: [0, 0.8, 2.4], floor: 12, clot: 20, wait: 1, self: 3, mate: 2.4, medic: 0.62, heal: 12, reach: 2.1, lose: 2.7, walk: 0.3, kits: [3, 6, 3, 3] };
 // Tiro en la cabeza: mata, salvo una de cada cinco veces (chance) que el casco lo salva y queda
 // noqueado en el piso entre min y max segundos; ahí lo pueden rematar. Despierta tirado, con poca
 // vida y mareado. life: vida que le queda; again: segundos sin repetir.
@@ -791,7 +791,7 @@ export function stepPlayer(p, input, dt, vehicles = []) {
   // Al soltar la carrera (por frenar, apuntar, disparar, agacharse o tirarse) se abre la ventana
   // de inercia; volver a correr la cierra.
   p.brake = p.sprint ? 0 : was ? BRAKE.time : tick(p.brake || 0);
-  const speed = (p.drag ? DRAG.speed : (p.prone ? 0.92 : p.crouch ? 2.15 : p.sprint ? 7.4 : p.wrap > 0 ? WOUND.walk : p.ads ? 2.4 : 4.4) * (p.stun > 0 ? 0.6 : 1)) / max(1, mag);
+  const speed = (p.drag ? DRAG.speed : (p.prone ? 0.92 : p.crouch ? 2.15 : p.sprint ? 7.4 : p.ads ? 2.4 : 4.4) * (p.wrap > 0 ? WOUND.walk : 1) * (p.stun > 0 ? 0.6 : 1)) / max(1, mag);
   const inDx = (-sin(p.yaw) * f + cos(p.yaw) * s) * speed;
   const inDz = (-cos(p.yaw) * f - sin(p.yaw) * s) * speed;
   let dx, dz;
