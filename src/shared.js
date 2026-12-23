@@ -246,7 +246,29 @@ export const cleanGarage = (r) =>
     return [k, n === undefined || n === null || !Number.isFinite(Number(n)) ? d : Number(n) <= 0 ? 0 : clamp(Math.round(Number(n)), 5, 250)];
   }));
 export const looseOf = (v) => (v.kind ? [] : isQuad(v) ? LOOSE.quad : isTruck(v) ? LOOSE.truck : LOOSE.jeep);
-export const seatAt = (seat, v) => (isTruck(v) ? TRUCK_SEAT[seat] || TRUCK_SEAT[2] : SEAT_AT[seat] || SEAT_AT[1]);
+const QUAD_SEAT = [[0, 0.08], [0, 0.56]]; // en fila, sobre el asiento
+export const seatAt = (seat, v) => (isQuad(v) ? QUAD_SEAT[seat] || QUAD_SEAT[1] : isTruck(v) ? TRUCK_SEAT[seat] || TRUCK_SEAT[2] : SEAT_AT[seat] || SEAT_AT[1]);
+// Hasta dónde puede girar cada acompañante sin que el arma choque con la carrocería o con otro:
+// [derecha, izquierda] en radianes desde el frente. Los de atrás tienen adelante los respaldos; el de
+// la derecha, al chofer a su izquierda. Chofer, artilleros y los de adentro de un blindado: sin límite acá.
+const ARC = { jeep: [null, [-2.35, 0.32], [-0.5, 2.6], [-2.6, 0.5]], truck: [null, null, [-1.95, 0.25]], quad: [null, [-1.95, 1.95]] };
+export const seatArc = (v, seat) => (!v || v.kind ? null : ARC[isQuad(v) ? 'quad' : isTruck(v) ? 'truck' : 'jeep'][seat] || null);
+const turnOf = (v, yaw) => Math.atan2(sin(yaw - v.yaw), cos(yaw - v.yaw));
+export const inArc = (v, seat, yaw) => {
+  const a = seatArc(v, seat),
+    t = turnOf(v, yaw);
+  return !a || (t >= a[0] && t <= a[1]);
+};
+// Rumbo permitido más cercano al pedido.
+export const clampSeat = (v, seat, yaw) => {
+  const a = seatArc(v, seat);
+  if (!a) return yaw;
+  let t = turnOf(v, yaw);
+  if (t >= a[0] && t <= a[1]) return yaw;
+  const lo = abs(Math.atan2(sin(t - a[0]), cos(t - a[0]))),
+    hi = abs(Math.atan2(sin(t - a[1]), cos(t - a[1])));
+  return yaw + (lo < hi ? a[0] : a[1]) - t;
+};
 // Ametralladora pesada 12,7 de la camioneta. y, z: pivote respecto del vehículo; back y up: dónde
 // queda el ojo del artillero respecto del pivote (detrás y arriba, mirando por el alza); muzzle:
 // largo hasta la boca. rpm, damage: cadencia y daño; car multiplica el daño que una bala de fusil
@@ -266,11 +288,21 @@ export const TOP = { x: -0.45, y: 2.88, z: 0.5, reach: 0.66, floor: -0.42, guard
 export const gunFloor = (v, rel) => (v.kind ? TOP.floor : hmgFloor(rel));
 export const gunYaw = (v) => v.yaw + (v.ty || 0) + (v.kind ? v.gy || 0 : 0);
 export const gunPitch = (v) => (v.kind ? v.gp : v.tp) || 0;
+// Rumbo de una puntería (en el mundo) medido sobre el piso inclinado del vehículo.
+function onDeck(v, yaw, pitch) {
+  const [a, b] = slope(v, 2.6),
+    h = yaw - v.yaw,
+    x = -sin(h) * cos(pitch),
+    y = sin(pitch),
+    z = -cos(h) * cos(pitch),
+    y1 = y * cos(a) + z * sin(a);
+  return Math.atan2(-(x * cos(b) + y1 * sin(b)), -(z * cos(a) - y * sin(a)));
+}
 // Muñón del arma en el marco del vehículo.
 export function gunPivot(v) {
   if (!v.kind) return [0, HMG.y, HMG.z];
-  const a = v.ty || 0,
-    b = a + (v.gy || 0);
+  const a = onDeck(v, v.yaw + (v.ty || 0), v.tp || 0),
+    b = onDeck(v, gunYaw(v), v.gp || 0);
   return [TOP.x * cos(a) + TOP.z * sin(a) - sin(b) * TOP.reach, TOP.y, TOP.z * cos(a) - TOP.x * sin(a) - cos(b) * TOP.reach];
 }
 export function aimHmg(v, yaw, pitch, dt) {
@@ -294,12 +326,33 @@ export function aimHmg(v, yaw, pitch, dt) {
 // Inclinación del vehículo por el terreno (cabeceo y rolido), la misma que se dibuja.
 export function slope(v, half = 1.4) {
   const c = cos(v.yaw),
-    s = sin(v.yaw);
+    s = sin(v.yaw),
+    w = isQuad(v) ? 0.52 : 1;
+  if (isQuad(v)) half = 0.85;
   return [
     Math.atan((height(v.x - s * half, v.z - c * half) - height(v.x + s * half, v.z + c * half)) / (half * 2)),
-    Math.atan((height(v.x + c, v.z - s) - height(v.x - c, v.z + s)) / 2),
+    Math.atan((height(v.x + c * w, v.z - s * w) - height(v.x - c * w, v.z + s * w)) / (2 * w)),
   ];
 }
+// Ejes del vehículo inclinado (costado, arriba, atrás) y su punto de apoyo.
+export function axesOf(v) {
+  const [a, b] = slope(v, v.kind ? 2.6 : 1.4),
+    ca = cos(a), sa = sin(a), cb = cos(b), sb = sin(b), c = cos(v.yaw), s = sin(v.yaw),
+    out = (x, y, z) => [x * c + z * s, y, -x * s + z * c];
+  return { X: out(cb, sb * ca, sb * sa), Y: out(-sb, cb * ca, cb * sa), Z: out(0, -sa, ca), s: [1, 1, 1], o: [v.x, v.y, v.z] };
+}
+// Lo que ocupa cada vehículo para el cuerpo del soldado: [x, z, medio ancho, medio largo, alto]. El
+// cuatriciclo no es un cajón: ejes con ruedas adelante y atrás, y el cuerpo angosto en el medio.
+const QUAD_BODY = [[0, -0.66, 0.62, 0.36, 0.9], [0, 0.66, 0.62, 0.38, 0.92], [0, 0, 0.27, 0.4, 0.92], [0, -0.32, 0.4, 0.1, 1.12]];
+const pushCar = (p, v, k) => {
+  if (!isQuad(v)) {
+    if (p.y < v.y + k.h + 0.65) pushOut(p, v.x, v.z, k.w, k.d, cos(v.yaw), sin(v.yaw));
+    return;
+  }
+  const c = cos(v.yaw),
+    s = sin(v.yaw);
+  for (const [x, z, w, d, h] of QUAD_BODY) if (p.y < v.y + h) pushOut(p, v.x + x * c + z * s, v.z - x * s + z * c, w, d, c, s);
+};
 // Un punto del vehículo (marco propio, frente hacia -Z) llevado al mundo con su inclinación.
 export function onCar(v, lx, ly, lz) {
   const [a, b] = slope(v, v.kind ? 2.6 : 1.4),
@@ -309,13 +362,23 @@ export function onCar(v, lx, ly, lz) {
     z2 = y1 * sin(a) + lz * cos(a);
   return { x: v.x + x1 * cos(v.yaw) + z2 * sin(v.yaw), y: v.y + y2, z: v.z - x1 * sin(v.yaw) + z2 * cos(v.yaw) };
 }
+// Hacia dónde queda el arriba del vehículo, con su cabeceo y rolido.
+export function deckUp(v) {
+  const o = onCar(v, 0, 0, 0),
+    q = onCar(v, 0, 1, 0);
+  return { x: q.x - o.x, y: q.y - o.y, z: q.z - o.z };
+}
 // Ojo del artillero y dirección a la que mira el caño.
 export function hmgSight(v) {
   const o = onCar(v, ...gunPivot(v)),
     yaw = gunYaw(v),
     tp = gunPitch(v),
     d = { x: -sin(yaw) * cos(tp), y: sin(tp), z: -cos(yaw) * cos(tp) },
-    u = { x: sin(yaw) * sin(tp), y: cos(tp), z: cos(yaw) * sin(tp) };
+    u = deckUp(v);
+  // El ojo queda arriba del arma según la inclinación del vehículo, igual que se dibuja.
+  const k = u.x * d.x + u.y * d.y + u.z * d.z,
+    n = hypot((u.x -= d.x * k), (u.y -= d.y * k), (u.z -= d.z * k));
+  (u.x /= n), (u.y /= n), (u.z /= n);
   return { x: o.x - d.x * HMG.back + u.x * HMG.up, y: o.y - d.y * HMG.back + u.y * HMG.up, z: o.z - d.z * HMG.back + u.z * HMG.up, d, pivot: o };
 }
 const lightKind={...KINDS[1],name:'ifv',w:1.36,d:2.75,hp:900};
@@ -379,7 +442,7 @@ export const poseOf = (p) => p.pose ?? (p.prone ? 2 : p.crouch ? 1 : 0);
 // Arranca y termina suave: el cuerpo tiene peso.
 const glide = (k) => k * k * (3 - 2 * k);
 export const eyeHeight = (p) => {
-  if (p.vehicle >= 0) return 1.63;
+  if (p.vehicle >= 0) return p.vehicle === 8 || p.vehicle === 9 ? 1.32 : 1.63;
   const q = poseOf(p);
   return q <= 1 ? 1.62 - 0.54 * glide(q) : 1.08 - 0.66 * glide(q - 1);
 };
@@ -535,6 +598,7 @@ export function stepPlayer(p, input, dt, vehicles = []) {
   p.ads = !!input.ads && p.seat !== 0;
   if (p.vehicle >= 0) {
     const v = vehicles.find((v) => v.id === p.vehicle);
+    if (v) p.yaw = clampSeat(v, p.seat, p.yaw);
     return v ? seatPlayer(p, v) : p;
   }
   if (p.ragdoll > 0) {
@@ -561,8 +625,8 @@ export function stepPlayer(p, input, dt, vehicles = []) {
       }
       for (const v of vehicles) {
         const k = kindOf(v);
-        if (abs(p.x - v.x) < k.d + 1 && abs(p.z - v.z) < k.d + 1 && p.y < v.y + k.h + 0.65 && p.y + 0.54 > v.y)
-          pushOut(p, v.x, v.z, k.w, k.d, cos(v.yaw), sin(v.yaw));
+        if (abs(p.x - v.x) < k.d + 1 && abs(p.z - v.z) < k.d + 1 && p.y + 0.54 > v.y)
+          pushCar(p, v, k);
       }
       p.vy = (p.vy || 0) - 11.5 * amount;
       p.y += p.vy * amount;
@@ -726,8 +790,8 @@ export function stepPlayer(p, input, dt, vehicles = []) {
       }
       for (const v of vehicles) {
         const k = kindOf(v);
-        if (abs(p.x - v.x) < k.d + 1 && abs(p.z - v.z) < k.d + 1 && p.y < v.y + k.h + 0.65 && p.y + size > v.y)
-          pushOut(p, v.x, v.z, k.w, k.d, cos(v.yaw), sin(v.yaw));
+        if (abs(p.x - v.x) < k.d + 1 && abs(p.z - v.z) < k.d + 1 && p.y + size > v.y)
+          pushCar(p, v, k);
       }
     }
     let floor = height(p.x, p.z),
@@ -1051,7 +1115,8 @@ function bounceVehicle(g, ox, oy, oz, v, R) {
   const lo = toLocal(ox, oy, oz), lc = toLocal(g.x, g.y, g.z);
   const lv = { x: g.vx * c - g.vz * s, y: g.vy, z: g.vx * s + g.vz * c };
   const tmp = { x: lc.x, y: lc.y, z: lc.z, vx: lv.x, vy: lv.y, vz: lv.z, bounced: g.bounced || 0 };
-  if (!bounceBox(tmp, lo.x, lo.y, lo.z, { x: 0, y: 0, z: 0, w: k.w * 2, h: k.h, d: k.d * 2 }, R)) return false;
+  const boxes = isQuad(v) ? QUAD_BODY.map(([x, z, w, d, h]) => ({ x, y: 0, z, w: w * 2, h, d: d * 2 })) : [{ x: 0, y: 0, z: 0, w: k.w * 2, h: k.h, d: k.d * 2 }];
+  if (!boxes.some((b) => bounceBox(tmp, lo.x, lo.y, lo.z, b, R))) return false;
   g.x = v.x + tmp.x * c + tmp.z * s;
   g.y = v.y + tmp.y;
   g.z = v.z - tmp.x * s + tmp.z * c;

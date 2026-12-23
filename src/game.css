@@ -4302,3 +4302,52 @@ article p {
 
 /* Con el visor del blindado el centro queda para la retícula y el telémetro: sin la ayuda de teclas. */
 #game.gunner #tip { display: none; }
+
+/* ======================================================================================
+   INTERFAZ MÁS CHICA Y ESCALABLE
+   Los datos (no los botones) se achican juntos hacia su esquina; Ajustes > Imagen > Escala.
+   ====================================================================================== */
+#scores, #notice, #log, #capture, #net, #radar, #heading, #vitals, #tankScreen, #tip, #pace { zoom: var(--uiS, 1); }
+
+/* Tanque: solo lo que se consulta peleando. Planta con la vida, velocidad y los dos proyectiles. */
+#game #tankScreen {
+  width: 24.4em;
+  margin-left: -12.2em;
+  bottom: 0.7rem;
+  font-size: 1rem;
+  background: radial-gradient(ellipse 60% 70% at 50% 62%, rgba(6, 10, 9, 0.5), transparent);
+  clip-path: none;
+  text-shadow: 0 1px 3px #000c;
+}
+#tankScreen .tsTop, #tankScreen .tsSweep, #tankScreen .dials, #tankScreen .run .hd, #tankScreen .rose text:not(.n), #tankScreen .round strong, #tankScreen .round span i, #tankScreen .rd small { display: none; }
+#tankScreen .tsBody { grid-template-columns: 6.6em 9.4em 8.4em; height: 9.4em; align-items: end; }
+#tankScreen .tsAtt { display: flex; align-items: flex-end; justify-content: flex-end; padding: 0 0.7em 0 0; height: 100%; }
+#tankScreen .run { padding: 0 0 0.3em; }
+#tankScreen .run .kmh { min-width: 0; align-items: flex-end; }
+#tankScreen .run b { font-size: 2.1em; }
+#tankScreen .brake { left: auto; right: 0; bottom: 3.1em; }
+#tankScreen .tsPlan { height: 9.4em; }
+#tankScreen .tsPlan svg { top: 0; width: 9.4em; height: 9.4em; margin-left: -4.7em; }
+#tankScreen .rd { font-size: 1.15em; }
+#tankScreen .rd.hp { top: auto; bottom: 2.9em; left: -1.9em; }
+#tankScreen .rd.rng { top: auto; bottom: 7.2em; right: -2.6em; }
+#tankScreen .rd.tw, #tankScreen .rd.el { display: none; }
+#tankScreen .tsAmmo { padding: 0 0 0.35em 0.8em; gap: 0.22em; }
+#tankScreen .round { grid-template-columns: 1.1em 2.5em 1fr; height: 1.95em; gap: 0.4em; padding: 0 0.45em 0 0.4em; background: none; }
+#tankScreen .round span { display: none; }
+#tankScreen .round svg { width: 2.5em; height: 1.05em; }
+#tankScreen .round b { font-size: 1.5em; }
+#tankScreen .round.on { background: rgba(8, 13, 11, 0.5); }
+#tankScreen .fire { height: 0.95em; background: rgba(8, 13, 11, 0.55); }
+#tankScreen .fire span { font-size: 0.72em; }
+#game #tankScreen.mini { left: var(--pad); margin-left: 0; width: 9.4em; bottom: 6rem; background: none; }
+#tankScreen.mini .tsBody { height: 9.4em; padding: 0; grid-template-columns: 1fr; }
+#tankScreen.mini .tsPlan svg { top: 0; }
+#tankScreen.mini .rd.hp { left: auto; right: -2.4em; top: auto; bottom: 0.4em; }
+#game.tanking #tip, #game.tanking.driver #tip { bottom: 12.4rem; }
+/* Adentro del blindado la vida propia no cambia nada: aparece solo en la escotilla. */
+#game:has(#tankScreen:not(.mini):not([hidden])) #vitals { display: none; }
+@media (pointer: coarse) {
+  #tankScreen .round { grid-template-columns: 2.5em 1fr; }
+  #game #tankScreen.mini { bottom: 24rem; }
+}

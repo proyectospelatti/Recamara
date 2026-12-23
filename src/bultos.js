@@ -14,8 +14,12 @@ const grids = new Map();
 function grid(k) {
   let g = grids.get(k);
   if (g || !GRIDS[k]) return g;
-  const [c, x, y, z, nx, ny, nz, data] = GRIDS[k],
-    raw = atob(data),
+  grids.set(k, (g = unpack(GRIDS[k])));
+  return g;
+}
+// De las tiras guardadas a la grilla de cubitos.
+export function unpack([c, x, y, z, nx, ny, nz, data]) {
+  const raw = atob(data),
     cell = new Uint8Array(nx * ny * nz);
   let at = 0,
     on = 0;
@@ -29,8 +33,7 @@ function grid(k) {
     at += run;
     on ^= 1;
   }
-  grids.set(k, (g = { c, x, y, z, nx, ny, nz, cell }));
-  return g;
+  return { c, x, y, z, nx, ny, nz, cell };
 }
 // Marco propio de un objeto: tres ejes (columnas, con la escala) y el punto de apoyo. Es la misma
 // cuenta que hace props.js al dibujarlo.

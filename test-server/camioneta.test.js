@@ -134,8 +134,11 @@ test('Al artillero se le pega en el cuerpo; a los de la cabina, solo por la vent
     assert.ok(hit.body < 21, 'pecho del artillero');
     assert.ok(hit.body < vehicleHit(v, ...from(p, 1.2, side), 0).t, 'y no lo tapa la chapa');
   }
-  assert.equal(soldierHit(driver.p, ...from(driver.p, 1.1, -1), 0).body, Infinity);
-  assert.ok(vehicleHit(v, ...from(driver.p, 0.9, -1), 0).t < 21, 'la puerta para la bala');
+  // Con la forma real del vehículo: por el hueco de la ventanilla la bala llega al pecho; más abajo pega en la puerta.
+  const low = from(driver.p, 0.9, -1),
+    high = from(driver.p, 1.42, -1);
+  assert.ok(vehicleHit(v, ...low, 0).t < soldierHit(driver.p, ...low, 0).body, 'la puerta para la bala');
+  assert.ok(soldierHit(driver.p, ...high, 0).body < vehicleHit(v, ...high, 0).t, 'por la ventanilla pasa');
 });
 
 test('Cambiar de asiento: libres, ocupados por bots y en movimiento', () => {

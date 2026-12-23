@@ -15,7 +15,7 @@ import { layDown } from './heridos.js';
 import { rideWrap } from './vendaje.js';
 import { makeWorld, vehicleSurface } from './world.js';
 import { height, bases, vehicles as garages, roadDistance, mapId, MAPS, desert } from './map.js';
-import { stepVehicle, stepPlayer, braking, eyeHeight, strideOf, poseOf, POSE, DT, gunKit, loadoutOf, cleanLoadout, velocity, WEAPONS, weaponOf, familyOf, aimTurret, CANNON, AUTOCANNON, COAX, knockTrees, felled, isQuad, isTruck, GUNNER, looseOf, HMG, HMG_UP, hmgFloor, lightArmor, kindOf, wrapTime, KNIFE, gunSeat, gunYaw, gunPitch, gunPivot, gunFloor, heavyArmor, shellsOf } from './shared.js';
+import { clampSeat, stepVehicle, stepPlayer, braking, eyeHeight, strideOf, poseOf, POSE, DT, gunKit, loadoutOf, cleanLoadout, velocity, WEAPONS, weaponOf, familyOf, aimTurret, CANNON, AUTOCANNON, COAX, knockTrees, felled, isQuad, isTruck, GUNNER, looseOf, HMG, HMG_UP, hmgFloor, lightArmor, kindOf, wrapTime, KNIFE, gunSeat, gunYaw, gunPitch, gunPivot, gunFloor, heavyArmor, shellsOf } from './shared.js';
 import { V, shadow, applyEnv } from './parts.js';
 import { rifle, firstPerson } from './rifle.js';
 import { truck, updateTruck, kickTruck, gunnerHands } from './truck.js';
@@ -39,7 +39,7 @@ import { settings, onChange, buildPanel } from './settings.js';
 import { makePost } from './post.js';
 import { watchLayout } from './layout.js';
 import { readMessage } from './codec.js';
-import { SUPP, LASER, SCOPE, fitKit, laserOn, makeLasers, loadKit, saveKit, loadLoadout, saveLoadout, scopeFov } from './kit.js';
+import { SUPP, LASER, SCOPE, GRIP, BIPOD, fitKit, laserOn, makeLasers, loadKit, saveKit, loadLoadout, saveLoadout, scopeFov } from './kit.js';
 import { buildArmory } from './armory.js';
 import { launch, preview } from './throw.js';
 import { makeArc } from './arc.js';
@@ -637,6 +637,8 @@ onChange((s, key) => {
   }
   document.documentElement.style.setProperty('--joy', s.joy);
   document.documentElement.style.setProperty('--btn', s.buttons);
+  // En el celular los datos arrancan más chicos: la pantalla ya lleva los botones.
+  document.documentElement.style.setProperty('--uiS', ((touch ? 0.74 : 0.82) * s.uiSize).toFixed(3));
   document.documentElement.style.setProperty('--aimS', s.aimSize);
   document.documentElement.style.setProperty('--hitS', s.hitSize);
   $('net').style.visibility = s.showNet ? '' : 'hidden';
@@ -1379,6 +1381,15 @@ function ride() {
 const riderTurn = new T.Quaternion(),
   riderAim = V(),
   UP = V(0, 1, 0);
+// Del muñón al ojo del artillero: atrás y arriba del arma, que se inclina de costado con el vehículo.
+// Así el alza queda en el centro de la pantalla, que es adonde sale la bala, también en una ladera.
+const eyeDir = V();
+function mountEye(motor, yaw, pitch) {
+  eyeDir.set(-sin(yaw) * cos(pitch), sin(pitch), -cos(yaw) * cos(pitch));
+  const up = V(0, 1, 0).applyQuaternion(motor.quaternion);
+  return up.addScaledVector(eyeDir, -up.dot(eyeDir)).normalize().multiplyScalar(HMG.up).addScaledVector(eyeDir, -HMG.back);
+}
+let aimWave = [0, 0]; // balanceo de la mira ya sumado a la puntería
 let riderPitch = 0; // hacia dónde apunta en altura, medido desde el vehículo inclinado
 function seatRider(root, v, seat, yaw, pitch = 0) {
   const motor = vehicles[v.id];
@@ -1988,6 +1999,19 @@ function match(t, dt) {
     lurchV += (130 * (push.s - lurch) - 14 * lurchV) * h;
     lurch += lurchV * h;
   }
+  // Apuntando, la mira nunca está clavada: respira quieto y se mece con cada paso al caminar. Mueve la
+  // puntería de verdad (la bala va adonde marca), menos agachado, cuerpo a tierra o con empuñadura.
+  {
+    const hold = zoom > 0.02 && !car && me.hp > 0 && me.ground,
+      calm = (me.prone ? 0.25 : me.crouch ? 0.6 : 1) * (me.kit & GRIP ? 0.75 : 1) * (drawGun.braced && me.kit & BIPOD ? 0.3 : 1) * (scoped ? 0.7 : 1),
+      foot = hold ? zoom * calm * min(1.2, gait) * bob : 0,
+      rest = hold ? zoom * calm * 0.0011 * (1 + 0.8 * foot) : 0,
+      wx = 0.0052 * foot * sin(PI * stride) + rest * sin(t * 1.15),
+      wy = 0.0036 * foot * (Math.abs(sin(PI * stride)) - 0.6) + rest * 0.8 * sin(t * 1.9 + 1);
+    ctl.yaw += wx - aimWave[0];
+    ctl.pitch += wy - aimWave[1];
+    aimWave = [wx, wy];
+  }
   drawGun.surge = push.f;
   drawGun.sway = push.s;
   const carObj = car ? vehicles[car.id] : null;
@@ -2016,7 +2040,7 @@ function match(t, dt) {
         .set(...gunPivot(carState[car.id] || car))
         .applyQuaternion(carObj.quaternion)
         .add(carObj.position)
-        .add(V(sin(y) * (cos(p) * HMG.back + sin(p) * HMG.up), cos(p) * HMG.up - sin(p) * HMG.back, cos(y) * (cos(p) * HMG.back + sin(p) * HMG.up)));
+        .add(mountEye(carObj, y, p));
     } else if (qd) {
       cam.position
         .set(0, 1.32, me.seat ? 0.45 : 0.14)
@@ -2029,6 +2053,8 @@ function match(t, dt) {
         .applyQuaternion(carObj.quaternion)
         .add(carObj.position);
     }
+    // El acompañante no puede girar el arma a través de la carrocería ni del chofer.
+    if (me.seat && !mg) ctl.yaw = clampSeat(carState[car.id] || car, me.seat, ctl.yaw);
     if (me.seat === 0) {
       // La mirada acompaña el giro que se ve en pantalla, no el paso de simulación.
       const seen = carState[car.id]?.yaw ?? car.yaw;
@@ -2104,7 +2130,8 @@ function match(t, dt) {
     cam.position.set(d.x,d.y+CANNON.pivot,d.z);
     cam.fov=24;cam.updateProjectionMatrix();
   }
-  for(const obj of vehicles)if(obj?.userData?.belts)obj.visible=!(optic && obj===vehicles[car.id]);
+  // El propio tanque no se dibuja desde el visor (los que esta partida no usa siguen ocultos).
+  if(optic)vehicles[car.id].visible=false;
   $('rangeTank').hidden=!optic;
   let reach = 0;
   mark.hidden = !armored || me.seat !== 0;

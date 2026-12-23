@@ -802,8 +802,13 @@ export function updateArmor(obj, v, dt) {
   const turret = obj.getObjectByName('turret'),
     gun = obj.getObjectByName('gun'),
     tube = obj.getObjectByName('tube');
-  if (turret) turret.rotation.y = v.ty || 0;
-  if (gun) gun.rotation.x = v.tp || 0;
+  // El cañón también apunta en el mundo: inclinado en una ladera se lo ve mirar adonde va el proyectil.
+  const cy = v.yaw + (v.ty || 0),
+    cp = v.tp || 0;
+  aimDir.set(-Math.sin(cy) * Math.cos(cp), Math.sin(cp), -Math.cos(cy) * Math.cos(cp)).applyQuaternion(aimInv.copy(obj.quaternion).invert());
+  const aside = v.hp > 0 ? Math.atan2(-aimDir.x, -aimDir.z) : v.ty || 0;
+  if (turret) turret.rotation.y = aside;
+  if (gun) gun.rotation.x = v.hp > 0 ? Math.asin(T.MathUtils.clamp(aimDir.y, -1, 1)) : cp;
   // Ametralladora de la escotilla: apunta en el mundo, así el caño va adonde mira el artillero
   // aunque el tanque esté inclinado.
   const top = u.top === undefined ? (u.top = obj.getObjectByName('topmount') || null) : u.top;
@@ -812,7 +817,7 @@ export function updateArmor(obj, v, dt) {
       gp = v.hp > 0 ? v.gp || 0 : -0.36,
       arm = (u.topgun ??= top.getObjectByName('topgun'));
     aimDir.set(-Math.sin(yaw) * Math.cos(gp), Math.sin(gp), -Math.cos(yaw) * Math.cos(gp)).applyQuaternion(aimInv.copy(obj.quaternion).invert());
-    top.rotation.y = Math.atan2(-aimDir.x, -aimDir.z) - (v.ty || 0);
+    top.rotation.y = Math.atan2(-aimDir.x, -aimDir.z) - aside;
     arm.rotation.x = Math.asin(T.MathUtils.clamp(aimDir.y, -1, 1));
     u.topKick = Math.max(0, (u.topKick || 0) - dt * 14);
     arm.position.z = 0.028 * u.topKick - TOP.reach;

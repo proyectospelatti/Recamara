@@ -30,7 +30,7 @@ export function setBipod(gun, open, dt) {
   const legs = gun.userData.kit & KIT.BIPOD ? (gun.userData.legs ??= gun.getObjectByName('legs')) : null;
   if (!legs) return;
   const k = (gun.userData.legsOpen = (gun.userData.legsOpen ?? 0) + (open - (gun.userData.legsOpen ?? 0)) * (1 - Math.exp(-dt * 11)));
-  legs.rotation.x = 1.42 * k;
+  legs.rotation.x = -1.42 * k; // plegadas miran a la boca; abiertas, al piso
   legs.scale.x = 1 + 1.1 * k;
 }
 // Campo visual de la cámara que dibuja el interior del ocular.

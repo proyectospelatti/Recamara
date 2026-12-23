@@ -18,6 +18,8 @@ export const defaults = {
   // Tamaño de la mira y del marcador de impacto (1 = normal).
   aimSize: 1,
   hitSize: 1,
+  // Tamaño de los datos en pantalla (vida, munición, radar, marcador, tanque); los botones van aparte.
+  uiSize: 1,
   // Calidad gráfica: -1 automática; 0 BAJA, 1 MEDIA, 2 ALTA, 3 ULTRA.
   quality: -1,
 };
@@ -66,6 +68,7 @@ const groups = [
       { key: 'fov', label: 'Campo de visión', min: 60, max: 95, step: 1, fmt: (v) => v + '°' },
       { key: 'scale', label: 'Resolución', min: 0.5, max: 1, step: 0.05, fmt: (v) => Math.round(v * 100) + '%' },
       { key: 'shadows', label: 'Sombras', type: 'toggle' },
+      { key: 'uiSize', label: 'Escala de la interfaz', min: 0.6, max: 1.5, step: 0.05, fmt: (v) => Math.round(v * 100) + '%' },
       { key: 'showNet', label: 'Mostrar jugadores y ping', type: 'toggle' },
     ],
   },

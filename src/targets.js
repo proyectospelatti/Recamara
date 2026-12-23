@@ -1,5 +1,7 @@
-import {kindOf,lightArmor,heavyArmor,eyeHeight,isTruck,mans,looseOf,gunPivot,onCar,gunYaw,TOP} from './shared.js';
+import {kindOf,lightArmor,heavyArmor,eyeHeight,isTruck,mans,looseOf,gunPivot,onCar,gunYaw,axesOf,isQuad,TOP} from './shared.js';
 import {rayBox} from './collision.js';
+import {unpack,rayBulto,normalBulto,last} from './bultos.js';
+import {SHAPES} from './vehiculos-datos.js';
 import {fallHit} from './caidos.js';
 const {abs,sin,cos,max,min}=Math;
 const clamp=(v,a,b)=>max(a,min(b,v));
@@ -15,7 +17,8 @@ export function soldierHit(q,x,y,z,dx,dy,dz,drop){
   const part=(offset,base,width,h,depth)=>rayBox(u,y-q.y-base,w-offset,du,dy,dw,width,h,depth,drop);
   const hip=q.crouch?.49:.93;
   // Sentados asoma la cabeza; el artillero de la camioneta va parado y se le pega en todo el cuerpo.
-  const body=q.vehicle>=0 && !mans(q)?Infinity:q.prone?
+  // En los livianos abiertos el cuerpo asoma por donde la chapa no lo tapa; adentro de un blindado, no.
+  const body=q.vehicle>=0 && !mans(q)?(q.vehicle>=4 && q.vehicle<8?Infinity:part(.03,eyeHeight(q)-.74,.21,.6,.17)):q.prone?
     min(part(.37,.06,.25,.43,.39),part(1.01,.03,.205,.26,.37)):
     min(part(.02,hip-.16,.265,eyeHeight(q)-hip+.065,.2),part(.04,.015,.225,hip-.11,q.crouch?.255:.15));
   return {face,body};
@@ -46,7 +49,30 @@ export function looseHit(v,x,y,z,dx,dy,dz,drop=0){
   });
   return {t,i};
 }
+// 4×4, camioneta y cuatriciclo: la bala frena donde está el modelo (vehiculos-datos.js), inclinado
+// con el terreno. Por los huecos y por arriba del capó pasa de largo.
+const shapes=new Map();
+function shapeOf(v){
+  const k=isQuad(v)?'quad':isTruck(v)?'truck':'jeep';
+  if(!shapes.has(k))shapes.set(k,unpack(SHAPES[k]));
+  return shapes.get(k);
+}
+function lightHit(v,x,y,z,dx,dy,dz,drop){
+  const R=isQuad(v)?1.9:3.4,along=(v.x-x)*dx+(v.z-z)*dz,flat=Math.hypot(dx,dz);
+  if(flat>1e-6?Math.hypot(x+dx*along/flat**2-v.x,z+dz*along/flat**2-v.z)>R:Math.hypot(x-v.x,z-v.z)>R)return {t:Infinity};
+  const near=max(0,along/max(1e-6,flat**2)-R/max(1e-3,flat)),mid=near+R,sink=dy-2*drop*mid;
+  if(along+R*flat<0)return {t:Infinity};
+  const b={f:axesOf(v),g:shapeOf(v)},ox=x+dx*near,oy=y+dy*mid-drop*mid*mid-sink*(mid-near),oz=z+dz*near;
+  const t=rayBulto(b,ox,oy,oz,dx,sink,dz,0,2.2*R/max(1e-3,flat));
+  if(t===Infinity)return {t:Infinity};
+  const n=normalBulto(b,last.at),c=cos(v.yaw),s=sin(v.yaw),nz=n[0]*s+n[2]*c,nx=n[0]*c-n[2]*s,
+    normal=abs(n[0]*dx+n[1]*sink+n[2]*dz)/Math.hypot(dx,sink,dz);
+  const zone=n[1]>.75?'TECHO':abs(nz)>abs(nx)?(nz<0?'FRENTE':'TRASERA'):'LATERAL';
+  return {t:near+t,zone,angle:Math.round(Math.acos(clamp(normal,0,1))*180/Math.PI),effective:.3/max(.01,normal),
+    factor:{TECHO:1.5,FRENTE:.8,TRASERA:1.65,LATERAL:1.2}[zone]};
+}
 export function vehicleHit(v,x,y,z,dx,dy,dz,drop=0){
+  if(!v.kind)return lightHit(v,x,y,z,dx,dy,dz,drop);
   const k=kindOf(v);
   let hit={t:Infinity};
   function part(yaw,base,w,h,d,turret=false,shift=0){
@@ -67,13 +93,6 @@ export function vehicleHit(v,x,y,z,dx,dy,dz,drop=0){
   if(v.kind===1){
     part(v.yaw,.16,k.w,1.48,k.d);
     part(v.yaw+(v.ty||0),1.64,k.w*.73,.94,k.d*.46,true);
-  }else if(isTruck(v)){
-    // Carrocería, y arriba solo el techo: por las ventanillas abiertas se le puede pegar a los de adelante.
-    part(v.yaw,.3,k.w,.95,k.d);
-    part(v.yaw,1.9,.76,.12,.5,false,-.12);
-  }else{
-    part(v.yaw,.25,k.w,1.01,k.d);
-    part(v.yaw,1.26,k.w*.9,.12,k.d*.54);
   }
   return hit;
 }

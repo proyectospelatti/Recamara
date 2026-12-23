@@ -13,11 +13,12 @@
 //    costado de cerca, retrocede herido, recarga a cubierto y tira granadas a quien se esconde.
 //  - Puntería humana: tarda en reaccionar, gira con velocidad limitada, arranca con error que se
 //    va cerrando y se abre al moverse, al recibir un tiro y con el retroceso de cada ráfaga.
-import { DT, WEAPONS, weaponOf, ROLES, CAPTURE_RADIUS, GRENADE, ROCKET, LAUNCHER, SNIPER, LMG, CANNON, eyeHeight, inBase, stepGrenade, kindOf, cleanKit, KIT, isQuad, isTruck, mans, onHatch, heavyArmor, freeSeat, HATCH, lightArmor, WOUND } from './shared.js';
+import { DT, WEAPONS, weaponOf, ROLES, CAPTURE_RADIUS, GRENADE, ROCKET, LAUNCHER, SNIPER, LMG, CANNON, eyeHeight, inBase, stepGrenade, kindOf, cleanKit, KIT, isQuad, isTruck, mans, onHatch, heavyArmor, freeSeat, HATCH, lightArmor, WOUND, MEDIC, seatAt, inArc } from './shared.js';
 import { points, bases, height, crops, vehicles as garages } from './map.js';
 import { obstacleDistance } from './collision.js';
 import { crewBrain } from './crew.js';
 import { findPath, lineClear, blockedAt, coversNear, nearestFree, carFree } from './nav.js';
+import { houseAt, stepIn, doorFor, postsNear } from './refugio.js';
 
 const { sin, cos, atan2, hypot, min, max, abs, sqrt, exp, PI } = Math;
 // Siempre por Math.random en el momento: así las pruebas pueden fijar el azar con una semilla.
@@ -198,6 +199,7 @@ export class Bots {
       stuckAt: this.m.time, stuckX: p.x, stuckZ: p.z, stuck: 0, unstickUntil: 0, strafe: random() < 0.5 ? 1 : -1, strafeUntil: 0,
       peekUntil: 0, crouchUntil: 0, glanceAt: 0, glance: 0, dodged: new Set(), rocketBack: 0, vehicle: null, ammoSeen: p.ammo,
       hurtAt: -9, pistol: false, stanceAt: 0, ride: null, post: null, suppressAt: -9, coaxUntil: 0, coaxRest: 0, stopAt: 0, revUntil: 0, carStuck: 0, carStuckAt: 0, carX: 0, carZ: 0, coverSince: 0, hull: -1, threat: null, nest: null, search: null, hitAt: -99, peekOut: false, parked: false, pathAt: -99, directAt: 0, directKey: "", flankUntil: 0, flank: 0, boundAt: 0, peeking: false, vis: false, lowOK: false, proneOK: false,
+      house: null, houseAt: 0, guard: null, scout: null, boardNear: 0,
     });
   }
 
@@ -331,6 +333,7 @@ export class Bots {
       const stance = q.prone ? 0.45 : q.crouch ? 0.72 : 1;
       const loud = time - (o.lastFire ?? -9) < 1.5 ? 1.35 : q.sprint ? 1.15 : 1;
       if (d > sight * stance * loud && !(spotted && d < sight * 1.3)) continue;
+      if (ride && !inArc(ride, p.seat, yawTo(q.x - p.x, q.z - p.z))) continue; // el arma no gira hasta ahí
       const off = abs(wrap(yawTo(q.x - p.x, q.z - p.z) - p.yaw));
       const fov = d < 20 ? 2.1 : lvl.fov;
       if (off > fov && o !== b.target && !(d < 6)) continue;
@@ -505,6 +508,8 @@ export class Bots {
       }
     }
     const out = { f: 0, s: 0, yaw: b.yaw, pitch: b.pitch, sprint: false, crouch: false, prone: false, ads: false, jump: false, reload: false, use: false, fire: false, coax: false, toss: false };
+    // Ya subió: el pedido se cumplió. Si quedara anotado, al bajarse volvería a subir en el acto.
+    if (p.vehicle >= 0 && b.ride) (b.ride = null), (b.boardNear = 0), (b.carStuck = 0), (b.carStuckAt = time), (b.carX = p.x), (b.carZ = p.z), (b.post = null), (b.stopAt = 0);
     // Al volante (o al mando del blindado): manejar y, en el blindado, tirar con la torreta.
     if (p.vehicle >= 0 && p.seat === 0) return this.tieUp(c, b, this.drive(c, b, out));
     if (p.vehicle >= 0 && this.leaveRide(c, b)) {
@@ -560,7 +565,7 @@ export class Bots {
       } else if (p.vehicle >= 0) {
         // Acompañante sin blanco: mira a los costados.
         this.lookAround(c, b, (lk) => (look = lk), b.alert && time - b.alert.t < 3 ? b.alert : null);
-      } else if (b.ride && this.board(c, b, out, (mv) => (move = mv), (s) => (sprint = s))) {
+      } else if (b.ride && this.board(c, b, out, (mv) => (move = mv), (lk) => (look = lk), (s) => (sprint = s))) {
         // Va a subirse a un vehículo.
       } else if (b.lost && time - b.lost.t < 6 && dist(p, b.lost) < 45 && !this.duty(c, b)) {
         // Perdió de vista al rival: va a donde lo vio por última vez, mirando hacia ahí.
@@ -646,16 +651,19 @@ export class Bots {
       if (l > 1e-3) {
         let mx = move.x / l,
           mz = move.z / l;
-        const sep = this.separation(c);
-        mx += sep.x;
-        mz += sep.z;
+        const sep = b.boardNear && b.ride ? { x: 0, z: 0 } : this.separation(c);
+        const room = houseAt(p.x, p.z, p.y) ? 0.25 : 1; // adentro no hay lugar para abrirse
+        mx += sep.x * room;
+        mz += sep.z * room;
         let n = hypot(mx, mz) || 1;
         mx /= n;
         mz /= n;
         // Rodear los vehículos (la grilla del mapa no los conoce).
-        const around = this.aroundCars(p, mx, mz);
-        mx = around.x;
-        mz = around.z;
+        if (room === 1) {
+          const around = this.aroundCars(p, mx, mz);
+          mx = around.x;
+          mz = around.z;
+        }
         const yaw = out.yaw;
         out.f = -(mx * sin(yaw) + mz * cos(yaw));
         out.s = mx * cos(yaw) - mz * sin(yaw);
@@ -782,11 +790,13 @@ export class Bots {
       const spot = this.findCover(c, foe.x, foe.z, 8);
       if (spot) (b.cover = spot), (b.coverSince = 0);
     }
-    const ideal = c.role === 3 ? (b.pistol ? 12 : 70) : c.role === 1 ? 16 : c.role === 2 ? 38 : 26;
+    // Cuidando a un caído no se le va encima al rival: pelea desde donde está.
+    const ideal = b.guard ? max(d, 16) : c.role === 3 ? (b.pistol ? 12 : 70) : c.role === 1 ? 16 : c.role === 2 ? 38 : 26;
     // Herido: buscar dónde cubrirse lejos del rival.
     if (low || (b.cover && p.reload > 0)) {
       if (this.takeCover(c, b, foe.x, foe.z, out, setMove, null, 12)) return;
     }
+    if (this.fromWindow(c, b, foe, d, out, setMove)) return;
     const ux = (foe.x - p.x) / max(d, 1),
       uz = (foe.z - p.z) / max(d, 1);
     // Sin línea de tiro desde acá: asomarse o buscarle otro ángulo.
@@ -871,6 +881,63 @@ export class Bots {
       out.prone = (c.role === 3 || p.gun === LMG) && d > 40 && !!b.proneOK;
     }
   }
+  // Ventana de una casa cercana: mirando al rival para tirarle, o (hide) una pieza del otro lado para
+  // refugiarse. Nadie comparte ventana.
+  findWindow(c, foe, radius, hide = false) {
+    const p = c.p;
+    let best = null,
+      least = Infinity;
+    const taken = new Set(this.list.filter((o) => o !== c && o.p.hp > 0 && (o.bot.house || o.bot.spot?.post)).map((o) => (o.bot.house?.post || o.bot.spot.post).id));
+    for (const w of postsNear(p.x, p.z, radius)) {
+      if (taken.has(w.id)) continue;
+      const fx = foe.x - w.x,
+        fz = foe.z - w.z,
+        fd = hypot(fx, fz),
+        face = (fx * w.nx + fz * w.nz) / max(fd, 1);
+      if (fd < 9 || (hide ? face > -0.25 : face < 0.55) || inBase(w, 1 - p.team, 22)) continue;
+      if (houseAt(foe.x, foe.z) === w.h) continue;
+      const s = dist(p, w) + (hide ? 0 : (1 - face) * 12) + rand(0, 4);
+      if (s < least) (least = s), (best = w);
+    }
+    if (!best) return null;
+    const way = houseAt(p.x, p.z, p.y) === best.h ? { way: dist(p, best) } : doorFor(best.h, p.x, p.z, best.x, best.z, false);
+    return way && way.way < radius * 1.9 ? { post: best, hide, way: way.way } : null;
+  }
+  // Pelear desde una casa: entra, se para junto a la ventana, asoma, tira y se agacha tras el antepecho.
+  fromWindow(c, b, foe, d, out, setMove) {
+    const p = c.p,
+      time = this.m.time;
+    if (!b.house) {
+      if (b.guard || d < 14 || d > 130 || time < b.houseAt || c.role === 1 && b.saving >= 0) return false;
+      b.houseAt = time + rand(2.5, 5);
+      if (random() > this.lvl.cover * 0.75) return false;
+      const w = this.findWindow(c, foe, c.role === 3 ? 26 : 19);
+      if (!w) return false;
+      b.house = { ...w, since: time, until: time + w.way / 3 + rand(18, 40) };
+      b.cover = null;
+    }
+    const w = b.house.post,
+      left = dist(p, w),
+      fx = foe.x - w.x,
+      fz = foe.z - w.z,
+      fd = max(1, hypot(fx, fz));
+    // La ventana dejó de servir: el rival rodeó la casa, entró o ya pasó un rato.
+    if (time > b.house.until || (!b.house.hide && (fx * w.nx + fz * w.nz) / fd < 0.3) || fd < 6 || (left > 0.45 && time - b.house.since > 5 + b.house.way / 2)) {
+      b.house = null;
+      b.houseAt = time + rand(6, 12);
+      return false;
+    }
+    if (left > 0.4) {
+      setMove(this.route(c, b, w.x, w.z, 'ventana' + w.id));
+      return true;
+    }
+    if (time > b.peekUntil && time > b.crouchUntil) {
+      if (b.peeking) (b.peeking = false), (b.crouchUntil = time + rand(0.8, 2));
+      else (b.peeking = true), (b.peekUntil = time + rand(1.6, 3.4));
+    }
+    out.crouch = b.house.hide || !b.peeking || p.reload > 0 || time - b.hurtAt < 0.7;
+    return true;
+  }
   // Busca un lugar detrás de algo sólido, del lado contrario al rival.
   findCover(c, fx, fz, radius, ox = c.p.x, oz = c.p.z) {
     const p = c.p,
@@ -911,6 +978,16 @@ export class Bots {
   takeCover(c, b, fx, fz, out, setMove, setLook, radius = 10) {
     const p = c.p,
       time = this.m.time;
+    // Lastimado o con un blindado encima, una casa a mano es el mejor refugio.
+    if (!b.guard && !b.house && time > (b.hideAt ?? 0)) {
+      b.hideAt = time + 3.5;
+      const w = random() < 0.7 && this.findWindow(c, { x: fx, z: fz }, 15, true);
+      if (w) (b.house = { ...w, since: time, until: time + w.way / 3 + rand(7, 14) }), (b.cover = null);
+    }
+    if (b.house && !b.guard && this.fromWindow(c, b, { x: fx, z: fz }, 99, out, setMove)) {
+      if (setLook) setLook({ yaw: yawTo(fx - p.x, fz - p.z), pitch: 0 });
+      return true;
+    }
     if ((!b.cover || dist(b.cover, { x: fx, z: fz }) < 5) && time > b.coverAt) {
       b.coverAt = time + 1.2;
       b.cover = this.findCover(c, fx, fz, radius);
@@ -1074,6 +1151,7 @@ export class Bots {
       p = c.p,
       time = m.time;
     b.saving = -1;
+    b.guard = null;
     if (p.vehicle >= 0 || p.ko > 0 || p.reload > 0) return false;
     const foe = b.target?.p,
       near = foe ? dist(p, foe) : 999;
@@ -1081,10 +1159,24 @@ export class Bots {
       if (c.role === 1) {
         const q = this.duty(c, b);
         if (!q || q.hp > 0) return false;
-        const person = !m.clients.get(q.id)?.bot;
-        // Con el rival encima primero se defiende.
-        if (near < (person ? 14 : 24)) return false;
         b.saving = q.id;
+        // Primero el peligro: con un rival a la vista lo enfrenta sin alejarse del caído, y si le
+        // tiran sin ver de dónde se cubre y lo busca. Va cuando está despejado o ya no queda tiempo.
+        const spare = q.respawn - (dist(p, q) / 6 + MEDIC.revive + 1.2),
+          fresh = foe && time - (b.seenAt ?? -9) < 2.2;
+        if (fresh && (spare > 0 || near < 18)) return (b.guard = q), false;
+        const hot = time - max(b.suppressAt, b.hurtAt) < 1.8;
+        if (spare > 2) {
+          // Antes de salir al descubierto mira de dónde le tiraron al compañero.
+          if (dist(p, q) < 30 && b.scout?.id !== q.id) b.scout = { id: q.id, foe: this.exposed(q), until: time + 2.4 };
+          const from = hot && b.alert ? b.alert : b.scout?.id === q.id && b.scout.foe?.hp > 0 && time < b.scout.until ? b.scout.foe : null;
+          if (from) {
+            b.guard = q;
+            this.takeCover(c, b, from.x, from.z, out, setMove, setLook, 8);
+            setLook({ yaw: yawTo(from.x - p.x, from.z - p.z), pitch: 0 });
+            return true;
+          }
+        }
       } else {
         // Los demás: solo si está al lado, expuesto, y no viene ya un médico pegado.
         if (near < 22 || time < (b.haulNext ?? 0)) return false;
@@ -1176,6 +1268,16 @@ export class Bots {
       this.lookAround(c, b, setLook, b.alert);
       return;
     }
+    // Recién peleó desde una ventana: aguanta ahí un rato, vigilando, antes de volver a salir.
+    if (b.house) {
+      const w = b.house.post;
+      if (time < b.house.until && time - max(b.seenAt ?? -9, b.suppressAt, b.hurtAt) < 9 && dist(p, w) < 0.6) {
+        out.crouch = b.house.hide || time - max(b.suppressAt, b.hurtAt) < 1.5;
+        setLook({ yaw: yawTo(w.nx, w.nz) + 0.55 * sin(time * 0.8 + b.phase * 9), pitch: -0.03 });
+        return;
+      }
+      b.house = null;
+    }
     const plan = this.plans[p.team].get(p.squad ?? 0);
     let goal;
     if (plan === -1 || plan === undefined) {
@@ -1184,7 +1286,7 @@ export class Bots {
       goal = h && h.hp > 0 ? { x: h.x, z: h.z, key: 'follow', radius: 7 } : { x: points[1].x, z: points[1].z, key: 'p1', radius: 10 };
     } else {
       const spot = this.holdSpot(c, b, plan);
-      goal = { x: spot.x, z: spot.z, key: 'p' + plan + ':' + spot.i, radius: 1.2, point: plan, cover: spot.cover };
+      goal = { x: spot.x, z: spot.z, key: 'p' + plan + ':' + spot.i, radius: spot.post ? 0.4 : 1.2, point: plan, cover: spot.cover, post: spot.post };
     }
     const d = hypot(goal.x - p.x, goal.z - p.z);
     const alert = b.alert && time - b.alert.t < 3.5 ? b.alert : null;
@@ -1202,6 +1304,13 @@ export class Bots {
         const yaw = atan2(-(goal.x - p.x), -(goal.z - p.z)) + b.glance;
         setLook({ yaw, pitch: -0.03 });
       }
+      return;
+    }
+    // En una ventana: parado, barriendo la calle; se agacha si le tiran.
+    if (goal.post) {
+      out.crouch = time - max(b.suppressAt, b.hurtAt) < 1.6;
+      setLook(alert ? { yaw: yawTo(alert.x - p.x, alert.z - p.z), pitch: 0 } : { yaw: yawTo(goal.post.nx, goal.post.nz) + 0.6 * sin(time * 0.6 + b.phase * 9), pitch: -0.03 });
+      if (time > b.holdAt) (b.holdAt = time + rand(20, 40)), random() < 0.5 && (b.spot = null);
       return;
     }
     // En el lugar: agachado detrás de la cobertura, vigilando hacia donde viene el rival.
@@ -1250,6 +1359,13 @@ export class Bots {
         if (hypot(x - at.x, z - at.z) > CAPTURE_RADIUS - 2 || blockedAt(x, z)) continue;
         list.push({ x, z, cover: true, point: i });
       }
+      // Ventanas de las casas que dan a la zona; las de adentro del círculo también la toman.
+      for (const w of postsNear(at.x, at.z, CAPTURE_RADIUS + 14)) {
+        const d = hypot(w.x - at.x, w.z - at.z),
+          within = d < CAPTURE_RADIUS - 1;
+        if (within ? w.nx * ux + w.nz * uz > 0.75 * ul : (w.nx * (at.x - w.x) + w.nz * (at.z - w.z)) / max(d, 1) < 0.5) continue;
+        list.push({ x: w.x, z: w.z, cover: true, point: i, post: w, watch: !within });
+      }
       // Sin cobertura alcanza: lugares abiertos repartidos en el círculo.
       for (let j = 0; j < 8; j++) {
         const a = (j / 8) * 2 * PI,
@@ -1261,10 +1377,14 @@ export class Bots {
     }
     const list = this.spots.get(k);
     // El tirador vigila desde lejos, del lado propio.
-    if (c.role === 3) b.spot = this.overwatch(c, i) || list[0];
+    if (c.role === 3) b.spot = this.overwatch(c, i) || list.find((s) => !s.watch) || list[0];
     else {
       const taken = new Set(this.list.filter((o) => o !== c && o.bot.spot?.point === i).map((o) => o.bot.spot.i));
-      const free = list.filter((s) => !taken.has(s.i));
+      // Desde afuera del círculo vigila el apoyo y, a veces, algún asalto: alguien tiene que tomarla.
+      const watch = c.role === 2 ? random() < 0.5 : c.role === 0 && random() < 0.18;
+      let free = list.filter((s) => !taken.has(s.i) && !s.watch);
+      const high = list.filter((s) => s.watch && !taken.has(s.i));
+      if (watch && high.length) free = high;
       const pool = free.length ? free : list;
       const covered = pool.filter((s) => s.cover);
       const pick = (covered.length && random() < 0.8 ? covered : pool)[(random() * (covered.length && random() < 0.8 ? covered.length : pool.length)) | 0];
@@ -1279,6 +1399,18 @@ export class Bots {
       ax = own.x - at.x,
       az = own.z - at.z,
       al = hypot(ax, az);
+    // Primero, una ventana con vista a la zona.
+    if (random() < 0.6) {
+      const eye = (w) => this.visible(w.x, w.h.y + 1.6, w.z, at.x, height(at.x, at.z) + 1.2, at.z, hypot(w.x - at.x, w.z - at.z), 1.5);
+      const list = postsNear(at.x, at.z, 75).filter((w) => {
+        const d = hypot(w.x - at.x, w.z - at.z);
+        return d > 24 && (w.nx * (at.x - w.x) + w.nz * (at.z - w.z)) / d > 0.6 && (w.x - at.x) * ax + (w.z - at.z) * az > 0;
+      });
+      for (let k = 0; k < 4 && list.length; k++) {
+        const w = list.splice((random() * list.length) | 0, 1)[0];
+        if (eye(w)) return { x: w.x, z: w.z, cover: true, point: i, i: -3 - w.id, post: w };
+      }
+    }
     for (let tries = 0; tries < 6; tries++) {
       const a = atan2(az, ax) + rand(-0.6, 0.6),
         r = rand(45, 70),
@@ -1294,7 +1426,7 @@ export class Bots {
 
   // ---------- Vehículos ----------
   // Caminar hasta el vehículo asignado y subir (el tirador espera a que suba el chofer).
-  board(c, b, out, setMove, setSprint) {
+  board(c, b, out, setMove, setLook, setSprint) {
     const m = this.m,
       p = c.p,
       time = m.time,
@@ -1306,18 +1438,26 @@ export class Bots {
       b.ride = null;
       return false;
     }
+    // Va hasta el costado de su asiento, se frena mirando al vehículo y recién ahí sube.
     const k = kindOf(v),
-      d = dist(p, v);
-    if (d > k.use - 0.7) {
-      // Al costado de su puerta: el chofer a la izquierda, el tirador a la derecha.
-      const side = r.seat % 2 === 0 ? -1 : 1,
-        reach = k.w + 1.3;
-      const x = v.x + side * reach * cos(v.yaw),
-        z = v.z - side * reach * sin(v.yaw);
-      setMove(this.route(c, b, x, z, 'ride' + v.id + ':' + r.seat));
-      setSprint(d > 10);
+      [seat, back] = v.kind ? [r.seat ? 1 : -1, r.seat ? 0.8 : -0.8] : seatAt(r.seat, v),
+      side = seat < 0 || (!seat && (p.x - v.x) * cos(v.yaw) - (p.z - v.z) * sin(v.yaw) < 0) ? -1 : 1,
+      lx = side * (k.w + 0.78),
+      lz = clamp(back, -k.d + 0.4, k.d - 0.4),
+      x = v.x + lx * cos(v.yaw) + lz * sin(v.yaw),
+      z = v.z - lx * sin(v.yaw) + lz * cos(v.yaw),
+      d = hypot(x - p.x, z - p.z),
+      face = { yaw: yawTo(v.x - p.x, v.z - p.z), pitch: -0.08 };
+    if (dist(p, v) > k.use - 0.4) b.boardNear = 0;
+    else b.boardNear ||= time;
+    if (d > 0.75 && !(b.boardNear && time - b.boardNear > 3.5)) {
+      // De lejos por el camino; los últimos metros derecho a la puerta (aroundCars rodea la carrocería).
+      setMove(d > 7 ? this.route(c, b, x, z, 'ride' + v.id + ':' + r.seat) : { x: ((x - p.x) / d) * min(1, d / 1.6 + 0.3), z: ((z - p.z) / d) * min(1, d / 1.6 + 0.3) });
+      setSprint(d > 9);
+      if (d < 1.6) setLook(face);
       return true;
     }
+    setLook(face);
     if (r.seat >= 1 && v.seats[0] === null && time - r.at < 14) return true;
     out.use = true;
     return true;
@@ -1391,6 +1531,35 @@ export class Bots {
   route(c, b, x, z, key) {
     const p = c.p,
       time = this.m.time;
+    // Entrar, salir o moverse dentro de una casa: por la puerta y esquivando los muebles.
+    const here = houseAt(p.x, p.z, p.y),
+      there = houseAt(x, z);
+    b.indoors = !!here;
+    if (here || there) {
+      const go = (h, gx, gz) => {
+        const n = stepIn(h, p.x, p.z, gx, gz);
+        if (!n) return null;
+        const l = hypot(n.x - p.x, n.z - p.z),
+          k = min(1, n.left / 1.2 + 0.4) / max(l, 1e-3);
+        return { x: (n.x - p.x) * k, z: (n.z - p.z) * k };
+      };
+      let step = null;
+      if (here && here === there) step = go(here, x, z);
+      else if (here) {
+        const key2 = here.x + key;
+        if (b.exitKey !== key2) (b.exitKey = key2), (b.exit = doorFor(here, p.x, p.z, x, z, true)?.door);
+        if (b.exit) step = go(here, b.exit.ox, b.exit.oz);
+      } else {
+        const key2 = there.x + key;
+        if (b.enterKey !== key2) (b.enterKey = key2), (b.enter = doorFor(there, p.x, p.z, x, z, false)?.door);
+        if (b.enter) {
+          const e = b.enter;
+          if (hypot(p.x - e.ox, p.z - e.oz) < 0.7) step = go(there, x, z);
+          else (x = e.ox), (z = e.oz);
+        }
+      }
+      if (step) return step;
+    }
     const far = hypot(x - p.x, z - p.z);
     // Cerca y sin nada en el medio: derecho, sin buscar camino.
     if (far < 20) {
@@ -1441,7 +1610,7 @@ export class Bots {
       time = this.m.time;
     // Saltar lo bajo que tiene adelante.
     const ahead = blockedAt(p.x + mx * 0.95, p.z + mz * 0.95);
-    if (ahead && ahead.navLow && p.ground && !out.crouch && !out.prone && out.f > 0.3) out.jump = true;
+    if (ahead && ahead.navLow && !b.indoors && ahead.kind !== 'housefloor' && p.ground && !out.crouch && !out.prone && out.f > 0.3) out.jump = true;
     if (time < b.unstickUntil) {
       const yaw = out.yaw;
       out.f = -(b.ux * sin(yaw) + b.uz * cos(yaw));
@@ -1476,23 +1645,53 @@ export class Bots {
       if (b.stuck > 3) (b.spot = null), (b.cover = null), (b.stuck = 0);
     }
   }
+  // Rodear un vehículo por su esquina más cómoda, con su forma (alargada) y no como un círculo: antes
+  // el que iba a subirse giraba alrededor sin poder arrimarse a la puerta.
   aroundCars(p, mx, mz) {
     for (const v of this.m.vehicles) {
-      if (v.hp <= 0 && !v.respawn) continue;
-      if (p.vehicle === v.id) continue;
+      if (v.absent || (v.hp <= 0 && !v.respawn) || p.vehicle === v.id) continue;
       const k = kindOf(v),
-        r = k.d + 0.9,
-        rx = v.x - p.x,
-        rz = v.z - p.z,
-        along = rx * mx + rz * mz;
-      if (along < -0.5 || along > r + 4) continue;
-      const side = rx * mz - rz * mx; // >0: el vehículo queda a la derecha
-      if (abs(side) > r) continue;
-      // Desviar hacia el lado libre, tangente al borde del vehículo.
-      const turn = (side > 0 ? 1 : -1) * min(1.2, (r - abs(side)) / r + 0.35);
-      const c = cos(turn),
-        s = sin(turn);
-      return { x: mx * c - mz * s, z: mx * s + mz * c };
+        W = k.w + 0.62,
+        D = k.d + 0.62,
+        rx = p.x - v.x,
+        rz = p.z - v.z;
+      if (abs(rx) > D + 5 || abs(rz) > D + 5) continue;
+      const c = cos(v.yaw),
+        s = sin(v.yaw),
+        x = rx * c - rz * s,
+        z = rx * s + rz * c,
+        ux = mx * c - mz * s,
+        uz = mx * s + mz * c;
+      const back = (a, b) => ({ x: a * c + b * s, z: -a * s + b * c });
+      // Pegado a la chapa: solo no empujar contra ella.
+      if (abs(x) < W && abs(z) < D) {
+        const side = W - abs(x) < D - abs(z);
+        let a = ux, b = uz;
+        if (side && x * ux < 0) (a = Math.sign(x) * 0.25), (b = uz || 0.01);
+        else if (!side && z * uz < 0) (b = Math.sign(z) * 0.25), (a = ux || 0.01);
+        else return { x: mx, z: mz };
+        const l = hypot(a, b);
+        return l < 0.3 ? back(side ? a : x >= 0 ? 1 : -1, side ? (z >= 0 ? 1 : -1) : b) : back(a / l, b / l);
+      }
+      const hits = (ax, az, bx, bz, w, d) => {
+        let t0 = 0, t1 = 1;
+        for (const [o, e, h] of [[ax, bx - ax, w], [az, bz - az, d]]) {
+          if (abs(e) < 1e-9) { if (abs(o) >= h) return false; continue; }
+          const q0 = (-h - o) / e, q1 = (h - o) / e;
+          (t0 = max(t0, min(q0, q1))), (t1 = min(t1, max(q0, q1)));
+        }
+        return t0 < t1;
+      };
+      if (!hits(x, z, x + ux * 4.5, z + uz * 4.5, W, D)) continue;
+      let best = null, least = 9;
+      for (const a of [-1, 1])
+        for (const b of [-1, 1]) {
+          const X = a * (W + 0.12) - x, Z = b * (D + 0.12) - z, l = hypot(X, Z);
+          if (l < 0.3 || hits(x, z, x + X, z + Z, W - 0.02, D - 0.02)) continue;
+          const turn = abs(wrap(atan2(X, Z) - atan2(ux, uz)));
+          if (turn < least) (least = turn), (best = back(X / l, Z / l));
+        }
+      if (best) return best;
     }
     return { x: mx, z: mz };
   }
