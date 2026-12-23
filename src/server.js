@@ -3,7 +3,9 @@ import { readFile } from 'node:fs/promises';
 import { networkInterfaces } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { WebSocketServer } from 'ws';
-import { Match, MAX_PLAYERS, say } from './match.js';
+import { Match, MAX_PLAYERS } from './match.js';
+import { attend, card } from './portero.js';
+import { nearby } from './vecinos.js';
 import { DT } from './shared.js';
 import { mapId, MAPS } from './map.js';
 export { Match, soldierHit, vehicleHit } from './match.js';
@@ -12,6 +14,7 @@ const { min } = Math;
 export function createGameServer({ticket='',servePage=true}={}) {
   const route=ticket?'/j/'+ticket:'';
   const match = new Match();
+  let seal;
   // Servidor propio: BOTS=8 deja siempre la sala completa con bots (8 por bando). BOTS_NIVEL: 0 a 2.
   if (Number(process.env.BOTS) > 1) match.defaultRoom = match.setRoom({ n: process.env.BOTS, level: process.env.BOTS_NIVEL ?? 1, together: process.env.BOTS_JUNTOS !== '0' });
   const server = createServer(async (req, res) => {
@@ -26,6 +29,17 @@ export function createGameServer({ticket='',servePage=true}={}) {
     if (path === '/favicon.ico') {
       res.writeHead(204);
       res.end();
+      return;
+    }
+    // Mismo wifi: la ficha de esta sala y, solo para quien juega en esta PC, las que hay en la red.
+    if (!route && (path === '/sala' || path === '/red')) {
+      const own = /^(::1|::ffff:127\.|127\.)/.test(req.socket.remoteAddress || '');
+      if (path === '/red' && !own) return void (res.writeHead(403), res.end());
+      seal ??= readFile(new URL('../public/index.html', import.meta.url), 'latin1').then((t) => t.slice(0, 400).match(/data-red="(\w+)"/)?.[1] || '', () => '');
+      const mine = card(match, await seal);
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify(path === '/sala' ? mine : { ip: lanAddresses('0.0.0.0'), open: match.humans()[0] + match.humans()[1] > 0, room: mine, rooms: req.url.includes('buscar') ? await nearby(lanAddresses('0.0.0.0'), server.address().port) : [] }));
       return;
     }
     if (path === route+'/health') {
@@ -61,55 +75,15 @@ export function createGameServer({ticket='',servePage=true}={}) {
       ws.close(1013, 'Servidor ocupado');
       return;
     }
-    let client,
-      last = Date.now(),
-      messages = 0;
-    const deadline = setTimeout(() => ws.close(1008, 'Falta nombre'), 10000);
+    const guest = attend(match, ws);
     ws.alive = true;
     ws.on('error', () => ws.terminate());
     ws.on('pong', () => {
       ws.alive = true;
     });
-    ws.on('close', () => {
-      clearTimeout(deadline);
-      match.leave(client);
-    });
+    ws.on('close', () => guest.bye());
     ws.on('message', (data, binary) => {
-      if (ws.readyState !== 1) return;
-      if (Date.now() - last >= 1000) {
-        last = Date.now();
-        messages = 0;
-      }
-      if (++messages > 135 || binary) {
-        ws.close(1008, 'Mensaje fuera de protocolo');
-        return;
-      }
-      let m;
-      try {
-        m = JSON.parse(data.toString());
-      } catch {
-        ws.close(1007, 'JSON incorrecto');
-        return;
-      }
-      if (!m || typeof m !== 'object') return;
-      if (m.t === 'ping' && Number.isFinite(m.n)) say(ws, { t: 'pong', n: m.n });
-      else if (m.t === 'join' && !client) {
-        clearTimeout(deadline);
-        // La primera persona que entra decide si la sala lleva bots.
-        if (m.bots && !match.clients.size) match.setRoom(m.bots), match.setGarage(m.bots.garage);
-        client = match.join(ws, m.name, m.kit, { role: m.role, primary: m.primary, secondary: m.secondary, squad: m.squad });
-      } else if (m.t === 'input' && client) match.input(client, m);
-      else if(m.t==='weapon' && client) match.changeGun(client,m.gun);
-      else if (m.t === 'spawn' && client) match.setSpawn(client, m.at);
-      else if (m.t === 'squad' && client) match.setSquad(client, m.squad);
-      else if (m.t === 'kit' && client)
-        match.setKit(
-          client,
-          m.kit,
-          m.primary !== undefined || m.secondary !== undefined || m.role !== undefined
-            ? { role: m.role, primary: m.primary, secondary: m.secondary }
-            : undefined,
-        );
+      if (ws.readyState === 1) binary ? ws.close(1008, 'Mensaje fuera de protocolo') : guest.hear(data.toString());
     });
   });
   const heartbeat = setInterval(() => {

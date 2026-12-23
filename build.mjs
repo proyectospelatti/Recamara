@@ -1,5 +1,6 @@
 import { build } from 'esbuild';
 import { readFileSync as read, writeFileSync, mkdirSync, readdirSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { join, relative, resolve } from 'node:path';
 // Todo el audio de src/sonidos/vehiculos (OGG, WAV o MP3, en subcarpetas) entra al juego
 // como un mapa ruta -> bytes; vehiculos.json elige qué archivo usa cada sonido.
@@ -48,7 +49,10 @@ const css =
   font('barlowcondensed_BarlowCondensed-Bold.ttf', 'Narrow', 700) +
   font('barlow_Barlow-SemiBold.ttf', 'Barlow', 600) +
   read('src/game.css', 'utf8');
+const sello = createHash('sha256');
+for (const f of ['codec', 'shared', 'match', 'map', 'subida', 'tomas', 'kit']) sello.update(read('src/' + f + '.js'));
 let html = read('src/index.html', 'utf8')
+  .replace('<html ', '<html data-red="' + sello.digest('hex').slice(0, 10) + '" ')
   .replace('/*CSS*/', () => css)
   .replace('/*JS*/', () => result.outputFiles[0].text.replace(/<\/script/gi, '<\\/script'));
 let copyright = ['node_modules/three/LICENSE', 'fonts/barlow_OFL.txt', 'fonts/barlowcondensed_OFL.txt']

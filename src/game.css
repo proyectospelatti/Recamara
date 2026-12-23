@@ -4420,3 +4420,13 @@ body.offline #join #practice:hover { filter: brightness(1.08); }
   #game:has(#death:not([hidden])) :is(#vitals, #tip) { opacity: 0; pointer-events: none; }
 }
 body.offline #lobbyInfo { display: none; }
+
+/* Mismo wifi */
+#join #lanOpen { order: 1; grid-column: 1 / -1; display: flex; align-items: center; gap: 0.7rem; padding: 0.62rem 1rem; font: 800 1.05rem Narrow; letter-spacing: 0.1em; color: #dff3ff; border: 1px solid #84d5fa66; background: linear-gradient(100deg, #1c3a48d9, #101a1ce0); cursor: pointer; transition: border-color 0.2s, transform 0.15s; }
+#join #lanOpen[hidden] { display: none; }
+#join #lanOpen:hover { border-color: #84d5fa; }
+#join #lanOpen:active { transform: scale(0.98); }
+#join #lanOpen svg { width: 1.6rem; height: 1.6rem; flex: none; fill: none; stroke: #84d5fa; stroke-width: 2; stroke-linecap: round; }
+#join #lanOpen em { margin-left: auto; font: 700 0.72rem Narrow; letter-spacing: 0.12em; color: #9fb7bf; }
+#lanInfo { padding: 0.5rem 0.8rem; border-left: 3px solid #84d5fa; background: #84d5fa1a; font: 700 0.95rem Narrow; letter-spacing: 0.08em; color: #dff3ff; user-select: text; }
+#lanInfo[hidden] { display: none; }

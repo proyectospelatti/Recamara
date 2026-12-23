@@ -32,6 +32,7 @@ import { cancelNade, $, ctl, SIGHTS, touch, bind, controlPacket, rest, lock, han
 import { wireSpawn, matchCard, hud, events, wipe, note, dist, spotted } from './hud.js';
 import { buildDeploy } from './deploy.js';
 import { openPracticeSetup } from './practice-setup.js';
+import { openLan, lanReady, hostRoom } from './red.js';
 import { ROLES, isShort, MEDIC, seatAt } from './shared.js';
 import * as audio from './sound.js';
 import { makeFx } from './fx.js';
@@ -565,6 +566,8 @@ function pause() {
   $('mapPanel').hidden = true;
   $('dialog').hidden = false;
   $('lobbyInfo').hidden = !!state;
+  $('lanInfo').hidden = !(state && lanAt);
+  $('lanInfo').textContent = 'PARTIDA EN TU WIFI  ·  DIRECCIÓN ' + lanAt;
   $('disconnect').hidden = !state;
   $('back').textContent = state ? 'CONTINUAR' : 'VOLVER';
   // En partida: cómo va, en lugar del manual.
@@ -705,6 +708,16 @@ $('practice').onclick=()=>{
   if (!$('name').value.trim()) { $('status').textContent = 'Escribí un indicativo.'; return; }
   openPracticeSetup((bots)=>bots.map && bots.map!==mapId ? changeMap(bots.map,{name:$('name').value.trim(),bots}) : connect(true,bots));
 };
+// Mismo wifi: uno crea la partida y los demás la encuentran.
+lanReady().then((ok) => ($('lanOpen').hidden = !ok));
+$('lanOpen').onclick = () => {
+  if (!$('name').value.trim()) { $('status').textContent = 'Escribí un indicativo.'; return; }
+  const name = $('name').value.trim();
+  openLan({
+    create: () => openPracticeSetup((bots) => (bots.map && bots.map !== mapId ? changeMap(bots.map, { name, bots, lan: 'host' }) : connect(false, bots, 'host')), 'lan'),
+    join: (url) => connect(false, null, url),
+  });
+};
 // En línea con bots: se eligen tropas y dificultad, y los bots completan la sala. Decide quien
 // entra primero; los demás se suman y cada uno reemplaza a un bot.
 $('withBots').onclick = () => {
@@ -733,6 +746,7 @@ function resumeAfterMap() {
   } catch {}
   if (!then) return;
   $('name').value = then.name || $('name').value;
+  if (then.lan) return connect(false, then.bots, then.lan);
   if (then.addr !== undefined) $('server').value = then.addr;
   connect(!!then.bots && then.addr === undefined, then.bots);
 }
@@ -741,9 +755,11 @@ if (coast) for (const e of document.querySelectorAll('#menu p, #cover p, #lobby 
 document.querySelector('.mapfooter').firstChild.data = MAPS[mapId].title + ' \u00a0 / \u00a0 ' + (MAPS[mapId].size || '820 × 574 m') + ' \u00a0 · \u00a0 TOCÁ PARA CERRAR';
 $('mapSwap').onclick = () => changeMap(Object.keys(MAPS)[(Object.keys(MAPS).indexOf(mapId) + 1) % Object.keys(MAPS).length]);
 // Sala con bots en la que estoy (la manda el servidor al entrar).
-let room = null;
-function connect(solo,bots){
-  if (ws || (!solo && !NET)) return;
+let room = null,
+  lanAt = ''; // si soy el anfitrión, la dirección para el que no me encuentra
+// lan: 'host' abre la sala en este equipo; una dirección ws://… entra a la de otro.
+function connect(solo,bots,lan){
+  if (ws || (!solo && !NET && !lan)) return;
   let name = $('name').value.trim(),
     addr = $('server').value.trim(),
     url;
@@ -752,8 +768,11 @@ function connect(solo,bots){
     return;
   }
   try {
-    ws = solo ? practice(acts.step) : new WebSocket(endpoint(addr));
+    lanAt = '';
+    if (lan === 'host') ({ socket: ws, at: lanAt } = hostRoom(name, bots));
+    else ws = solo ? practice(acts.step) : new WebSocket(lan || endpoint(addr));
   } catch (err) {
+    if (lan) return void ($('status').textContent = err.message || 'No se pudo abrir la partida.');
     $('status').textContent = addr ? 'Dirección inválida. Ingresá IP:puerto o wss://servidor.' : err.message;
     return;
   }
@@ -776,7 +795,7 @@ function connect(solo,bots){
     if (m.t === 'welcome' && !solo && m.map && m.map !== mapId && MAPS[m.map]) {
       // La sala usa otro mapa: se carga ese y se vuelve a entrar solo.
       $('status').textContent = 'Cargando ' + MAPS[m.map].title + '…';
-      return changeMap(m.map, { name, addr, bots });
+      return changeMap(m.map, lan ? { name, bots, lan } : { name, addr, bots });
     }
     if (m.t === 'welcome') {
       load(m);
@@ -785,7 +804,8 @@ function connect(solo,bots){
       world.glass();
       id = m.id;
       write('name', name);
-      if(!solo) write('host', addr);
+      if(!solo && !lan) write('host', addr);
+      if (lan === 'host') setTimeout(() => deploy.toast('PARTIDA ABIERTA EN TU WIFI  ·  TUS AMIGOS YA LA VEN', 'spot'), 3600);
       room = solo ? null : m.room || null;
       if (room) setTimeout(() => deploy.toast(room.n + ' VS ' + room.n + '  ·  BOTS ' + ['RECLUTA', 'SOLDADO', 'VETERANO'][room.level], 'spot'), 1200);
       else if (bots && !solo) setTimeout(() => deploy.toast('LA SALA YA ESTABA ABIERTA SIN BOTS', 'spot'), 1200);
@@ -804,9 +824,9 @@ function connect(solo,bots){
     if (m.t === 'pong') ping = Math.round(performance.now() - m.n);
   };
   ws.onerror = () => {
-    error = 'Sin conexión. Comprobá que el servidor esté activo.';
+    error = lan ? 'No se pudo entrar. Fijate que estén en el mismo wifi y que la partida siga abierta.' : 'Sin conexión. Comprobá que el servidor esté activo.';
   };
-  ws.onclose = () => leave(error || 'Terminó la conexión al servidor.');
+  ws.onclose = () => leave(error || (lan ? 'El anfitrión cerró la partida o se cortó el wifi.' : 'Terminó la conexión al servidor.'));
 };
 // Ráfaga de la coaxial: fogonazo en la boca real del modelo, trazadora y sonido propio.
 let coaxHeat = { heat: 0, hot: false, at: 0 },

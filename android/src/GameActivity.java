@@ -9,6 +9,7 @@ import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -20,6 +21,16 @@ import java.io.ByteArrayInputStream;
 public final class GameActivity extends Activity {
     private static final String HOME = "file:///android_asset/index.html";
     private WebView game;
+    private final Red red = new Red();
+
+    // Lo que ve la página (red.js) para jugar con otros en el mismo wifi.
+    private final class Puente {
+        @JavascriptInterface public String abrir(String info) { return red.open(info); }
+        @JavascriptInterface public void info(String json) { red.info(json); }
+        @JavascriptInterface public void cerrar() { red.close(); }
+        @JavascriptInterface public void buscar() { red.search(); }
+        @JavascriptInterface public String salas() { return red.rooms(); }
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     @SuppressWarnings("deprecation")
@@ -73,6 +84,8 @@ public final class GameActivity extends Activity {
                         null, new ByteArrayInputStream(new byte[0]));
             }
         });
+        // Solo se carga la página embebida, así que nadie más puede usar este puente.
+        game.addJavascriptInterface(new Puente(), "C17Red");
         setContentView(game);
         immerse();
         game.loadUrl(HOME);
@@ -115,6 +128,7 @@ public final class GameActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        red.close();
         if (game != null) {
             if (game.getParent() instanceof ViewGroup) {
                 ((ViewGroup) game.getParent()).removeView(game);

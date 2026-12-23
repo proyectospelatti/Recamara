@@ -1,0 +1,53 @@
+// Atiende a un jugador que se conecta a una partida: el servidor de PC y el celular que hace de anfitrión
+// usan las mismas reglas. ws: { readyState, bufferedAmount, send, close }.
+import { say, MAX_PLAYERS } from './match.js';
+import { mapId } from './map.js';
+export function attend(match, ws) {
+  let client,
+    last = Date.now(),
+    messages = 0;
+  const deadline = setTimeout(() => ws.close(1008, 'Falta nombre'), 10000);
+  return {
+    bye() {
+      clearTimeout(deadline);
+      if (client) match.leave(client);
+      client = null;
+    },
+    hear(text) {
+      if (Date.now() - last >= 1000) {
+        last = Date.now();
+        messages = 0;
+      }
+      if (++messages > 135 || text.length > 2048) return void ws.close(1008, 'Mensaje fuera de protocolo');
+      let m;
+      try {
+        m = JSON.parse(text);
+      } catch {
+        return void ws.close(1007, 'JSON incorrecto');
+      }
+      if (!m || typeof m !== 'object') return;
+      if (m.t === 'ping' && Number.isFinite(m.n)) say(ws, { t: 'pong', n: m.n });
+      else if (m.t === 'join' && !client) {
+        clearTimeout(deadline);
+        // La primera persona que entra decide si la sala lleva bots.
+        if (m.bots && !match.clients.size) match.setRoom(m.bots), match.setGarage(m.bots.garage);
+        client = match.join(ws, m.name, m.kit, { role: m.role, primary: m.primary, secondary: m.secondary, squad: m.squad });
+      } else if (!client) return;
+      else if (m.t === 'input') match.input(client, m);
+      else if (m.t === 'weapon') match.changeGun(client, m.gun);
+      else if (m.t === 'spawn') match.setSpawn(client, m.at);
+      else if (m.t === 'squad') match.setSquad(client, m.squad);
+      else if (m.t === 'kit')
+        match.setKit(
+          client,
+          m.kit,
+          m.primary !== undefined || m.secondary !== undefined || m.role !== undefined ? { role: m.role, primary: m.primary, secondary: m.secondary } : undefined,
+        );
+    },
+  };
+}
+// Ficha de la sala, para quien busca partidas en la red. v: versión del juego.
+export function card(match, v) {
+  const people = [...match.clients.values()].filter((c) => !c.isBot);
+  return { cota17: 1, v, name: people[0]?.p.name || '', map: mapId, players: people.length, max: MAX_PLAYERS, n: match.room?.n || 0, level: match.room?.level ?? 0 };
+}

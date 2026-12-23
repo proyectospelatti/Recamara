@@ -184,6 +184,7 @@ let root = null,
   level = 1,
   map = mapId,
   online = false,
+  lan = false, // sala para el mismo wifi: se elige también el mapa
   together = true;
 function build() {
   const style = document.createElement('style');
@@ -276,11 +277,13 @@ function refreshCars() {
   }
 }
 function refresh() {
-  root.querySelector('.psKind').textContent = online ? 'EN LÍNEA' : 'ENTRENAMIENTO';
-  root.querySelector('.psTitle').innerHTML = online
+  root.querySelector('.psKind').textContent = lan ? 'MISMO WIFI' : online ? 'EN LÍNEA' : 'ENTRENAMIENTO';
+  root.querySelector('.psTitle').innerHTML = lan
+    ? 'CREAR PARTIDA<span>Los bots completan los dos bandos. Cada amigo que entra reemplaza a uno.</span>'
+    : online
     ? 'ONLINE CON BOTS<span>Los bots completan los dos bandos. Cada persona que entra reemplaza a uno. Elige quien abre la sala.</span>'
     : 'PRÁCTICA EN SOLITARIO<span>Partida local contra bots que toman zonas, se cubren y te buscan.</span>';
-  root.querySelectorAll('.psLocal,.psMaps').forEach((b) => (b.style.display = online ? 'none' : ''));
+  root.querySelectorAll('.psLocal,.psMaps').forEach((b) => (b.style.display = online && !(lan && window.C17Red) ? 'none' : ''));
   root.querySelectorAll('.psNet').forEach((b) => (b.style.display = online ? '' : 'none'));
   root.querySelector('.psSize[data-n="1"]').style.display = online ? 'none' : '';
   root.querySelectorAll('.psSide').forEach((b) => b.classList.toggle('on', (b.dataset.t === '1') === together));
@@ -311,7 +314,7 @@ function start() {
   write('botsLevel', level);
   close();
   if (online) write('botsJuntos', together ? 1 : 0);
-  onStart?.(online ? { n: size, level, together, garage } : { n: size > 1 ? size : 0, level, map, garage });
+  onStart?.(online ? { n: size, level, together, garage, ...(lan ? { map } : {}) } : { n: size > 1 ? size : 0, level, map, garage });
 }
 function close() {
   if (root) root.hidden = true;
@@ -319,7 +322,9 @@ function close() {
 // Abre el panel; al desplegar llama a go({ n, level }).
 export function openPracticeSetup(go, net = false) {
   if (!root) build();
-  online = net;
+  online = !!net;
+  lan = net === 'lan';
+  map = mapId;
   garage = readGarage();
   root.classList.remove('cars');
   together = read('botsJuntos', 1) !== 0;
