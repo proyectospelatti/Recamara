@@ -224,7 +224,7 @@ test('Se sube primero el que maneja, después la ametralladora, y F recorre en e
   step({}, { use: true });
   assert.equal(driver.p.seat, 0);
   assert.equal(gunner.p.seat, HATCH);
-  for (let i = 0; i < 90; i++) step();
+  for (let i = 0; i < 150; i++) step();
   step({}, { swap: true });
   assert.equal(gunner.p.seat, 1);
   for (let i = 0; i < 15; i++) step();

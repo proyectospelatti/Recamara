@@ -60,7 +60,7 @@ function ride(m, c, v, label) {
     }
     last = { x: p.x, y: p.y, z: p.z };
     m.tick();
-    assert.ok(++n < 130, label + ': no termina nunca');
+    assert.ok(++n < 160, label + ': no termina nunca');
   }
   return n;
 }
@@ -311,7 +311,7 @@ test('Si algo corta la maniobra (muere, lo noquean, explota, se va) no queda nad
         else if (cut === 'explota') m.explode(v.x, v.y + 1, v.z, 999, 1, 3, 40, 6, 9999);
         else if (cut === 'se va') m.leave(c);
         else c.p.ko = 2;
-        for (let i = 0; i < 90; i++) m.tick();
+        for (let i = 0; i < 160; i++) m.tick();
         assert.ok(!(c.p.trip > 0), label + ': la maniobra terminó');
         if (cut === 'muere' || cut === 'se va') assert.ok(!v.seats.includes(c.p.id), label + ': asiento libre');
         if (c.p.vehicle < 0 && c.p.hp > 0 && cut !== 'se va') assert.ok(stuck(m, c.p) < 0.06, label);

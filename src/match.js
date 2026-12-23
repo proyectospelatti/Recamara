@@ -58,7 +58,7 @@ import {
   seatSpot,
   FALL, fallDamage,
 } from './shared.js';
-import { LEAP, doorstep, inner, corners, tripTime, toWorld, toLocal } from './subida.js';
+import { LEAP, WAYS, doorstep, inner, corners, tripTime, toWorld, toLocal } from './subida.js';
 import { encodeState, encodeShot } from './codec.js';
 import { Bots } from './bots.js';
 import { supplies, SUPPLY } from './liberation/suministros.js';
@@ -642,17 +642,20 @@ export class Match {
   // puerta no hay espacio (pared, otro vehículo), trepa derecho desde donde está.
   route(p, v, a) {
     const k = kindOf(v),
-      own = sign(seatSpot(p, v)[0]) || (a[0] < 0 ? -1 : 1),
+      // Cada uno sube por su puerta, aunque haya que dar la vuelta. La escotilla del tanque queda al medio.
+      spot = inner(v, p.seat, seatSpot(p, v))[0],
+      own = abs(spot) < 0.3 || (v.kind && p.seat) ? (a[0] < 0 ? -1 : 1) : sign(spot),
       near = abs(a[0]) < 0.3 ? own : a[0] < 0 ? -1 : 1,
       // Por la otra puerta delantera solo si ese asiento está vacío: se corre por adentro.
       mate = v.kind || isQuad(v) || own === near ? null : p.seat === 0 ? (isTruck(v) ? 2 : 1) : (isTruck(v) ? p.seat === 2 : p.seat === 1) ? 0 : null,
-      sides = mate !== null && v.seats[mate] !== null ? [own] : [near, -near],
+      sides = own !== near ? (mate !== null && v.seats[mate] !== null ? [own] : [own, near]) : [near, -near],
       [ax, az] = toWorld(v, a[0], a[2]);
     let best = null;
     // Parado arriba de una piedra o de un piso, no hay vuelta que dar: sube desde ahí.
     for (const side of abs(a[1] + v.y - height(ax, az)) > 0.4 ? [] : sides) {
       const door = doorstep(v, k, p.seat, side);
-      for (const way of [1, 2, 3]) {
+      if (best) break;
+      for (const way of WAYS) {
         const pts = [[a[0], a[2]], ...corners(k, a, door, way), door];
         if (way > 1 && pts.length < 3) continue;
         let ok = true,
@@ -668,7 +671,7 @@ export class Match {
         if (!best || time < best.time - 0.05) best = { side, way, time };
       }
     }
-    if (best && best.time < 3.2) return best;
+    if (best && best.time < 5) return best;
     // Derecho a su lugar si no hay nada en el medio; si no, por el centro, que ya se sabe despejado.
     const [ex, , ez] = inner(v, p.seat, seatSpot(p, v)),
       [wx, wz] = toWorld(v, ex, ez),

@@ -3,6 +3,7 @@ import {practice} from './practice.js';
 import {obstacleDistance} from './collision.js';
 import { load } from './openings.js';
 import { haulArms, boardArms } from './haul.js';
+import { boardRoot } from './abordar.js';
 import { handsAt } from './subida.js';
 import { panes, doors, solids } from './map.js';
 import {soldierHit,vehicleHit} from './targets.js';
@@ -1224,6 +1225,7 @@ function fpToWorld(g, out = V()) {
 }
 let lastAboard = -1,
   tripSound = -1,
+  boardEye = null, // cuánto se corre la vista mientras trepa (subida.js)
   stow = 0; // cuánto está guardada el arma mientras abre la puerta
 function predict(m) {
   // Caído también se predice (por si queda en el aire).
@@ -1730,7 +1732,8 @@ function animatePlayers(t, dt) {
     root.visible = dist(me, p) < 465 && (p.hp > 0 || p.respawn > (p.down ? 0.3 : 2)) && !(trip ? trip.hidden : v && v.kind === 1 && (p.seat !== gunSeat(v) || (car?.id === v.id && ctl.gunner && me.seat === 0)));
     if (!root.visible) continue;
     let strafe = 0,
-      back = null;
+      back = null,
+      board = null;
     let twist = 0;
     if (v) {
       twist = seatRider(root, v, ip.seat, ip.yaw, ip.pitch);
@@ -1741,6 +1744,10 @@ function animatePlayers(t, dt) {
         root.position.y += trip.y - seat.y;
         root.position.z += trip.z - seat.z;
       }
+    } else if (trip?.pose) {
+      const motor = vehicles[ride.id];
+      board = boardRoot(root, motor.position, motor.quaternion, ride.yaw, trip.pose);
+      o.face = trip.yaw;
     } else if (trip) {
       root.position.set(trip.x, trip.y, trip.z);
       o.face = lerpAngle(o.face ?? trip.yaw, trip.yaw, 1 - Math.exp(-dt * 11));
@@ -1828,6 +1835,7 @@ function animatePlayers(t, dt) {
       down: o.lie > 0 ? o.lie : 0,
       fall: p.fall,
       grab: ride ? grabOf(ip, ride, trip) : null,
+      board,
     });
     o.jolt = null;
     seep(p, ip, dt, near);
@@ -1984,8 +1992,10 @@ function match(t, dt) {
   }
   // Subiendo o bajando: la cámara y los controles van como a pie, siguiendo el recorrido del cuerpo.
   const ridden = car;
+  boardEye = null;
   if (car && me.trip > 0) {
     const step = boarding(me, carState[car.id] || car);
+    boardEye = step.eye || null;
     if (!me.tripOut && step.near > 0 && step.u < 0.55) {
       // Junto a la puerta, la vista se va sola hacia donde se mete.
       const k = 1 - Math.exp(-dt * 5 * step.near);
@@ -2198,6 +2208,7 @@ function matchFrame(t, dt) {
     const lying = ownDown(t, dt);
     actual.lerp(lying ?? V(me.x, me.y + eyeHeight(me), me.z), 1 - Math.exp(-dt * (lying ? 9 : 23)));
     cam.position.copy(actual);
+    if (boardEye) cam.position.x += boardEye[0], cam.position.y += boardEye[1], cam.position.z += boardEye[2];
     // Contra una pared, los ojos no quedan del otro lado.
     if (lying) guardCam(V(me.x, me.y + 0.45, me.z), cam.position, dt);
     cam.position.y += walk - 0.2 * koTilt - (lying ? 0 : 1.25 * fall) - 0.16 * ragdollK - 0.05 * lunge * (1 - zoom * 0.6);
@@ -2234,7 +2245,7 @@ function matchFrame(t, dt) {
   cam.rotation.set(
     ctl.pitch + raise + (mg ? 0 : carObj && !armored && !jeepThird ? carObj.rotation.x : armored || jeepThird ? -0.11 : 0) - fall * 0.18 - ragdollK * 0.35 - 0.035 * lunge * (1 - zoom * 0.7),
     ctl.yaw,
-    (mg ? carObj.rotation.z * 0.35 : carObj && !armored && !jeepThird ? carObj.rotation.z : armored || jeepThird ? 0 : sway * 0.35 - 0.025 * lurch) + fall * 1.12 + koTilt * 0.95 + ragdollSpin * 0.65 + recoil.roll +
+    (mg ? carObj.rotation.z * 0.35 : carObj && !armored && !jeepThird ? carObj.rotation.z : armored || jeepThird ? 0 : sway * 0.35 - 0.025 * lurch) + fall * 1.12 + koTilt * 0.95 + ragdollSpin * 0.65 + recoil.roll + (boardEye ? 0.45 * boardEye[3] : 0) +
       // Recién reanimado: la vista se bambolea mientras dura el aturdimiento.
       (me.stun > 0 && me.hp > 0 ? Math.sin(performance.now() / 260) * 0.05 * min(1, me.stun / MEDIC.stun) : 0),
     'YXZ',

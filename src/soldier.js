@@ -1623,6 +1623,8 @@ export function makeSoldier(team, rifle, role = 0) {
     // Subiendo o bajando de un vehículo: de dónde se agarra cada mano (puntos del mundo, con su peso w) y
     // k, cuánto soltó el arma, que queda colgada de la correa delante del pecho.
     grab = null,
+    // Trepando a un vehículo: postura de la toma (abordar.js), con su peso w.
+    board = null,
   } = {}) => {
     // Sentarse o pararse (o agarrar la ametralladora) no es un corte: el cuerpo pasa de una postura a
     // la otra desde donde estaba en el mundo.
@@ -1803,6 +1805,13 @@ export function makeSoldier(team, rifle, role = 0) {
       chest.rotation.set(driver ? -0.36 : -0.16, driver ? 0 : sideAim * 0.8 - 0.16, 0, 'YXZ');
     }
     if (haul > 0) chest.rotation.x -= 0.3 * haul;
+    if (board) {
+      const w = board.w;
+      hip.position.lerp(target.set(0, 0.936, 0), w);
+      hip.quaternion.slerp(flat.setFromEuler(turned.set(0.42 * board.lean, 0, 0.6 * board.bank, 'YXZ')), w);
+      chest.position.lerp(target.set(0, 0.957, 0), w);
+      chest.quaternion.slerp(flat.setFromEuler(turned.set(board.lean, 0.35 * board.look, board.bank, 'YXZ')), w);
+    }
     if (ache) {
       hip.position.lerp(ache.hip, hurt);
       hip.quaternion.slerp(ache.hipQ, hurt);
@@ -1885,6 +1894,8 @@ export function makeSoldier(team, rifle, role = 0) {
     }
     if (seated && driver) face.rotation.set(0.015, -0.14 * steer, 0);
     if (mount) face.rotation.set(-0.05 + pitch * 0.8, 0, 0, 'YXZ');
+    // Mira adónde va a pisar o a agarrarse; al final, al frente.
+    if (board) face.quaternion.slerp(flat.setFromEuler(turned.set(-0.34 * sin(pi * sat(board.u * 1.15)), max(-0.9, min(0.9, 1.5 * board.look)), 0.4 * board.bank, 'YXZ')), board.w);
     if (grab && grab.k > 0 && !seated) {
       // Colgada de la correa: cruzada en el pecho con la boca para abajo, se mece con el paso.
       const short = isShort(slot) || slot === 5;
@@ -2002,6 +2013,11 @@ export function makeSoldier(team, rifle, role = 0) {
         toe.position.lerp(ache.feet[i].pos, hurt);
         toe.quaternion.slerp(ache.feet[i].q, hurt);
       }
+      if (board) {
+        const f = board.feet[i];
+        toe.position.lerp(point.set(f.x, f.y, f.z), board.w);
+        toe.quaternion.slerp(flat.setFromEuler(turned.set(-0.5 * f.air, f.yaw - s * 0.12, 0, 'YXZ')), board.w);
+      }
       start
         .set(s * 0.091, 0, 0)
         .applyQuaternion(hip.quaternion)
@@ -2014,6 +2030,16 @@ export function makeSoldier(team, rifle, role = 0) {
       if (seated) pole.set(s * 0.155, 1, -1);
       if (seated && quad) pole.set(s * 0.62, 1, -1);
       if (ache) pole.lerp(ache.feet[i].pole, hurt);
+      if (board) {
+        // La rodilla apunta para donde va el pie y sube cuando el pie queda alto.
+        const high = smoothStep((toe.position.y - start.y + 0.78) / 0.5),
+          a = board.feet[i].yaw * 0.6;
+        pole.lerp(hint.set(-sin(a) + s * (0.16 + 0.12 * high), -0.21 + 1.15 * high, -cos(a)), board.w);
+        // La pierna no se estira: si no llega, se levanta el talón.
+        const far = hint.subVectors(toe.position, start).length() - 0.838;
+        root.userData.reach = max(root.userData.reach || 0, far);
+        if (far > 0) toe.position.addScaledVector(hint.normalize(), -far);
+      }
       solve(Lthigh + i, Lshin + i, start, toe.position, pole, 0.437, 0.414);
       start
         .set(0.203 * s, 0.499, -0.012)
