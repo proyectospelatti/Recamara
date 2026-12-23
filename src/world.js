@@ -2404,7 +2404,7 @@ function vegetation(scene, mobile) {
   let N = 29,
     reach = 22;
   const span = { value: 19 };
-  const tufts = new T.InstancedMesh(low, plants(desert ? tuftTexture() : leafPhoto('pasto', tuftTexture), time, 0, span), 4 * MAXN * MAXN);
+  const tufts = new T.InstancedMesh(low, plants(leafPhoto('pasto', tuftTexture), time, 0, span), 4 * MAXN * MAXN);
   tufts.receiveShadow = true;
   tufts.frustumCulled = false;
   tufts.instanceMatrix.setUsage(T.DynamicDrawUsage);
@@ -2534,7 +2534,7 @@ function vegetation(scene, mobile) {
         // Matas más verdes donde el prado es húmedo, más secas en las lomas.
         const wet = smooth((noise(x * 0.011 + 31, z * 0.011 - 7) - 0.45) * 3);
         tint.setRGB((0.68 + a * 0.41) * (1 - 0.22 * wet), (0.75 + a * 0.37) * (1 + 0.05 * wet), (0.69 + b * 0.44) * (1 - 0.25 * wet));
-        if (desert) tint.setRGB(1.75 + a * 0.5, 1.12 + a * 0.3, 0.72 + b * 0.2);
+        if (desert) tint.setRGB(1.2 + a * 0.25, 1.02 + a * 0.2, 0.74 + b * 0.16);
         if (n >= tufts.instanceMatrix.count) continue;
         tufts.setColorAt(n++, tint);
         // Manchones de flores en algunas zonas del prado.

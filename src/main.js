@@ -374,6 +374,45 @@ let car = null,
   nextPing = 0,
   error = '',
   timer;
+// Tercera persona a pie: el soldado propio, dibujado y animado igual que lo ven los demás.
+let onBack = (() => { try { return localStorage.getItem('c17.tercera') === '1'; } catch { return false; } })(),
+  backK = 0, // 0 desde los ojos, 1 cámara al hombro
+  backBody = null;
+const backAt = V(),
+  aimAt = V();
+const fromBack = () => backK > 0.5 && !!backBody?.root.visible;
+function ownSoldier(dt) {
+  if (!(backK > 0.02) || !me || me.hp <= 0) {
+    if (backBody) backBody.root.visible = false;
+    return null;
+  }
+  if (!backBody || backBody.team !== me.team) {
+    if (backBody) scene.remove(backBody.root);
+    const gun = rifle(),
+      root = makeSoldier(me.team, gun, me.role || 0),
+      shade = shadow(1.36, 1.21);
+    root.userData.gun = gun;
+    root.add(shade);
+    shade.name = 'shade';
+    root.userData.setQuirk?.(me.id);
+    scene.add(root);
+    backBody = { root, team: me.team, role: me.role || 0, fire: 0, crouch: 0, dead: 0, low: 1, tx: 0, tz: -1, shotAt: -9, stepAt: 0, reloading: false };
+    backAt.set(me.x, me.y, me.z);
+  }
+  // Sigue la posición prevista con la misma suavidad que los ojos: la cámara y el cuerpo van juntos.
+  const to = V(me.x, me.y, me.z);
+  to.distanceTo(backAt) > 3 ? backAt.copy(to) : backAt.lerp(to, 1 - Math.exp(-dt * 23));
+  backBody.fire = max(backBody.fire, flash);
+  if (flash > 0.5) backBody.shotAt = performance.now() * 0.001;
+  return backBody;
+}
+// Boca del arma propia en el mundo: la de primera persona o la del soldado si la cámara está atrás.
+function ownMuzzle() {
+  const f = fromBack() && backBody.root.getObjectByName('flash');
+  if (!f) return fpToWorld(drawGun.muzzle);
+  f.updateWorldMatrix(true, false);
+  return f.getWorldPosition(V());
+}
 const others = new Map(),
   available = [[], []],
   carState = [];
@@ -534,6 +573,8 @@ function leave(msg = '') {
   carState.length = 0;
   zoom = flash = fall = lag = 0;
   others.forEach(discard);
+  if (backBody) backBody.root.visible = false;
+  backK = 0;
   others.clear();
   hideHands();
   hideCabin();
@@ -930,6 +971,11 @@ ctl.toggleLauncher = () => {
   if (!me || !ROLES[mounted.role || 0].launcher) return;
   ctl.changeGun(me.gun === 6 ? 0 : 3);
 };
+ctl.changeView = () => {
+  if (car) return void (ctl.gunner = !ctl.gunner);
+  onBack = !onBack;
+  try { localStorage.setItem('c17.tercera', onBack ? '1' : '0'); } catch {}
+};
 ctl.changeGun = (index) => {
   if (!me || ws?.readyState !== 1) return;
   const order = loadoutOf(mounted.primary, mounted.secondary, mounted.role);
@@ -1045,7 +1091,7 @@ function onEvent(m) {
     const own = m.id === id;
     let start;
     if (own) {
-      start = fpToWorld(drawGun.muzzle);
+      start = ownMuzzle();
       flash = 1;
       shake = max(shake, 0.85);
     } else {
@@ -1078,7 +1124,7 @@ function onEvent(m) {
   if (m.kind === 'shot' && m.weapon === 1) coaxShot(m);
   else if (m.kind === 'shot' && m.pellet) {
     // Las demás postas de la escopeta: solo su estela y su impacto.
-    const at = m.id === id ? fpToWorld(drawGun.muzzle) : null;
+    const at = m.id === id ? ownMuzzle() : null;
     fx.pellet(m, at, state ? state.players.filter((p) => p.id !== id) : [], state ? state.vehicles : []);
   } else if (m.kind === 'shot') {
     const echo = m.id === id && shotsOut.length > 0;
@@ -1115,12 +1161,11 @@ function onEvent(m) {
       eject = null;
     if (own) {
       // Boca del cañón del arma en primera persona, llevada a la cámara del mundo con su campo visual.
-      const g = drawGun.muzzle;
-      muzzle = fpToWorld(g);
+      muzzle = ownMuzzle();
       const right = V(1, 0, 0).applyQuaternion(cam.quaternion),
         up = V(0, 1, 0).applyQuaternion(cam.quaternion);
       eject = {
-        pos: V(0.1 * (1 - zoom), -0.1, -0.42).applyQuaternion(cam.quaternion).add(cam.position),
+        pos: fromBack() ? muzzle.clone().addScaledVector(V(0, 0, 1).applyQuaternion(cam.quaternion), 0.45) : V(0.1 * (1 - zoom), -0.1, -0.42).applyQuaternion(cam.quaternion).add(cam.position),
         vel: right.multiplyScalar(2 + Math.random()).addScaledVector(up, 1.4 + Math.random() * 0.8),
       };
     }
@@ -1726,9 +1771,11 @@ function animatePlayers(t, dt) {
     }
   }
   for (let p of state.players) {
-    const o = others.get(p.id);
+    const own = p.id === id,
+      o = own ? ownSoldier(dt) : others.get(p.id);
     if (!o) continue;
-    const ip = sample('p', p.id, rt) || p;
+    if (own) p = me;
+    const ip = own ? { ...me, x: backAt.x, y: backAt.y, z: backAt.z, yaw: ctl.yaw, pitch: ctl.pitch } : sample('p', p.id, rt) || p;
     let root = o.root,
       v = carState[p.hp > 0 ? ip.vehicle : p.vehicle];
     // Subiendo o bajando: hasta que se sienta se lo dibuja como a pie, sobre su recorrido.
@@ -1805,14 +1852,15 @@ function animatePlayers(t, dt) {
     }
     root.getObjectByName('shade').visible = !v;
     // Pasos de los demás en el instante en que el pie toca el suelo en la animación.
-    const near = dist(me, p);
+    // Los sonidos propios salen por otro lado.
+    const near = own ? 1e3 : dist(me, p);
     // Puerta o escotilla al subir o bajar de un vehículo.
     if (o.vehicle !== undefined && o.vehicle !== p.vehicle && near < 60) {
       const w = state.vehicles[p.vehicle >= 0 ? p.vehicle : o.vehicle];
       audio.door({ x: ip.x, y: ip.y + 1, z: ip.z }, w?.kind === 1);
     }
     o.vehicle = p.vehicle;
-    if (p.reload > 0 && !o.reloading && near < 40) p.gun === 6 ? rockets.reload({ x: p.x, y: p.y + 1.2, z: p.z }) : audio.reload({ x: p.x, y: p.y + 1.2, z: p.z }, p.gun, !p.ammo, weaponOf(p.gun, p.kit).reload);
+    if (p.reload > 0 && !o.reloading && (own ? fromBack() : near < 40)) p.gun === 6 ? rockets.reload({ x: p.x, y: p.y + 1.2, z: p.z }) : audio.reload({ x: p.x, y: p.y + 1.2, z: p.z }, p.gun, !p.ammo, weaponOf(p.gun, p.kit).reload);
     o.reloading = p.reload > 0;
     if (p.hp <= 0 && !o.wasDead && near < 42) audio.combatShout('down', { x: p.x, y: p.y + 1.3, z: p.z });
     o.wasDead = p.hp <= 0;
@@ -1893,7 +1941,7 @@ function animatePlayers(t, dt) {
         const w = gun.getObjectByName('warhead');
         if (w) w.visible = p.ammo > 0 || (p.reload > 0 && p.reload < 1.5);
       }
-      const beam = !!(p.kit & (LASER | LIGHT)) && p.beam && !o.dead && !(v && p.seat === 0) && near < 300;
+      const beam = !!(p.kit & (LASER | LIGHT)) && (own || p.beam) && !o.dead && !(v && p.seat === 0) && (own ? fromBack() && ctl.beam : near < 300);
       if (beam !== o.beam || gun.userData.kit !== o.beamKit) {
         o.beamKit = gun.userData.kit;
         if (o.beam !== undefined && beam !== o.beam && near < 16) audio.laserToggle({ x: ip.x, y: ip.y + 1.3, z: ip.z });
@@ -2130,6 +2178,8 @@ function matchFrame(t, dt) {
   $('touch').classList.toggle('mg', mg);
   vt.textContent = armored ? 'VISOR' : (jeepThird ? '1ª P' : '3ª P');
   $('cycleGun').hidden=!!car;
+  $('viewFoot').hidden = !!car || me.hp <= 0;
+  if ($('viewFoot').dataset.on !== '' + onBack) ($('viewFoot').dataset.on = '' + onBack), ($('viewFoot').textContent = onBack ? '1ª P' : '3ª P');
   $('launcher').hidden = !!car || !ROLES[mounted.role || 0].launcher;
   $('launcher').classList.toggle('on', me.gun === 6);
   ctl.zoomSens = optic ? .32 : mg ? .55 : scoped ? ((me.kit & 8) ? .29 : .55) : 1;
@@ -2248,7 +2298,21 @@ function matchFrame(t, dt) {
     cam.position.addScaledVector(V(cos(ctl.yaw), 0, -sin(ctl.yaw)), sway * 0.6);
     cam.position.addScaledVector(V(-sin(ctl.yaw), 0, -cos(ctl.yaw)), 0.07 * lunge);
   }
-  if ((!(armored || jeepThird) || !carObj) && !downFor) camReach = null;
+  // Cámara al hombro a pie. Al apuntar vuelve a los ojos, para usar la mira de verdad.
+  const wantBack = onBack && !car && !trip && me.hp > 0 && !(koLeft > 0) && !(me.ragdoll > 0) ? 1 - T.MathUtils.smoothstep(zoom, 0.05, 0.7) : 0;
+  backK = Math.abs(backK - wantBack) < 0.004 ? wantBack : mix(backK, wantBack, 1 - Math.exp(-dt * 11));
+  if (backK > 0.01 && !car) {
+    const eye = cam.position.clone(),
+      p = ctl.pitch + raise,
+      low = me.prone ? 0.5 : 1,
+      fwd = V(-sin(ctl.yaw) * cos(p), sin(p), -cos(ctl.yaw) * cos(p)),
+      want = eye.clone().addScaledVector(fwd, -2.15 * backK).addScaledVector(V(cos(ctl.yaw), 0, -sin(ctl.yaw)), 0.52 * backK);
+    want.y += (me.prone ? 0.42 : 0.16) * backK;
+    want.y = max(want.y, height(want.x, want.z) + 0.3 * low);
+    guardCam(eye, cam.position.copy(want), dt);
+    if (backBody) backBody.root.visible = cam.position.distanceTo(eye) > 0.62;
+  }
+  if ((!(armored || jeepThird) || !carObj) && !downFor && !(backK > 0.01)) camReach = null;
   // En tercera persona: el soldado propio entero y sin las manos de primera persona.
   handsShown(!jeepThird && !trip);
   // Interior con instrumentos: solo el del vehículo propio y en primera persona.
@@ -2294,6 +2358,17 @@ function matchFrame(t, dt) {
     deathCam.look.lerp(pelvis, 1 - Math.exp(-dt * 7));
     cam.position.copy(deathCam.pos);
     cam.lookAt(deathCam.look);
+  }
+  // Con la cámara al hombro la mira se corre al punto donde va a pegar la bala, que sale de los ojos.
+  {
+    const cross = $('aim');
+    if (fromBack()) {
+      const p = ctl.pitch + raise;
+      raycastLaser(ownEye.set(me.x, me.y + eyeHeight(me), me.z), ownDir.set(-sin(ctl.yaw) * cos(p), sin(p), -cos(ctl.yaw) * cos(p)), me.id, -1, aimAt);
+      cam.updateMatrixWorld();
+      aimAt.project(cam);
+      cross.style.translate = ((aimAt.x * innerWidth) / 2).toFixed(1) + 'px ' + ((-aimAt.y * innerHeight) / 2).toFixed(1) + 'px';
+    } else if (cross.style.translate) cross.style.translate = '';
   }
   // Marca donde apunta de verdad el cañón (la torreta llega con retraso).
   const mark = $('barrel');
@@ -2422,7 +2497,7 @@ function matchFrame(t, dt) {
   // Vendaje propio: avance, sonido y gotas en el piso.
   drawGun.wrap = me.hp > 0 && me.wrap > 0 ? progress('w' + id, wrapTime(me.role || 0, me.wrapMate), serverNow()) : 0;
   if (drawGun.wrap) drawGun.wrapMate = !!me.wrapMate;
-  wrapSound(id, drawGun.wrap, null);
+  wrapSound(id, fromBack() ? (me.wrap > 0 ? progress('w' + id, wrapTime(me.role || 0, me.wrapMate), serverNow()) : 0) : drawGun.wrap, null);
   seep(me, me, dt);
   wasThrowing = me.throwing || 0;
   $('tossCount').textContent = me.grenades ?? 0;
@@ -2441,7 +2516,7 @@ function matchFrame(t, dt) {
     torch.own(lit, ownEye, ownDir, dt, lit ? ownEye.distanceTo(ownHit) : 30);
   }
   torch.sweep();
-  if (beam && worn & LASER && drawGun.laser.z < -0.05) {
+  if (beam && !fromBack() && worn & LASER && drawGun.laser.z < -0.05) {
     fpToWorld(drawGun.laser, ownEye);
     ownDir.copy(drawGun.laserDir).applyQuaternion(cam.quaternion).normalize();
     raycastLaser(ownEye, ownDir, me.id, me.vehicle, ownHit);
@@ -2486,7 +2561,7 @@ function matchFrame(t, dt) {
   drawGun.reloadTime = weaponOf(me.gun, me.kit).reload;
   drawGun.stage = gunStage;
   drawGun.bare = mgTies;
-  if ((shoot || mgTies) && !jeepThird)
+  if ((shoot || mgTies) && !jeepThird && !fromBack())
     drawGun(
       renderer,
       aspect,

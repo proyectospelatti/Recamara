@@ -455,6 +455,7 @@ footer {
 #game.gunner::after{content:'';position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:36vmin;height:24vmin;pointer-events:none;background:linear-gradient(#111c,#111c) center/100% 1px no-repeat,linear-gradient(#111c,#111c) center/1px 100% no-repeat,repeating-linear-gradient(90deg,#111c 0 1px,transparent 1px 2vmin) center/100% 1vmin no-repeat;mask:radial-gradient(circle,transparent 1.4vmin,black 1.5vmin)}
 #prone {right:calc(var(--pad) + 13rem);bottom:.65rem}
 #cycleGun,#viewTank {left:var(--pad); bottom:17rem;font-size:1.2rem}
+#touch #viewFoot { left: var(--pad); bottom: 22.4rem; }
 #touch #sight { left: var(--pad); bottom: 22.4rem; font: 800 1.35rem Narrow; color: var(--gold); border-color: #efb85ccc; }
 #spawnPick button:disabled { opacity: 0.5; filter: grayscale(1); }
 /* Lanzacohetes: arriba de ARMA; dorado mientras está en las manos */
@@ -3253,6 +3254,7 @@ article p {
   box-shadow: 0 0 0.8rem rgba(0, 0, 0, 0.5);
 }
 #touch #cycleGun,
+#touch #viewFoot,
 #touch #viewTank {
   font: 800 1.05rem Narrow;
   letter-spacing: 0.14em;

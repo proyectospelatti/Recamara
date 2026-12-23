@@ -38,7 +38,7 @@ function look(dx, dy) {
 }
 function action(k) {
   if(k==='sight'){pickSight(ctl.sight+1);return}
-  if(k==='viewTank'){ctl.gunner=!ctl.gunner;return}
+  if(k==='viewTank'||k==='viewFoot'){ctl.changeView?ctl.changeView():(ctl.gunner=!ctl.gunner);return}
   if(k==='shellBtn'){ctl.pickShell?.();return}
   if(k==='cycleGun'){ctl.changeGun?.();return}
   if(k==='launcher'){ctl.toggleLauncher?.();return}
