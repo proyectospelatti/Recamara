@@ -25,7 +25,7 @@ import { FALL, fallHeight, clampSeat, stepVehicle, stepPlayer, braking, eyeHeigh
 import { V, shadow, applyEnv } from './parts.js';
 import { rifle, firstPerson } from './rifle.js';
 import { truck, updateTruck, kickTruck, gunnerHands } from './truck.js';
-import { showCabin, hideCabin, barArms } from './cabin.js';
+import { showCabin, hideCabin, barArms, readyCabins } from './cabin.js';
 import { cloth, ownTeam } from './gloves.js';
 import { jeep, drivingHands, hideHands, handsShown, wheelArms, updateJeep, deformJeep, trimDetail } from './jeep.js';
 import { quad, updateQuad } from './quad.js';
@@ -1422,6 +1422,7 @@ function fpToWorld(g, out = V()) {
 let lastAboard = -1,
   tripSound = -1,
   sightX = 4, // aumento del visor que se está viendo
+  seatK = 0, // cuánto pesa ya la vista del asiento
   boardEye = null, // cuánto se corre la vista mientras trepa (subida.js)
   stow = 0; // cuánto está guardada el arma mientras abre la puerta
 function predict(m) {
@@ -2207,6 +2208,50 @@ function guardCam(pivot, pos, dt, own) {
   else camReach = mix(camReach, want, 1 - Math.exp(-dt * 3.2));
   return pos.copy(pivot).addScaledVector(camDir, min(len, camReach));
 }
+// Vehículo liviano que lleva puesta la cabina con instrumentos: el propio (o al que está subiendo) y, si no,
+// el más cercano a la cámara. Cambia recién cuando otro queda claramente más cerca.
+let cabId = -1;
+function cabNear() {
+  const ok = (v) => v && v.kind !== 1 && v.hp > 0 && !v.absent && vehicles[v.id]?.visible;
+  const own = me.vehicle >= 0 && state.vehicles[me.vehicle];
+  if (own) return ok(own) ? own : null;
+  let best = null,
+    bd = touch && tier < 2 ? 9 : 18;
+  for (const v of state.vehicles) {
+    if (!ok(v)) continue;
+    const d = dist(carState[v.id] || v, cam.position) - (v.id === cabId ? 1.5 : 0);
+    if (d < bd) (bd = d), (best = v);
+  }
+  cabId = best ? best.id : -1;
+  return best;
+}
+const boardAt = V(),
+  seatView = V();
+// Cámara detrás de la torreta: el mouse apunta y la torreta lo sigue a su ritmo.
+const tankPivot = V();
+function tankCam(v, obj, out) {
+  tankPivot.set(0, 2.35, 0).applyQuaternion(obj.quaternion).add(obj.position);
+  out.set(sin(ctl.yaw) * cos(ctl.pitch), -sin(ctl.pitch), cos(ctl.yaw) * cos(ctl.pitch)).multiplyScalar(8.2).add(tankPivot);
+  out.y = max(out.y + 1.7, height(out.x, out.z) + 0.8);
+  return out;
+}
+// Ojos de quien ya está en su lugar: sentado, a horcajadas o detrás del alza de la ametralladora.
+function seatEyes(v, obj, seat, out) {
+  if (seat === gunSeat(v)) return out.set(...gunPivot(carState[v.id] || v)).applyQuaternion(obj.quaternion).add(obj.position).add(mountEye(obj, ctl.yaw, ctl.pitch + raise));
+  if (v.kind === 1) return tankCam(v, obj, out);
+  if (isQuad(v)) out.set(0, 1.32, seat ? 0.45 : 0.14);
+  else out.set(seatAt(seat, v)[0], 1.63, seatAt(seat, v)[1]);
+  return out.applyQuaternion(obj.quaternion).add(obj.position);
+}
+// Inclinación del vehículo que ya le llega a la vista mientras termina de sentarse.
+const leanIn = (roll) => {
+  const v = seatK && state.vehicles[me.vehicle],
+    obj = v && vehicles[v.id];
+  if (!obj) return 0;
+  const gun = me.seat === gunSeat(v);
+  if (v.kind === 1 && !gun) return roll ? 0 : -0.11 * seatK;
+  return seatK * (roll ? obj.rotation.z * (gun ? 0.35 : 1) : gun ? 0 : obj.rotation.x);
+};
 function match(t, dt) {
   if (frozen()) {
     stamp = performance.now();
@@ -2231,20 +2276,29 @@ function match(t, dt) {
   // Subiendo o bajando: la cámara y los controles van como a pie, siguiendo el recorrido del cuerpo.
   const ridden = car;
   boardEye = null;
+  seatK = 0;
   // Terminó de bajar y todavía no lo confirmó el servidor: ya está parado afuera.
   if (car && (me.trip > 0 || me.tripOut)) {
-    const step = boarding(me, carState[car.id] || car);
+    // El recorrido avanza por pasos de simulación: la vista lo sigue entre paso y paso.
+    const left = max(0, me.trip - min(lag, DT)),
+      step = boarding({ ...me, trip: left }, carState[car.id] || car);
     boardEye = step.eye || null;
+    boardAt.set(step.x, step.y + eyeHeight(me), step.z);
+    // Desde acá se cuenta cuánto gira el vehículo: si no, al sentarse la vista daba un latigazo de un cuadro.
+    lastVAngle = carState[car.id]?.yaw ?? car.yaw;
+    // Al final (o al empezar a bajar) la vista se funde con la de su asiento, que está más atrás.
+    // En un blindado, al meterse por la escotilla la vista sale para afuera en vez de cortar.
+    seatK = onBack ? 0 : 1 - T.MathUtils.smoothstep(me.tripOut ? me.tripT - left : left, 0, car.kind !== 1 || me.seat === gunSeat(car) ? 0.42 : 0.75);
     if (!me.tripOut && step.near > 0 && step.u < 0.55) {
       // Junto a la puerta, la vista se va sola hacia donde se mete.
       const k = 1 - Math.exp(-dt * 5 * step.near);
       ctl.yaw = lerpAngle(ctl.yaw, step.yaw, k);
       ctl.pitch = mix(ctl.pitch, -0.2, k * 0.7);
-    } else if (!me.tripOut && me.trip < 0.6) {
+    } else if (!me.tripOut && me.trip < 1) {
       // Llega a su lugar mirando para donde mira el vehículo (o el arma).
       const d = carState[car.id] || car,
         want = me.seat === gunSeat(car) ? gunYaw(d) : d.yaw + (car.kind === 1 ? d.ty || 0 : 0),
-        k = 1 - Math.exp(-dt * 7);
+        k = 1 - Math.exp(-dt * 8 * (1 - left) ** 1.3);
       ctl.yaw = lerpAngle(ctl.yaw, want, k);
       ctl.pitch = mix(ctl.pitch, car.kind === 1 || me.seat === gunSeat(car) ? 0 : -0.127, k);
     }
@@ -2403,14 +2457,10 @@ function matchFrame(t, dt) {
   drawGun.sway = push.s;
   const carObj = car ? vehicles[car.id] : null;
   if (armored && carObj) {
-    // Cámara detrás de la torreta: el mouse apunta y la torreta lo sigue a su ritmo.
-    const pivot = V(0, 2.35, 0).applyQuaternion(carObj.quaternion).add(carObj.position),
-      back = V(-sin(ctl.yaw) * cos(ctl.pitch), sin(ctl.pitch), -cos(ctl.yaw) * cos(ctl.pitch));
-    const want = pivot.clone().addScaledVector(back, -8.2).add(V(0, 1.7, 0));
-    want.y = max(want.y, height(want.x, want.z) + 0.8);
+    const want = tankCam(car, carObj, V());
     if (viewWas !== 'tank') actual.copy(want), (camReach = null);
     actual.lerp(want, 1 - Math.exp(-dt * 14));
-    guardCam(pivot, cam.position.copy(actual), dt, car.id);
+    guardCam(tankPivot, cam.position.copy(actual), dt, car.id);
   } else if (car && carObj) {
     const qd = isQuad(car);
     if (jeepThird) {
@@ -2422,27 +2472,7 @@ function matchFrame(t, dt) {
       if (viewWas !== 'car3') actual.copy(want), (camReach = null);
       actual.lerp(want, 1 - Math.exp(-dt * 12));
       guardCam(pivot, cam.position.copy(actual), dt, car.id);
-    } else if (mg) {
-      // Ojo detrás del alza: la mira queda siempre en el centro de la pantalla.
-      const y = ctl.yaw,
-        p = ctl.pitch + raise;
-      cam.position
-        .set(...gunPivot(carState[car.id] || car))
-        .applyQuaternion(carObj.quaternion)
-        .add(carObj.position)
-        .add(mountEye(carObj, y, p));
-    } else if (qd) {
-      cam.position
-        .set(0, 1.32, me.seat ? 0.45 : 0.14)
-        .applyQuaternion(carObj.quaternion)
-        .add(carObj.position);
-    } else {
-      const [sx, sb] = seatAt(me.seat, car);
-      cam.position
-        .set(sx, 1.63, sb)
-        .applyQuaternion(carObj.quaternion)
-        .add(carObj.position);
-    }
+    } else seatEyes(car, carObj, me.seat, cam.position);
     // El acompañante no puede girar el arma a través de la carrocería ni del chofer.
     if (me.seat && !mg) ctl.yaw = clampSeat(carState[car.id] || car, me.seat, ctl.yaw);
     if (me.seat === 0) {
@@ -2455,7 +2485,7 @@ function matchFrame(t, dt) {
     const ragdollK = me.ragdoll > 0 ? Math.min(1, (me.ragdoll / Math.max(0.01, me.ragdollMax || 1)) * 2.2) : 0;
     const lying = ownDown(t, dt);
     if (/car3|tank/.test(viewWas) && !lying) actual.set(me.x, me.y + eyeHeight(me), me.z);
-    actual.lerp(lying ?? V(me.x, me.y + eyeHeight(me), me.z), 1 - Math.exp(-dt * (lying ? 9 : 23)));
+    actual.lerp(lying ?? (boardEye || me.trip > 0 ? boardAt : V(me.x, me.y + eyeHeight(me), me.z)), 1 - Math.exp(-dt * (lying ? 9 : 23)));
     cam.position.copy(actual);
     if (boardEye) cam.position.x += boardEye[0], cam.position.y += boardEye[1], cam.position.z += boardEye[2];
     // Contra una pared, los ojos no quedan del otro lado.
@@ -2463,6 +2493,12 @@ function matchFrame(t, dt) {
     cam.position.y += walk - 0.2 * koTilt - (lying ? 0 : 1.25 * fall) - 0.16 * ragdollK - 0.05 * lunge * (1 - zoom * 0.6);
     cam.position.addScaledVector(V(cos(ctl.yaw), 0, -sin(ctl.yaw)), sway * 0.6);
     cam.position.addScaledVector(V(-sin(ctl.yaw), 0, -cos(ctl.yaw)), 0.07 * lunge);
+    if (seatK && vehicles[me.vehicle]) {
+      const v = state.vehicles[me.vehicle];
+      seatEyes(v, vehicles[v.id], me.seat, seatView);
+      if (v.kind === 1 && me.seat !== gunSeat(v)) (camReach = null), guardCam(tankPivot, seatView, dt, v.id);
+      cam.position.lerp(seatView, seatK);
+    }
   }
   // Cámara al hombro a pie. Al apuntar vuelve a los ojos, para usar la mira de verdad.
   const wantBack = onBack && !car && me.hp > 0 && !(koLeft > 0) && !(me.ragdoll > 0) ? 1 - T.MathUtils.smoothstep(zoom, 0.05, 0.7) : 0;
@@ -2505,21 +2541,27 @@ function matchFrame(t, dt) {
   if ((!(armored || jeepThird) || !carObj) && !downFor && !(backK > 0.01)) camReach = null;
   // En tercera persona: el soldado propio entero y sin las manos de primera persona.
   handsShown(!jeepThird && !trip);
-  // Interior con instrumentos: solo el del vehículo propio y en primera persona.
-  if (car && carObj && !armored && !mg && !jeepThird && me.hp > 0 && (!isQuad(car) || me.seat === 0)) {
-    const d = carState[car.id] || car;
-    showCabin(carObj, isQuad(car) ? 'quad' : isTruck(car) || isCargo(car) ? 'truck' : 'jeep', {
+  // Interior con instrumentos: el del vehículo propio o, a pie, el del más cercano; así ya está armado al
+  // acercarse y no aparece de golpe al sentarse.
+  const cab = cabNear();
+  if (cab) {
+    const d = carState[cab.id] || cab,
+      obj = vehicles[cab.id],
+      mine = car?.id === cab.id,
+      wheel = mine && me.seat === 0 && me.hp > 0;
+    showCabin(obj, isQuad(cab) ? 'quad' : isTruck(cab) || isCargo(cab) ? 'truck' : 'jeep', {
+      off: cab.seats[0] === null || (me.trip > 0 && cab.seats[0] === id),
       speed: d.speed || 0,
       steer: d.steer || 0,
-      throttle: me.seat === 0 ? history.at(-1)?.f || 0 : 0,
-      hand: me.seat === 0 ? !!history.at(-1)?.hand : !!d.hand,
-      life: max(0, min(1, state.vehicles[car.id].hp / kindOf(car).hp)),
-      driver: me.seat === 0,
+      throttle: wheel ? history.at(-1)?.f || 0 : 0,
+      hand: wheel ? !!history.at(-1)?.hand : !!d.hand,
+      life: max(0, min(1, state.vehicles[cab.id].hp / kindOf(cab).hp)),
+      hands: wheel && !jeepThird,
       x: d.x,
       z: d.z,
       yaw: d.yaw,
-      pitch: carObj.rotation.x,
-      roll: carObj.rotation.z,
+      pitch: obj.rotation.x,
+      roll: obj.rotation.z,
     }, dt, cloth());
   } else hideCabin();
   // Vendarse manejando: la mano derecha suelta el volante (o el manubrio) y la izquierda sigue.
@@ -2530,9 +2572,9 @@ function matchFrame(t, dt) {
   const ragdollK = me.ragdoll > 0 ? Math.min(1, (me.ragdoll / Math.max(0.01, me.ragdollMax || 1)) * 2.2) : 0;
   const ragdollSpin = me.ragdoll > 0 ? Math.sin(me.ragdoll * 7.5) * ragdollK : 0;
   cam.rotation.set(
-    ctl.pitch + raise + (mg ? 0 : carObj && !armored && !jeepThird ? carObj.rotation.x : armored || jeepThird ? -0.11 : 0) - fall * 0.18 - ragdollK * 0.35 - 0.035 * lunge * (1 - zoom * 0.7),
+    ctl.pitch + raise + (mg ? 0 : carObj && !armored && !jeepThird ? carObj.rotation.x : armored || jeepThird ? -0.11 : leanIn(0)) - fall * 0.18 - ragdollK * 0.35 - 0.035 * lunge * (1 - zoom * 0.7),
     ctl.yaw,
-    (mg ? carObj.rotation.z * 0.35 : carObj && !armored && !jeepThird ? carObj.rotation.z : armored || jeepThird ? 0 : sway * 0.35 - 0.025 * lurch) + fall * 1.12 + koTilt * 0.95 + ragdollSpin * 0.65 + recoil.roll + (boardEye ? 0.45 * boardEye[3] : 0) +
+    (mg ? carObj.rotation.z * 0.35 : carObj && !armored && !jeepThird ? carObj.rotation.z : armored || jeepThird ? 0 : sway * 0.35 - 0.025 * lurch + leanIn(1)) + fall * 1.12 + koTilt * 0.95 + ragdollSpin * 0.65 + recoil.roll + (boardEye ? 0.45 * boardEye[3] : 0) +
       // Recién reanimado: la vista se bambolea mientras dura el aturdimiento.
       (me.stun > 0 && me.hp > 0 ? Math.sin(performance.now() / 260) * 0.05 * min(1, me.stun / MEDIC.stun) : 0),
     'YXZ',
@@ -2733,7 +2775,10 @@ function matchFrame(t, dt) {
   ownTeam(me.team);
   const load0 = me.drag && me.hp > 0 ? state.players.filter((q) => q.hauled && q.team === me.team).sort((a, b) => dist(a, me) - dist(b, me))[0] : null;
   const ridden = trip && me.vehicle >= 0 ? carState[me.vehicle] || state.vehicles[me.vehicle] : null;
-  boardArms(scene, cam, ridden && !fromBack() ? grabOf(me, ridden, boarding(me, ridden)) : null, t);
+  // Los brazos van entre paso y paso, igual que la vista; con la cámara ya afuera del blindado no se dibujan.
+  const outside = seatK > 0.1 && ridden?.kind === 1 && me.seat !== gunSeat(ridden),
+    now_ = ridden && { ...me, trip: max(0, me.trip - min(lag, DT)) };
+  boardArms(scene, cam, ridden && !fromBack() && !outside ? grabOf(now_, ridden, boarding(now_, ridden)) : null, t);
   haulArms(scene, cam, load0 ? others.get(load0.id)?.root.position ?? load0 : null, dt, t, moving);
   drawScene();
   // Mira 2×: una segunda cámara con el doble de aumento que el punto rojo se dibuja en una
@@ -2967,5 +3012,6 @@ function frame(now) {
 leave();
 window.cotaLista = true;
 const dev = devPanel({ scene, renderer, rest, game: () => ws?.dev || null, cost: () => ws?.cost });
+readyCabins();
 resumeAfterMap();
 requestAnimationFrame(frame);

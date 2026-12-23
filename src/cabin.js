@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { parts, group, rad, V } from './parts.js';
 import { sleeve } from './sleeve.js';
+import { glove, cuffAt } from './gloves.js';
 import { LETTERS, points, bases, bounds, mapId, MAPS } from './map.js';
 import { plate as sheet, SHEET } from './carto.js';
 // Interiores que se ven en primera persona. Van en un grupo aparte que solo se cuelga del vehículo
@@ -140,6 +141,22 @@ const grime = (seed) =>
 // Tableta de mapa: el terreno real centrado en el vehículo, con zonas, bases y compañeros. El
 // norte queda arriba y la flecha marca el rumbo; las zonas que no entran se indican en el borde.
 const MPP = 0.95; // metros por punto de pantalla
+// Tableta apagada, o arrancando: marca y barra de carga.
+function bootMap({ x, w, h }, k) {
+  x.setTransform(1, 0, 0, 1, 0, 0);
+  x.fillStyle = '#060807';
+  x.fillRect(0, 0, w, h);
+  if (k < 0.3) return;
+  x.textAlign = 'center';
+  x.textBaseline = 'middle';
+  x.fillStyle = '#9ec96a';
+  x.font = 'bold 34px monospace';
+  x.fillText('NAV-TÁC', w / 2, h / 2 - 18);
+  x.strokeStyle = '#9ec96a';
+  x.lineWidth = 2;
+  x.strokeRect(w / 2 - 82, h / 2 + 18, 164, 12);
+  x.fillRect(w / 2 - 79, h / 2 + 21, 158 * Math.min(1, (k - 0.3) / 0.6), 6);
+}
 function drawMap({ x, w, h }, s) {
   const top = 26,
     cx = w / 2,
@@ -422,39 +439,46 @@ function cab(kind) {
   M.rod(steel, [W - 0.09, fy + 0.29, hz - 0.12], [W - 0.09, fy + 0.325, hz - 0.12], 0.012, 0.012, 10);
   P.b(black, [W - 0.11, fy + 0.34, hz - 0.12], [0.08, 0.012, 0.018], [0, 0, 0.2], 0.004);
   M.b(steel, [W - 0.09, fy + 0.15, hz - 0.12], [0.1, 0.018, 0.1], null, 0.004);
-  // Puertas por dentro: tapizado, apoyabrazos, manija, levantavidrios, bolsillo y parlante
-  for (const s of [-1, 1]) {
-    const x = s * (W + 0.002),
-      z = hz + 0.32;
-    F.b(0x2d302b, [x, 1.02, z], [0.02, 0.33, 0.84], null, 0.008);
-    P.b(0x1c1f1c, [x - s * 0.006, 1.02, z], [0.014, 0.014, 0.8], null, 0.004);
-    F.b(soft, [x - s * 0.035, 1.075, z + 0.08], [0.06, 0.045, 0.36], null, 0.02);
-    M.b(steel, [x - s * 0.018, 1.135, z - 0.2], [0.014, 0.026, 0.1], null, 0.005);
-    M.b(black, [x - s * 0.026, 1.135, z - 0.21], [0.01, 0.014, 0.07], null, 0.004);
-    if (tk) {
+  // Puertas por dentro: tapizado, apoyabrazos, manija, levantavidrios, bolsillo y parlante. Van colgadas de
+  // cada puerta, así giran con ella. El 4×4 tiene puertas de caño abiertas: ahí no llevan nada.
+  g.userData.pads = {};
+  if (tk)
+    for (const s of [-1, 1]) {
+      const x = s * (W + 0.002),
+        z = hz + 0.32,
+        P = parts(2),
+        M = parts(1),
+        F = parts(2);
+      F.b(0x2d302b, [x, 1.02, z], [0.02, 0.33, 0.84], null, 0.008);
+      P.b(0x1c1f1c, [x - s * 0.006, 1.02, z], [0.014, 0.014, 0.8], null, 0.004);
+      F.b(soft, [x - s * 0.035, 1.075, z + 0.08], [0.06, 0.045, 0.36], null, 0.02);
+      M.b(steel, [x - s * 0.018, 1.135, z - 0.2], [0.014, 0.026, 0.1], null, 0.005);
+      M.b(black, [x - s * 0.026, 1.135, z - 0.21], [0.01, 0.014, 0.07], null, 0.004);
       M.rod(steel, [x - s * 0.01, 0.98, z - 0.16], [x - s * 0.035, 0.98, z - 0.16], 0.014, 0.014, 12);
       M.rod(steel, [x - s * 0.032, 0.98, z - 0.16], [x - s * 0.036, 0.925, z - 0.09], 0.006, 0.006, 8);
       P.rod(black, [x - s * 0.036, 0.925, z - 0.09], [x - s * 0.066, 0.925, z - 0.09], 0.01, 0.012, 10);
+      P.b(0x232622, [x - s * 0.03, 0.9, z + 0.05], [0.055, 0.11, 0.5], null, 0.014);
+      // Botella, carta enrollada y cargadores en el bolsillo
+      P.rod(s < 0 ? 0x5f7d8c : 0x4d5237, [x - s * 0.032, 0.88, z - 0.1], [x - s * 0.032, 1.0, z - 0.1], 0.028, 0.026, 14);
+      P.rod(0xe5e2d6, [x - s * 0.032, 1.0, z - 0.1], [x - s * 0.032, 1.018, z - 0.1], 0.013, 0.013, 10);
+      P.rod(0xcfc6a4, [x - s * 0.034, 0.9, z + 0.05], [x - s * 0.03, 1.03, z + 0.12], 0.017, 0.017, 10);
+      for (let i = 0; i < 2; i++) M.b(0x24282a, [x - s * 0.032, 0.95, z + 0.18 + i * 0.05], [0.026, 0.13, 0.034], [0.12, 0, 0], 0.005);
+      for (let r = 0; r < 3; r++)
+        for (let i = 0; i < (r ? r * 7 : 1); i++) {
+          const a = (i / (r * 7 || 1)) * 6.283;
+          P.rod(0x080a09, [x - s * 0.0095, 1.085 + Math.sin(a) * r * 0.014, z - 0.33 + Math.cos(a) * r * 0.014], [x - s * 0.0115, 1.085 + Math.sin(a) * r * 0.014, z - 0.33 + Math.cos(a) * r * 0.014], 0.0042, 0.0042, 6);
+        }
+      P.b(black, [s * (W + 0.018), 1.258, z + 0.03], [0.055, 0.018, 1.0], null, 0.008);
+      const pad = (g.userData.pads[s < 0 ? 'doorL' : 'doorR'] = group());
+      pad.add(P.end('polymer'), M.end('metal'), F.end('canvas'));
     }
-    P.b(0x232622, [x - s * 0.03, 0.9, z + 0.05], [0.055, 0.11, 0.5], null, 0.014);
-    // Botella, carta enrollada y cargadores en el bolsillo
-    P.rod(s < 0 ? 0x5f7d8c : 0x4d5237, [x - s * 0.032, 0.88, z - 0.1], [x - s * 0.032, 1.0, z - 0.1], 0.028, 0.026, 14);
-    P.rod(0xe5e2d6, [x - s * 0.032, 1.0, z - 0.1], [x - s * 0.032, 1.018, z - 0.1], 0.013, 0.013, 10);
-    P.rod(0xcfc6a4, [x - s * 0.034, 0.9, z + 0.05], [x - s * 0.03, 1.03, z + 0.12], 0.017, 0.017, 10);
-    for (let i = 0; i < 2; i++) M.b(0x24282a, [x - s * 0.032, 0.95, z + 0.18 + i * 0.05], [0.026, 0.13, 0.034], [0.12, 0, 0], 0.005);
-    for (let r = 0; r < 3; r++)
-      for (let i = 0; i < (r ? r * 7 : 1); i++) {
-        const a = (i / (r * 7 || 1)) * 6.283;
-        P.rod(0x080a09, [x - s * 0.0095, 1.085 + Math.sin(a) * r * 0.014, z - 0.33 + Math.cos(a) * r * 0.014], [x - s * 0.0115, 1.085 + Math.sin(a) * r * 0.014, z - 0.33 + Math.cos(a) * r * 0.014], 0.0042, 0.0042, 6);
-      }
-    P.b(black, [s * (W + 0.018), tk ? 1.258 : 1.228, z + 0.03], [0.055, 0.018, tk ? 1.0 : 1.05], null, 0.008);
-    // Agarradera del parante
-    if (tk) {
+  // Agarradera del parante
+  if (tk)
+    for (const s of [-1, 1]) {
       P.rod(black, [s * 0.815, 1.3, -0.905], [s * 0.708, 1.85, -0.49], 0.027, 0.024, 12);
       P.rod(black, [s * 0.76, 1.42, -0.76], [s * 0.7, 1.7, -0.55], 0.0105, 0.0105, 10);
       for (const [y, z2, q] of [[1.42, -0.76, 0.79], [1.7, -0.55, 0.735]]) P.rod(black, [s * (q - 0.03), y, z2], [s * (q + 0.01), y + 0.01, z2 - 0.03], 0.0105, 0.0105, 8);
     }
-  }
   // Espejo interior, chapas de identificación colgadas y, en la camioneta, techo tapizado y parasoles
   const my = tk ? 1.79 : 1.7,
     mz = tk ? -0.5 : -0.655;
@@ -527,7 +551,7 @@ function cab(kind) {
       m.rotation.x = -0.06;
       g.add(m);
     }
-  g.traverse((m) => m.isMesh && (m.castShadow = false));
+  for (const o of [g, ...Object.values(g.userData.pads)]) o.traverse((m) => m.isMesh && (m.castShadow = false));
   return g;
 }
 
@@ -575,30 +599,16 @@ function bars() {
   g.traverse((m) => m.isMesh && (m.castShadow = false));
   return g;
 }
-// Puño cerrado alrededor de un caño vertical en el origen; la palma mira a +Z y el dorso, afuera.
-function fist(s) {
-  const { rod, e, end } = parts();
-  e(0x3e392c, [s * 0.006, -0.004, 0.03], [0.034, 0.05, 0.03], [0, 0, s * 0.08]);
-  e(0x2b2922, [s * 0.026, 0.002, 0.026], [0.02, 0.042, 0.034], [0, s * 0.3, 0]);
-  for (let i = 0; i < 4; i++) {
-    const y = 0.036 - i * 0.024;
-    rod(0x484336, [s * 0.034, y, 0.012], [s * 0.02, y - 0.002, -0.03], 0.0125, 0.0115, 9);
-    e(0x343128, [s * 0.034, y, 0.01], [0.0145, 0.013, 0.0145]);
-    rod(0x3b362c, [s * 0.02, y - 0.002, -0.03], [-s * 0.014, y - 0.004, -0.03], 0.0115, 0.0105, 9);
-  }
-  rod(0x494131, [-s * 0.012, 0.03, 0.03], [-s * 0.03, 0.026, -0.016], 0.0155, 0.013, 9);
-  e(0x3d382e, [-s * 0.03, 0.026, -0.018], [0.014, 0.014, 0.015]);
-  rod(0x33312b, [s * 0.01, -0.008, 0.045], [s * 0.012, -0.012, 0.1], 0.032, 0.041, 14);
-  return end('polymer');
-}
 const _w = V(0, 0, 0),
   _o = V(0, 0, 0),
   _s = V(0, 0, 0);
 function quadHands(cloth) {
   const g = group(),
     hands = [-1, 1].map((s) => {
-      const f = fist(s),
+      const f = glove('manubrio', s < 0, true),
         a = sleeve(cloth, 44, 18);
+      f.castShadow = false;
+      [f.userData.cuff, f.userData.out] = cuffAt('manubrio', s < 0);
       f.position.set(s * 0.365, 0.16, 0.073);
       f.rotation.set(0.25, -s * 0.37, (s * Math.PI) / 2, 'YXZ');
       g.add(a);
@@ -609,8 +619,8 @@ function quadHands(cloth) {
     for (const { s, f, a } of hands) {
       if (f.parent !== bar) bar.add(f);
       f.updateMatrix();
-      _w.set(s * 0.012, -0.012, 0.09).applyMatrix4(f.matrix).applyMatrix4(bar.matrix);
-      _o.set(s * 0.25, -0.35, 0.9).normalize();
+      _w.copy(f.userData.cuff).applyMatrix4(f.matrix).applyMatrix4(bar.matrix);
+      _o.copy(f.userData.out).transformDirection(f.matrix).transformDirection(bar.matrix);
       _s.set(s * 0.2, 1.1, 0.24);
       a.userData.pose(_w, _o, _s, s);
     }
@@ -628,6 +638,7 @@ const swing = { x: 0, z: 0, vx: 0, vz: 0 };
 export function hideCabin() {
   if (!on) return;
   on.g.removeFromParent();
+  for (const k in on.g.userData.pads) on.g.userData.pads[k].removeFromParent();
   arms?.removeFromParent();
   arms?.userData.drop();
   on = null;
@@ -639,13 +650,21 @@ export function barArms(free = false) {
   right.f.visible = right.a.visible = !free;
   return { parent: arms.parent, left: left.a, right: right.a };
 }
-// Se llama en cada cuadro en primera persona. s: velocidad (m/s), vida 0 a 1, freno, giro, etc.
+// Deja armadas las tres cabinas mientras carga la partida: la primera vez que uno se acercaba a un vehículo
+// se trababa el cuadro.
+export const readyCabins = () => ['jeep', 'truck', 'quad'].map((k) => (made[k] ??= k === 'quad' ? bars() : cab(k)));
+// Se llama en cada cuadro con el vehículo más cercano (o el propio). off: motor apagado, instrumentos muertos;
+// hands: brazos del que maneja el cuatriciclo, solo en primera persona. s: velocidad (m/s), vida 0 a 1, freno, giro, etc.
 export function showCabin(obj, kind, s, dt, cloth) {
   if (on && (on.obj !== obj || on.kind !== kind)) hideCabin();
   if (!on) {
     const g = (made[kind] ??= kind === 'quad' ? bars() : cab(kind));
     (kind === 'quad' ? obj.getObjectByName('handlebar') : obj)?.add(g);
-    on = { obj, kind, g, last: s.speed, rpm: 0.8 };
+    for (const k in g.userData.pads) {
+      const door = obj.getObjectByName(k);
+      if (door) g.userData.pads[k].position.copy(door.position).negate(), door.add(g.userData.pads[k]);
+    }
+    on = { obj, kind, g, last: s.speed, rpm: s.off ? 0 : 0.8, lit: 0 };
     tick = 1;
   }
   const { live } = on.g.userData,
@@ -657,9 +676,10 @@ export function showCabin(obj, kind, s, dt, cloth) {
   const top = kind === 'truck' ? 27.5 : kind === 'quad' ? 32 : 25,
     gear = Math.min(4, Math.floor((Math.abs(s.speed) / top) * 5)),
     inGear = (Math.abs(s.speed) / top) * 5 - gear;
-  on.rpm += (0.8 + (Math.abs(s.speed) < 0.4 ? 0 : 1.1 + 2.1 * inGear) + 0.5 * Math.abs(s.throttle || 0) - on.rpm) * (1 - Math.exp(-dt * 6));
+  on.lit = Math.max(0, Math.min(1, on.lit + (s.off ? -3 : 1.4) * dt));
+  on.rpm += (s.off ? -on.rpm : 0.8 + (Math.abs(s.speed) < 0.4 ? 0 : 1.1 + 2.1 * inGear) + 0.5 * Math.abs(s.throttle || 0) - on.rpm) * (1 - Math.exp(-dt * 6));
   if (kind === 'quad') {
-    if (s.driver) {
+    if (s.hands) {
       arms ??= quadHands(cloth);
       if (arms.parent !== obj) obj.add(arms);
       arms.userData.pose(obj.getObjectByName('handlebar'));
@@ -669,6 +689,8 @@ export function showCabin(obj, kind, s, dt, cloth) {
       const { x, w, h } = live.screen.userData;
       x.fillStyle = '#0c1512';
       x.fillRect(0, 0, w, h);
+      live.screen.needsUpdate = true;
+      if (on.lit < 0.3) return;
       x.fillStyle = '#9df0c0';
       x.textBaseline = 'alphabetic';
       x.textAlign = 'right';
@@ -685,19 +707,20 @@ export function showCabin(obj, kind, s, dt, cloth) {
       }
       if (s.hand) (x.fillStyle = '#ff5a3a'), (x.font = 'bold 22px Arial'), x.fillText('(P)', 206, 78);
       if (s.life < 0.4) (x.fillStyle = '#ffa51a'), (x.font = 'bold 17px Arial'), x.fillText('MOTOR', 10, 22);
-      live.screen.needsUpdate = true;
     }
     return;
   }
   live.speed.userData.set(kmh, dt);
   live.rpm.userData.set(on.rpm, dt);
-  live.oil.userData.set(0.25 + 0.45 * Math.min(1, on.rpm / 3) * (0.35 + 0.65 * s.life), dt);
-  live.volt.userData.set(0.62 + 0.03 * Math.sin(performance.now() / 700), dt);
-  live.fuel.userData.set(0.78, dt);
-  live.temp.userData.set(0.45 + 0.5 * (1 - s.life), dt);
-  live.lamps.hand.userData.lit(s.hand);
-  live.lamps.engine.userData.lit(s.life < 0.5);
-  live.lamps.oilLow.userData.lit(s.life < 0.3 && performance.now() % 700 < 420);
+  live.oil.userData.set(s.off ? 0 : 0.25 + 0.45 * Math.min(1, on.rpm / 3) * (0.35 + 0.65 * s.life), dt);
+  live.volt.userData.set(s.off ? 0 : 0.62 + 0.03 * Math.sin(performance.now() / 700), dt);
+  live.fuel.userData.set(s.off ? 0 : 0.78, dt);
+  live.temp.userData.set(s.off ? 0 : 0.45 + 0.5 * (1 - s.life), dt);
+  // Al dar contacto se prenden todos los testigos un instante, como en cualquier tablero.
+  const check = !s.off && on.lit < 0.9;
+  live.lamps.hand.userData.lit(!s.off && (s.hand || check));
+  live.lamps.engine.userData.lit(!s.off && (s.life < 0.5 || check));
+  live.lamps.oilLow.userData.lit(check || (!s.off && s.life < 0.3 && performance.now() % 700 < 420));
   live.lamps.beam.userData.lit(false);
   live.brake.rotation.x += ((s.hand ? 0.55 : 0.02) - live.brake.rotation.x) * (1 - Math.exp(-dt * 16));
   live.compass.rotation.y = s.yaw - Math.PI * 0.75;
@@ -712,7 +735,7 @@ export function showCabin(obj, kind, s, dt, cloth) {
   live.tags.rotation.set(-swing.x - s.pitch, 0, swing.z - s.roll);
   if (tick > 0.2) {
     tick = 0;
-    drawMap(live.map.userData, s);
+    on.lit < 0.95 ? bootMap(live.map.userData, on.lit) : drawMap(live.map.userData, s);
     live.map.needsUpdate = true;
   }
 }

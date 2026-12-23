@@ -92,7 +92,7 @@ function textile(team = 'own') {
 export function glove(pose, left = true, detail = false, team = 'own') {
   return new T.Mesh(stillHand(pose, left, detail), textile(team));
 }
-const cuffAt = (pose, left) => {
+export const cuffAt = (pose, left) => {
   const at = V(), out = V();
   cuffOf(gripOf(pose), left, at, out);
   return [at, out];

@@ -140,7 +140,7 @@ function point(cloud, root, q, pose, target) {
   pose.dedos[0] = out;
   return best;
 }
-const gun = rifle(true);
+const gun = process.argv[2] === 'comunes' ? null : rifle(true);
 const TABLE = {};
 const r1 = (x) => Math.round(x * 10) / 10, r4 = (x) => Math.round(x * 1e4) / 1e4;
 const pack = ({ root, q, pose }) => [root.toArray().map(r1), q.toArray().map(r4), pose.dedos.flat().map(Math.round), pose.pulgar.map(Math.round)];
@@ -214,6 +214,10 @@ const COMMON = {
   vertical: pack(fist(shape(new T.CylinderGeometry(0.0165, 0.0165, 0.14, 20), new T.Matrix4().makeTranslation(0, -0.01, 0)), { phi: 0.3, h: V(0, -29, -70), want: V(-0.1, 0.5, -0.85) })),
   granada: pack(fist(shape(new T.SphereGeometry(0.031, 20, 14), new T.Matrix4().makeTranslation(-0.018, 0.022, -0.004)), { phi: 0.35, pitch: -0.1, at: V(-14, 20, -2), h: V(-6, -34, -76), want: V(-0.6, 0.1, -0.8) })),
   cuchillo: pack(fist(shape(new T.CylinderGeometry(0.0145, 0.0135, 0.15, 18)), { phi: 0.12, h: V(0, -28, -70), want: V(-0.3, -0.35, -0.9) })),
+  // Aro del volante (X para afuera del aro, Y a lo largo hacia arriba, Z hacia el que maneja): pulgar apoyado sobre el aro.
+  volante: pack(fist(shape(new T.TorusGeometry(0.177, 0.0185, 18, 160), new T.Matrix4().makeTranslation(-0.177, 0, 0)), { phi: 0.38, pitch: 0.12, h: V(0, -31, -74), want: V(-0.35, 0.8, -0.45) })),
+  // Puño del manubrio, con el pulgar en el acelerador.
+  manubrio: pack(fist(shape(new T.CylinderGeometry(0.0225, 0.0225, 0.16, 24)), { phi: 0.3, h: V(0, -30, -72), want: V(-0.5, 0.35, -0.75) })),
 };
 // Suelta: palma hacia arriba, dedos a medio cerrar (la que viaja, sostiene o empuja).
 {

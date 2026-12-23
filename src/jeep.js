@@ -7,7 +7,7 @@ import { height } from './map.js';
 import { LOOSE } from './shared.js';
 import { sleeve } from './sleeve.js';
 import { plate, loft, wing } from './bodywork.js';
-import { cloth } from './gloves.js';
+import { cloth, glove, cuffAt } from './gloves.js';
 import { hull, wheel } from './livianos.js';
 const black = 0x1c201f,
   tire = 0x272826,
@@ -21,28 +21,17 @@ let cache = [],
 // de la cámara), así nunca se ve el final de una manga flotando cuando se dobla.
 const GRIP = 1.0; // giro máximo de las manos; más allá el aro se desliza bajo los guantes
 let driverRig;
+const RIM = { r: 0.177, a: 0.42 }; // manos a las diez y a las dos
+// Mano sobre el aro, en el sistema del volante: el agarre viene con X para afuera del aro y Z hacia el que maneja.
 function gloves(s) {
-  let { rod, e, end } = parts();
-  {
-    const x = s * 0.143,
-      y = 0.098;
-    // Guantes en el sistema de coordenadas del volante
-    e(0x3e392c, [x, y, 0.032], [0.055, 0.052, 0.036], [0.02, 0, s * 0.58]);
-    e(0x2b2922, [x + s * 0.014, y + 0.006, 0.053], [0.044, 0.034, 0.02], [0, 0.15, s * -0.88]);
-    for (let i = 0; i < 4; i++) {
-      let a = 0.42 + i * 0.137,
-        u = 0.181 * Math.cos(a),
-        v = 0.181 * Math.sin(a);
-      rod(0x484336, [s * u, v, 0.042], [s * u * 1.135, v * 1.135, 0.006], 0.014, 0.013, 9);
-      e(0x343128, [s * u * 1.1, v * 1.1, 0.027], [0.015, 0.014, 0.016]);
-      rod(0x3b362c, [s * u * 1.135, v * 1.135, 0.006], [s * u * 1.04, v * 1.04, -0.033], 0.013, 0.011, 9);
-    }
-    rod(0x494131, [s * 0.132, 0.07, 0.054], [s * 0.087, 0.108, 0.027], 0.02, 0.016);
-    e(0x3d382e, [s * 0.087, 0.108, 0.027], [0.016, 0.017, 0.017]);
-    // Muñeca: tapa el corte entre el guante y el puño de la manga.
-    e(0x33312b, [s * 0.158, 0.078, 0.048], [0.045, 0.045, 0.045]);
-  }
-  return end('polymer');
+  const hand = glove('volante', s < 0, true),
+    [at, out] = cuffAt('volante', s < 0);
+  hand.position.set(s * RIM.r * Math.cos(RIM.a), RIM.r * Math.sin(RIM.a), 0);
+  hand.rotation.z = s * RIM.a;
+  hand.updateMatrix();
+  hand.userData.cuff = at.applyMatrix4(hand.matrix);
+  hand.userData.out = out.transformDirection(hand.matrix);
+  return hand;
 }
 export function drivingHands(helm) {
   if (!helm?.parent) return;
@@ -59,7 +48,7 @@ export function drivingHands(helm) {
       driverRig.add(arm);
     }
   }
-  if (driverRig.parent !== helm.parent) helm.parent.add(driverRig);
+  if (driverRig.parent !== helm.parent) helm.parent.add(driverRig), (driverRig.userData.in = 0);
   poseHands(helm);
 }
 export function hideHands() {
@@ -81,19 +70,25 @@ const wrist = new T.Vector3(),
   bend = new T.Vector3();
 // Todo en el sistema de la carrocería. El hombro queda un poco detrás y debajo del ojo del
 // conductor (la cámara va en -0.46, 1.63, 0.1).
-function poseHands(helm) {
+function poseHands(helm, dt = 0) {
   if (!helm || !driverRig) return;
+  // Recién sentado, las manos suben de abajo y toman el volante.
+  const k = (driverRig.userData.in = Math.min(1, (driverRig.userData.in || 0) + dt / 0.34)),
+    late = (1 - k) ** 2;
   const grip = driverRig.children[0];
   grip.position.copy(helm.position);
+  grip.position.y -= 0.3 * late;
+  grip.position.z += 0.2 * late;
   grip.rotation.set(helm.rotation.x, 0, T.MathUtils.clamp(helm.rotation.z, -GRIP, GRIP));
   grip.updateMatrix();
   for (let i = 1; i < driverRig.children.length; i++) {
     const arm = driverRig.children[i],
       s = arm.userData.side;
-    wrist.set(s * 0.166, 0.066, 0.052).applyMatrix4(grip.matrix);
+    const { cuff, out } = grip.children[i - 1].userData;
+    wrist.copy(cuff).applyMatrix4(grip.matrix);
     shoulder.set(helm.position.x + s * 0.205, 1.38, helm.position.z + 0.42);
-    // El antebrazo sale de la muñeca hacia atrás, abajo y un poco afuera.
-    bend.set(s * 0.32, -0.42, 0.85).normalize();
+    // El antebrazo sale siguiendo la muñeca: hacia atrás, abajo y un poco afuera.
+    bend.copy(out).transformDirection(grip.matrix);
     arm.userData.pose(wrist, bend, shoulder, s);
   }
 }
@@ -741,7 +736,7 @@ export function updateJeep(obj, v, dt, steer = 0) {
     if (m.name === 'helm')
       m.rotation.set(-0.39, 0, T.MathUtils.lerp(m.rotation.z, -steer * 1.9, 1 - Math.exp(-dt * 14)));
   }
-  if (driverRig && driverRig.parent === obj) poseHands(obj.getObjectByName('helm'));
+  if (driverRig && driverRig.parent === obj) poseHands(obj.getObjectByName('helm'), dt);
 }
 
 // Abolladuras: hunde y arruga la carrocería en la zona del golpe y deja el metal raspado.
