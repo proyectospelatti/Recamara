@@ -96,7 +96,7 @@ function punto(array $r): string {
 $css = '';
 ?><!doctype html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta name="theme-color" content="#0a1112">
-<title>Reportes · Cota 17</title><link rel="icon" href="/arte/icono.png"><link rel="stylesheet" href="/arte/sitio.css"></head>
+<title>Reportes · Cota 17</title><link rel="icon" href="/arte/icono.png"><link rel="stylesheet" href="/arte/sitio.css?v=2"></head>
 <body class="panel">
 <?php if (!$dentro): ?>
 <main class="puerta">
