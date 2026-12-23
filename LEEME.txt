@@ -1,33 +1,23 @@
-COTA 17     /     VALLE NORTE
+COTA 17
 Prototipo 0.1 · FPS de conquista multijugador para Android y PC
 
-PRIMERA PARTIDA EN LA MISMA RED
+JUGAR EN PC
 
-1. Extraé la carpeta completa del ZIP en la PC. Abrí Iniciar-servidor.cmd con doble clic.
-   Requiere Node.js 24 o posterior. La dependencia ws del servidor ya va incluida.
-   Mantené la ventana abierta mientras juegan. Ctrl+C cierra el servidor.
-2. Instalá el APK de prueba en un Android con WebView actualizado, WebGL 2 y OpenGL ES 3.
-   Usá el teléfono en horizontal. En la misma red privada de la PC, ingresá en
-   SERVIDOR la IP y el puerto que muestra la consola. Por ejemplo, 192.168.1.25:8787.
-   Usá la dirección que te muestre tu PC, que puede ser diferente.
-3. Elegí un indicativo y tocá ENTRAR EN PARTIDA. Cada participante usa la misma dirección.
-   Para que un segundo jugador se conecte desde la PC que ejecuta el servidor,
-   abrí http://127.0.0.1:8787/ en un navegador moderno con WebGL 2.
-4. Con una sola persona conectada podés explorar. La primera vez que entra el rival
-   se reinician posiciones y vehículos. La puntuación se pausa si falta un equipo.
-   No se agregan bots. Se admiten hasta 32 conexiones por partida.
+1. Extraé la carpeta completa del ZIP y abrí Jugar-Cota17.cmd con doble clic. No hace falta instalar nada.
+   Se abre el juego en el navegador. Dejá abierta la ventana negra mientras juegan.
+2. JUGAR CON BOTS: partida para una sola persona, contra los bots.
+3. MISMO WIFI CON AMIGOS: uno toca CREAR PARTIDA, elige mapa, tropas y dificultad, y los demás la ven en
+   su lista. Sirve entre PC y celulares, siempre que todos estén en la misma red y con la misma versión.
 
-Si falla la conexión, probá http://IP-DE-LA-PC:8787/health desde el navegador del teléfono.
-Si no responde, revisá que la IP esté bien, que el servidor siga abierto, que los dispositivos
-se vean entre sí y que la red no sea de invitados. Si Windows consulta por el acceso, limitá
-el permiso a una red privada de confianza. 127.0.0.1 apunta al equipo desde el que se escribe.
+Si Windows pregunta por el acceso a la red, permitilo solo en redes privadas.
+Si un amigo no ve la partida, que escriba la dirección que muestra la pausa del anfitrión
+(por ejemplo 192.168.1.25:8787). También puede abrir http://192.168.1.25:8787/ en un navegador, sin instalar nada.
+Si tampoco entra, revisá que la red no sea de invitados: algunas no dejan que los equipos se vean entre sí.
 
 MAPAS Y CALIDAD
 
-Hay dos mapas: Valle Norte (campo abierto) y Quebrada Roja (pueblo de adobe, con casas donde
-se entra y terrazas a las que se sube por la escalera de afuera). En la práctica se elige en
-el panel. En red manda el servidor: Iniciar-servidor.cmd lo pregunta al abrir, y también se
-puede arrancar con  node src\server.js --mapa=quebrada  . Cada jugador carga ese mapa solo.
+Hay tres mapas: Valle Norte (campo abierto), Quebrada Roja (pueblo de adobe) y El Istmo (costa grande, con
+sectores para liberar). Se eligen en el panel, antes de empezar.
 Ajustes > Calidad gráfica: AUTO, BAJA, MEDIA, ALTA o ULTRA. AUTO baja sola si el equipo no llega.
 
 VALLE NORTE

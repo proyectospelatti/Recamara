@@ -1572,6 +1572,36 @@ export function makeSoldier(team, rifle, role = 0) {
     }
     return o;
   }
+  // El cargador vacío cae al piso y queda ahí unos segundos.
+  let shed = false,
+    spent = null;
+  function letGo(load) {
+    shed = true;
+    if (!root.parent) return;
+    if (spent) spent.o.removeFromParent();
+    const o = load.clone();
+    rifle.updateWorldMatrix(true, false);
+    load.parent.updateWorldMatrix(true, false);
+    o.position.copy(load.userData.home);
+    o.updateMatrix();
+    o.applyMatrix4(load.parent.matrixWorld);
+    o.visible = true;
+    root.parent.add(o);
+    setTimeout(() => o.removeFromParent(), 9000);
+    spent = { o, vy: -0.3, left: 5, floor: root.position.y + 0.02, turn: 3 + (quirk % 3) };
+  }
+  function dropSpent(dt) {
+    if (!spent) return;
+    const { o } = spent;
+    if (o.position.y > spent.floor) {
+      spent.vy -= 9.8 * dt;
+      o.position.y = max(spent.floor, o.position.y + spent.vy * dt);
+      o.rotation.x += spent.turn * dt;
+      o.rotation.z += spent.turn * 0.6 * dt;
+      if (o.position.y === spent.floor) o.rotation.set(0, o.rotation.y, pi / 2);
+    }
+    if ((spent.left -= dt) < 0 || o.parent !== root.parent) o.removeFromParent(), (spent = null);
+  }
   let posture,
     ghost = null,
     melt = 0;
@@ -1650,6 +1680,7 @@ export function makeSoldier(team, rifle, role = 0) {
       tumble = 0;
     }
     const slot=rifle.userData.slot||0;
+    dropSpent(dt);
     const post=setRest(slot,hasPost(rifle.userData.kit||0)).glove==='hold';
     const open=!isShort(slot)&&slot!==5&&!post&&!(seated&&driver)&&!mount&&(reload<.1||reload>.93)&&!(toss>0)&&!(down>0)&&!grab;
     hands[0].visible=lod.levels[0].object.visible && open;
@@ -1776,6 +1807,13 @@ export function makeSoldier(team, rifle, role = 0) {
       chest.rotation.y = 0;
       chest.rotation.x = -0.1 + 0.16 * pitch + 0.05 * fire;
     }
+    // Recarga amplia, para que se entienda de lejos y también de atrás: sube el caño a la derecha de la
+    // cabeza, mira el arma, deja caer el cargador vacío y busca otro en el cinturón con el codo afuera.
+    const rise = reload > 0 && slot !== 5 && slot !== 6 ? smoothStep(reload / 0.13) * (1 - smoothStep((reload - 0.86) / 0.14)) * (1 - 0.85 * prone) * (1 - fall) * (seated ? 0.35 : 1) : 0,
+      dig = rise * smoothStep((reload - 0.3) / 0.1) * (1 - smoothStep((reload - 0.47) / 0.11));
+    chest.rotation.x -= 0.09 * rise;
+    chest.rotation.y += 0.1 * rise + 0.13 * dig;
+    chest.rotation.z += 0.12 * dig;
     if (toss > 0) chest.rotation.y += 0.35 * sin(pi * toss) - 0.25 * sat((toss - 0.45) / 0.3);
     if (seated) chest.rotation.set(driver ? -0.15 : -0.185, driver ? 0 : -0.16, 0, 'YXZ');
     let sideAim = 0,
@@ -1835,6 +1873,8 @@ export function makeSoldier(team, rifle, role = 0) {
       face.rotation.x += 0.05 * low * sin(t * 0.37 + quirk) + 0.9 * jolted.z + 0.03 * step * sprint;
       face.rotation.z += 0.03 * drift - 0.09 * bank - 0.7 * jolted.x;
     }
+    face.rotation.x -= 0.2 * rise + 0.12 * dig;
+    face.rotation.z += 0.08 * rise;
     // Stock remains seated at the shoulder. In +X pitch, forward (-Z) turns upward.
     const exchange = pow(max(0, sin(reload * pi)), 0.69);
     // Arma baja (patrulla): la culata baja del hombro al pecho y el cañón apunta al suelo.
@@ -1857,6 +1897,13 @@ export function makeSoldier(team, rifle, role = 0) {
       -0.053 - 0.085 * drift - 0.668 * exchange - 0.195 * sprint + 1.51 * fall - 0.115 * ready,
       'YXZ',
     );
+    if (rise > 0) {
+      const heavy = isShort(slot) ? 0.42 : slot === 7 ? 0.5 : 1;
+      rifle.rotation.x += (0.6 * heavy - 0.182 * exchange) * rise + 0.05 * sin(sat((reload - 0.57) / 0.08) * pi) * rise;
+      rifle.rotation.y -= (0.12 + 0.223 * exchange + 0.1 * heavy) * rise;
+      rifle.rotation.z += 0.14 * exchange * rise;
+      point.add(hint.set(0.03 * rise, -0.02 * rise, -0.05 * rise));
+    }
     rifle.position
       .set(0, -0.084, 0.29 + 0.046 * fire)
       .applyQuaternion(rifle.quaternion)
@@ -2063,16 +2110,17 @@ export function makeSoldier(team, rifle, role = 0) {
         if (reload > 0 && slot !== 6) {
           // Mismos momentos que en primera persona (gunplay.js): toma el cargador, lo saca, va al
           // chaleco, trae otro, lo traba y cierra el arma. El cargador viaja en la mano.
-          const pouch = smoothStep((reload - 0.33) / 0.1) * (1 - smoothStep((reload - 0.46) / 0.11)),
+          const pouch = smoothStep((reload - 0.3) / 0.1) * (1 - smoothStep((reload - 0.47) / 0.11)),
             top = smoothStep((reload - 0.7) / 0.1) * (1 - smoothStep((reload - 0.92) / 0.07));
-          target.set(-0.097, 0.296, -0.242).applyQuaternion(chest.quaternion).add(chest.position);
+          target.set(-0.097, 0.296, -0.242).lerp(hint.set(-0.29, 0.015, -0.1), sat(rise * 1.4)).applyQuaternion(chest.quaternion).add(chest.position);
           hint.set(-0.053, -0.103, -0.138).applyQuaternion(rifle.quaternion).add(rifle.position);
           arm.position.lerp(hint, smoothStep(reload / 0.2) * (1 - smoothStep((reload - 0.66) / 0.1))).lerp(target, pouch);
           hint.set(-0.07, 0.1, isShort(slot) ? 0 : -0.12 + 0.07 * smoothStep((reload - 0.82) / 0.08)).applyQuaternion(rifle.quaternion).add(rifle.position);
           arm.position.lerp(hint, top);
           if (load) {
-            const away = reload > 0.33 && reload < 0.585;
-            load.visible = slot === REVOLVER ? reload > 0.45 && reload < 0.72 : !(reload > 0.42 && reload < 0.47);
+            const away = reload > (rise > 0.3 && slot !== REVOLVER ? 0.44 : 0.33) && reload < 0.585;
+            load.visible = slot === REVOLVER ? reload > 0.45 && reload < 0.72 : !(reload > (rise > 0.3 ? 0.31 : 0.42) && reload < 0.45);
+            if (rise > 0.3 && !seated && slot !== REVOLVER && reload > 0.31 && reload < 0.45 && !shed) letGo(load);
             load.position.copy(load.userData.home);
             if (away) {
               inverse.copy(rifle.quaternion).invert();
@@ -2080,6 +2128,7 @@ export function makeSoldier(team, rifle, role = 0) {
               load.position.add(point.sub(hint.set(-0.053, -0.103, -0.138)));
             }
             carrying = load;
+            if (reload > 0.6) shed = false;
           }
         } else if (reload > 0) {
           const pouch = sat(min((reload - 0.16) * 6, (0.64 - reload) * 6));
@@ -2186,7 +2235,9 @@ export function makeSoldier(team, rifle, role = 0) {
         flat.setFromUnitVectors(i ? CUFF_R_OUT : CUFF_L_OUT, hint.normalize());
         arm.quaternion.slerp(flat, seated ? g.w : max(grab.k, g.w));
       }
+      const wide = i ? 0 : dig;
       pole.set(s * (i && !mount ? 0.65 : mount ? 0.8 : 0.289), -0.98, 0.54).lerp(hint.set(s * 0.836, -0.44, -0.12), fall);
+      if (wide > 0) pole.lerp(hint.set(-1, -0.15, 0.75), wide);
       // En el piso los codos se abren y se apoyan.
       if (prone > 0) pole.lerp(hint.set(s, -0.42, 0.25), prone);
       if (ache) pole.lerp(ache.hands[i].pole, hurt);

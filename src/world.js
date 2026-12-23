@@ -415,7 +415,11 @@ const groundMaterial = (map) => {
       ${desert ? '' : 'float mid=smoothstep(10.,42.,far);if(mid>0.){vec3 bigM=lay(gp.yx/12.7+.2,LA).rgb;\n      #if TIER > 1\n      bigM*=mix(vec3(1.),lay(gp/47.+.6,LA).rgb,.55*smoothstep(40.,120.,far));\n      #endif\n      det=mix(det,wide*mix(vec3(1.),bigM,.9),mid*(1.-.6*kb));}'}
       det=mix(det,wide,smoothstep(${desert ? '55.,130.' : '150.,420.'},far));
       vec3 land=biome.rgb*clamp(det,.18,2.4);
-      if(slope>.0){vec4 C=lay(qc,17.);vec4 C2=lay(vec2(vWp.x+vWp.z,vWp.y*1.6)/7.,17.);float ks=smoothstep(.25,.75,slope*1.3+(C.a-A.a)*.6);land=mix(land,${desert ? 'vec3(.40,.235,.13)' : 'vec3(.235,.215,.175)'}*mix(C.rgb,C2.rgb,.6),ks);}
+      if(slope>.0){vec4 C=lay(qc,17.);vec4 C2=lay(vec2(vWp.x+vWp.z,vWp.y*1.6)/7.,17.);float vt=texture(surf,vec3((vWp.x+vWp.z)*.011,vWp.y*.043,16.)).a,hu=texture(surf,vec3(gp*.013+.27,10.)).a;
+        // Vetas, bloques y manchones de tierra: una ladera de piedra nunca es de un solo gris.
+        float ks=smoothstep(.25,.75,slope*1.3+(C.a-A.a)*.6+(hu-.517)*1.5*(1.-slope*.55));
+        vec3 stone=mix(${desert ? 'vec3(.40,.235,.13),vec3(.33,.19,.115)' : 'vec3(.25,.215,.16),vec3(.20,.20,.185)'},smoothstep(.44,.6,hu))*mix(C.rgb,C2.rgb,.6)*mix(.62,1.38,smoothstep(.34,.6,vt));
+        land=mix(land,stone,ks);}
       diffuseColor.rgb*=land;
       #if TIER > 1
         float near=1.-smoothstep(9.,34.,far);
@@ -2210,7 +2214,7 @@ function frondTexture() {
       l = 124 * sin(PI * min(1, 0.16 + t * 0.86)) ** 0.7;
     for (const s of [-1, 1]) {
       const dry = rnd() < 0.09;
-      c.strokeStyle = dry ? '#a58d4e' : ['#4f6a2c', '#5f7c34', '#6f8c3e', '#435c28'][(rnd() * 4) | 0];
+      c.strokeStyle = dry ? '#a58d4e' : ['#53602f', '#636f38', '#737c45', '#48542c'][(rnd() * 4) | 0];
       c.lineWidth = 4.6 - t * 1.6;
       c.beginPath();
       c.moveTo(128, y);
@@ -2328,8 +2332,8 @@ function vegetation(scene, mobile) {
     0: () => (desert ? [palm(4127, dense), frondTexture()] : [broadCrown(31, dense), leafPhoto('copa', () => broadleaf(92, 5))]),
     1: () => [pineCrown(12, dense), leafPhoto('pino', needles)],
     2: () => [cypressCrown(44, dense), leafPhoto('cipres', scales)],
-    3: () => [shrub(7, mobile ? 0.55 : 0.9), leafPhoto(desert ? 'seco' : 'matorral', () => broadleaf(desert ? 66 : 84, 18))],
-    6: () => [thicket(5, mobile ? 0.6 : 1), leafPhoto(desert ? 'seco' : 'matorral', () => broadleaf(desert ? 66 : 84, 18))],
+    3: () => [shrub(7, mobile ? 0.55 : 0.9), leafPhoto(desert ? 'seco' : 'matorral', () => broadleaf(desert ? 66 : 84, 18)), desert ? 0xffffff : 0xdcd4dc],
+    6: () => [thicket(5, mobile ? 0.6 : 1), leafPhoto(desert ? 'seco' : 'matorral', () => broadleaf(desert ? 66 : 84, 18)), desert ? 0xffffff : 0xdcd4dc],
     5: () => [broadCrown(87, dense, 1.05, 0.85), leafPhoto('copa', () => broadleaf(92, 5)), 0xf6ecc4],
   };
   // Se reparten en sectores: lo que queda fuera de cuadro no se dibuja y lo lejano lleva menos hojas.

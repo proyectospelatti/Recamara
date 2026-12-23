@@ -455,7 +455,7 @@ footer {
 #game.gunner::after{content:'';position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:36vmin;height:24vmin;pointer-events:none;background:linear-gradient(#111c,#111c) center/100% 1px no-repeat,linear-gradient(#111c,#111c) center/1px 100% no-repeat,repeating-linear-gradient(90deg,#111c 0 1px,transparent 1px 2vmin) center/100% 1vmin no-repeat;mask:radial-gradient(circle,transparent 1.4vmin,black 1.5vmin)}
 #prone {right:calc(var(--pad) + 13rem);bottom:.65rem}
 #cycleGun,#viewTank {left:var(--pad); bottom:17rem;font-size:1.2rem}
-#touch #viewFoot { left: var(--pad); bottom: 22.4rem; }
+#touch #viewFoot { left: calc(var(--pad) + 5.7rem); bottom: 17.6rem; }
 #touch #sight { left: var(--pad); bottom: 22.4rem; font: 800 1.35rem Narrow; color: var(--gold); border-color: #efb85ccc; }
 #spawnPick button:disabled { opacity: 0.5; filter: grayscale(1); }
 /* Lanzacohetes: arriba de ARMA; dorado mientras está en las manos */
@@ -470,7 +470,7 @@ footer {
   bottom: 6.45rem;
 }
 #game #use {
-  right: calc(50% - 15.4rem);
+  right: max(calc(50% - 15.4rem), calc(var(--pad) + 17.8rem));
   bottom: 10.5rem;
   background: #16201de6;
   color: var(--gold);
@@ -3022,7 +3022,7 @@ article p {
 /* ---------- Red y pausa ---------- */
 #game #net {
   top: 1.45rem;
-  right: calc(var(--pad) + 4.1rem);
+  right: calc(var(--pad) + 5rem);
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -3573,7 +3573,7 @@ article p {
   from { opacity: 0; transform: translate(-50%, 0.5rem); }
 }
 #game #dragBtn {
-  right: calc(50% - 15.4rem);
+  right: max(calc(50% - 15.4rem), calc(var(--pad) + 17.8rem));
   bottom: 15rem;
   display: flex;
   align-items: center;
@@ -3605,7 +3605,7 @@ article p {
 }
 /* REANIMAR: se mantiene apretado; el anillo muestra el avance. */
 #game #reviveBtn {
-  right: calc(50% - 15.4rem);
+  right: max(calc(50% - 15.4rem), calc(var(--pad) + 17.8rem));
   bottom: 10.5rem;
   display: flex;
   align-items: center;
@@ -4432,3 +4432,14 @@ body.offline #lobbyInfo { display: none; }
 #join #lanOpen em { margin-left: auto; font: 700 0.72rem Narrow; letter-spacing: 0.12em; color: #9fb7bf; }
 #lanInfo { padding: 0.5rem 0.8rem; border-left: 3px solid #84d5fa; background: #84d5fa1a; font: 700 0.95rem Narrow; letter-spacing: 0.08em; color: #dff3ff; user-select: text; }
 #lanInfo[hidden] { display: none; }
+
+/* Privacidad y licencias, al pie de Ajustes. */
+.settingsBody > .legal { grid-column: 1 / -1; grid-row: auto; margin-top: 0.8rem; display: grid; grid-template-columns: 1fr 1fr; gap: 0 1.8rem; align-items: start; }
+.legal details { border-top: 1px solid #ffffff1f; }
+.legal summary { cursor: pointer; display: flex; align-items: center; gap: 0.6rem; min-height: 2.9rem; font: 700 0.9rem Narrow, sans-serif; letter-spacing: 0.18em; color: #b9c0b7; list-style: none; }
+.legal summary::-webkit-details-marker { display: none; }
+.legal summary::after { content: ''; margin-left: auto; margin-right: 0.3rem; width: 0.5rem; height: 0.5rem; border: solid var(--gold); border-width: 0 2px 2px 0; transform: rotate(45deg); transition: transform 0.25s; }
+.legal details[open] summary { color: var(--gold); }
+.legal details[open] summary::after { transform: rotate(225deg); }
+.legal p { margin: 0 0 0.7rem; font: 500 0.92rem/1.45 Barlow, sans-serif; letter-spacing: 0; color: #cfd3c8; overflow-wrap: anywhere; animation: lanLine 0.3s ease-out; }
+@keyframes lanLine { from { opacity: 0; transform: translateY(-0.4rem); } }

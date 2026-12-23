@@ -3,8 +3,17 @@
 // y un revelado suave de color. En el celular no se usa.
 import * as T from 'three';
 
+// En los bordes suavizados la tarjeta calcula puntos apenas fuera del triángulo y salen luces imposibles
+// (negativas, enormes o sin valor) y opacidades fuera de 0 a 1. Se recortan acá, antes de que el resplandor las agrande.
+T.ShaderChunk.opaque_fragment += `
+gl_FragColor.rgb=vec3(gl_FragColor.r>0.&&!isnan(gl_FragColor.r)?min(gl_FragColor.r,3.):0.,gl_FragColor.g>0.&&!isnan(gl_FragColor.g)?min(gl_FragColor.g,3.):0.,gl_FragColor.b>0.&&!isnan(gl_FragColor.b)?min(gl_FragColor.b,3.):0.);
+gl_FragColor.a=gl_FragColor.a>0.&&!isnan(gl_FragColor.a)?min(gl_FragColor.a,1.):0.;
+`;
 const VERT = 'out vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}';
 const pass = (uniforms, fragmentShader) => new T.ShaderMaterial({ glslVersion: T.GLSL3, uniforms, vertexShader: VERT, fragmentShader: 'precision highp float;in vec2 vUv;out vec4 o;\n' + fragmentShader, depthTest: false, depthWrite: false, toneMapped: false });
+// Un solo píxel sin valor (división por cero en una hoja de canto, por ejemplo) se desparramaba con el
+// resplandor y dejaba una mancha negra: se descarta antes de mezclarlo con los vecinos.
+const SAFE = 'vec3 ok(vec3 c){bvec3 g=greaterThanEqual(c,vec3(0.));bvec3 h=lessThan(c,vec3(64.));return vec3(g.r&&h.r&&!isnan(c.r)?c.r:0.,g.g&&h.g&&!isnan(c.g)?c.g:0.,g.b&&h.b&&!isnan(c.b)?c.b:0.);}\n';
 const u = (value) => ({ value });
 
 export function makePost(renderer) {
@@ -45,9 +54,9 @@ export function makePost(renderer) {
   const blur = pass({ map: u(null), dir: u(new T.Vector2()) }, `
     uniform sampler2D map;uniform vec2 dir;
     void main(){vec4 c=texture(map,vUv);float s=c.r,w=1.;for(int i=-3;i<=3;i++){if(i==0)continue;vec4 t=texture(map,vUv+dir*float(i));float k=exp(-abs(t.g-c.g)*220.)*(1.-abs(float(i))*.2);s+=t.r*k;w+=k;}o=vec4(s/w,c.g,0.,1.);}`);
-  const bright = pass({ map: u(main.texture), px: u(new T.Vector2()) }, `
+  const bright = pass({ map: u(main.texture), px: u(new T.Vector2()) }, SAFE + `
     uniform sampler2D map;uniform vec2 px;
-    vec3 g(vec2 d){vec3 c=min(texture(map,vUv+d*px).rgb,vec3(12.));float l=max(c.r,max(c.g,c.b));return c*max(0.,l-1.02)/max(l,.001)/(1.+l*.12);}
+    vec3 g(vec2 d){vec3 c=min(ok(texture(map,vUv+d*px).rgb),vec3(12.));float l=max(c.r,max(c.g,c.b));return c*max(0.,l-1.02)/max(l,.001)/(1.+l*.12);}
     void main(){o=vec4((g(vec2(-1.,-1.))+g(vec2(1.,-1.))+g(vec2(-1.,1.))+g(vec2(1.,1.)))*.25,1.);}`);
   const down = pass({ map: u(null), px: u(new T.Vector2()) }, `
     uniform sampler2D map;uniform vec2 px;
@@ -57,13 +66,14 @@ export function makePost(renderer) {
     void main(){vec3 c=vec3(0.);c+=texture(map,vUv+vec2(-2.,0.)*px).rgb+texture(map,vUv+vec2(2.,0.)*px).rgb+texture(map,vUv+vec2(0.,2.)*px).rgb+texture(map,vUv+vec2(0.,-2.)*px).rgb;c+=2.*(texture(map,vUv+px).rgb+texture(map,vUv-px).rgb+texture(map,vUv+vec2(px.x,-px.y)).rgb+texture(map,vUv-vec2(px.x,-px.y)).rgb);o=vec4(c/12.*.72,1.);}`);
   up.blending = T.AdditiveBlending;
   up.transparent = true;
-  const show = pass({ map: u(main.texture), ao: u(ao[0].texture), glow: u(glow[0].texture), px: u(px), sun: u(new T.Vector3()), aspect: u(1.7) }, `
+  const show = pass({ map: u(main.texture), ao: u(ao[0].texture), glow: u(glow[0].texture), px: u(px), sun: u(new T.Vector3()), aspect: u(1.7) }, SAFE + `
     uniform sampler2D map,ao,glow;uniform vec2 px;uniform vec3 sun;uniform float aspect;
     // Curva de película suave: respeta los tonos medios y dobla solo las luces fuertes.
     vec3 film(vec3 c){vec3 k=max(vec3(0.),c-.62);return min(c,vec3(.62))+.38*(1.-exp(-k/.38));}
     void main(){
-      vec3 c=texture(map,vUv).rgb;
-      vec3 m=.25*(texture(map,vUv+vec2(px.x,0.)).rgb+texture(map,vUv-vec2(px.x,0.)).rgb+texture(map,vUv+vec2(0.,px.y)).rgb+texture(map,vUv-vec2(0.,px.y)).rgb);
+      vec3 raw=texture(map,vUv).rgb,c=ok(raw);
+      vec3 m=.25*(ok(texture(map,vUv+vec2(px.x,0.)).rgb)+ok(texture(map,vUv-vec2(px.x,0.)).rgb)+ok(texture(map,vUv+vec2(0.,px.y)).rgb)+ok(texture(map,vUv-vec2(0.,px.y)).rgb));
+      if(!(raw.r>=0.&&raw.g>=0.&&raw.b>=0.)&&dot(c,c)==0.)c=m;
       c=max(vec3(0.),c+clamp(c-m,vec3(-.05),vec3(.05))*.45);
       float a=texture(ao,vUv).r;
       // En la sombra se nota más que a pleno sol.
@@ -87,6 +97,7 @@ export function makePost(renderer) {
     px.set(1 / w, 1 / h);
   };
   return {
+    main,
     setTier: (q) => (tier = q),
     // Desde acá la escena se dibuja en el lienzo intermedio.
     begin(w, h) {

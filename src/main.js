@@ -34,7 +34,7 @@ import { cancelNade, $, ctl, SIGHTS, touch, bind, controlPacket, rest, lock, han
 import { wireSpawn, matchCard, hud, events, wipe, note, dist, spotted } from './hud.js';
 import { buildDeploy } from './deploy.js';
 import { openPracticeSetup } from './practice-setup.js';
-import { openLan, lanReady, hostRoom } from './red.js';
+import { openLan, lanReady, readyMap, hostRoom } from './red.js';
 import { ROLES, isShort, MEDIC, seatAt } from './shared.js';
 import * as audio from './sound.js';
 import { makeFx } from './fx.js';
@@ -138,6 +138,14 @@ try {
   throw e;
 }
 renderer.autoClear = false;
+// La placa de video se reinició (pasa en celulares al volver de otra aplicación o con poca memoria): lo que
+// se calcula una sola vez al cargar se perdió, así que se vuelve a cargar todo en lugar de quedar en negro.
+$('scene').addEventListener('webglcontextlost', () => {
+  $('boot').hidden = false;
+  $('boot').innerHTML = 'COTA <strong>17</strong><small>REINICIANDO LOS GRÁFICOS</small>';
+  const again = () => (document.hidden ? document.addEventListener('visibilitychange', again, { once: true }) : setTimeout(() => location.reload(), 900));
+  again();
+});
 const scene = new T.Scene(),
   cam = new T.PerspectiveCamera(70, 1, 0.06, coast ? 4200 : 1800);
 // Sin elección propia: MEDIA en el celular y ALTA en la PC (baja sola si no llega).
@@ -378,6 +386,7 @@ let car = null,
 // Tercera persona a pie: el soldado propio, dibujado y animado igual que lo ven los demás.
 let onBack = (() => { try { return localStorage.getItem('c17.tercera') === '1'; } catch { return false; } })(),
   backK = 0, // 0 desde los ojos, 1 cámara al hombro
+  tight = false,
   backBody = null;
 const brushAt = {},
   sunTurn = new T.Quaternion();
@@ -634,6 +643,37 @@ function refreshCard() {
   $('matchCard').innerHTML = matchCard(state, me);
   setTimeout(refreshCard, 500);
 }
+// Botón "atrás" del celular (lo llama GameActivity.java) y Escape con la pausa abierta: cierra lo que esté
+// abierto, de lo más nuevo a lo más viejo; si no hay nada, abre la pausa. Devuelve false en el menú pelado.
+function goBack() {
+  if (!$('boot').hidden) return false;
+  const seen = (e) => e && !e.hidden && e.getClientRects().length > 0,
+    press = (sel) => {
+      const b = document.querySelector(sel);
+      return seen(b) && (b.click(), true);
+    };
+  if (press('#layoutEdit [data-do="cancel"]') || press('#practiceSetup .psBack') || press('#lan .back') || press('#settingsDone') || press('#controlsDone')) return true;
+  if (armory.isOpen || seen($('deploy')) || document.body.classList.contains('devOpen')) {
+    (document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+    return true;
+  }
+  if (!$('mapPanel').hidden) return ($('mapPanel').hidden = true);
+  if (!state && $('dialog').hidden) return false;
+  pause();
+  return true;
+}
+window.cotaAtras = goBack;
+document.addEventListener('keydown', (e) => {
+  if (e.code === 'Escape' && !e.repeat && !$('dialog').hidden && $('settings').hidden && $('controlsModal').hidden && !e.defaultPrevented) e.preventDefault(), e.stopImmediatePropagation(), $('back').click();
+});
+// En práctica la pausa frena la partida de verdad: no hay nadie más esperando.
+const frozen = () => !!ws?.practice && !($('dialog').hidden && $('settings').hidden && $('controlsModal').hidden);
+// De vuelta de otra aplicación: la partida de práctica sigue donde estaba.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || !state) return;
+  stamp = performance.now();
+  lag = 0;
+});
 bind(pause);
 $('pause').onclick = $('guide').onclick = pause;
 $('disconnect').onclick = () => leave();
@@ -762,15 +802,25 @@ $('practice').onclick=()=>{
   openPracticeSetup((bots)=>bots.map && bots.map!==mapId ? changeMap(bots.map,{name:$('name').value.trim(),bots}) : connect(true,bots));
 };
 // Mismo wifi: uno crea la partida y los demás la encuentran.
-lanReady().then((ok) => ($('lanOpen').hidden = !ok));
+const lanUp = lanReady().then((ok) => ($('lanOpen').hidden = !ok));
 $('lanOpen').onclick = () => {
   if (!$('name').value.trim()) { $('status').textContent = 'Escribí un indicativo.'; return; }
   const name = $('name').value.trim();
   openLan({
-    create: () => openPracticeSetup((bots) => (bots.map && bots.map !== mapId ? changeMap(bots.map, { name, bots, lan: 'host' }) : connect(false, bots, 'host')), 'lan'),
+    create: () => openPracticeSetup((bots) => (bots.map && bots.map !== mapId ? changeMap(bots.map, { name, bots, lan: 'host' }) : hostLan(bots)), 'lan'),
     join: (url) => connect(false, null, url),
   });
 };
+async function hostLan(bots) {
+  $('status').textContent = 'Abriendo la partida…';
+  try {
+    await lanUp;
+    await readyMap();
+  } catch (e) {
+    return void ($('status').textContent = e.message);
+  }
+  connect(false, bots, 'host');
+}
 // En línea con bots: se eligen tropas y dificultad, y los bots completan la sala. Decide quien
 // entra primero; los demás se suman y cada uno reemplaza a un bot.
 $('withBots').onclick = () => {
@@ -799,7 +849,7 @@ function resumeAfterMap() {
   } catch {}
   if (!then) return;
   $('name').value = then.name || $('name').value;
-  if (then.lan) return connect(false, then.bots, then.lan);
+  if (then.lan) return then.lan === 'host' ? hostLan(then.bots) : connect(false, then.bots, then.lan);
   if (then.addr !== undefined) $('server').value = then.addr;
   connect(!!then.bots && then.addr === undefined, then.bots);
 }
@@ -2060,6 +2110,13 @@ function guardCam(pivot, pos, dt, own) {
   return pos.copy(pivot).addScaledVector(camDir, min(len, camReach));
 }
 function match(t, dt) {
+  if (frozen()) {
+    stamp = performance.now();
+    lag = 0;
+    dt = 0.001;
+  }
+  // Con el celular dormido o en otra aplicación el tiempo pasa sin que llegue nada: en práctica no es un corte.
+  if (ws.practice && t * 1000 - stamp > 1500) stamp = performance.now();
   if (t * 1000 - stamp > 12000) {
     leave('Sin respuesta del servidor. Volvé a conectarte.');
     return;
@@ -2316,7 +2373,13 @@ function matchFrame(t, dt) {
     want.y += (me.prone ? 0.42 : 0.16) * backK;
     want.y = max(want.y, height(want.x, want.z) + 0.3 * low);
     guardCam(eye, cam.position.copy(want), dt);
-    if (backBody) backBody.root.visible = cam.position.distanceTo(eye) > 0.62;
+    // Sin lugar detrás (contra una pared, tirado junto a un vehículo) la cámara quedaría adentro de la mochila:
+    // hasta que haya espacio se ve por los ojos.
+    const room = cam.position.distanceTo(eye),
+      need = me.prone ? 1.55 : 0.8;
+    tight = room < need + (tight ? 0.3 : 0) && backK > 0.9;
+    if (tight) cam.position.copy(eye);
+    if (backBody) backBody.root.visible = !tight && room > (me.prone ? 1.1 : 0.55);
   }
   if ((!(armored || jeepThird) || !carObj) && !downFor && !(backK > 0.01)) camReach = null;
   // En tercera persona: el soldado propio entero y sin las manos de primera persona.
@@ -2741,6 +2804,7 @@ let frames = 0,
   since = 0;
 function frame(now) {
   requestAnimationFrame(frame);
+  if (renderer.getContext().isContextLost()) return;
   if (document.hidden || (!state && now - lastTime < 33)) return;
   let dt = min(0.115, max(0.001, (now - lastTime) * 0.001)),
     t = now * 0.001;
@@ -2779,6 +2843,7 @@ function frame(now) {
   }
 }
 leave();
+window.cotaLista = true;
 const dev = devPanel({ scene, renderer, rest, game: () => ws?.dev || null, cost: () => ws?.cost });
 resumeAfterMap();
 requestAnimationFrame(frame);

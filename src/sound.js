@@ -557,7 +557,8 @@ export function bootSound() {
     if (!care.wired) {
       care.wired = true;
       const wake = () => a && active && a.state !== 'running' && a.state !== 'closed' && !document.hidden && a.resume().catch(() => {});
-      document.addEventListener('visibilitychange', wake);
+      // Con el juego en segundo plano no queda sonando nada.
+      document.addEventListener('visibilitychange', () => (document.hidden ? a?.state === 'running' && a.suspend().catch(() => {}) : wake()));
       window.addEventListener('focus', wake);
       // En el celu, después de una llamada u otra app, a veces solo se reanuda con un toque.
       window.addEventListener('pointerdown', wake, true);

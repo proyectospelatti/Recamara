@@ -6,6 +6,23 @@ import { DT } from './shared.js';
 import { attend, card } from './portero.js';
 const enc = new TextEncoder(),
   dec = new TextDecoder();
+// Con el juego en segundo plano (una llamada, un mensaje) los relojes de la página van a un paso por segundo
+// y la partida se le frenaría a todos. El de un Worker sigue a su ritmo.
+function pulse(beat) {
+  let worker = null,
+    spare = 0;
+  const plain = () => (spare ||= setInterval(beat, 10));
+  try {
+    const at = URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),10)'], { type: 'text/javascript' }));
+    worker = new Worker(at);
+    worker.onmessage = beat;
+    worker.onerror = () => (worker?.terminate(), (worker = null), plain());
+    setTimeout(() => URL.revokeObjectURL(at), 5000);
+  } catch {
+    plain();
+  }
+  return () => (worker?.terminate(), (worker = null), clearInterval(spare));
+}
 export function openHall({ link, bots, seal, onCard = () => {} }) {
   const match = new Match(),
     guests = new Map(),
@@ -62,7 +79,7 @@ export function openHall({ link, bots, seal, onCard = () => {} }) {
       close() {
         if (this.readyState === 3) return;
         this.readyState = mine.readyState = 3;
-        clearInterval(clock);
+        stopClock();
         clearInterval(news);
         seat.bye();
         for (const id of [...guests.keys()]) guests.get(id).ws.close();
@@ -93,7 +110,7 @@ export function openHall({ link, bots, seal, onCard = () => {} }) {
   let prev = performance.now(),
     acc = 0,
     ticks = 0;
-  const clock = setInterval(() => {
+  const stopClock = pulse(() => {
       const now = performance.now();
       acc = Math.min(DT * 4, acc + (now - prev) / 1000);
       prev = now;
@@ -102,7 +119,7 @@ export function openHall({ link, bots, seal, onCard = () => {} }) {
         if (++ticks % 2 === 0) match.publish();
         acc -= DT;
       }
-    }, 10),
+    }),
     news = setInterval(() => onCard(card(match, seal)), 1000);
   socket.match = match;
   return socket;

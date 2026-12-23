@@ -1,7 +1,8 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { networkInterfaces } from 'node:os';
-import { pathToFileURL } from 'node:url';
+import { spawn } from 'node:child_process';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { Match, MAX_PLAYERS } from './match.js';
 import { attend, card } from './portero.js';
@@ -11,7 +12,7 @@ import { mapId, MAPS } from './map.js';
 export { Match, soldierHit, vehicleHit } from './match.js';
 const { min } = Math;
 
-export function createGameServer({ticket='',servePage=true}={}) {
+export function createGameServer({ticket='',servePage=true,remap=null}={}) {
   const route=ticket?'/j/'+ticket:'';
   const match = new Match();
   let seal;
@@ -37,6 +38,15 @@ export function createGameServer({ticket='',servePage=true}={}) {
       if (path === '/red' && !own) return void (res.writeHead(403), res.end());
       seal ??= readFile(new URL('../public/index.html', import.meta.url), 'latin1').then((t) => t.slice(0, 400).match(/data-red="(\w+)"/)?.[1] || '', () => '');
       const mine = card(match, await seal);
+      // Quien crea la partida en esta PC elige el mapa desde el juego: el programa vuelve a arrancar con ese.
+      const ask = new URLSearchParams(req.url.split('?')[1] || '').get('mapa');
+      if (path === '/red' && ask !== null) {
+        const people = match.humans()[0] + match.humans()[1],
+          turn = remap && !people && ask !== mapId && Object.hasOwn(MAPS, ask) && req.headers['sec-fetch-site'] !== 'cross-site';
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ map: mapId, turn: !!turn, busy: people > 0 }), () => turn && setTimeout(remap, 120, ask));
+        return;
+      }
       res.setHeader('Access-Control-Allow-Origin', '*');
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify(path === '/sala' ? mine : { ip: lanAddresses('0.0.0.0'), open: match.humans()[0] + match.humans()[1] > 0, room: mine, rooms: req.url.includes('buscar') ? await nearby(lanAddresses('0.0.0.0'), server.address().port) : [] }));
@@ -166,7 +176,20 @@ if (import.meta.main ?? (process.argv[1] && pathToFileURL(process.argv[1]).href 
     console.error('El puerto no es válido. Usá un número entero entre 1 y 65535.');
     process.exit(1);
   }
-  const { server, wss } = createGameServer();
+  // En la PC de casa (lo marca Jugar-Cota17.cmd) este proceso solo cuida al que tiene la partida, para poder
+  // cambiarle el mapa: el mapa se arma una única vez al arrancar.
+  if (process.env.C17_CASA === '1') {
+    let child;
+    const start = (map) => {
+      child = spawn(process.execPath, [fileURLToPath(import.meta.url)], { stdio: 'inherit', env: { ...process.env, C17_CASA: '2', ...(map ? { C17_MAPA: map } : {}) } });
+      child.on('exit', (code) => (code >= 64 && Object.keys(MAPS)[code - 64] ? start(Object.keys(MAPS)[code - 64]) : process.exit(code ?? 0)));
+    };
+    for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => child.kill(s));
+    start();
+  } else run(host, port);
+}
+function run(host, port) {
+  const { server, wss } = createGameServer({ remap: process.env.C17_CASA === '2' ? (map) => process.exit(64 + Object.keys(MAPS).indexOf(map)) : null });
   wss.on('error', (error) => {
     if (error.code === 'EADDRINUSE') {
       console.error('El puerto ' + port + ' está ocupado. Si ya hay un servidor abierto, usá esa ventana.');

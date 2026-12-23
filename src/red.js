@@ -17,6 +17,7 @@ const CSS = `
 #lan button{font:800 1.05rem Narrow;letter-spacing:.1em;color:#e9ebe1;background:#141f20;border:1px solid #ffffff2e;padding:.7rem 1rem;min-height:3rem;cursor:pointer;transition:border-color .2s,transform .15s,background .2s}
 #lan button:active{transform:scale(.97)}
 #lan .make{display:flex;align-items:center;gap:.9rem;text-align:left;color:#14100a;border:0;background:linear-gradient(100deg,#ffd98a,var(--gold));clip-path:polygon(0 0,100% 0,100% calc(100% - .8rem),calc(100% - .8rem) 100%,0 100%);font-size:1.3rem}
+#lan .make[hidden],#lan .cap[hidden]{display:none}
 #lan .make small{display:block;font:600 .78rem Barlow,sans-serif;letter-spacing:.02em;opacity:.78}
 #lan .make svg{width:2.1rem;height:2.1rem;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
 #lan .cap{display:flex;align-items:center;gap:.6rem;font:700 .8rem Narrow;letter-spacing:.22em;color:#a9b2a8}
@@ -122,6 +123,22 @@ async function look() {
     paint(s.busy, s.net, last);
     if (s.busy) wait = 350;
     else if (performance.now() - asked > 3000) (asked = performance.now()), native.buscar(), (wait = 200);
+  } else if (from === 'suelto') {
+    // ¿El programa está abierto y esta es otra pestaña? Se sigue en la buena.
+    try {
+      if ((await (await fetch(HOMEPC + 'sala')).json()).cota17 === 1) return void (location.href = HOMEPC);
+    } catch {}
+    root.querySelector('.make').hidden = true;
+    root.querySelector('.cap').hidden = true;
+    root.querySelector('.list').replaceChildren(el('div', 'none', 'Abriste el juego sin su programa. Para crear o buscar partidas, cerrá esta ventana y abrí Jugar-Cota17.cmd, en la carpeta del juego. Si ya sabés la dirección del anfitrión, escribila acá abajo.'));
+  } else if (from === 'visita') {
+    root.querySelector('.make').hidden = true;
+    try {
+      const room = await (await fetch('/sala')).json();
+      paint(false, true, parse([{ at: location.host, room: JSON.stringify(room) }]));
+    } catch {
+      paint(false, true, []);
+    }
   } else {
     paint(true, true, last);
     try {
@@ -145,16 +162,38 @@ export function openLan(a) {
   asked = -1e4;
   look();
 }
-// ¿Se puede jugar en red local desde acá? En la app siempre; en la PC, si la abrió el programa del juego.
+// Desde dónde se abrió el juego: la app, el programa de la PC ('casa'), el navegador de un invitado que
+// entró a la dirección del anfitrión ('visita') o el archivo suelto, sin el programa ('suelto').
+let from = native ? 'app' : 'suelto';
+const HOMEPC = 'http://127.0.0.1:8787/';
 export async function lanReady() {
   if (native) return true;
-  if (location.protocol !== 'http:' || !/^(127\.0\.0\.1|localhost|\[::1\])$/.test(location.hostname)) return false;
+  if (location.protocol === 'file:') return true;
+  if (location.protocol !== 'http:') return false;
   try {
-    pc = await (await fetch('/red')).json();
+    if (/^(127\.0\.0\.1|localhost|\[::1\])$/.test(location.hostname)) (pc = await (await fetch('/red')).json()), (from = 'casa');
+    else if ((await (await fetch('/sala')).json()).cota17 === 1) from = 'visita';
+    else return false;
     return true;
   } catch {
     return false;
   }
+}
+// En la PC el mapa lo tiene el programa: antes de crear la partida se le pide el elegido.
+export async function readyMap() {
+  if (from !== 'casa') return;
+  const ask = async (q) => (await fetch('/red' + q)).json(),
+    r = await ask('?mapa=' + mapId);
+  if (r.map === mapId) return;
+  if (r.busy) throw Error('Ya hay una partida abierta en esta PC. Entrá a esa, o cerrala primero.');
+  if (!r.turn) return;
+  for (let i = 0; i < 60; i++) {
+    await new Promise((ok) => setTimeout(ok, 250));
+    try {
+      if ((await ask('')).room.map === mapId) return;
+    } catch {}
+  }
+  throw Error('El programa del juego no pudo cambiar de mapa. Cerralo y volvé a abrirlo.');
 }
 // Abre la sala y devuelve la conexión del anfitrión, o lanza el motivo por el que no se pudo.
 export function hostRoom(name, bots) {

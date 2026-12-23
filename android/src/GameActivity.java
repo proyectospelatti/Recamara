@@ -2,6 +2,7 @@ package com.valle.cota17;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.graphics.Rect;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
@@ -10,12 +11,17 @@ import android.view.WindowManager;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.webkit.JavascriptInterface;
+import android.webkit.RenderProcessGoneDetail;
+import android.webkit.ValueCallback;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
+import android.window.OnBackInvokedCallback;
+import android.window.OnBackInvokedDispatcher;
 import java.io.ByteArrayInputStream;
+import java.util.Arrays;
 
 // El único documento de la aplicación va embebido en el APK.
 public final class GameActivity extends Activity {
@@ -83,12 +89,48 @@ public final class GameActivity extends Activity {
                 return new WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden",
                         null, new ByteArrayInputStream(new byte[0]));
             }
+            // Android le sacó la memoria al juego: se vuelve a abrir en lugar de cerrarse con un error.
+            @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                if (view != game) return true;
+                game = null;
+                if (view.getParent() instanceof ViewGroup) ((ViewGroup) view.getParent()).removeView(view);
+                view.destroy();
+                red.close();
+                if (!isFinishing()) recreate();
+                return true;
+            }
         });
         // Solo se carga la página embebida, así que nadie más puede usar este puente.
         game.addJavascriptInterface(new Puente(), "C17Red");
         setContentView(game);
         immerse();
+        // El joystick está sobre el borde izquierdo: ahí deslizar el dedo no es "atrás" ni salir del juego.
+        if (Build.VERSION.SDK_INT >= 29) game.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+                int w = r - l, h = b - t, side = w / 8;
+                v.setSystemGestureExclusionRects(Arrays.asList(new Rect(0, 0, side, h), new Rect(w - side, 0, w, h)));
+            }
+        });
+        if (Build.VERSION.SDK_INT >= 33) Atras.enable(this);
         game.loadUrl(HOME);
+    }
+
+    // Botón atrás: cierra el panel abierto, o abre la pausa si se está jugando. En el menú, manda el juego al fondo.
+    private void back() {
+        if (game == null) { moveTaskToBack(true); return; }
+        game.evaluateJavascript("!!(window.cotaAtras && window.cotaAtras())", new ValueCallback<String>() {
+            @Override public void onReceiveValue(String done) { if (!"true".equals(done)) moveTaskToBack(true); }
+        });
+    }
+    @SuppressWarnings("deprecation")
+    @Override public void onBackPressed() { back(); }
+    // Aparte, para que los Android viejos nunca carguen una clase que no tienen.
+    private static final class Atras {
+        static void enable(final GameActivity a) {
+            a.getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, new OnBackInvokedCallback() {
+                @Override public void onBackInvoked() { a.back(); }
+            });
+        }
     }
 
     @SuppressWarnings("deprecation")
@@ -122,7 +164,8 @@ public final class GameActivity extends Activity {
     @Override protected void onPause() {
         if (game != null) {
             game.evaluateJavascript("window.dispatchEvent(new Event('blur'))", null);
-            game.onPause();
+            // El anfitrión de una partida por wifi sigue corriendo: los demás están jugando en su celular.
+            if (!red.hosting()) game.onPause();
         }
         super.onPause();
     }

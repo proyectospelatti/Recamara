@@ -542,8 +542,8 @@ export function foliage(tex, time, sway, color = 0xffffff) {
           vec2 tx=vMapUv*${size.toFixed(1)};
           float lod=max(0.,.5*log2(max(dot(dFdx(tx),dFdx(tx)),dot(dFdy(tx),dFdy(tx)))));
           diffuseColor.a*=1.+lod*.13;
-          vec3 geo=normalize(cross(dFdx(vViewPosition),dFdy(vViewPosition)));
-          diffuseColor.a*=smoothstep(.1,.4,abs(dot(geo,normalize(vViewPosition))));
+          vec3 geo=cross(dFdx(vViewPosition),dFdy(vViewPosition));
+          diffuseColor.a*=smoothstep(.1,.4,abs(dot(geo,normalize(vViewPosition)))/max(length(geo),1e-12));
           // Pegadas a los ojos se abren: el que se esconde en una mata puede mirar para afuera.
           diffuseColor.a*=smoothstep(.3,1.45,length(vViewPosition));
         }

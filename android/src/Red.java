@@ -72,6 +72,7 @@ public final class Red {
         return "{\"port\":" + PORTS[0] + ",\"key\":\"" + key + "\",\"ip\":\"" + (ips.isEmpty() ? "" : ips.get(0)) + "\"}";
     }
     public void info(String json) { card = json; }
+    public synchronized boolean hosting() { return door != null; }
     public synchronized void close() {
         if (door != null) try { door.close(); } catch (IOException e) { /* ya estaba */ }
         door = null;

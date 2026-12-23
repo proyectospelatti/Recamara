@@ -1,6 +1,6 @@
 @echo off
 setlocal
-title Cota 17 - Servidor de partida
+title Cota 17
 pushd "%~dp0" || goto :failure
 rem Usa el Node.js que viene en la carpeta "node"; si no esta, el instalado en la PC.
 set "NODE=%~dp0node\node.exe"
@@ -16,12 +16,11 @@ if not exist "node_modules\ws\package.json" goto :missing_files
 if not exist "public\index.html" goto :missing_files
 if not defined HOST set "HOST=0.0.0.0"
 if not defined PORT set "PORT=8787"
-if defined C17_MAPA goto :run
+rem El mapa se elige desde el juego al crear la partida.
+set "C17_CASA=1"
 echo.
-echo   Elegi el mapa:   1 = Valle Norte    2 = Quebrada Roja
-choice /c 12 /t 12 /d 1 /n /m "  Mapa (en 12 segundos arranca Valle Norte): "
-if errorlevel 2 (set "C17_MAPA=quebrada") else (set "C17_MAPA=valle")
-:run
+echo   No cierres esta ventana mientras juegan.
+echo.
 echo Abriendo el juego en el navegador: http://127.0.0.1:%PORT%/
 start "" cmd /c "timeout /t 2 /nobreak >nul & start http://127.0.0.1:%PORT%/"
 "%NODE%" "src\server.js"

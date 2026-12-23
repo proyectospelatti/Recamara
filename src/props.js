@@ -17,6 +17,69 @@ const CROPS = new Set(['maiz', 'trigo', 'girasol']);
 // Tramos de 3 m que siguen la bajada del terreno de punta a punta.
 const RUN = { cerco: 1.5, palos: 1.5, concertina: 1.5, vid: 1.5, tranquera: 1.75 };
 const REACH = [0.5, 0.68, 0.85, 1];
+// Trigo de cerca: cada espiga con sus granos y barbas en lugar de un rombo liso. Se arma sobre los tallos
+// del molde (ocho vértices cada uno: cuatro del tallo y cuatro de la espiga).
+function wheat(old, light, rough) {
+  const P = old.attributes.position.array,
+    C = old.attributes.color.array,
+    pos = [],
+    nor = [],
+    col = [],
+    surf = [],
+    a = new T.Vector3(),
+    b = new T.Vector3(),
+    up = new T.Vector3(),
+    side = new T.Vector3(),
+    q = new T.Vector3(),
+    face = new T.Vector3();
+  const v = (at, x, y, k, c) => {
+    q.copy(at).addScaledVector(side, x).addScaledVector(up, y);
+    pos.push(q.x, q.y, q.z);
+    nor.push(face.x, 0.55, face.z);
+    col.push(c[0] * k, c[1] * k, c[2] * k);
+    surf.push(-0.09, 0.99, -0.02, 6);
+  };
+  const stems = P.length / 24;
+  for (let i = 0; i < stems; i++) {
+    const o = i * 24,
+      ear = [C[o + 12], C[o + 13], C[o + 14]],
+      turn = i * 2.4;
+    a.set((P[o] + P[o + 3]) / 2, 0, (P[o + 2] + P[o + 5]) / 2);
+    b.set(P[o + 12], P[o + 13], P[o + 14]);
+    up.copy(b).sub(a).normalize();
+    side.set(Math.cos(turn), 0, Math.sin(turn));
+    face.set(-side.z, 0, side.x);
+    const len = a.distanceTo(b),
+      w = rough ? 0.018 : 0.0055,
+      tall = 0.085 + 0.03 * ((i * 0.618) % 1);
+    v(a, -w, 0, 0.74, ear), v(a, w, 0, 0.74, ear), v(b, 0, 0.004, 1, ear);
+    if (rough) {
+      // De lejos: angosta, para que no se vean rombos.
+      v(b, -0.021, 0.035, 1, ear), v(b, 0.021, 0.035, 1, ear), v(b, 0, tall + 0.035, 1.1, ear);
+      v(b, 0.021, 0.035, 0.9, ear), v(b, -0.021, 0.035, 0.9, ear), v(b, 0, -0.012, 0.8, ear);
+      continue;
+    }
+    // Una hoja seca que cae a mitad del tallo.
+    if (!light) v(a, 0, len * 0.42, 0.7, ear), v(a, 0.006, len * 0.47, 0.7, ear), v(a, 0.15 * (i % 2 ? 1 : -1), len * 0.45, 0.85, ear);
+    // Granos encimados: dientes hacia los costados y arriba, alternados en claro y oscuro.
+    const rows = light ? 3 : 5;
+    for (let r = 0; r < rows; r++) {
+      const y = (tall * r) / rows,
+        h = tall / rows,
+        g = 0.0125 * (1 - 0.45 * (r / rows)) * (r ? 1 : 0.75);
+      v(b, 0, y - h * 0.15, 0.62, ear), v(b, g, y + h * 1.05, 1.12, ear), v(b, 0, y + h * 1.3, 0.92, ear);
+      v(b, 0, y - h * 0.15, 0.62, ear), v(b, 0, y + h * 1.3, 0.92, ear), v(b, -g, y + h * 1.05, 1.02, ear);
+    }
+    // Barbas finas que se abren.
+    for (const k of light ? [-1, 1] : [-1.5, -0.6, 0.5, 1.4]) v(b, 0.004 * k - 0.0013, tall * 0.55, 1, ear), v(b, 0.004 * k + 0.0013, tall * 0.55, 1, ear), v(b, 0.02 * k, tall + 0.055, 1.25, ear);
+  }
+  const g = new T.BufferGeometry();
+  g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new T.Float32BufferAttribute(nor, 3));
+  g.setAttribute('color', new T.Float32BufferAttribute(col, 3));
+  g.setAttribute('aSurf', new T.Float32BufferAttribute(surf, 4));
+  return g;
+}
 export function noiseTexture() {
   const n = 256,
     rnd = seeded(4242),
@@ -319,7 +382,7 @@ export function furnish(scene, light, mobile) {
   }
   const sets = [];
   const make = (name, count, lo, cast) => {
-    const g = mold(name, lo);
+    const g = name === 'trigo' ? wheat(mold(name, lo), mobile, lo) : mold(name, lo);
     g.setAttribute('aDim', new T.InstancedBufferAttribute(new Float32Array(count).fill(1), 1).setUsage(T.DynamicDrawUsage));
     const mesh = new T.InstancedMesh(g, mat, count);
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
@@ -335,7 +398,7 @@ export function furnish(scene, light, mobile) {
   const thin = new Set(['alfombra', 'cuadro', 'tapiz', 'lampara', 'almohadon']);
   for (const [k, list] of kinds) {
     const cap = min(list.length, k === 'saco' ? (mobile ? 700 : 2200) : CROPS.has(k) ? (mobile ? 700 : 1700) : 260);
-    sets.push({ k, list, cap, hi: make(k, min(list.length, k === 'saco' ? 400 : CROPS.has(k) ? 320 : 60), false, !thin.has(k)), lo: make(k, cap, true, !thin.has(k) && !CROPS.has(k)), far: FAR[k] ?? 60, near: NEAR[k] ?? 11 });
+    sets.push({ k, list, cap, hi: make(k, min(list.length, k === 'saco' ? 400 : CROPS.has(k) ? 320 : 60), false, !thin.has(k)), lo: make(k, cap, true, !thin.has(k) && !CROPS.has(k)), far: FAR[k] ?? 60, near: k === 'trigo' && mobile ? 7.5 : (NEAR[k] ?? 11) });
   }
   // Puertas: dos hojas por vano. a: apertura actual (0 a 1).
   const leaves = [make('hoja', doors.length * 2 || 1, false, true), make('hoja', doors.length * 2 || 1, true, true)],

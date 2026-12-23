@@ -654,7 +654,7 @@ export function hud(state, p, cam, ping, ads) {
           ' ms</small>',
   );
   // Aviso central tipo sello: se vuelve a estampar cada vez que cambia.
-  const want = state.phase === 'waiting' ? 'ESPERANDO RIVALES  ·  PUNTUACIÓN EN PAUSA' : t < expires ? message : state.practice ? 'PRÁCTICA EN SOLITARIO' : '',
+  const want = state.phase === 'waiting' ? 'ESPERANDO RIVALES  ·  PUNTUACIÓN EN PAUSA' : t < expires ? message : state.practice && state.players.length < 2 ? 'PRÁCTICA EN SOLITARIO' : '',
     noticeEl = $('notice');
   if (want !== shown) {
     shown = want;

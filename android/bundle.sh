@@ -43,8 +43,8 @@ grep -q "package: name='$package' versionCode='$version'" "$stage/badging.txt"
 grep -q "targetSdkVersion:'36'" "$stage/badging.txt"
 grep -q "application-label:'Cota 17'" "$stage/badging.txt"
 grep -q "launchable-activity: name='com.valle.cota17.GameActivity'" "$stage/badging.txt"
-# El único permiso es Internet, para las partidas en el mismo wifi.
-[[ $(grep -c "uses-permission:" "$stage/badging.txt") == 1 ]] && grep -q "uses-permission: name='android.permission.INTERNET'" "$stage/badging.txt"
+# Solo Internet, para las partidas en el mismo wifi, y vibrar.
+[[ $(grep "uses-permission:" "$stage/badging.txt" | grep -vc "android.permission.\(INTERNET\|VIBRATE\)'") == 0 ]] && grep -q "uses-permission: name='android.permission.INTERNET'" "$stage/badging.txt"
 unzip -p "$stage/universal.apk" assets/index.html | cmp - "$html"
 
 if [[ -n "${PLAY_KEYSTORE_B64:-}" && -n "${PLAY_KEYSTORE_PASS:-}" ]]; then

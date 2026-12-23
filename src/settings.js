@@ -91,6 +91,40 @@ const groups = [
   },
 ];
 
+// Google Play pide que la privacidad se pueda leer dentro del juego; las licencias, sus autores.
+const LEGAL = [
+  [
+    'PRIVACIDAD',
+    [
+      'Cota 17 no junta ni envía datos personales. No tiene publicidad, cuentas, compras ni estadísticas de uso.',
+      'Tu indicativo, tu clase, tus armas y tus ajustes se guardan solo en este equipo. Se borran al desinstalar el juego o al borrar sus datos.',
+      'En MISMO WIFI los equipos se hablan directo entre ellos: los demás jugadores de esa red ven tu indicativo y lo que hacés en la partida. Nada de eso pasa por un servidor nuestro ni queda guardado.',
+      'Permisos: red, para jugar por wifi, y vibración.',
+    ],
+  ],
+  [
+    'LICENCIAS',
+    [
+      'Cota 17 © 2026 WinglayGames.',
+      'three.js © 2010-2025 three.js authors. ws © 2011 Einar Otto Stangvik, 2013 Arnout Kazemier y colaboradores, 2016 Luigi Pinca y colaboradores. Las dos con licencia MIT:',
+      'Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions: The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.',
+      'Tipografía Barlow © 2017 The Barlow Project Authors, licencia SIL Open Font 1.1 (openfontlicense.org).',
+      'Sonidos y fotos de texturas de dominio público (CC0): The Free Firearm Sound Library, OpenGameArt, Poly Haven, ambientCG, cgbookcase y ShareTextures. Gracias.',
+    ],
+  ],
+];
+function legal() {
+  const box = document.createElement('div');
+  box.className = 'group legal';
+  for (const [title, lines] of LEGAL) {
+    const d = document.createElement('details'),
+      s = document.createElement('summary');
+    s.textContent = title;
+    d.append(s, ...lines.map((t) => Object.assign(document.createElement('p'), { textContent: t })));
+    box.append(d);
+  }
+  return box;
+}
 export function buildPanel(panel, touch, onClose) {
   const body = panel.querySelector('.settingsBody');
   const refresh = [];
@@ -178,6 +212,7 @@ export function buildPanel(panel, touch, onClose) {
     }
     body.append(box);
   }
+  body.append(legal());
   onChange(() => refresh.forEach((f) => f()));
   panel.querySelector('#settingsReset').onclick = () => {
     for (const k of Object.keys(defaults)) settings[k] = defaults[k];

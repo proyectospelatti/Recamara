@@ -181,6 +181,8 @@
     <div class="ctlRow"><span class="keys"><kbd>Granada</kbd></span><b>Mantené para apuntar, soltá para lanzar</b></div>
     <div class="ctlRow"><span class="keys"><kbd>Flecha circular</kbd></span><b>Recargar</b></div>
     <div class="ctlRow"><span class="keys"><kbd>ARMA</kbd></span><b>Cambiar arma</b></div>
+    <div class="ctlRow"><span class="keys"><kbd>3ª P</kbd></span><b>Ver a tu soldado de atrás, o volver a sus ojos</b></div>
+    <div class="ctlRow"><span class="keys"><kbd>VISOR</kbd></span><b>Mirar por el visor del blindado</b></div>
     <div class="ctlRow"><span class="keys"><kbd>VENDARTE</kbd></span><b>Cortar el sangrado, propio o de un compañero</b></div>
     <div class="ctlRow"><span class="keys"><kbd>ARRASTRAR</kbd></span><b>Llevar a un herido a cubierto</b></div>
     <div class="ctlRow"><span class="keys"><kbd>SUBIR / BAJAR</kbd></span><b>Usar vehículo</b></div>
@@ -216,5 +218,15 @@
 </section>
 <div id="rotate">Girá el teléfono para jugar en horizontal.</div>
 <div id="boot">COTA <strong>17</strong><small>PREPARANDO EL VALLE</small></div>
+<script>
+// Si el juego no llega a arrancar (WebView viejo, sin memoria), que lo diga en lugar de quedarse cargando.
+window.addEventListener('error', function () {
+  setTimeout(function () {
+    var b = document.getElementById('boot');
+    if (window.cotaLista || !b || b.hidden || /WEBGL/.test(b.innerHTML)) return;
+    b.innerHTML = 'COTA <strong>17</strong><small>NO SE PUDO INICIAR. ACTUALIZ\u00c1 "ANDROID SYSTEM WEBVIEW" Y CHROME DESDE PLAY STORE, Y VOLV\u00c9 A ABRIR EL JUEGO.</small>';
+  }, 400);
+});
+</script>
 <script>/*JS*/</script>
 </body></html>

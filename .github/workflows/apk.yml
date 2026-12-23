@@ -55,7 +55,7 @@ jobs:
           path: salida/Cota17.apk
       - name: Armar la versión de PC
         # ZIP para Windows listo para jugar: juego compilado, servidor con sus dependencias
-        # y un Node.js portátil verificado. Se abre con Iniciar-servidor.cmd.
+        # y un Node.js portátil verificado. Se abre con Jugar-Cota17.cmd.
         env:
           NODE_V: 24.24.0
           NODE_SHA: 97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc
@@ -63,7 +63,7 @@ jobs:
           set -euo pipefail
           D=salida/Cota17-PC
           mkdir -p "$D/node"
-          cp -r src public licencias LEEME.txt package.json package-lock.json Iniciar-servidor.cmd "$D/"
+          cp -r src public licencias LEEME.txt package.json package-lock.json Jugar-Cota17.cmd "$D/"
           rm -rf "$D/src/sonidos" "$D/src/texturas" "$D/src/modelos"
           (cd "$D" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund)
           curl -fsSL "https://nodejs.org/dist/v$NODE_V/node-v$NODE_V-win-x64.zip" -o node-win.zip
@@ -80,7 +80,7 @@ jobs:
           gh release delete ultima --yes --cleanup-tag || true
           gh release create ultima salida/Cota17.apk salida/Cota17-PC.zip $(ls salida/*.aab salida/NO-SUBIR-*.zip 2>/dev/null) \
             --title "Cota 17 · última versión (0.1.${{ github.run_number }})" \
-            --notes "Compilado automáticamente desde el commit ${GITHUB_SHA::7}. Android: instalá Cota17.apk encima del anterior, se actualiza sin perder nada. PC (Windows): extraé Cota17-PC.zip y abrí Iniciar-servidor.cmd; no hace falta instalar nada. NO-SUBIR-falta-firmar.zip es interno: no se instala ni se sube a Google Play." \
+            --notes "Compilado automáticamente desde el commit ${GITHUB_SHA::7}. Android: instalá Cota17.apk encima del anterior, se actualiza sin perder nada. PC (Windows): extraé Cota17-PC.zip y abrí Jugar-Cota17.cmd; no hace falta instalar nada. NO-SUBIR-falta-firmar.zip es interno: no se instala ni se sube a Google Play." \
             --prerelease --target "$GITHUB_SHA"
           # Que no quede como borrador.
           gh release edit ultima --draft=false
