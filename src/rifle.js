@@ -1,4 +1,5 @@
-import {glove,CUFF, CUFF_L, CUFF_L_OUT, CUFF_R, CUFF_R_OUT,CUFF_OUT} from './gloves.js';
+import { cloth } from './gloves.js';
+import { makeHand, gripOf } from './manos.js';
 import {sleeve} from './sleeve.js';
 import { buildWrap } from './vendaje.js';
 import * as T from 'three';
@@ -233,7 +234,8 @@ function buildThrow(material) {
     bomb = group(),
     ring = group(),
     m = blenderModel('nade');
-  hand.add(glove('hold', true));
+  const mano = makeHand(cloth(), true);
+  hand.add(mano);
   bomb.add(m.body.clone(), m.lever.clone());
   ring.add(m.ring.clone());
   bomb.add(ring);
@@ -287,8 +289,11 @@ function buildThrow(material) {
       ring.visible = pulled < 1;
       ring.position.set(-0.09 * pulled, -0.12 * pulled * pulled, 0.05 * pulled);
       ring.rotation.z = 3 * pulled;
-      _a.copy(CUFF).applyQuaternion(hand.quaternion).add(hand.position);
-      arm.userData.pose(_a, _b.copy(CUFF_OUT).applyQuaternion(hand.quaternion), SHOULDER);
+      // Al soltarla, los dedos se abren.
+      mano.userData.grab(gripOf(bomb.visible ? 'granada' : 'suelta'), 1 - Math.exp(-dt * 26));
+      mano.userData.cuff(_a, _b);
+      _a.applyQuaternion(hand.quaternion).add(hand.position);
+      arm.userData.pose(_a, _b.applyQuaternion(hand.quaternion), SHOULDER);
       return dip;
     },
   };
@@ -301,24 +306,31 @@ export function firstPerson() {
     lh = group(), rh = group();
   // Mano izquierda sin manga: el brazo es uno solo, con codo, y sirve para todas las poses. Con la
   // manga pegada al guante, al recargar se veía un palo recto cruzando la pantalla.
-  const reach=glove('reach',true),support=glove('support*',true),hold=glove('hold*',true),loading=glove('mag*',true),
-    trigger=glove('trigger',true),blade=glove('knife',true);
-  lh.add(reach,support,hold,loading);
-  rh.add(trigger,blade);
+  const left=makeHand(cloth(),true),right=makeHand(cloth(),false);
+  lh.add(left);
+  rh.add(right);
   rig.add(gun, lh, rh);
   // Brazo izquierdo con codo (en el espacio de la cámara).
-  const arm=sleeve(reach.material,64,26),
+  const arm=sleeve(cloth(),64,26),
     armFrom=new T.Vector3(),
     armOut=new T.Vector3();
-  let cuffMix=0;
+  // Agarre de cada arma respecto del lugar donde descansa la mano de apoyo.
+  const rests={};
+  const restGrip=(slot)=>{
+    if(!rests[slot]){
+      const g=gripOf([slot,'i']);
+      rests[slot]={...g,p:g.p.clone().sub(_a.set(-REST.pos.x,REST.pos.y,REST.pos.z))};
+    }
+    return rests[slot];
+  };
   arm.visible=false;
   scene.add(arm);
   // El del cuchillo: también con codo, así el tajo nunca muestra dónde termina la manga.
-  const armR=sleeve(reach.material);
+  const armR=sleeve(cloth(),64,26);
   armR.visible=false;
   scene.add(armR);
   // Granada en la mano izquierda: brazo propio con codo, y el seguro con su anilla.
-  const throwing = buildThrow(reach.material);
+  const throwing = buildThrow(cloth());
   scene.add(throwing.root);
   const wrapping = buildWrap();
   scene.add(wrapping.root);
@@ -784,12 +796,11 @@ export function firstPerson() {
     }
     // Mano izquierda.
     const handGlove = tubeHand ? (reload < 0.07 || reload > 0.865 ? 'hold' : 'reach') : pose ? pose.glove : REST.glove;
-    loading.visible = handGlove === 'mag';
-    reach.visible = handGlove === 'reach' || handGlove === 'rail';
-    support.visible = handGlove === 'support';
-    hold.visible = handGlove === 'hold';
-    blade.visible = isKnife;
-    trigger.visible = !isKnife;
+    const ease1 = 1 - Math.exp(-dt * 20);
+    left.userData.grab(handGlove === 'mag' ? gripOf('cargador') : handGlove === 'hold' ? gripOf('vertical') : handGlove === 'reach' ? gripOf('suelta') : restGrip(gun.userData.slot), ease1);
+    right.userData.grab(isKnife ? gripOf('cuchillo') : gripOf([gun.userData.slot, 'd']), ease1);
+    // El índice aprieta el gatillo.
+    if (!isKnife && fire > 0.05) right.userData.flex(2, 0.22 * Math.min(1, fire * 1.6)), right.userData.flex(3, 0.12 * Math.min(1, fire * 1.6));
     rh.position.set(0, isKnife ? 0.086 : 0, isKnife ? 0.012 : 0);
     if (isKnife) {
       // El mango pasa por dentro del puño, en diagonal por la palma: la hoja sale por el lado del
@@ -879,21 +890,19 @@ export function firstPerson() {
     star.material.opacity = Math.min(1, (fire - 0.62) * 4);
     blaze.position.set(rig.position.x, rig.position.y + 0.05, rig.position.z - 0.55);
     blaze.intensity = fire > 0.55 ? (quiet ? 0.25 : 1.6) * fire * fire : 0;
-    armR.visible=isKnife;
-    if(isKnife){
+    armR.visible=rh.visible;
+    if(armR.visible){
       _qa.copy(rig.quaternion).multiply(rh.quaternion);
-      _a.copy(CUFF_R).applyQuaternion(_qa).add(_b.copy(rh.position).applyQuaternion(rig.quaternion)).add(rig.position);
-      armR.userData.pose(_a,_b.copy(CUFF_R_OUT).applyQuaternion(_qa),SHOULDER_R,1);
+      right.userData.cuff(_a,armOut);
+      _a.applyQuaternion(_qa).add(_b.copy(rh.position).applyQuaternion(rig.quaternion)).add(rig.position);
+      armR.userData.pose(_a,armOut.applyQuaternion(_qa),SHOULDER_R,1);
     }
     arm.visible=lh.visible;
     if(arm.visible){
-      // La palma abierta y el puño cerrado tienen la muñeca en otro lado: se pasa de una a otra sin salto.
-      const flat=reach.visible?1:0;
-      cuffMix+=(flat-cuffMix)*(1-Math.exp(-dt*26));
       _qa.copy(rig.quaternion).multiply(lh.quaternion);
-      armOut.lerpVectors(CUFF_L_OUT,CUFF_OUT,cuffMix).normalize().applyQuaternion(_qa);
-      armFrom.copy(flat?CUFF:CUFF_L).applyQuaternion(_qa).add(_b.copy(lh.position).applyQuaternion(rig.quaternion)).add(rig.position);
-      arm.userData.pose(armFrom,armOut,SHOULDER);
+      left.userData.cuff(armFrom,armOut);
+      armFrom.applyQuaternion(_qa).add(_b.copy(lh.position).applyQuaternion(rig.quaternion)).add(rig.position);
+      arm.userData.pose(armFrom,armOut.applyQuaternion(_qa),SHOULDER);
     }
     rig.updateMatrixWorld(true);
     flash.getWorldPosition(draw.muzzle);

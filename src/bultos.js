@@ -138,8 +138,8 @@ export function rayBulto(b, ox, oy, oz, dx, dy, dz, from, range) {
     const h = (i * ny + j) * nz + k;
     if (cell[h]) {
       last.at = h;
-      // La cara de verdad queda, en promedio, a medio cubito.
-      return t + 0.4 * c;
+      // La cara de verdad queda, en promedio, al ras del cubito.
+      return t + 0.1 * c;
     }
     if (a <= e && a <= f) {
       (t = a), (a += di), (i += si);

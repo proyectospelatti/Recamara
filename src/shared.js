@@ -2,6 +2,7 @@
 import { vehicles as fleet, height, coast, depthAt, bounds, bases, solids, roofOf, roofTopAt, chimneyOf, chimneyCapOf } from './map.js';
 import { tripAt } from './subida.js';
 import { rockTop, segmentHit } from './collision.js';
+import { popped, resting } from './torreta.js';
 
 export const DT = 1 / 30;
 // Caída: hasta safe metros no pasa nada (un muro, un escalón alto, la planta baja de una casa); de ahí
@@ -272,7 +273,7 @@ export const LOOSE = {
     { name: 'hacha', at: [0.52, 1.19, -1.29], half: [0.09, 0.05, 0.4], hp: 25, mass: 0.6 },
     { name: 'plancha', at: [-0.885, 1.4, 1.36], half: [0.04, 0.15, 0.61], hp: 70, mass: 1.1 },
     { name: 'red', at: [0, 2.067, 0.87], half: [0.56, 0.12, 0.12], hp: 60, mass: 0.9 },
-    { name: 'bolso', at: [0, 0.965, 1.72], half: [0.18, 0.13, 0.3], hp: 60, mass: 0.9 },
+    { name: 'bolso', at: [0.93, 1.33, 1.42], half: [0.1, 0.16, 0.29], hp: 60, mass: 0.9 },
     { name: 'bidon', at: [-0.65, 1.035, 2.22], half: [0.14, 0.25, 0.1], hp: 45, mass: 1, fuel: true },
   ],
   truck: [
@@ -405,6 +406,17 @@ const pushCar = (p, v, k) => {
     s = sin(v.yaw);
   for (const [x, z, w, d, h] of QUAD_BODY) if (p.y < v.y + h) pushOut(p, v.x + x * c + z * s, v.z - x * s + z * c, w, d, c, s);
 };
+// La torreta que voló y quedó en el piso: redonda, para que nadie se trabe contra ella.
+function pushTurret(p, v) {
+  const { o } = resting(v),
+    dx = p.x - o[0],
+    dz = p.z - o[2],
+    d = hypot(dx, dz),
+    r = 1.05 + RADIUS;
+  if (d >= r || d < 1e-4 || p.y > o[1] + 0.7) return;
+  p.x = o[0] + (dx / d) * r;
+  p.z = o[2] + (dz / d) * r;
+}
 // Un punto del vehículo (marco propio, frente hacia -Z) llevado al mundo con su inclinación.
 export function onCar(v, lx, ly, lz) {
   const [a, b] = slope(v, v.kind ? 2.6 : 1.4),
@@ -719,6 +731,7 @@ export function stepPlayer(p, input, dt, vehicles = []) {
         const k = kindOf(v);
         if (abs(p.x - v.x) < k.d + 1 && abs(p.z - v.z) < k.d + 1 && p.y + 0.54 > v.y)
           pushCar(p, v, k);
+        if (popped(v)) pushTurret(p, v);
       }
       p.vy = (p.vy || 0) - 11.5 * amount;
       p.y += p.vy * amount;
@@ -895,6 +908,7 @@ export function stepPlayer(p, input, dt, vehicles = []) {
         const k = kindOf(v);
         if (abs(p.x - v.x) < k.d + 1 && abs(p.z - v.z) < k.d + 1 && p.y + size > v.y)
           pushCar(p, v, k);
+        if (popped(v)) pushTurret(p, v);
       }
     }
     let floor = height(p.x, p.z),

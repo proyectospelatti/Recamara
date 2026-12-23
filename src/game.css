@@ -4443,3 +4443,41 @@ body.offline #lobbyInfo { display: none; }
 .legal details[open] summary::after { transform: rotate(225deg); }
 .legal p { margin: 0 0 0.7rem; font: 500 0.92rem/1.45 Barlow, sans-serif; letter-spacing: 0; color: #cfd3c8; overflow-wrap: anywhere; animation: lanLine 0.3s ease-out; }
 @keyframes lanLine { from { opacity: 0; transform: translateY(-0.4rem); } }
+
+/* Reportar un error */
+#report { position: absolute; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; background: radial-gradient(ellipse 70% 65% at 50% 45%, #0b1415d0, #060a0bf4); animation: psVeil 0.3s ease-out; }
+#report[hidden] { display: none; }
+#report .box { position: relative; width: min(58rem, 95vw); max-height: 96dvh; overflow: auto; display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr); gap: 0.8rem 1.4rem; padding: 1.1rem 1.5rem 1.2rem; background: linear-gradient(180deg, #141e1ff2, #0b1213f7); border: 1px solid #ffffff1c; clip-path: polygon(0 0, calc(100% - 1.5rem) 0, 100% 1.5rem, 100% 100%, 1.5rem 100%, 0 calc(100% - 1.5rem)); animation: lanIn 0.4s cubic-bezier(0.2, 0.9, 0.25, 1.1); }
+#report .box:before { content: ''; position: absolute; left: 0; top: 0; width: 100%; height: 3px; background: linear-gradient(90deg, var(--gold), #ff9e71); }
+#report .box.solo { grid-template-columns: 1fr; width: min(38rem, 95vw); }
+#report h2 { grid-column: 1 / -1; margin: 0; font: 800 2rem/1 Narrow, sans-serif; letter-spacing: 0.03em; color: #f6f5ec; }
+#report figure { margin: 0; align-self: start; display: grid; gap: 0.5rem; }
+#report figure img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border: 1px solid #ffffff2e; transition: opacity 0.25s, filter 0.25s; }
+#report figure.off img { opacity: 0.25; filter: grayscale(1); }
+#report button { font: 800 0.98rem Narrow, sans-serif; letter-spacing: 0.08em; color: #e9ebe1; background: #141f20; border: 1px solid #ffffff2e; min-height: 2.9rem; padding: 0.4rem 0.9rem; cursor: pointer; transition: background 0.2s, border-color 0.2s, transform 0.15s; }
+#report button:active { transform: scale(0.97); }
+#report .cut { background: none; color: #b9c0b7; font-size: 0.88rem; }
+#report .main { display: grid; gap: 0.6rem; min-width: 0; align-content: start; }
+#report .chips { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+#report .chips [aria-checked='true'] { background: var(--gold); border-color: var(--gold); color: #171108; }
+#report textarea { width: 100%; box-sizing: border-box; min-height: 5.4rem; resize: vertical; padding: 0.6rem 0.8rem; font: 600 1.05rem/1.4 Barlow, sans-serif; color: #fff; background: #0b1213; border: 1px solid #ffffff30; user-select: text; -webkit-user-select: text; }
+#report textarea::placeholder { color: #8d968d; }
+#report .count { justify-self: end; margin-top: -0.35rem; font: 600 0.82rem Barlow, sans-serif; color: #a9b2a8; }
+#report .say { margin: 0; min-height: 1.2rem; font: 600 0.95rem Barlow, sans-serif; color: #ff9e71; }
+#report .say:empty { display: none; }
+#report .row { display: flex; gap: 0.6rem; margin: 0; }
+#report .cta { flex: 1; color: #171108; background: linear-gradient(100deg, #ffd98a, var(--gold)); border: 0; font-size: 1.15rem; }
+#report .busy .cta { animation: rpWait 0.9s ease-in-out infinite alternate; }
+#report .legal { margin: 0; font: 600 0.84rem/1.4 Barlow, sans-serif; letter-spacing: 0; color: #a9b2a8; }
+#report .sent { grid-template-columns: 1fr; width: min(27rem, 92vw); justify-items: center; text-align: center; padding: 1.8rem 1.6rem; }
+#report .sent p { margin: 0; font: 600 1.02rem/1.45 Barlow, sans-serif; letter-spacing: 0; color: #cfd3c8; }
+#report .sent p b { color: var(--gold); letter-spacing: 0.08em; user-select: text; -webkit-user-select: text; }
+#report .sent .cta { width: 100%; }
+#report .sent svg { width: 4.4rem; height: 4.4rem; fill: none; stroke: #8fd694; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+#report .sent svg * { stroke-dasharray: 180; animation: rpDraw 0.8s ease-out backwards; }
+#report .sent svg path { animation-delay: 0.35s; }
+@keyframes rpDraw { from { stroke-dashoffset: 180; } to { stroke-dashoffset: 0; } }
+@keyframes rpWait { to { filter: brightness(0.7); } }
+.reportBtn { display: inline-flex; align-items: center; gap: 0.5rem; }
+#dialog header .reportBtn { margin-left: auto; font: 800 0.92rem Narrow, sans-serif; letter-spacing: 0.09em; color: #171108; background: var(--gold); border: 0; min-height: 2.6rem; padding: 0.3rem 0.9rem; cursor: pointer; }
+#dialog header .reportBtn svg { width: 1.2rem; height: 1.2rem; color: inherit; fill: none; margin: 0; }

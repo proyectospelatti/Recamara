@@ -1,4 +1,5 @@
-import {glove, CUFF_L_OUT, CUFF_R_OUT } from './gloves.js';
+import { glove, CUFF_L_OUT, CUFF_R_OUT } from './gloves.js';
+import { stillHand, gripOf, cuffOf } from './manos.js';
 import { bodyGeometry, restInverses } from './cuerpo.js';
 import { textile } from './camuflaje.js';
 import * as T from 'three';
@@ -1433,6 +1434,14 @@ function dress(base, team) {
   };
   return mat;
 }
+// Dónde queda cada arma guardada, respecto del torso.
+const turnTo = (x, y, z) => new T.Quaternion().setFromEuler(new T.Euler(x, y, z, 'YXZ')),
+  STOW = {
+    long: { p: new T.Vector3(-0.1, 0.12, -0.19), q: turnTo(-1.05, 0.75, 0.35) },
+    short: { p: new T.Vector3(0.235, 0.02, -0.01), q: turnTo(-1.42, 0, 0) },
+    knife: { p: new T.Vector3(0.08, 0.26, -0.22), q: turnTo(-0.6, 0.9, 0) },
+    tube: { p: new T.Vector3(0.18, 0.42, 0.12), q: turnTo(0.95, 0.35, 0) },
+  };
 export function makeSoldier(team, rifle, role = 0) {
   const root = new T.Group();
   root.name = team ? 'Escuadra · árido' : 'Escuadra · oliva';
@@ -1466,8 +1475,9 @@ export function makeSoldier(team, rifle, role = 0) {
     lod.addLevel(mesh, [0, 9, 27][k], 0.12);
   });
   root.add(lod);
-  const hands=['rail','support','trigger','knife'].map((name,i)=>{
-    const mesh=glove(name,false,team?1:0);
+  // Mano de apoyo en el arma, izquierda cerrada, derecha en el arma y puño del cuchillo.
+  const hands=[[0,'i'],'cargador',[0,'d'],'cuchillo'].map((name,i)=>{
+    const mesh=glove(name,i<2,false,team?1:0);
     bones[i<2?Lhand:Rhand].add(mesh);
     return mesh;
   });
@@ -1540,7 +1550,9 @@ export function makeSoldier(team, rifle, role = 0) {
     inverse = new T.Quaternion(),
     flat = new T.Quaternion(),
     turned = new T.Euler();
-  let carrying = null;
+  let carrying = null,
+    heldBy = -1;
+  const cuffs = [V(), V(), V()];
   // Inercia del cuerpo: aceleración, giro en el lugar, salto, caída, golpes y cansancio.
   // quirk: desfase propio de cada soldado (sale de su número, igual en todas las pantallas).
   let quirk = 7.3;
@@ -1650,6 +1662,8 @@ export function makeSoldier(team, rifle, role = 0) {
     // Vendándose (o vendando a otro): peso de la pose, de 0 a 1, y si es a un compañero.
     wrap = 0,
     wrapMate = false,
+    // Cambiando de arma: 0 a 0,5 guarda la que lleva; de 0,5 a 1 saca la otra.
+    swap = 1,
     // Subiendo o bajando de un vehículo: de dónde se agarra cada mano (puntos del mundo, con su peso w) y
     // k, cuánto soltó el arma, que queda colgada de la correa delante del pecho.
     grab = null,
@@ -1682,7 +1696,22 @@ export function makeSoldier(team, rifle, role = 0) {
     const slot=rifle.userData.slot||0;
     dropSpent(dt);
     const post=setRest(slot,hasPost(rifle.userData.kit||0)).glove==='hold';
-    const open=!isShort(slot)&&slot!==5&&!post&&!(seated&&driver)&&!mount&&(reload<.1||reload>.93)&&!(toss>0)&&!(down>0)&&!grab;
+    const open=slot!==5&&!post&&!(seated&&driver)&&!mount&&(reload<.1||reload>.93)&&!(toss>0)&&!(down>0)&&!grab;
+    if(heldBy!==slot){
+      heldBy=slot;
+      hands[0].geometry=stillHand([slot,'i'],true,false);
+      hands[0].position.copy(REST.pos).negate();
+      hands[2].geometry=stillHand([slot,'d'],false,false);
+      // Muñecas: dónde termina cada guante, para que la manga llegue justo ahí.
+      cuffOf(gripOf([slot,'i']),true,cuffs[0],hint);
+      cuffs[0].sub(REST.pos);
+      cuffOf(gripOf(slot===5?'cuchillo':[slot,'d']),false,cuffs[2],hint);
+    }
+    if(hands[1].userData.post!==post){
+      hands[1].userData.post=post;
+      hands[1].geometry=stillHand(post?'vertical':'cargador',true,false);
+      cuffOf(gripOf(post?'vertical':'cargador'),true,cuffs[1],hint);
+    }
     hands[0].visible=lod.levels[0].object.visible && open;
     hands[1].visible=lod.levels[0].object.visible && !open;
     hands[2].visible=lod.levels[0].object.visible && slot!==5;
@@ -1692,7 +1721,7 @@ export function makeSoldier(team, rifle, role = 0) {
       const item=rifle.getObjectByName('variant5');
       if(item){
         item.rotation.set(.95,0,0);
-        item.position.set(.023,.002,.006).sub(point.set(0,.094,.03).applyQuaternion(item.quaternion));
+        item.position.set(.004,0,0).sub(point.set(0,.094,.03).applyQuaternion(item.quaternion));
         rifle.userData.knifeSet=true;
       }
     }
@@ -1909,6 +1938,14 @@ export function makeSoldier(team, rifle, role = 0) {
       .applyQuaternion(rifle.quaternion)
       .negate()
       .add(point);
+    // Cambio de arma: el fusil baja a la cadera izquierda, colgado de la correa; la pistola va a su funda,
+    // en la cadera derecha; el cuchillo, al chaleco; el lanzacohetes, a la espalda.
+    const stow = swap < 1 && !(fall > 0.2) && !mount ? smoothStep(swap < 0.5 ? swap / 0.46 : (1 - swap) / 0.46) : 0;
+    if (stow > 0) {
+      const at = STOW[slot === 6 ? 'tube' : slot === 5 ? 'knife' : isShort(slot) ? 'short' : 'long'];
+      rifle.quaternion.slerp(inverse.copy(chest.quaternion).multiply(at.q), stow);
+      rifle.position.lerp(point.copy(at.p).applyQuaternion(chest.quaternion).add(chest.position), stow);
+    }
     // Garantía matemática anti-penetración: la boca no entra al suelo y el eje del arma nunca invade la cabeza/casco.
     if (fall < 0.1 && !seated && !ache) {
       if (prone > 0.3) {
@@ -2093,9 +2130,12 @@ export function makeSoldier(team, rifle, role = 0) {
         .applyQuaternion(chest.quaternion)
         .add(chest.position);
       // La izquierda va al mismo lugar del arma que en primera persona.
-      if (i) arm.position.set(0.019, 0.002, 0.006);
-      else if (isShort(slot) || slot === 5) arm.position.set(-0.006, 0.029, -0.045);
-      else arm.position.copy(REST.pos).x -= 0.004;
+      if (i) arm.position.set(0, 0, 0);
+      else {
+        arm.position.copy(REST.pos);
+        // Un poco más atrás que en primera persona: el codo queda doblado y no con el brazo estirado.
+        if (open && !isShort(slot)) arm.position.z += 0.05;
+      }
       arm.position
         .applyQuaternion(rifle.quaternion)
         .add(rifle.position);
@@ -2136,6 +2176,11 @@ export function makeSoldier(team, rifle, role = 0) {
           hint.set(-0.053, -0.103, -0.138).applyQuaternion(rifle.quaternion).add(rifle.position);
           arm.position.lerp(hint, sat(exchange * 1.7)).lerp(target, pouch);
         }
+      }
+      if (i === 0 && stow > 0) {
+        // La de apoyo suelta el arma y acompaña la correa; vuelve a tomarla cuando la nueva sube.
+        target.set(-0.17, 0.2, -0.24).applyQuaternion(chest.quaternion).add(chest.position);
+        arm.position.lerp(target, smoothStep(stow * 1.5));
       }
       if (i === 0 && toss > 0) {
         // Lanzamiento realista: la mano lleva la granada atrás y arriba del hombro y luego se extiende hacia adelante.
@@ -2243,14 +2288,14 @@ export function makeSoldier(team, rifle, role = 0) {
       if (ache) pole.lerp(ache.hands[i].pole, hurt);
       // A small wrist overlap ensures the gloves meet both sleeves.
       point
-        .set(i ? 0.023 : -0.041, -0.025, 0.062)
+        .copy(cuffs[i ? 2 : open ? 0 : 1])
         .applyQuaternion(arm.quaternion)
         .add(arm.position);
       // El brazo no se estira: si no llega, la mano se corre hacia atrás por el guardamanos (o se
       // queda más cerca del cuerpo, si no está en el arma).
       const far = target.subVectors(point, start).length() - 0.606;
       if (far > 0 && (grab || !(post && i === 0 && !(haul > 0) && !ache))) {
-        if (i === 0 && open && !(haul > 0) && !(wrap > 0)) {
+        if (i === 0 && open && !isShort(slot) && !(haul > 0) && !(wrap > 0)) {
           hint.set(0, 0, 1).applyQuaternion(rifle.quaternion);
           hint.multiplyScalar(min(0.13, far / max(0.35, -hint.dot(target) / (far + 0.606))));
         } else hint.copy(target).setLength(-far);

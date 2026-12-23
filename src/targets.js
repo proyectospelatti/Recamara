@@ -1,10 +1,15 @@
-import {kindOf,lightArmor,heavyArmor,eyeHeight,isTruck,isCargo,mans,looseOf,gunPivot,onCar,gunYaw,axesOf,isQuad,TOP} from './shared.js';
+import {lightArmor,heavyArmor,eyeHeight,isTruck,isCargo,mans,looseOf,gunPivot,onCar,gunYaw,axesOf,isQuad,TOP} from './shared.js';
 import {rayBox} from './collision.js';
 import {unpack,rayBulto,normalBulto,last} from './bultos.js';
-import {SHAPES} from './vehiculos-datos.js';
+import {SHAPES,WHEELS,TUBES} from './vehiculos-datos.js';
+import {popped,wheelGone,settle,turretAxes,resting,gunOnDeck} from './torreta.js';
 import {fallHit} from './caidos.js';
+import {dented,dentsOf} from './abolladuras.js';
 const {abs,sin,cos,max,min}=Math;
 const clamp=(v,a,b)=>max(a,min(b,v));
+const along=(q,f)=>q[0]*f[0]+q[1]*f[1]+q[2]*f[2];
+// Radio que abarca cada vehículo, y la torreta con su cañón.
+const REACH={quad:1.6,jeep:2.9,truck:3.1,cargo:4,tank:4.2,ifv:3.3,turret:4.4};
 export function soldierHit(q,x,y,z,dx,dy,dz,drop){
   // Herido o noqueado: el cuerpo está como se lo ve, en la postura en que cayó.
   if(q.vehicle<0 && ((q.hp<=0 && q.down) || q.ko>0))return fallHit(q,x,y,z,dx,dy,dz,drop);
@@ -41,58 +46,74 @@ export function guardHit(v,x,y,z,dx,dy,dz,drop=0){
 export function looseHit(v,x,y,z,dx,dy,dz,drop=0){
   let t=Infinity,i=-1;
   if(v.kind||v.hp<=0||Math.hypot(x+dx*Math.max(0,(v.x-x)*dx+(v.z-z)*dz)-v.x,z+dz*Math.max(0,(v.x-x)*dx+(v.z-z)*dz)-v.z)>4)return {t,i};
-  const a=cos(v.yaw),b=sin(v.yaw),u=(x-v.x)*a-(z-v.z)*b,w=(x-v.x)*b+(z-v.z)*a,h=y-v.y,du=dx*a-dz*b,dw=dx*b+dz*a;
+  // En el marco del vehículo, inclinado con el terreno como se lo ve.
+  const f=axesOf(v),o=[x-f.o[0],y-f.o[1],z-f.o[2]],d3=[dx,dy,dz],u=along(o,f.X),h=along(o,f.Y),w=along(o,f.Z),du=along(d3,f.X),hy=along(d3,f.Y),dw=along(d3,f.Z);
   looseOf(v).forEach((q,k)=>{
     if((v.lost||0)>>k&1)return;
-    const d=rayBox(u-q.at[0],h-q.at[1]+q.half[1],w-q.at[2],du,dy,dw,q.half[0],q.half[1]*2,q.half[2],drop);
+    const d=rayBox(u-q.at[0],h-q.at[1]+q.half[1],w-q.at[2],du,hy,dw,q.half[0],q.half[1]*2,q.half[2],drop);
     if(d<t){t=d;i=k}
   });
   return {t,i};
 }
-// 4×4, camioneta y cuatriciclo: la bala frena donde está el modelo (vehiculos-datos.js), inclinado
-// con el terreno. Por los huecos y por arriba del capó pasa de largo.
+// Todo vehículo frena la bala donde está el modelo (vehiculos-datos.js), inclinado con el terreno, sano o
+// destruido. Por los huecos y por arriba del capó pasa de largo. La torreta gira con el cañón, y si voló
+// frena donde cayó; las ruedas arrancadas no frenan nada.
 const shapes=new Map();
-function shapeOf(v){
-  const k=isQuad(v)?'quad':isTruck(v)?'truck':isCargo(v)?'cargo':'jeep';
+const nameOf=v=>v.kind?(lightArmor(v)?'ifv':'tank'):isQuad(v)?'quad':isTruck(v)?'truck':isCargo(v)?'cargo':'jeep';
+function shapeOf(k){
   if(!shapes.has(k))shapes.set(k,unpack(SHAPES[k]));
   return shapes.get(k);
 }
-function lightHit(v,x,y,z,dx,dy,dz,drop){
-  const R=isQuad(v)?1.9:isCargo(v)?4.4:3.4,along=(v.x-x)*dx+(v.z-z)*dz,flat=Math.hypot(dx,dz);
-  if(flat>1e-6?Math.hypot(x+dx*along/flat**2-v.x,z+dz*along/flat**2-v.z)>R:Math.hypot(x-v.x,z-v.z)>R)return {t:Infinity};
-  const near=max(0,along/max(1e-6,flat**2)-R/max(1e-3,flat)),mid=near+R,sink=dy-2*drop*mid;
-  if(along+R*flat<0)return {t:Infinity};
-  const b={f:axesOf(v),g:shapeOf(v)},ox=x+dx*near,oy=y+dy*mid-drop*mid*mid-sink*(mid-near),oz=z+dz*near;
-  const t=rayBulto(b,ox,oy,oz,dx,sink,dz,0,2.2*R/max(1e-3,flat));
-  if(t===Infinity)return {t:Infinity};
-  const n=normalBulto(b,last.at),c=cos(v.yaw),s=sin(v.yaw),nz=n[0]*s+n[2]*c,nx=n[0]*c-n[2]*s,
-    normal=abs(n[0]*dx+n[1]*sink+n[2]*dz)/Math.hypot(dx,sink,dz);
-  const zone=n[1]>.75?'TECHO':abs(nz)>abs(nx)?(nz<0?'FRENTE':'TRASERA'):'LATERAL';
-  return {t:near+t,zone,angle:Math.round(Math.acos(clamp(normal,0,1))*180/Math.PI),effective:.3/max(.01,normal),
-    factor:{TECHO:1.5,FRENTE:.8,TRASERA:1.65,LATERAL:1.2}[zone]};
+// Rueda acostada sobre el eje x del vehículo: centro, radio y medio ancho.
+function wheelHit(p,d,[x,y,z,r,w]){
+  const py=p[1]-y,pz=p[2]-z,a=d[1]*d[1]+d[2]*d[2],b=py*d[1]+pz*d[2],c=py*py+pz*pz-r*r;
+  let t0=0,t1=Infinity;
+  if(a<1e-9){if(c>0)return Infinity}
+  else{const k=b*b-a*c;if(k<0)return Infinity;const s=Math.sqrt(k);t0=(-b-s)/a;t1=(-b+s)/a}
+  if(abs(d[0])<1e-9){if(abs(p[0]-x)>w)return Infinity}
+  else{const u=(x-w-p[0])/d[0],v=(x+w-p[0])/d[0];t0=max(t0,min(u,v));t1=min(t1,max(u,v))}
+  return t1<max(0,t0)?Infinity:max(0,t0);
 }
 export function vehicleHit(v,x,y,z,dx,dy,dz,drop=0){
-  if(!v.kind)return lightHit(v,x,y,z,dx,dy,dz,drop);
-  const k=kindOf(v);
-  let hit={t:Infinity};
-  function part(yaw,base,w,h,d,turret=false,shift=0){
-    const a=cos(yaw),b=sin(yaw),u=(x-v.x)*a-(z-v.z)*b,r=(x-v.x)*b+(z-v.z)*a-shift,
-      du=dx*a-dz*b,dr=dx*b+dz*a;
-    const t=rayBox(u,y-v.y-base,r,du,dy,dr,w,h,d,drop);
-    if(t>=hit.t)return;
-    const X=u+du*t,Y=y-v.y-base+t*(dy-drop*t),Z=r+dr*t;
-    const roof=min(abs(Y-h),abs(Y)),side=abs(abs(X)-w),end=abs(abs(Z)-d);
-    const top=roof<min(end,side),front=end<side;
-    const normal=abs(top?dy-2*drop*t:front?dr:du)/Math.hypot(dx,dy-2*drop*t,dz);
-    const zone=top?'TECHO':turret?'TORRE':Y<.66 && !front?'ORUGA':front?(Z<0?'FRENTE':'TRASERA'):'LATERAL';
-    const resistance={TECHO:.3,TORRE:.91,ORUGA:.42,FRENTE:.98,TRASERA:.4,LATERAL:.63}[zone];
-    hit={t,zone,angle:Math.round(Math.acos(clamp(normal,0,1))*180/Math.PI),
-      effective:resistance*(lightArmor(v)?.54:1)/max(.01,normal),
-      factor:{TECHO:1.5,TORRE:1.12,ORUGA:.55,FRENTE:.8,TRASERA:1.65,LATERAL:1.2}[zone]};
-  }
-  if(v.kind===1){
-    part(v.yaw,.16,k.w,1.48,k.d);
-    part(v.yaw+(v.ty||0),1.64,k.w*.73,.94,k.d*.46,true);
-  }
-  return hit;
+  const k=nameOf(v),R=REACH[k],gone=popped(v),ahead=(v.x-x)*dx+(v.z-z)*dz,flat=Math.hypot(dx,dz);
+  const best={t:Infinity};
+  // Una pieza: la parábola se toma recta cerca de ella.
+  const cast=(f,name,R,extra,shape=shapeOf(name))=>{
+    const ox=f.o[0],oz=f.o[2],go=(ox-x)*dx+(oz-z)*dz;
+    if(flat>1e-6?Math.hypot(x+dx*go/flat**2-ox,z+dz*go/flat**2-oz)>R:Math.hypot(x-ox,z-oz)>R)return;
+    if(go+R*flat<0)return;
+    const near=max(0,go/max(1e-6,flat**2)-R/max(1e-3,flat)),mid=near+R,sink=dy-2*drop*mid,
+      p=[x+dx*near,y+dy*mid-drop*mid*mid-sink*(mid-near),z+dz*near],d=[dx,sink,dz],b={f,g:shape},
+      t=near+rayBulto(b,p[0],p[1],p[2],dx,sink,dz,0,2.2*R/max(1e-3,flat));
+    if(t<best.t){
+      const n=normalBulto(b,last.at);
+      Object.assign(best,{t,n:[along(n,f.X),along(n,f.Y),along(n,f.Z)],cos:abs(along(n,d))/Math.hypot(...d),turret:name.length>4&&!!v.kind,f});
+    }
+    if(!extra)return;
+    const q=[p[0]-f.o[0],p[1]-f.o[1],p[2]-f.o[2]],h=extra([along(q,f.X),along(q,f.Y),along(q,f.Z)],[along(d,f.X),along(d,f.Y),along(d,f.Z)]);
+    if(near+h<best.t)Object.assign(best,{t:near+h,n:[1,0,0],cos:1,turret:!!v.kind,f});
+  };
+  if(!gone&&ahead+R*flat<0)return best;
+  const f=settle(isQuad(v)?{...v,quad:true}:v,axesOf(v));
+  if(v.kind){
+    cast(f,k,R);
+    const [turn,a]=gunOnDeck(v,f),T=gone?resting(v):turretAxes(v,f,turn),[up,out,from,to,r]=TUBES[k];
+    cast(T,k+'Turret',REACH.turret,(p,d)=>{
+      // Caño: se gira la bala alrededor del eje del cañón y queda un cilindro a lo largo de z.
+      const c=cos(a),s=sin(a),py=p[1]-up,pz=p[2]-out,q=[p[0],py*c+pz*s,pz*c-py*s],e=[d[0],d[1]*c+d[2]*s,d[2]*c-d[1]*s];
+      return wheelHit([q[2],q[1],-q[0]],[e[2],e[1],-e[0]],[-(from+to)/2,0,0,r,(to-from)/2]);
+    });
+  }else cast(f,k,R,(p,d)=>{
+    let t=Infinity;
+    WHEELS[k].forEach((q,i)=>{if(!wheelGone(v,i))t=min(t,wheelHit(p,d,q))});
+    return t;
+  },k==='quad'?undefined:dented(k,shapeOf(k),dentsOf(v)));
+  if(best.t===Infinity)return best;
+  const [nx,ny,nz]=best.n,h=y+dy*best.t-drop*best.t**2-v.y,front=abs(nz)>abs(nx),
+    far=along([x+dx*best.t-f.o[0],y+dy*best.t-f.o[1],z+dz*best.t-f.o[2]],f.Z); // qué tan adelante (negativo) pegó
+
+  const zone=v.kind?(best.turret?(ny>.8?'TECHO':'TORRE'):ny>.75&&far>-1.7?'TECHO':front||ny>.75?(nz<0||far<0?'FRENTE':'TRASERA'):h<.66?'ORUGA':'LATERAL'):
+    ny>.75?'TECHO':front?(nz<0?'FRENTE':'TRASERA'):'LATERAL';
+  const steel=v.kind?{TECHO:.3,TORRE:.91,ORUGA:.42,FRENTE:.98,TRASERA:.4,LATERAL:.63}[zone]*(lightArmor(v)?.54:1):.3;
+  return {t:best.t,zone,angle:Math.round(Math.acos(clamp(best.cos,0,1))*180/Math.PI),effective:steel/max(.01,best.cos)};
 }

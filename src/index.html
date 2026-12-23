@@ -41,7 +41,7 @@
 <canvas id="scene"></canvas>
 <section id="menu">
  <div class="shade"></div>
- <div class="tools"><button id="sound" aria-label="Sonido"><svg><use href="#volume"/></svg></button><button id="gear" aria-label="Ajustes"><svg><use href="#gearIcon"/></svg></button><button id="guide" aria-label="Cómo jugar"><svg><use href="#help"/></svg></button></div>
+ <div class="tools"><button id="sound" aria-label="Sonido"><svg><use href="#volume"/></svg></button><button id="gear" aria-label="Ajustes"><svg><use href="#gearIcon"/></svg></button><button id="reportMenu" aria-label="Reportar un error"><svg viewBox="0 0 24 24"><path d="M12 3.500L22 20.500H2zM12 10v5M12 17.600v.01" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button id="guide" aria-label="Cómo jugar"><svg><use href="#help"/></svg></button></div>
  <main>
   <header><svg><use href="#badge"/></svg> <span id="mapName">VALLE NORTE</span> <button type="button" id="mapSwap">CAMBIAR MAPA</button><i></i> CONQUISTA</header>
   <h1>COTA <strong>17</strong></h1>
@@ -59,7 +59,7 @@
   <div id="status" aria-live="polite"></div>
  </main>
  <footer><span class="tag" id="netTag">ONLINE PRÓXIMAMENTE</span> 16 VS 16 <i></i> PARTIDAS CON BOTS</footer>
- <div id="version">PRUEBA DE CAMPO &nbsp; / &nbsp; 0.1</div>
+ <div id="version">PRUEBA DE CAMPO &nbsp; / &nbsp; <span id="build"></span></div>
 </section>
 <section id="game" hidden>
  <div id="damage"></div><div id="lowhp"></div>
@@ -114,7 +114,7 @@
 </section>
 <section id="dialog" hidden>
  <article>
-  <header><svg><use href="#badge"/></svg> COTA 17 <i></i> MANUAL DE CAMPO</header>
+  <header><svg><use href="#badge"/></svg> COTA 17 <i></i><span id="dialogKind"> MANUAL DE CAMPO</span><button type="button" id="reportPause" class="reportBtn"><svg viewBox="0 0 24 24"><path d="M12 3.500L22 20.500H2zM12 10v5M12 17.600v.01" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>REPORTAR ERROR</button></header>
   <h2>CONTROL DEL VALLE</h2>
   <p>Ocupá A, B y C. Cada zona suma un punto por segundo y cada baja suma dos. Las partidas duran 15 minutos: gana el equipo con más puntos cuando se acaba el tiempo.</p>
   <div id="lanInfo" hidden></div>

@@ -52,7 +52,7 @@ const css =
 const sello = createHash('sha256');
 for (const f of ['codec', 'shared', 'match', 'map', 'entorno', 'collision', 'matorrales', 'subida', 'tomas', 'kit', 'liberation/costa', 'liberation/terreno', 'liberation/suministros']) sello.update(read('src/' + f + '.js'));
 let html = read('src/index.html', 'utf8')
-  .replace('<html ', '<html data-red="' + sello.digest('hex').slice(0, 10) + '" ')
+  .replace('<html ', '<html data-v="' + JSON.parse(read('package.json', 'utf8')).version + '" data-red="' + sello.digest('hex').slice(0, 10) + '" ')
   .replace('/*CSS*/', () => css)
   .replace('/*JS*/', () => result.outputFiles[0].text.replace(/<\/script/gi, '<\\/script'));
 let copyright = ['node_modules/three/LICENSE', 'fonts/barlow_OFL.txt', 'fonts/barlowcondensed_OFL.txt']

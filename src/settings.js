@@ -1,3 +1,4 @@
+import { PRIVACY } from './reporte.js';
 // Ajustes del jugador: se guardan en el dispositivo y se aplican al instante.
 import { editLayout } from './layout.js';
 const KEY = 'c17.settings';
@@ -96,10 +97,12 @@ const LEGAL = [
   [
     'PRIVACIDAD',
     [
-      'Cota 17 no junta ni envía datos personales. No tiene publicidad, cuentas, compras ni estadísticas de uso.',
+      'Cota 17 no pide cuenta, no tiene publicidad y no mide lo que hacés. Solo recibimos información si vos mandás un reporte de errores.',
       'Tu indicativo, tu clase, tus armas y tus ajustes se guardan solo en este equipo. Se borran al desinstalar el juego o al borrar sus datos.',
       'En MISMO WIFI los equipos se hablan directo entre ellos: los demás jugadores de esa red ven tu indicativo y lo que hacés en la partida. Nada de eso pasa por un servidor nuestro ni queda guardado.',
-      'Permisos: red, para jugar por wifi, y vibración.',
+      'Un reporte de errores lleva lo que escribís, la captura (podés sacarla), tu posición dentro del juego y datos técnicos del equipo. Se borra solo a los 90 días, o antes con el código que te damos.',
+      'Permisos: red, para jugar por wifi y mandar reportes, y vibración.',
+      'Política completa: ' + PRIVACY,
     ],
   ],
   [

@@ -252,11 +252,14 @@ function windmill(x, z, h) {
           o = millOpen(holes, j),
           px = r * Math.cos(a),
           pz = r * Math.sin(a);
+        const from = solids.length;
         if (!o) put(px, y0, pz, w, y1 - y0, w);
         else {
           if (o.y0 > 0) put(px, y0, pz, w, o.y0, w);
           put(px, y0 + o.y1, pz, w, y1 - y0 - o.y1, w);
         }
+        // La pared se angosta hacia arriba: para las balas cada tramo va inclinado, como se lo ve.
+        for (const b of solids.slice(from)) b.cone = { x, z, a, y: F, h };
       }
     },
     // Disco o sector de piso, en franjas.

@@ -3,14 +3,15 @@ import {practice} from './practice.js';
 import {obstacleDistance} from './collision.js';
 import { load } from './openings.js';
 import { haulArms, boardArms } from './haul.js';
-import { boardRoot } from './abordar.js';
+import { boardRoot, swingPart } from './abordar.js';
 import { handsAt } from './subida.js';
 import { panes, doors, solids } from './map.js';
 import {soldierHit,vehicleHit} from './targets.js';
+import { dentsOf } from './abolladuras.js';
 import {equip} from './variants.js';
 import { bushAt } from './matorrales.js';
 import { vehicleDetail, prepare } from './lejos.js';
-import { shadowPace } from './ahorro.js';
+import { shadowPace, tieShadow, shadowsDrawn } from './ahorro.js';
 import * as T from 'three';
 import { blenderModel } from './modelos.js';
 import { makeSoldier } from './soldier.js';
@@ -45,6 +46,7 @@ import { makeRockets } from './rocket.js';
 import { settings, onChange, buildPanel } from './settings.js';
 import { makePost } from './post.js';
 import { watchLayout } from './layout.js';
+import { openReport, close as closeReport, isReporting, mark, clearTrail, flush as flushReports, noteError, VERSION } from './reporte.js';
 import { readMessage } from './codec.js';
 import { SUPP, LASER, LIGHT, GREEN, SCOPE, GRIP, BIPOD, fitKit, laserOn, makeLasers, makeTorch, loadKit, saveKit, loadLoadout, saveLoadout, scopeFov } from './kit.js';
 import { buildArmory } from './armory.js';
@@ -299,14 +301,23 @@ const canvasSize = new T.Vector2();
 function drawScene() {
   if (armory.isOpen) return; // la armería tapa todo: no se gasta la placa dos veces
   pace(state ? (touch ? (tier > 0 ? 2 : 3) : tier < 2 ? 2 : 1) : 1);
-  if (touch || tier < 2) return renderer.render(scene, cam);
+  if (state) tieNear();
+  if (touch || tier < 2) return renderer.render(scene, cam), shadowsDrawn(renderer);
   post ??= makePost(renderer);
   post.setTier(tier);
   renderer.getDrawingBufferSize(canvasSize);
   post.begin(canvasSize.x, canvasSize.y);
   renderer.clear();
   renderer.render(scene, cam);
+  shadowsDrawn(renderer);
   post.end(cam, world.lightDir);
+}
+// Cuerpos y vehículos cercanos: su sombra propia se corrige entre un cálculo y otro.
+function tieNear() {
+  if (backBody?.root.visible) tieShadow(backBody.root);
+  if (selfRig?.visible) tieShadow(selfRig);
+  for (const o of others.values()) if (o.root.visible && o.root.position.distanceToSquared(cam.position) < 400) tieShadow(o.root);
+  for (const v of vehicles) if (v?.visible && v.position.distanceToSquared(cam.position) < 625) tieShadow(v);
 }
 const cover = new T.Scene(),
   heroGun = rifle(true),
@@ -395,6 +406,10 @@ let sunAt = 0,
   sunNow = 1;
 const backAt = V(),
   aimAt = V();
+const camWas = V(),
+  glide = V();
+let glideRate = 5.5;
+let viewWas = 'eyes';
 const fromBack = () => backK > 0.5 && !!backBody?.root.visible;
 function ownSoldier(dt) {
   if (!(backK > 0.02) || !me || me.hp <= 0) {
@@ -567,6 +582,7 @@ function discard(o) {
 function leave(msg = '') {
   let socket = ws;
   ws = null;
+  clearTrail();
   if (socket) {
     socket.onmessage = socket.onclose = socket.onerror = null;
     socket.close();
@@ -616,6 +632,48 @@ function leave(msg = '') {
   audio.soundStep(0, false, false);
   audio.silence();
 }
+// ---------- Reportar un error ----------
+let frozenShot = '';
+// Lo que se ve en el juego, sin los botones. Hay que dibujar y copiar en el mismo instante.
+function snapshot() {
+  try {
+    match(lastTime * 0.001, 0.001);
+    const from = renderer.domElement,
+      k = min(1, 1100 / from.width),
+      to = document.createElement('canvas');
+    to.width = Math.round(from.width * k);
+    to.height = Math.round(from.height * k);
+    to.getContext('2d').drawImage(from, 0, 0, to.width, to.height);
+    return to.toDataURL('image/jpeg', 0.74);
+  } catch (e) {
+    return noteError(e.stack || e), '';
+  }
+}
+function reportInfo() {
+  const gl = renderer.getContext(),
+    dbg = gl.getExtension('WEBGL_debug_renderer_info'),
+    out = { video: String(gl.getParameter(dbg ? dbg.UNMASKED_RENDERER_WEBGL : gl.RENDERER)), calidad: ['BAJA', 'MEDIA', 'ALTA', 'ULTRA'][tier] + (settings.quality < 0 ? ' (auto)' : ''), mapa: mapId, modo: 'Menú' };
+  if (!state || !me) return out;
+  const [mm, ss] = $('clock').textContent.split(':').map(Number);
+  return {
+    ...out,
+    modo: ws?.practice ? 'Contra bots' : lanAt ? 'Wifi, anfitrión' : 'Wifi, invitado',
+    x: me.x,
+    y: me.y,
+    z: me.z,
+    giro: me.yaw,
+    vida: Math.round(me.hp),
+    ping: ws?.practice ? null : ping || null,
+    minuto: 15 - (mm + ss / 60) || null,
+    arma: weaponOf(me.gun, me.kit).name,
+    vehiculo: me.vehicle >= 0 ? $('carName').textContent + ', asiento ' + (me.seat + 1) : '',
+    postura: (me.hp <= 0 ? 'caído' : me.vehicle >= 0 ? 'en vehículo' : me.prone ? 'cuerpo a tierra' : me.crouch ? 'agachado' : 'de pie') + (backK > 0.5 ? ', tercera persona' : ''),
+  };
+}
+$('build').textContent = VERSION;
+$('reportPause').onclick = () => openReport({ shot: frozenShot, info: reportInfo });
+$('reportMenu').onclick = () => openReport({ shot: '', info: reportInfo });
+addEventListener('load', () => setTimeout(flushReports, 4000));
 function pause() {
   if (!$('dialog').hidden) {
     $('back').click();
@@ -635,7 +693,9 @@ function pause() {
   $('dialog').classList.toggle('ingame', playing);
   $('matchCard').hidden = !playing;
   document.querySelector('#dialog h2').textContent = playing ? 'PAUSA' : 'CONTROL DEL VALLE';
-  document.querySelector('#dialog header').lastChild.textContent = playing ? ' PARTIDA EN CURSO' : ' MANUAL DE CAMPO';
+  $('dialogKind').textContent = playing ? ' PARTIDA EN CURSO' : ' MANUAL DE CAMPO';
+  $('reportPause').hidden = !playing;
+  frozenShot = playing ? snapshot() : '';
   if (playing) refreshCard();
 }
 function refreshCard() {
@@ -652,6 +712,7 @@ function goBack() {
       const b = document.querySelector(sel);
       return seen(b) && (b.click(), true);
     };
+  if (isReporting()) return closeReport(), true;
   if (press('#layoutEdit [data-do="cancel"]') || press('#practiceSetup .psBack') || press('#lan .back') || press('#settingsDone') || press('#controlsDone')) return true;
   if (armory.isOpen || seen($('deploy')) || document.body.classList.contains('devOpen')) {
     (document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
@@ -664,7 +725,12 @@ function goBack() {
 }
 window.cotaAtras = goBack;
 document.addEventListener('keydown', (e) => {
-  if (e.code === 'Escape' && !e.repeat && !$('dialog').hidden && $('settings').hidden && $('controlsModal').hidden && !e.defaultPrevented) e.preventDefault(), e.stopImmediatePropagation(), $('back').click();
+  if (e.code === 'F8' && !e.repeat && state && !isReporting()) {
+    e.preventDefault();
+    if ($('dialog').hidden) pause();
+    return $('reportPause').click();
+  }
+  if (e.code === 'Escape' && !e.repeat && !$('dialog').hidden && !isReporting() && $('settings').hidden && $('controlsModal').hidden && !e.defaultPrevented) e.preventDefault(), e.stopImmediatePropagation(), $('back').click();
 });
 // En práctica la pausa frena la partida de verdad: no hay nadie más esperando.
 const frozen = () => !!ws?.practice && !($('dialog').hidden && $('settings').hidden && $('controlsModal').hidden);
@@ -1028,8 +1094,10 @@ ctl.toggleLauncher = () => {
   ctl.changeGun(me.gun === 6 ? 0 : 3);
 };
 ctl.changeView = () => {
-  if (car) return void (ctl.gunner = !ctl.gunner);
-  onBack = !onBack;
+  // En un 4×4, camioneta o cuatri la vista elegida es la misma que a pie: se conserva al subir y al bajar.
+  if (car?.kind === 1 && !manning()) return void (ctl.gunner = !ctl.gunner);
+  if (car) onBack = ctl.gunner = !ctl.gunner;
+  else onBack = !onBack;
   try { localStorage.setItem('c17.tercera', onBack ? '1' : '0'); } catch {}
 };
 ctl.changeGun = (index) => {
@@ -1433,7 +1501,8 @@ function sync(s) {
   if (switchSeat) {
     history = [];
     carFrom = null;
-    ctl.gunner=ctl.prone=ctl.ads = ctl.fire = ctl.crouch = false;
+    ctl.prone=ctl.ads = ctl.fire = ctl.crouch = false;
+    ctl.gunner = onBack && !!car && car.kind !== 1;
     $('prone').classList.remove('active');
     $('ads').classList.remove('active');
     $('crouch').classList.remove('active');
@@ -1717,8 +1786,7 @@ function wrapSound(who, u, pos) {
   audio.bandage(n === 0 ? 'open' : n === 9 ? 'end' : 'turn', pos);
 }
 // Puertas, escotillas y rampas: las abre quien está subiendo o bajando y vuelven solas.
-const swings = new Map(),
-  SWING = { doorL: ['y', -1.2], doorR: ['y', 1.2], driverHatch: ['x', 1.9], ramp: ['x', 2.0] };
+const swings = new Map();
 function swing(id, trip) {
   if (!trip.part) return;
   const key = id + trip.part,
@@ -1728,9 +1796,7 @@ function swing(id, trip) {
 const sightFov = (x) => (360 / Math.PI) * Math.atan(Math.tan((75 * Math.PI) / 360) / x);
 function turnDoors() {
   for (const [key, q] of swings) {
-    const door = vehicles[q.id]?.getObjectByName(q.part);
-    if (door) door.rotation[SWING[q.part][0]] = SWING[q.part][1] * q.open;
-    if (q.part === 'ramp') { const dark = vehicles[q.id]?.getObjectByName('rampDark'); if (dark) dark.visible = q.open > 0.03; }
+    swingPart(vehicles[q.id], q.part, q.open);
     // Cada cuadro se vuelve a pedir; si nadie lo hace, queda cerrada.
     if (q.open > 0) q.open = 0;
     else swings.delete(key);
@@ -1798,14 +1864,14 @@ function animatePlayers(t, dt) {
     else {
       (d.load = s.load), (isTruck(s) ? updateTruck : isCargo(s) ? updateCamion : updateJeep)(vObj, d, dt, d.steer || 0);
       // Los restos quedan bien abollados; al reaparecer el 4×4 vuelve sano.
-      if (s.dents) deformJeep(vObj, s.hp > 0 ? s.dents : s.dents.map((x, k) => Math.max(x, [0.45, 0.3, 0.35, 0.4][k])));
+      if (s.dents) deformJeep(vObj, dentsOf(s));
     }
     // Bidones, rueda de auxilio y demás: se ven hasta que un tiro los arranca.
     if (!s.kind)
       for (const o of vObj.children)
         if (o.name === 'loose') {
           const i = o.userData.loose;
-          o.visible = !((s.lost || 0) >> i & 1) && !(performance.now() - (shedAt[s.id * 8 + i] || -1e9) < 1500);
+          o.visible = s.hp > 0 && !((s.lost || 0) >> i & 1) && !(performance.now() - (shedAt[s.id * 8 + i] || -1e9) < 1500);
         }
     if (s.kind !== 1) trimDetail(vObj, cam.position.distanceTo(vObj.position), touch ? 38 : 85);
     // Detalle según la distancia y la calidad; con mira de aumento se acerca lo que se ve.
@@ -1947,6 +2013,7 @@ function animatePlayers(t, dt) {
       steer: v ? v.steer || 0 : 0,
       prone:o.prone, crouch: trip ? trip.crouch : o.crouch,
       reload: progress('r' + p.id, weaponOf(p.gun, p.kit).reload, serverNow()),
+      swap: o.swap ?? 1,
       fire: o.fire,
       dead: o.dead,
       tumble,
@@ -1992,7 +2059,18 @@ function animatePlayers(t, dt) {
     // Accesorios a la vista y láser: apunta adonde mira; con el arma baja, adonde va el cañón.
     const gun = root.userData.gun;
     if (gun) {
-      fitKit(gun, p.kit);equip(gun,p.gun);
+      // Cambio de arma: guarda la que lleva, y a mitad de camino aparece la otra en la mano.
+      if (o.gun === undefined || near > 90 && !own || p.hp <= 0) (o.gun = p.gun), (o.swap = 1);
+      else if (o.gun !== p.gun && !(o.swap < 0.5)) {
+        o.swap = 0;
+        if (!own && near < 14) audio.gear(p.id, ip, 1);
+      }
+      if (o.swap < 1) {
+        o.swap = min(1, o.swap + dt / 0.52);
+        if (o.swap >= 0.5) o.gun = p.gun;
+      }
+      fitKit(gun, p.kit);
+      equip(gun, o.gun);
       if (p.gun === 6) {
         const w = gun.getObjectByName('warhead');
         if (w) w.visible = p.ammo > 0 || (p.reload > 0 && p.reload < 1.5);
@@ -2362,8 +2440,10 @@ function matchFrame(t, dt) {
     cam.position.addScaledVector(V(-sin(ctl.yaw), 0, -cos(ctl.yaw)), 0.07 * lunge);
   }
   // Cámara al hombro a pie. Al apuntar vuelve a los ojos, para usar la mira de verdad.
-  const wantBack = onBack && !car && !trip && me.hp > 0 && !(koLeft > 0) && !(me.ragdoll > 0) ? 1 - T.MathUtils.smoothstep(zoom, 0.05, 0.7) : 0;
+  const wantBack = onBack && !car && me.hp > 0 && !(koLeft > 0) && !(me.ragdoll > 0) ? 1 - T.MathUtils.smoothstep(zoom, 0.05, 0.7) : 0;
   backK = Math.abs(backK - wantBack) < 0.004 ? wantBack : mix(backK, wantBack, 1 - Math.exp(-dt * 11));
+  // Al bajar de un vehículo visto de afuera no pasa por los ojos: sigue afuera.
+  if (wantBack && /car3|tank/.test(viewWas)) backK = wantBack;
   if (backK > 0.01 && !car) {
     const eye = cam.position.clone(),
       p = ctl.pitch + raise,
@@ -2372,15 +2452,31 @@ function matchFrame(t, dt) {
       want = eye.clone().addScaledVector(fwd, -2.15 * backK).addScaledVector(V(cos(ctl.yaw), 0, -sin(ctl.yaw)), 0.52 * backK);
     want.y += (me.prone ? 0.42 : 0.16) * backK;
     want.y = max(want.y, height(want.x, want.z) + 0.3 * low);
-    guardCam(eye, cam.position.copy(want), dt);
+    guardCam(eye, cam.position.copy(want), dt, trip ? me.vehicle : undefined);
     // Sin lugar detrás (contra una pared, tirado junto a un vehículo) la cámara quedaría adentro de la mochila:
     // hasta que haya espacio se ve por los ojos.
     const room = cam.position.distanceTo(eye),
       need = me.prone ? 1.55 : 0.8;
     tight = room < need + (tight ? 0.3 : 0) && backK > 0.9;
     if (tight) cam.position.copy(eye);
-    if (backBody) backBody.root.visible = !tight && room > (me.prone ? 1.1 : 0.55);
+    if (backBody) backBody.root.visible &&= !tight && room > (me.prone ? 1.1 : 0.55);
   }
+  // De una vista de afuera a otra (subir, bajar, cambiar de asiento) la cámara viaja; nunca salta.
+  const view = armored && carObj ? 'tank' : jeepThird && carObj ? 'car3' : !car && backK > 0.5 && !tight ? (trip ? 'trip' : 'foot') : 'eyes';
+  if (view !== viewWas) {
+    // Contra una pared, de atrás a los ojos y al revés, también se desliza, pero más rápido.
+    const near = !car && backK > 0.9 && camWas.distanceTo(cam.position) < 2.6;
+    if ((near || (view !== 'eyes' && viewWas !== 'eyes')) && camWas.distanceTo(cam.position) < 14) glide.copy(camWas).sub(cam.position);
+    else glide.set(0, 0, 0);
+    glideRate = near && (view === 'eyes' || viewWas === 'eyes') ? 15 : 5.5;
+    viewWas = view;
+  }
+  if (glide.lengthSq() > 1e-5) {
+    glide.multiplyScalar(Math.exp(-dt * glideRate));
+    cam.position.add(glide);
+    cam.position.y = max(cam.position.y, height(cam.position.x, cam.position.z) + 0.35);
+  }
+  camWas.copy(cam.position);
   if ((!(armored || jeepThird) || !carObj) && !downFor && !(backK > 0.01)) camReach = null;
   // En tercera persona: el soldado propio entero y sin las manos de primera persona.
   handsShown(!jeepThird && !trip);
@@ -2612,7 +2708,7 @@ function matchFrame(t, dt) {
   ownTeam(me.team);
   const load0 = me.drag && me.hp > 0 ? state.players.filter((q) => q.hauled && q.team === me.team).sort((a, b) => dist(a, me) - dist(b, me))[0] : null;
   const ridden = trip && me.vehicle >= 0 ? carState[me.vehicle] || state.vehicles[me.vehicle] : null;
-  boardArms(scene, cam, ridden ? grabOf(me, ridden, boarding(me, ridden)) : null, t);
+  boardArms(scene, cam, ridden && !fromBack() ? grabOf(me, ridden, boarding(me, ridden)) : null, t);
   haulArms(scene, cam, load0 ? others.get(load0.id)?.root.position ?? load0 : null, dt, t, moving);
   drawScene();
   // Mira 2×: una segunda cámara con el doble de aumento que el punto rojo se dibuja en una
@@ -2810,6 +2906,7 @@ function frame(now) {
     t = now * 0.001;
   lastTime = now;
   dev.frame(now);
+  mark(now, state && me);
   if (state) match(t, dt);
   else if (!armory.isOpen) menuScene(t, dt);
   $('boot').hidden = true;

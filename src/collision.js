@@ -1,4 +1,4 @@
-import {solids,objects,height,ground,desert,roofOf,chimneyOf,chimneyCapOf} from './map.js';
+import {solids,objects,height,ground,desert,roofOf,chimneyOf,chimneyCapOf,MILL} from './map.js';
 import {bultos,rayBulto,normalBulto,last} from './bultos.js';
 import {stoneVertices} from './stone.js';
 const {abs,min,max,cos,sin}=Math;
@@ -397,6 +397,13 @@ for (const b of solids) {
         for (const [from, to, thick] of [[0, 0.2, 0.88], [0.2, 0.36, 0.66], [0.36, 0.52, 0.46], [0.52, 1, 0.3]]) list.push(box(b, X, y + from * top, Z, w > d ? span : thick, (to - from) * top, d > w ? span : thick));
       else list.push(box(b, X, y, Z, w > d ? span : w, top, d > w ? span : d));
     }
+  } else if (b.cone) {
+    const { x: X, z: Z, a, y: F, h: tall } = b.cone,
+      at = (Y) => {
+        const r = MILL.foot + ((MILL.neck - MILL.foot) * (Y - F)) / tall - MILL.wall / 2;
+        return [X + r * Math.cos(a), Y, Z + r * Math.sin(a)];
+      };
+    list.push(rod(b, at(y), at(H), 0.225, 0.225));
   } else if (kind === 'tree') {
     // Solo el tronco frena: la copa son hojas y las balas pasan entre ellas.
     // La palmera es tronco casi hasta la punta; los demás se abren en ramas a poco más de la mitad.
@@ -457,6 +464,7 @@ for (const o of objects) {
 for (const list of houses.values()) shapes.push(...(list.length > 3 ? [group(null, list)] : list));
 
 // Distancia del rayo a una forma (Infinity si no la toca). Deja la parte tocada en `part`.
+let thin = true; // las puertas cerradas y las lonas dejan pasar la bala
 function castShape(b, x, y, z, dx, dy, dz, range, drop) {
   const u = x - b.x,
     v = y - b.y,
@@ -488,6 +496,8 @@ function castShape(b, x, y, z, dx, dy, dz, range, drop) {
       bestPart = 0,
       hit = null;
     for (const s of b.list) {
+      // Lo aplastado, la puerta abierta y la lona tampoco frenan cuando son parte de una construcción.
+      if (s.of?.fallen || (thin && (s.of?.kind === 'door' || s.of?.kind === 'lona'))) continue;
       const t = castShape(s, x, y, z, dx, dy, dz, min(range, best), drop);
       if (t < best) (best = t), (bestPart = part), (hit = s);
     }
@@ -535,6 +545,7 @@ function along(x, z, dx, dz, range) {
 // Las puertas cerradas tapan la vista pero no paran balas: solo cuentan con doors = true.
 export function obstacleDistance(x, y, z, dx, dy, dz, range, drop = 0, doors = false) {
   lastHit.shape = null;
+  thin = !doors;
   for (const b of along(x, z, dx, dz, range)) {
     if (b.of?.fallen || (!doors && (b.of?.kind === 'door' || b.of?.kind === 'lona'))) continue;
     const t = castShape(b, x, y, z, dx, dy, dz, range, drop);
@@ -617,6 +628,7 @@ export function surfaceAt(px, py, pz, dx, dy, dz) {
   let best = back + 0.15,
     hit = null,
     which = 0;
+  thin = true;
   for (const b of shapes) {
     if (b.of?.fallen || b.of?.kind === 'door' || b.of?.kind === 'lona') continue;
     if (abs(px - b.x) > b.w / 2 + 1.5 || abs(pz - b.z) > b.d / 2 + 1.5) continue;

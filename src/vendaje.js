@@ -57,11 +57,11 @@ export function buildWrap() {
     left = new T.Group(),
     right = new T.Group(),
     band = new T.Group(),
-    skin = glove('reach', true),
+    skin = glove('suelta', true, true),
     armL = sleeve(skin.material),
     armR = sleeve(skin.material);
   left.add(skin);
-  right.add(glove('knife', true));
+  right.add(glove('cuchillo', false, true));
   // Vueltas en hélice, encimadas: cada una tapa el borde de la anterior. Eje +z: muñeca a codo.
   const N = TURNS * SIDES,
     pos = [],

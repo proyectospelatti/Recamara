@@ -21,3 +21,29 @@ export function boardRoot(root, pos, quat, carYaw, pose) {
     };
   return { w: smooth(pose.e / 0.16), lean: pose.lean, bank: pose.bank, look: pose.look, u: pose.u, feet: [foot(pose.L), foot(pose.R)] };
 }
+
+// Puertas, escotillas y rampas: eje y giro de cada pieza. La rueda de auxilio del 4×4 va en un brazo que
+// se abre para el lado del que sube (gate): así queda libre la entrada de atrás.
+const SWING = { doorL: ['y', -1.2], doorR: ['y', 1.2], driverHatch: ['x', 1.9], ramp: ['x', 2.0] },
+  GATE = { x: 0.5, z: 2.36, swing: 1.9 };
+export function swingPart(obj, part, open) {
+  if (!obj) return;
+  if (part.startsWith('gate')) {
+    const o = obj.children.find((m) => m.name === 'loose' && m.userData.loose === 1);
+    if (!o) return;
+    const home = (o.userData.home ??= o.position.clone()),
+      side = part === 'gateL' ? -1 : 1,
+      a = side * GATE.swing * open,
+      x = home.x - side * GATE.x,
+      z = home.z - GATE.z;
+    o.rotation.y = a;
+    o.position.set(side * GATE.x + x * cos(a) + z * sin(a), home.y, GATE.z - x * sin(a) + z * cos(a));
+    return;
+  }
+  const door = obj.getObjectByName(part);
+  if (door) door.rotation[SWING[part][0]] = SWING[part][1] * open;
+  if (part === 'ramp') {
+    const dark = obj.getObjectByName('rampDark');
+    if (dark) dark.visible = open > 0.03;
+  }
+}

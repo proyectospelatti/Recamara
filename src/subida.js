@@ -35,13 +35,13 @@ const MOVES = {
   tank: (seat) => (seat === 2 ? TAKES.tankTop : TAKES.tank),
   ifv: (seat, s) => (seat ? {
     // Rampa trasera: baja, sube agachado y se pierde adentro.
-    time: 1.5, inside: 0.58,
+    time: 1.5, inside: 0.54,
     door: ['ramp', -0.06, 0.2, 0.74, 1],
     hip: [
-      [0, 0, STAND, 3.65, 0, -0.14, 0], [0.2, 0, STAND - 0.05, 3.55, 0, -0.3, 0], [0.34, 0, 0.98, 3.22, 0, -0.8, 0.04], [0.47, 0, 1.02, 2.84, 0, -1.2, -0.04], [0.6, 0, 1.0, 2.35, 0, -1.4, 0], [1, 0, 1.0, 1.7, 0, -1.2, 0],
+      [0, 0, STAND, 3.65, 0, -0.14, 0], [0.2, 0, STAND - 0.05, 3.55, 0, -0.3, 0], [0.34, 0, 0.98, 3.2, 0, -0.8, 0.04], [0.46, 0, 1.02, 2.78, 0, -1.2, -0.04], [0.56, 0, 1.0, 2.15, 0, -1.4, 0], [1, 0, 1.0, 1.7, 0, -1.2, 0],
     ],
     steps: [['o', 0.16, 0.3, 0.12, 0.33, 3.12, 0.1], ['n', 0.32, 0.46, -0.12, 0.52, 2.72, 0.1], ['o', 0.46, 0.6, 0.12, 0.62, 2.25, 0.1], ['n', 0.6, 0.75, -0.12, 0.62, 1.9, 0.1], ['o', 0.75, 0.95, 0.12, 0.62, 1.5, 0.1]],
-    hands: [['o', [0.7, 1.3, 2.68], 0.3, 0.42, 0.56, 0.66], ['n', [-0.7, 1.3, 2.68], 0.36, 0.48, 0.58, 0.68]],
+    hands: [['o', [0.7, 1.3, 2.68], 0.2, 0.3, 0.34, 0.42]],
   } : s < 0 ? TAKES.ifv : (() => {
     // Escotilla del conductor, siempre a la izquierda del blindado: desde la derecha hay que cruzar.
     const X = -0.56 * s;
@@ -58,13 +58,13 @@ const MOVES = {
   })()),
 };
 // Entró por la puerta del otro: se corre por adentro hasta su asiento.
-const across = (q, X, Z) => {
+const across = (q, X, Z, roof) => {
   const T = q.time + 0.65, r = q.time / T, t = (n) => n * r,
     foot = (f, a, b, x) => [f, r + (1 - r) * a, r + (1 - r) * b, x, 0.764, Z - 0.481, 0.16];
   return {
     time: T,
     door: [q.door[0], ...q.door.slice(1).map(t)],
-    hip: [...q.hip.map((h) => [t(h[0]), ...h.slice(1)]), [(1 + r) / 2, 0, SEATED + 0.09, Z - 0.05, 0, -0.34, 0.06], [1, -X, SEATED, Z, 0, -0.16, 0]],
+    hip: [...q.hip.map((h) => [t(h[0]), ...h.slice(1)]), ...(roof ? [[r + (1 - r) * 0.22, X * 0.75, 1.07, Z + 0.06, 0, -0.62, 0], [r + (1 - r) * 0.5, 0, 1.03, Z + 0.1, 0, -0.78, 0.05], [r + (1 - r) * 0.8, -X * 0.8, 1.05, Z + 0.05, 0, -0.6, 0]] : [[(1 + r) / 2, 0, SEATED + 0.09, Z - 0.05, 0, -0.34, 0.06]]), [1, -X, SEATED, Z, 0, -0.16, 0]],
     steps: [...q.steps.map((h) => [h[0], t(h[1]), t(h[2]), ...h.slice(3)]), foot('n', 0, 0.5, -X - 0.159), foot('o', 0.45, 0.95, -X + 0.159)],
     hands: q.hands.map((h) => [h[0], h[1], ...h.slice(2).map(t)]),
   };
@@ -78,7 +78,7 @@ function plan(v, seat, side) {
     key = name + seat + side;
   if (!memo.has(key)) {
     const q = MOVES[name](seat, side);
-    memo.set(key, cab(name, seat) && side !== (seat ? 1 : -1) ? across(q, q.hip.at(-1)[1], q.hip.at(-1)[3]) : q);
+    memo.set(key, cab(name, seat) && side !== (seat ? 1 : -1) ? across(q, q.hip.at(-1)[1], q.hip.at(-1)[3], name !== 'jeep') : q);
   }
   return memo.get(key);
 }
@@ -289,7 +289,7 @@ export function tripAt(p, v, k, seat, ground) {
     pose: { hip, yaw: s * yaw, lean, bank: s * bank, look: s * (curve(keys, min(1, u + 0.09))[3] - yaw), e: (e - walkT), left: mount - (e - walkT), L: (free ? 1 : s) > 0 ? feet.n : feet.o, R: (free ? 1 : s) > 0 ? feet.o : feet.n, u, sits },
   };
 }
-const partOf = (q, s) => (q.door ? (q.door[0] === 'door' ? (s < 0 ? 'doorL' : 'doorR') : q.door[0]) : undefined);
+const partOf = (q, s) => (q.door ? (q.door[0] === 'door' || q.door[0] === 'gate' ? q.door[0] + (s < 0 ? 'L' : 'R') : q.door[0]) : undefined);
 const opened = (q, u) => {
   if (!q.door) return 0;
   const [, a, b, c, d] = q.door;
@@ -317,6 +317,8 @@ const DOOR = {
   truck: { hinge: [0.872, -0.855], out: [0.95, 1.05, 0.02], in: [0.82, 1.05, -0.42], swing: 1.2 },
 };
 DOOR.cargo = DOOR.truck;
+// La rueda de auxilio del 4×4: se la agarra del canto y gira hacia afuera.
+DOOR.gate = { hinge: [0.5, 2.36], out: [-0.36, 1.28, 2.5], in: [-0.3, 1.36, 2.3], swing: 1.9 };
 const window_ = (u, a, b, c, d) => smooth((u - a) / (b - a)) * (1 - smooth((u - c) / (d - c)));
 // Un punto de la puerta cuando está abierta: gira con ella sobre la bisagra.
 const onDoor = (d, [x, y, z], open) => {
@@ -349,7 +351,8 @@ export function handsAt(p, v, trip) {
       u = (e - (T - mount)) / mount;
     const reach = 0.21 / mount; // lo menos que tarda la mano en ir o volver
     for (const [h, at, a, b, c, d] of q.hands) {
-      const pt = typeof at === 'string' ? onDoor(DOOR[name], DOOR[name][at], trip.open) : at;
+      const door = DOOR[q.door?.[0] === 'gate' ? 'gate' : name],
+        pt = typeof at === 'string' ? onDoor(door, door[at], trip.open) : at;
       put((h === 'o') === (s > 0) ? R : L, [s * pt[0], pt[1], pt[2]], window_(u, min(a, b - reach), b, c, max(d, c + reach)));
     }
   }

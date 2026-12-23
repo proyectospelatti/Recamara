@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { glove, cloth, CUFF, CUFF_OUT } from './gloves.js';
+import { glove, cloth, CUFF_L as CUFF, CUFF_L_OUT as CUFF_OUT } from './gloves.js';
 import { sleeve } from './sleeve.js';
 // Brazos en primera persona al arrastrar a un herido: las dos manos van a las correas del chaleco,
 // del lado de la cabeza, y los brazos se estiran o se doblan según a dónde se mire.
@@ -10,7 +10,7 @@ const at = V(), wrist = V(), out = V(), shoulder = V(), side = V(), inv = new T.
 function build() {
   rig = new T.Group();
   rig.arms = [-1, 1].map((s) => {
-    const hand = glove('support', true),
+    const hand = glove('cargador', true, true),
       holder = new T.Group(),
       arm = sleeve(cloth(), 60, 22);
     // La mano derecha es la izquierda en espejo.

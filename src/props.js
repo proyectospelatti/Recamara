@@ -3,6 +3,7 @@ import { LEAN } from './bultos.js';
 import { surfU, SURF_PARS } from './materials.js';
 import { props, rooms, panes, doors, objects, solids, height, seeded, desert } from './map.js';
 import { mold } from './molds.js';
+import { GRIDS } from './bultos-datos.js';
 // Muebles, objetos, puertas y vidrios del mapa. Cada molde se dibuja con copias instanciadas y solo
 // entran a la lista las que están cerca: la detallada al lado, la liviana más lejos.
 const { min, max, abs, sin, cos, floor, hypot, PI } = Math;
@@ -17,6 +18,65 @@ const CROPS = new Set(['maiz', 'trigo', 'girasol']);
 // Tramos de 3 m que siguen la bajada del terreno de punta a punta.
 const RUN = { cerco: 1.5, palos: 1.5, concertina: 1.5, vid: 1.5, tranquera: 1.75 };
 const REACH = [0.5, 0.68, 0.85, 1];
+// Lo que frena balas se dibuja siempre, en cualquier nivel de calidad: si desapareciera a lo lejos, los
+// tiros pegarían contra algo que no se ve. Pasando MID va la versión de pocos triángulos.
+const SEEN = 340,
+  MID = [24, 32, 50, 64];
+// Versión de lejos de un molde: los vértices que caen en el mismo cubito se juntan en uno, y las caras
+// que se quedaron sin superficie desaparecen. Las cosas finas (una torre de caños) piden más cubitos.
+function coarse(g) {
+  if ((g.index ? g.index.count : g.attributes.position.count) / 3 <= 460) return g.clone();
+  let far;
+  for (let n = 9; n < 27; n += 3) {
+    far = merged(g, n);
+    if (far.attributes.position.count / 3 > 130) break;
+  }
+  return far;
+}
+function merged(g, n) {
+  const P = g.attributes.position,
+    C = g.attributes.color,
+    S = g.attributes.aSurf,
+    ix = g.index,
+    m = ix ? ix.count : P.count;
+  g.computeBoundingBox();
+  const { min: lo, max: hi } = g.boundingBox,
+    c = max(hi.x - lo.x, hi.y - lo.y, hi.z - lo.z) / n,
+    cells = new Map(),
+    of = [];
+  for (let i = 0; i < P.count; i++) {
+    const v = [P.getX(i), P.getY(i), P.getZ(i)],
+      k = floor((v[0] - lo.x) / c) * 10000 + floor((v[1] - lo.y) / c) * 100 + floor((v[2] - lo.z) / c);
+    let q = cells.get(k);
+    if (!q) cells.set(k, (q = { id: cells.size, n: 0, p: [0, 0, 0], c: [0, 0, 0], s: [S.getX(i), S.getY(i), S.getZ(i), S.getW(i)] }));
+    q.n++;
+    for (let a = 0; a < 3; a++) (q.p[a] += v[a]), (q.c[a] += C.getComponent(i, a));
+    of.push(q);
+  }
+  for (const q of cells.values()) (q.p = q.p.map((v) => v / q.n)), (q.c = q.c.map((v) => v / q.n));
+  const pos = [],
+    nor = [],
+    col = [],
+    surf = [],
+    seen = new Set(),
+    a = new T.Vector3(),
+    b = new T.Vector3(),
+    o = new T.Vector3();
+  for (let t = 0; t < m; t += 3) {
+    const f = [0, 1, 2].map((j) => of[ix ? ix.getX(t + j) : t + j]);
+    if (f[0] === f[1] || f[1] === f[2] || f[0] === f[2]) continue;
+    const first = f.indexOf(f.reduce((x, y) => (y.id < x.id ? y : x))),
+      key = [0, 1, 2].map((j) => f[(first + j) % 3].id).join();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    o.fromArray(f[0].p);
+    a.fromArray(f[1].p).sub(o).cross(b.fromArray(f[2].p).sub(o)).normalize();
+    for (const q of f) pos.push(...q.p), nor.push(a.x, a.y, a.z), col.push(...q.c), surf.push(...q.s);
+  }
+  const far = new T.BufferGeometry();
+  for (const [k, list, w] of [['position', pos, 3], ['normal', nor, 3], ['color', col, 3], ['aSurf', surf, 4]]) far.setAttribute(k, new T.Float32BufferAttribute(list, w));
+  return far;
+}
 // Trigo de cerca: cada espiga con sus granos y barbas en lugar de un rombo liso. Se arma sobre los tallos
 // del molde (ocho vértices cada uno: cuatro del tallo y cuatro de la espiga).
 function wheat(old, light, rough) {
@@ -382,7 +442,7 @@ export function furnish(scene, light, mobile) {
   }
   const sets = [];
   const make = (name, count, lo, cast) => {
-    const g = name === 'trigo' ? wheat(mold(name, lo), mobile, lo) : mold(name, lo);
+    const g = lo === 2 ? name === 'molino_agua' ? mold(name, true) : coarse(mold(name, true)) : name === 'trigo' ? wheat(mold(name, lo), mobile, lo) : mold(name, lo);
     g.setAttribute('aDim', new T.InstancedBufferAttribute(new Float32Array(count).fill(1), 1).setUsage(T.DynamicDrawUsage));
     const mesh = new T.InstancedMesh(g, mat, count);
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
@@ -398,7 +458,7 @@ export function furnish(scene, light, mobile) {
   const thin = new Set(['alfombra', 'cuadro', 'tapiz', 'lampara', 'almohadon']);
   for (const [k, list] of kinds) {
     const cap = min(list.length, k === 'saco' ? (mobile ? 700 : 2200) : CROPS.has(k) ? (mobile ? 700 : 1700) : 260);
-    sets.push({ k, list, cap, hi: make(k, min(list.length, k === 'saco' ? 400 : CROPS.has(k) ? 320 : 60), false, !thin.has(k)), lo: make(k, cap, true, !thin.has(k) && !CROPS.has(k)), far: FAR[k] ?? 60, near: k === 'trigo' && mobile ? 7.5 : (NEAR[k] ?? 11) });
+    sets.push({ k, list, cap, hi: make(k, min(list.length, k === 'saco' ? 400 : CROPS.has(k) ? 320 : 60), false, !thin.has(k)), lo: make(k, cap, true, !thin.has(k) && !CROPS.has(k)), fa: GRIDS[k] ? make(k, list.length, 2, false) : null, far: FAR[k] ?? 60, near: k === 'trigo' && mobile ? 7.5 : (NEAR[k] ?? 11) });
   }
   // Puertas: dos hojas por vano. a: apertura actual (0 a 1).
   const leaves = [make('hoja', doors.length * 2 || 1, false, true), make('hoja', doors.length * 2 || 1, true, true)],
@@ -500,10 +560,12 @@ export function furnish(scene, light, mobile) {
         fx = sin(yaw),
         fz = cos(yaw);
       for (const s of sets) {
-        const far = s.far * k,
-          near = s.near * (tier < 2 ? 0.6 : 1) * zoom;
+        const far = s.fa ? SEEN * max(1, zoom) : s.far * k,
+          near = s.near * (tier < 2 ? 0.6 : 1) * zoom,
+          mid = s.fa ? max(near, min(s.far, MID[tier] * zoom)) : far;
         let n = 0,
-          m = 0;
+          m = 0,
+          e = 0;
         for (const o of s.list) {
           const dx = o.x - p.x,
             dz = o.z - p.z;
@@ -512,9 +574,11 @@ export function furnish(scene, light, mobile) {
           // Atrás de la cámara solo queda lo cercano, por la sombra.
           if (d > far || (d > 14 && dx * fx + dz * fz < d * 0.12)) continue;
           if (d < near && n < s.hi.instanceMatrix.count) put(s.hi, n++, o);
-          else if (m < s.cap) put(s.lo, m++, o);
+          else if (d < mid && m < s.cap) put(s.lo, m++, o);
+          else if (s.fa) put(s.fa, e++, o);
         }
         flush(s.hi, n), flush(s.lo, m);
+        if (s.fa) flush(s.fa, e);
       }
     }
     // Las hojas giran hacia adentro, con un envión corto.

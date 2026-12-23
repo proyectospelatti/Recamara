@@ -26,6 +26,7 @@ import java.util.Arrays;
 // El único documento de la aplicación va embebido en el APK.
 public final class GameActivity extends Activity {
     private static final String HOME = "file:///android_asset/index.html";
+    private static final String REPORTES = "https://romantic-blue-jay-72.hostingersite.com/reportes/enviar.php";
     private WebView game;
     private final Red red = new Red();
 
@@ -86,6 +87,8 @@ public final class GameActivity extends Activity {
                 // blob: y data: los crea la propia página (el limitador de sonido se carga así).
                 if (HOME.equals(request.getUrl().toString()) || "data".equals(scheme) || "blob".equals(scheme)
                         || "ws".equals(scheme) || "wss".equals(scheme)) return null;
+                // Única salida a internet: el reporte de errores que el jugador decide mandar.
+                if (REPORTES.equals(request.getUrl().toString())) return null;
                 return new WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden",
                         null, new ByteArrayInputStream(new byte[0]));
             }

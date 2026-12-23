@@ -117,7 +117,9 @@ const avatar = (id, name, team) => ({ id, name, team, kills: 0, deaths: 0, seq: 
 
 // Intersección rayo-caja, en el sistema de coordenadas de la caja.
 import { soldierHit, vehicleHit, looseHit, guardHit } from './targets.js';
-import { armorHit, shellSpec, wreckFate, PLATES, RICOCHET, PIERCED } from './penetration.js';
+import { armorHit, shellSpec, wreckFate, PLATES, RICOCHET, PIERCED, WRECK_POP, WRECK_COOK } from './penetration.js';
+import { lostWheels } from './torreta.js';
+import { WHEELS } from './vehiculos-datos.js';
 import { chooseFall, packFall, BACK, sideOfFall } from './caidos.js';
 export {soldierHit,vehicleHit};
 const r2 = (v) => Math.round(v * 100) / 100;
@@ -1339,7 +1341,6 @@ export class Match {
     let killed = false;
     if (!v.hp) {
       v.speed = 0;
-      if (!v.kind) v.lost = 255; // lo que llevaba suelto vuela con la explosión
       v.respawn = this.garage[garageKind(v)];
       for (const id of [...v.seats]) {
         if (this.clients.has(id)) {
@@ -1353,7 +1354,10 @@ export class Match {
       // Cómo terminan los restos del blindado (la torreta vuela, la munición se cocina o arde)
       // y la semilla con la que todos ven volar las mismas piezas.
       const wreck = v.kind === 1 ? wreckFate(plate, ammo) : 0;
-      this.event('destroy', { vehicle: v.id, id: attacker.id, x: v.x, y: v.y, z: v.z, type: v.kind || 0, yaw: v.yaw, ty: v.ty || 0, wreck, plate, seed: (Math.random() * 1e9) | 0 });
+      // Qué le falta a los restos (torreta.js). Si la munición se cocina, a veces la torreta vuela después.
+      v.lost = v.kind ? ((Math.random() * 128) | 0) << 1 | (wreck === WRECK_POP ? 1 : 0) : lostWheels(WHEELS[isTruck(v) ? 'truck' : isCargo(v) ? 'cargo' : isQuad(v) ? 'quad' : 'jeep'].length);
+      v.popAt = wreck === WRECK_COOK && Math.random() < 0.35 ? this.time + 4 + Math.random() * 5 : 0;
+      this.event('destroy', { lost: v.lost, vehicle: v.id, id: attacker.id, x: v.x, y: v.y, z: v.z, type: v.kind || 0, yaw: v.yaw, ty: v.ty || 0, wreck, plate, seed: (Math.random() * 1e9) | 0 });
     }
     return killed ? -damage : damage;
   }
@@ -2019,6 +2023,8 @@ export class Match {
   updateVehicle(v) {
     if (v.absent) return;
     if (v.respawn > 0) v.respawn = countdown(v.respawn);
+    // La munición que se estaba cocinando termina de detonar.
+    if (v.popAt && this.time >= v.popAt) (v.popAt = 0), !v.hp && (v.lost |= 1);
     const driver = this.clients.get(v.seats[0]),
       gunner = this.clients.get(v.seats[gunSeat(v)]);
     v.cool = countdown(v.cool || 0);
