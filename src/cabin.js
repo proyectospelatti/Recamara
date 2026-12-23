@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { parts, group, rad, V } from './parts.js';
 import { sleeve } from './sleeve.js';
-import { points, bases, bounds, mapId, MAPS } from './map.js';
+import { LETTERS, points, bases, bounds, mapId, MAPS } from './map.js';
 import { plate as sheet, SHEET } from './carto.js';
 // Interiores que se ven en primera persona. Van en un grupo aparte que solo se cuelga del vehículo
 // en el que va el jugador: los demás no lo dibujan. Los instrumentos funcionan de verdad.
@@ -173,7 +173,7 @@ function drawMap({ x, w, h }, s) {
     x.restore();
   };
   bases.forEach((b, i) => mark(b, '■', i ? '#ff9a4a' : '#6fd3f0'));
-  points.forEach((p, i) => mark(p, 'ABC'[i], '#fff3c4'));
+  points.forEach((p, i) => mark(p, LETTERS[i], '#fff3c4'));
   if (s) {
     x.save();
     x.translate(cx, cz);

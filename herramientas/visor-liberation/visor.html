@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Objetos de Liberation</title>
+<style>
+  body { margin: 0; overflow: hidden; font: 600 14px/1.35 'Barlow', system-ui, sans-serif; color: #ece7d8; background: #b4c6d2; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  nav { position: fixed; inset: 0 auto 0 0; width: 232px; overflow: auto; background: #23261fe8; padding: 10px 0 24px; }
+  h2 { margin: 16px 16px 6px; font-size: 13px; color: #d3a94e; }
+  nav button { display: block; width: 100%; text-align: left; padding: 5px 16px; background: none; color: inherit; border: 0; font: inherit; cursor: pointer; }
+  nav button:hover { background: #ffffff14; }
+  button.si { background: #d3a94e !important; color: #1c1d18; }
+  header { position: fixed; left: 256px; bottom: 20px; max-width: 760px; text-shadow: 0 1px 4px #000a; }
+  h1 { margin: 0; font-size: 30px; line-height: 1.1; }
+  #n { position: fixed; right: 20px; top: 16px; display: flex; gap: 6px; }
+  #n button, #f { background: #23261fe8; color: inherit; border: 0; padding: 8px 14px; font: inherit; cursor: pointer; }
+  #f { position: fixed; right: 20px; top: 62px; }
+</style>
+<canvas id="c"></canvas>
+<nav id="l"></nav>
+<header><h1 id="t"></h1><div id="i"></div></header>
+<div id="n"><button>De cerca</button><button>Medio</button><button>Lejos</button></div>
+<button id="f">Ver choques</button>
+<script src="visor.js"></script>
+</html>

@@ -2,8 +2,10 @@ import {stoneVertices} from './stone.js';
 import * as T from 'three';
 import { trunk, palm, broadCrown, pineCrown, cypressCrown, shrub, foliage, broadleaf, needles, scales } from './trees.js';
 import { life } from './vida.js';
-import { height, smoothHeight, objects, solids, points, bases, vehicles, road, flank, outer, roadDistance, laneDistance, seeded, desert, bounds, inside, soil, MILL, millHole, millOpen } from './map.js';
+import { height, smoothHeight, objects, solids, points, bases, vehicles, road, flank, outer, roadDistance, laneDistance, seeded, desert, coast, LETTERS, bounds, inside, soil, MILL, millHole, millOpen } from './map.js';
 import { furnish } from './props.js';
+import { landscape, surfaceOf } from './liberation/paisaje.js';
+import { waterAt } from './liberation/terreno.js';
 import { surfaceArray, surfU, SURF_PARS, LAYERS } from './materials.js';
 
 // Valle Norte y Quebrada Roja. Superficies, vegetación y cielo se generan acá, sin archivos.
@@ -166,7 +168,7 @@ function cloudNoise() {
 function sky(scene) {
   const time = { value: 0 };
   const dome = new T.Mesh(
-    new T.SphereGeometry(1500, 36, 22),
+    new T.SphereGeometry(coast ? 3900 : 1500, 36, 22),
     new T.ShaderMaterial({
       uniforms: { time, clouds: { value: cloudNoise() }, sunDir: { value: lightDir } },
       side: T.BackSide,
@@ -369,10 +371,10 @@ function landTexture() {
   tex.anisotropy = 4;
   return tex;
 }
-function ground(scene) {
+const groundMaterial = (map) => {
   // Tres materiales mezclados por altura: el del lugar (pasto o arena), tierra en caminos y patios
   // y roca en las laderas. Cada uno con su grano, su relieve y dos escalas para que no se repita.
-  const mat = skin(new T.MeshLambertMaterial({ map: landTexture() }), 'suelo', (sh) => {
+  return skin(new T.MeshLambertMaterial({ map }), 'suelo', (sh) => {
     sh.fragmentShader =
       `#define TIER ${tier}
       vec3 surfT=vec3(0.);float surfK=0.;
@@ -413,6 +415,9 @@ function ground(scene) {
         )
         .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + BUMP);
   });
+};
+function ground(scene) {
+  const mat = groundMaterial(landTexture());
   for (let i = -X; i < X; i += 168)
     for (let j = -Z; j < Z; j += 168) {
       const geo = new T.PlaneGeometry(168, 168, 48, 48);
@@ -482,6 +487,9 @@ function hills(scene) {
   geo.setAttribute('color', new T.Float32BufferAttribute(col, 3));
   geo.setIndex(ind);
   geo.computeVertexNormals();
+  scene.add(new T.Mesh(geo, hillMaterial()));
+}
+function hillMaterial() {
   const slopes = cloudNoise();
   const mat = new T.MeshLambertMaterial({ vertexColors: true });
   mat.onBeforeCompile = (s) => {
@@ -517,7 +525,7 @@ function hills(scene) {
     `,
         );
   };
-  scene.add(new T.Mesh(geo, mat));
+  return mat;
 }
 
 function flags(scene) {
@@ -537,7 +545,7 @@ function flags(scene) {
     c.fillRect(0, 114, 256, 6);
     c.font = '900 87px sans-serif';
     c.textAlign = 'center';
-    c.fillText('ABC'[i], 128, 95);
+    c.fillText(LETTERS[i], 128, 95);
     const fabric = new T.MeshLambertMaterial({ map: texture(c), side: T.DoubleSide, emissive: 0x191716 });
     fabric.onBeforeCompile = (s) => {
       s.fragmentShader = s.fragmentShader.replace(
@@ -581,6 +589,7 @@ function flags(scene) {
 // húmedas de barro, encima de una construcción asfalto (cemento) y el resto césped. Usa las
 // mismas cuentas que la textura del suelo (landTexture).
 export function vehicleSurface(x, y, z) {
+  if (coast) return y > height(x, z) + 0.25 ? 'asfalto' : surfaceOf(x, z);
   if (y > height(x, z) + 0.25) return 'asfalto';
   const s = abs(z - road(x)),
     t = min(abs(z - flank(x, -1)), abs(z - flank(x, 1)));
@@ -598,7 +607,7 @@ export function vehicleSurface(x, y, z) {
 export function makeWorld(scene, renderer, quality = 2) {
   tier = quality;
   scene.background = new T.Color(skyFog);
-  scene.fog = new T.FogExp2(desert ? 0xd8bf9b : 0xc5c8be, desert ? 0.00235 : 0.00216);
+  scene.fog = new T.FogExp2(desert ? 0xd8bf9b : 0xc5c8be, desert ? 0.00235 : coast ? 0.00092 : 0.00216);
   const ambient = desert ? new T.HemisphereLight(0xcfe0f5, 0xc79a68, 1.55) : new T.HemisphereLight(0xe1edff, 0xb5a07f, 1.77);
   const sun = new T.DirectionalLight(desert ? 0xffd9a0 : 0xffe2b1, desert ? 3.35 : 3.05);
   const mobile = matchMedia('(pointer: coarse)').matches;
@@ -612,8 +621,8 @@ export function makeWorld(scene, renderer, quality = 2) {
   scene.add(ambient, sun, sun.target);
   const horizon = sky(scene),
     wind = flags(scene);
-  hills(scene);
-  ground(scene);
+  const shoreline = coast ? landscape(scene, { skin, triplanar, plants, leaves, noise, field, dataTexture, cloudNoise, hillMaterial, groundMaterial, cards, indoors, lightDir, tier: () => tier }, mobile) : null;
+  if (!coast) hills(scene), ground(scene);
   const structures = buildVillage(scene);
   const furniture = furnish(scene, lightDir, mobile);
   const alive = life(scene, furniture.mat, mobile, scene.fog?.color ?? (desert ? 0xd9b48c : 0xa9bcc6));
@@ -638,9 +647,11 @@ export function makeWorld(scene, renderer, quality = 2) {
     farOn.value = q > 0 && farU.value ? 1 : 0;
     grass.setTier(q);
     furniture.setTier(q);
+    shoreline?.setTier(q);
     for (const m of skinned) m.needsUpdate = true;
   };
   farU.value = farShadow(scene, renderer, mobile ? 2048 : 4096);
+  shoreline?.baked();
   setTier(quality);
   let smashed = null;
   const follow = (camera) => {
@@ -657,7 +668,7 @@ export function makeWorld(scene, renderer, quality = 2) {
   sun.position.copy(lightDir).multiplyScalar(105);
   return {
     // Vista del menú: dónde se para la cámara en cada mapa.
-    view: desert ? { x: -31, z: 9.4, up: 3.1, yaw: -1.22 } : { x: -68, z: 37, up: 4.65, yaw: -0.65 },
+    view: coast ? { x: -168, z: 74, up: 7, yaw: -0.95 } : desert ? { x: -31, z: 9.4, up: 3.1, yaw: -1.22 } : { x: -68, z: 37, up: 4.65, yaw: -0.65 },
     setTier,
     sun,
     lightDir,
@@ -666,18 +677,19 @@ export function makeWorld(scene, renderer, quality = 2) {
     // Aplastado por un blindado, y todo de vuelta en pie al empezar otra partida.
     smash(b) {
       smashed ??= b;
-      for (const s of b.soft || [b]) structures.smash(s), furniture.smash(s);
+      for (const s of b.soft || [b]) structures.smash(s), furniture.smash(s), shoreline?.crush(s);
     },
     mend() {
       smashed = null;
-      structures.mend(), furniture.mend();
+      structures.mend(), furniture.mend(), shoreline?.mend();
     },
     update(t, dt, camera, owners) {
       if (smashed && !smashed.fallen) this.mend();
       follow(camera);
       horizon(t, camera.position);
       wind(t, owners);
-      structures(t);
+      structures(t, camera);
+      shoreline?.update(t, dt, camera);
       furniture.update(t, dt, camera);
       alive(t, dt, camera);
       grass(t, camera.position);
@@ -698,14 +710,14 @@ function farShadow(scene, renderer, size) {
   // Encuadre justo del mapa visto desde el sol.
   const box = new T.Box3(),
     v = new T.Vector3();
-  for (const x of [-bounds.x - 4, bounds.x + 4]) for (const z of [-bounds.z - 4, bounds.z + 4]) for (const y of [-6, 34]) box.expandByPoint(v.set(x, y, z).applyMatrix4(cam.matrixWorldInverse));
+  for (const x of [-bounds.x - 4, bounds.x + 4]) for (const z of [-bounds.z - 4, bounds.z + 4]) for (const y of coast ? [-2, 150] : [-6, 34]) box.expandByPoint(v.set(x, y, z).applyMatrix4(cam.matrixWorldInverse));
   Object.assign(cam, { left: box.min.x, right: box.max.x, bottom: box.min.y, top: box.max.y, near: -box.max.z - 5, far: -box.min.z + 5 });
   cam.updateProjectionMatrix();
   const stage = new T.Scene(),
     plain = new T.MeshBasicMaterial({ colorWrite: false, side: T.DoubleSide });
   scene.updateMatrixWorld(true);
   scene.traverse((o) => {
-    if (!o.isMesh || !o.castShadow || !o.userData.fixed) return;
+    if (!o.isMesh || !(o.castShadow || o.userData.farOnly) || !o.userData.fixed) return;
     const cut = o.material.alphaTest > 0,
       m = cut ? new T.MeshBasicMaterial({ map: o.material.map, alphaTest: 0.45, side: T.DoubleSide, colorWrite: false }) : plain;
     let c;
@@ -1339,7 +1351,7 @@ function buildVillage(scene) {
       k = z + d * 0.5,
       a = x + w * 0.5,
       H = y + h;
-    const key = floor((x + bounds.x) / 128) + 10 * floor((z + bounds.z) / 128);
+    const key = floor((x + bounds.x) / 128) + 100 * floor((z + bounds.z) / 128);
     if (!cells.has(key)) cells.set(key, batch(material));
     const { box, rod, face, base } = cells.get(key);
     base(kind === 'villa' ? o.baseY + 0.2 : (o.base ?? min(height(u, j), height(a, k), height(u, k), height(a, j))));
@@ -1758,7 +1770,7 @@ function buildVillage(scene) {
       box(x, H - 0.54, z, 0.16, 0.18, 2.08, wood);
       for (const s of [-1, 1]) {
         box(x, H - 0.37, z + s * 0.83, 0.19, 0.34, 0.18, metal);
-        if (previous) {
+        if (previous && Math.hypot(previous.x - x, previous.z - z) < 75) {
           let last = [x, H, z + s * 0.83];
           for (let i = 1; i <= 7; i++) {
             const t = i / 7,
@@ -1779,7 +1791,30 @@ function buildVillage(scene) {
   material.shadowSide = T.DoubleSide;
   const meshes = [...cells.values()].map((b) => b.mesh());
   for (const m of meshes) scene.add(m), m.geometry.computeBoundingBox();
-  const run = (t) => {
+  // En el istmo: de lejos cada manzana se dibuja solo con sus caras grandes.
+  const blocks = !coast ? [] : meshes.map((m) => {
+    const g = m.geometry,
+      a = g.attributes.position.array,
+      ix = g.index.array,
+      big = [];
+    for (let i = 0; i < ix.length; i += 3) {
+      const [p, q, r] = [ix[i] * 3, ix[i + 1] * 3, ix[i + 2] * 3],
+        ux = a[q] - a[p], uy = a[q + 1] - a[p + 1], uz = a[q + 2] - a[p + 2], vx = a[r] - a[p], vy = a[r + 1] - a[p + 1], vz = a[r + 2] - a[p + 2];
+      if (Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) > 1.5) big.push(ix[i], ix[i + 1], ix[i + 2]);
+    }
+    const lite = new T.BufferGeometry();
+    for (const n in g.attributes) lite.setAttribute(n, g.attributes[n]);
+    lite.setIndex(big);
+    g.computeBoundingSphere();
+    lite.boundingSphere = g.boundingSphere;
+    lite.boundingBox = g.boundingBox;
+    return { m, full: g, lite, c: g.boundingSphere.center, r: g.boundingSphere.radius };
+  });
+  const run = (t, cam) => {
+    for (const b of blocks) {
+      const zoom = max(1, 60 / max(12, cam.fov));
+      b.m.geometry = Math.hypot(b.c.x - cam.position.x, b.c.z - cam.position.z) - b.r * 0.7 > (tier > 1 ? 150 : 70) * zoom ? b.lite : b.full;
+    }
     if (rotor) rotor.rotation.z = 0.53 + t * 0.136;
   };
   // Lo que pasó por abajo de un blindado: sus vértices bajan al ras del suelo, desparramados.
@@ -2172,7 +2207,7 @@ function vegetation(scene, mobile) {
   }
   const geoTrunk = trunk(desert, mobile ? 9 : 13);
   const TRUNK = desert ? 0.9 : 0.59;
-  const trees = objects.filter((o) => o.kind === 'tree');
+  const trees = coast ? [] : objects.filter((o) => o.kind === 'tree');
   const slim = trunk(desert, 5),
     trunkMat = triplanar(new T.MeshLambertMaterial(), 'tronco', 9, desert ? 0.62 : 1.5, desert ? 2.0 : 1.7),
     SECT = 137,
@@ -2207,7 +2242,7 @@ function vegetation(scene, mobile) {
     sectors.push({ stand: m, full: geoTrunk, sparse: slim, small: false, far: null });
   }
   // A belt of forest on the unplayable slopes, without extra colliders.
-  if (!desert) for (let i = 0; i < 1500; i++) {
+  if (!desert && !coast) for (let i = 0; i < 1500; i++) {
     let x = rnd() * 880 - 440,
       z = (rnd() > 0.5 ? 1 : -1) * (bounds.z + 38 * rnd());
     if (i % 3 === 0) {
@@ -2216,7 +2251,7 @@ function vegetation(scene, mobile) {
     }
     forest.push({ x, z, h: 8 + rnd() * 13, y: height(x, z) - 2.4 });
   }
-  for (let i = 0; i < (desert ? 1000 : 1300); i++) {
+  for (let i = 0; i < (coast ? 0 : desert ? 1000 : 1300); i++) {
     const x = rnd() * 816 - 408,
       z = rnd() * 572 - 286;
     if (
@@ -2441,12 +2476,13 @@ function vegetation(scene, mobile) {
         const x = (i + field[seed]) * step,
           z = (j + field[seed ^ 4111]) * step;
         const dist = roadDistance(x, z);
-        if (indoors(x, z)) continue;
+        if (indoors(x, z) || (coast && height(x, z) < waterAt(x, z) + (waterAt(x, z) ? 0.7 : 2.3) + field[seed ^ 77])) continue;
         if (dist < 2.93 || (x - p.x) ** 2 + (z - p.z) ** 2 > reach * reach) continue;
         // En la quebrada solo hay matas secas, salteadas y en manchones fuera de las calles.
         if (desert && (noise(x * 0.09 + 3, z * 0.09) < 0.6 || field[seed ^ 2731] < 0.62 || laneDistance(x, z) < 3.4)) continue;
-        if (abs(z) < 55 && (abs(x) > bases[1].x - 23 || abs(x) < 149)) {
+        if (coast ? (abs(x) > 700 && bases.some((b) => (b.x - x) ** 2 + (b.z - z) ** 2 < 3000)) || (abs(x) < 215 && dist < 5) : abs(z) < 55 && (abs(x) > bases[1].x - 23 || abs(x) < 149)) {
           if (
+            coast ||
             bases.some((b) => (b.x - x) ** 2 + z * z < 152) ||
             vehicles.some((b) => (b.x - x) ** 2 + (b.z - z) ** 2 < 43) ||
             points.some((b) => (b.x - x) ** 2 + (b.z - z) ** 2 < 68)

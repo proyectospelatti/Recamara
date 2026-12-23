@@ -1,5 +1,5 @@
 // La cámara y la simulación emplean coordenadas de Three.js, en metros y segundos.
-import { height, bounds, bases, solids, roofOf, roofTopAt, chimneyOf, chimneyCapOf } from './map.js';
+import { height, coast, depthAt, bounds, bases, solids, roofOf, roofTopAt, chimneyOf, chimneyCapOf } from './map.js';
 import { tripAt } from './subida.js';
 import { rockTop, segmentHit } from './collision.js';
 
@@ -16,8 +16,13 @@ export const HOLD = 24 * DT;
 // Fuera de esa ventana caminar, trotar y cambiar de dirección siguen siendo instantáneos.
 export const BRAKE = { time: 0.6, decel: 19, prone: 32 };
 // Duración de cada partida, en segundos: gana quien tenga más puntos cuando se acaba el tiempo.
-export const MATCH_TIME = 15 * 60;
+export const MATCH_TIME = coast ? 60 * 60 : 15 * 60;
 export const CAPTURE_RADIUS = 16;
+// Radio de una zona: en el istmo cada sector tiene el suyo.
+export const zoneRadius = (pt) => pt.r ?? CAPTURE_RADIUS;
+// Agua: a pie se vadea hasta el pecho; los vehículos, hasta el eje. Más hondo no se puede entrar.
+export const WADE = 1.25,
+  FORD = 0.7;
 export const BASE_RADIUS = 20;
 export const USE_RADIUS = 4.6;
 export const JEEP_HP = 450;
@@ -790,8 +795,18 @@ export function stepPlayer(p, input, dt, vehicles = []) {
     amount = dt / n;
   const size = p.prone ? 0.54 : p.crouch ? 1.26 : 1.81;
   for (let i = 0; i < n; ++i) {
-    p.x += dx * amount;
-    p.z += dz * amount;
+    const ox = p.x,
+      oz = p.z,
+      wade = coast && p.y < height(ox, oz) + 0.3 ? depthAt(ox, oz) : 0,
+      slow = wade > 0.25 ? 1 - 0.5 * min(1, wade / WADE) : 1;
+    p.x += dx * amount * slow;
+    p.z += dz * amount * slow;
+    if (coast && depthAt(p.x, p.z) > WADE && p.y < height(p.x, p.z) + 1.6) {
+      // Se sigue por la orilla, sin entrar más.
+      if (depthAt(ox, p.z) <= WADE) p.x = ox;
+      else if (depthAt(p.x, oz) <= WADE) p.z = oz;
+      else if (depthAt(p.x, p.z) >= depthAt(ox, oz)) (p.x = ox), (p.z = oz);
+    }
     const ledge = p.y + (p.ground ? STEP : 0.001);
     for (let pass = 0; pass < 2; pass++) {
       p.x = clamp(p.x, -bounds.x + RADIUS, bounds.x - RADIUS);
@@ -943,6 +958,8 @@ export function clearVehicle(v, x, z, yaw, vehicles = []) {
     inBase({ x, z }, 1 - v.team, BASE_RADIUS + 2.5)
   )
     return false;
+  // En el agua solo puede moverse hacia donde es menos honda.
+  if (coast && depthAt(x, z) > FORD && depthAt(x, z) >= depthAt(v.x, v.z)) return false;
   const y = height(x, z);
   for (const b of nearby(x, z)) {
     if (b.fallen) continue;

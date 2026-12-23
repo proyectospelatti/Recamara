@@ -15,7 +15,7 @@ import { fling, slump, drop, updateRagdolls, ragdollOf } from './ragdoll.js';
 import { layDown } from './heridos.js';
 import { rideWrap } from './vendaje.js';
 import { makeWorld, vehicleSurface } from './world.js';
-import { height, bases, vehicles as garages, roadDistance, mapId, MAPS, desert } from './map.js';
+import { height, bases, vehicles as garages, roadDistance, mapId, MAPS, desert, coast } from './map.js';
 import { clampSeat, stepVehicle, stepPlayer, braking, eyeHeight, strideOf, poseOf, POSE, DT, gunKit, loadoutOf, cleanLoadout, velocity, WEAPONS, weaponOf, familyOf, aimTurret, CANNON, AUTOCANNON, COAX, knockTrees, felled, isQuad, isTruck, GUNNER, looseOf, HMG, HMG_UP, hmgFloor, lightArmor, kindOf, wrapTime, KNIFE, gunSeat, gunYaw, gunPitch, gunPivot, gunFloor, heavyArmor, shellsOf, boarding } from './shared.js';
 import { V, shadow, applyEnv } from './parts.js';
 import { rifle, firstPerson } from './rifle.js';
@@ -133,7 +133,7 @@ try {
 }
 renderer.autoClear = false;
 const scene = new T.Scene(),
-  cam = new T.PerspectiveCamera(70, 1, 0.06, 1800);
+  cam = new T.PerspectiveCamera(70, 1, 0.06, coast ? 4200 : 1800);
 // Sin elección propia: MEDIA en el celular y ALTA en la PC (baja sola si no llega).
 let autoTier = touch ? 1 : 2;
 let tier = settings.quality >= 0 ? settings.quality : autoTier;
@@ -728,8 +728,9 @@ function resumeAfterMap() {
   connect(!!then.bots && then.addr === undefined, then.bots);
 }
 $('mapName').textContent = MAPS[mapId].title;
-document.querySelector('.mapfooter').firstChild.data = MAPS[mapId].title + ' \u00a0 / \u00a0 820 × 574 m \u00a0 · \u00a0 TOCÁ PARA CERRAR';
-$('mapSwap').onclick = () => changeMap(Object.keys(MAPS).find((k) => k !== mapId));
+if (coast) for (const e of document.querySelectorAll('#menu p, #cover p, #lobby p, p')) if (e.textContent.includes('Tres posiciones')) e.innerHTML = e.innerHTML.replace('Tres posiciones', 'Trece sectores');
+document.querySelector('.mapfooter').firstChild.data = MAPS[mapId].title + ' \u00a0 / \u00a0 ' + (MAPS[mapId].size || '820 × 574 m') + ' \u00a0 · \u00a0 TOCÁ PARA CERRAR';
+$('mapSwap').onclick = () => changeMap(Object.keys(MAPS)[(Object.keys(MAPS).indexOf(mapId) + 1) % Object.keys(MAPS).length]);
 // Sala con bots en la que estoy (la manda el servidor al entrar).
 let room = null;
 function connect(solo,bots){
@@ -1636,6 +1637,11 @@ function animatePlayers(t, dt) {
       vObj.visible = false;
       continue;
     }
+    // En el istmo, a más de medio kilómetro un vehículo son unos puntos: no se dibuja.
+    if (coast && Math.hypot(d.x - cam.position.x, d.z - cam.position.z) > (touch ? 380 : 600) * Math.max(1, 60 / cam.fov)) {
+      vObj.visible = false;
+      continue;
+    }
     if (s.hp > 0) delete wreckAt[s.id];
     else wreckAt[s.id] ??= t;
     if (s.kind === 1) updateArmor(vObj, d, dt);
@@ -1901,7 +1907,7 @@ function beamOf(gun, ip, o, p) {
 }
 // Mira 2×: cuánto se ve el ocular (0 a 1) y el campo visual al apuntar.
 let scopeView = 0;
-const scopeCam = new T.PerspectiveCamera(17, 1, 0.06, 1800),
+const scopeCam = new T.PerspectiveCamera(17, 1, 0.06, coast ? 4200 : 1800),
   scopeTarget = new T.WebGLRenderTarget(touch ? 384 : 640, touch ? 384 : 640, { depthBuffer: true });
 scopeTarget.texture.colorSpace = T.SRGBColorSpace;
 const ownEye = V(),

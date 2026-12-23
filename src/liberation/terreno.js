@@ -33,6 +33,12 @@ export const lakes = [
   { name: 'Laguna Honda', x: 60, z: 285, rx: 92, rz: 58, turn: -0.4 },
 ];
 const at = (id) => { const s = sectors.find((q) => q.id === id); return [s.x, s.z]; };
+// La ciudad está girada con la ruta que la cruza: u va a lo largo y v de costado.
+export const GIRO = Math.atan2(-35, 135);
+export const urbano = (u, v) => [u * cos(GIRO) - v * sin(GIRO), u * sin(GIRO) + v * cos(GIRO)];
+function grilla(a, b) {
+  return [0, 0.25, 0.5, 0.75, 1].map((t) => urbano(mix(a[0], b[0], t), mix(a[1], b[1], t)));
+}
 // Caminos: la ruta pavimentada cruza la ciudad de puerto a puerto; las dos rutas de ripio la rodean por el
 // norte y el sur, y los enlaces dejan cambiar de frente sin volver a la base.
 export const roads = [
@@ -44,6 +50,12 @@ export const roads = [
   { name: 'Camino del Monte', w: 5, pts: [at('molinos'), [-410, 240], [-330, 360], at('aserradero')] },
   { name: 'Camino de la Cantera', w: 5, pts: [at('vado'), [410, -240], [330, -360], at('cantera')] },
   { name: 'Subida a la Antena', w: 4.5, pts: [[-270, -480], [-330, -575], [-300, -665], [-195, -650], [-75, -690], [-70, -770], at('antena')] },
+  // Calles de la ciudad: dos paralelas a la ruta y dos que la cruzan; bordean la plaza.
+  { name: 'Calle del Faro', w: 6, paved: true, street: true, pts: grilla([-205, -52], [205, -52]) },
+  { name: 'Calle del Puerto', w: 6, paved: true, street: true, pts: grilla([-205, 52], [205, 52]) },
+  { name: 'Pista', w: 18, paved: true, street: true, pts: [[-535, -478], [-490, -489], [-445, -500], [-395, -512]] },
+  { name: 'Paso Oeste', w: 6, paved: true, street: true, pts: grilla([-68, -100], [-68, 100]) },
+  { name: 'Paso Este', w: 6, paved: true, street: true, pts: grilla([68, -100], [68, 100]) },
   { name: 'Subida al Fuerte', w: 4.5, pts: [[270, 480], [330, 575], [300, 665], [195, 650], [75, 690], [70, 770], at('fuerte')] },
 ];
 
@@ -87,7 +99,7 @@ export function lakeAt(x, z) {
   return best;
 }
 export const LAKE_Y = 14;
-function wild(x, z) {
+export function wild(x, z) {
   // Lomas suaves en el medio y sierras que cierran el norte y el sur.
   const rim = ease((abs(z) - 660) / 330), hills = fbm(x / 420 + 3, z / 420 + 9, 1, 5), ridge = 1 - abs(fbm(x / 300, z / 300, 77, 4) * 2 - 1);
   let y = 20 + 46 * (hills - 0.36) * 1.5 + 4 * (fbm(x / 45, z / 45, 12, 3) - 0.5);
@@ -153,7 +165,33 @@ export function build() {
       }
   }
   for (let c = 0; c < g.length; c++) if (near[c] < 34) g[c] = mix(want[c], g[c], ease((near[c] - wide[c] / 2 - 2.5) / (30 - wide[c] / 2)));
+  // Distancia al borde de la calzada, cada 2 m: la consultan el pasto, los árboles, el sonido y el dibujo.
+  for (const r of roadLines) for (let q = 1; q < r.line.length; q++) {
+    const [ax, az] = r.line[q - 1], [bx, bz] = r.line[q], R = LEJOS, l2 = (bx - ax) ** 2 + (bz - az) ** 2 || 1;
+    for (let j = max(0, floor((min(az, bz) - R + HALF) / 2)); j <= min(HALF, (max(az, bz) + R + HALF) / 2); j++)
+      for (let i = max(0, floor((min(ax, bx) - R + HALF) / 2)); i <= min(HALF, (max(ax, bx) + R + HALF) / 2); i++) {
+        const x = i * 2 - HALF, z = j * 2 - HALF, t = clamp(((x - ax) * (bx - ax) + (z - az) * (bz - az)) / l2), d = hypot(x - ax - (bx - ax) * t, z - az - (bz - az) * t) - r.w / 2, c = j * (HALF + 1) + i;
+        if (d < cerca[c]) (cerca[c] = d), (firme[c] = r.paved ? 2 : 1);
+      }
+  }
   return (grid = g);
+}
+const LEJOS = 26,
+  cerca = new Float32Array((HALF + 1) ** 2).fill(LEJOS),
+  firme = new Uint8Array((HALF + 1) ** 2); // 1 ripio, 2 asfalto
+export function roadNear(x, z) {
+  build();
+  const u = clamp((x + HALF) / 2, 0, HALF - 0.001), v = clamp((z + HALF) / 2, 0, HALF - 0.001), i = floor(u), j = floor(v), a = u - i, b = v - j, k = j * (HALF + 1) + i;
+  return mix(mix(cerca[k], cerca[k + 1], a), mix(cerca[k + HALF + 1], cerca[k + HALF + 2], a), b);
+}
+export const paved = (x, z) => (build(), firme[clamp(Math.round((z + HALF) / 2), 0, HALF) * (HALF + 1) + clamp(Math.round((x + HALF) / 2), 0, HALF)] === 2);
+// Altura del agua en este lugar: la de la laguna si cae en una, si no la del mar.
+export function waterAt(x, z) {
+  for (const l of lakes) {
+    const dx = x - l.x, dz = z - l.z, c = cos(l.turn), s = sin(l.turn);
+    if (((dx * c - dz * s) / l.rx) ** 2 + ((dx * s + dz * c) / l.rz) ** 2 < 1.7) return LAKE_Y;
+  }
+  return 0;
 }
 function sample(g, x, z) {
   const u = clamp((x + HALF) / CELL, 0, N - 1.001), v = clamp((z + HALF) / CELL, 0, N - 1.001), i = floor(u), j = floor(v), a = u - i, b = v - j, k = j * N + i;

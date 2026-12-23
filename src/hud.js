@@ -2,10 +2,10 @@ import { countdownTick } from './sound.js';
 import { WEAPONS, isShort, weaponOf as built, WOUND, wrapTime } from './shared.js';
 import * as T from 'three';
 import { $, touch, ctl, handHeld } from './controls.js';
-import { desert, pointLabels, points, bases, height } from './map.js';
+import { coast, LETTERS, bounds, desert, pointLabels, points, bases, height } from './map.js';
 import { plate, SHEET } from './carto.js';
 import { doorNear } from './openings.js';
-import { CAPTURE_RADIUS, MATCH_TIME, USE_RADIUS, JEEP_HP, kindOf, isQuad, isTruck, GUNNER, ROLES, MEDIC, DRAG, gunSeat, heavyArmor } from './shared.js';
+import { zoneRadius, MATCH_TIME, USE_RADIUS, JEEP_HP, kindOf, isQuad, isTruck, GUNNER, ROLES, MEDIC, DRAG, gunSeat, heavyArmor } from './shared.js';
 // Rivales marcados por un tirador del equipo: id -> hasta cuándo (ms).
 const marks = new Map();
 let tipSaid = '',
@@ -19,12 +19,16 @@ const tint = ['#84d5fa', '#ff9e71'],
 export const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const color = (i) => tint[i] || white;
 function flag(i) {
-  return '<div class="flag" style="--c:' + color(-1) + '"><span>' + 'ABC'[i] + '</span></div>';
+  return '<div class="flag" style="--c:' + color(-1) + '"><span>' + LETTERS[i] + '</span></div>';
 }
 const tags = [],
   labels = [],
   view = new T.Vector3();
-for (let i = 0; i < 3; i++) {
+if (coast) {
+  $('territory').classList.add('many');
+  $('map').width = $('map').height = 1000;
+}
+for (let i = 0; i < points.length; i++) {
   $('territory').insertAdjacentHTML('beforeend', flag(i));
   tags[i] = document.createElement('div');
   tags[i].innerHTML = flag(i) + '<span></span>';
@@ -33,8 +37,10 @@ for (let i = 0; i < 3; i++) {
 function drawMap(state, p, big) {
   let c = big ? $('map') : $('mini'),
     x = c.getContext('2d'),
-    k = big ? 1.4634 : 1.13,
-    em = big ? 1.25 : 1, // en el mapa grande los carteles y las flechas se agrandan
+    k = big ? (coast ? Math.min(c.width, c.height) / (2.06 * bounds.x) : 1.4634) : coast ? 0.8 : 1.13,
+    em = big ? 1.25 : 1,
+    // En el istmo el mapa abarca mucho más: los signos se agrandan para leerse igual.
+    u = coast ? (big ? 2.3 : 1.35) : 1, // en el mapa grande los carteles y las flechas se agrandan
     now = performance.now();
   x.setTransform(1, 0, 0, 1, 0, 0);
   x.fillStyle = '#121a18';
@@ -56,6 +62,7 @@ function drawMap(state, p, big) {
     x.save();
     x.translate(pt.x, pt.z);
     if (!big) x.rotate(-p.yaw);
+    x.scale(u, u);
     x.textAlign = 'center';
     x.font = '800 ' + size * em + 'px Narrow';
     x.fillStyle = color;
@@ -72,7 +79,7 @@ function drawMap(state, p, big) {
     if (!big) x.rotate(-p.yaw);
     x.fillStyle = col + '30';
     x.beginPath();
-    x.arc(0, 0, CAPTURE_RADIUS, 0, 6.2832);
+    x.arc(0, 0, zoneRadius(pt), 0, 6.2832);
     x.fill();
     x.lineWidth = 2;
     x.strokeStyle = a.contested ? 'rgba(255,90,60,' + (0.4 + 0.6 * pulse) + ')' : col + '99';
@@ -81,17 +88,18 @@ function drawMap(state, p, big) {
       x.strokeStyle = tint[a.progress > 0 ? 1 : 0];
       x.lineWidth = 3;
       x.beginPath();
-      x.arc(0, 0, CAPTURE_RADIUS, -1.5708, -1.5708 + Math.abs(a.progress) * 6.2832);
+      x.arc(0, 0, zoneRadius(pt), -1.5708, -1.5708 + Math.abs(a.progress) * 6.2832);
       x.stroke();
     }
+    x.scale(u, u);
     x.rotate(0.7854);
     x.fillStyle = '#10171a';
     x.fillRect(-8.5, -8.5, 17, 17);
     x.fillStyle = col;
     x.fillRect(-7, -7, 14, 14);
     x.restore();
-    text(pt, 'ABC'[i], 13 / em, '#10171a', 4.5);
-    if (big) text(pt, pt.name.toUpperCase(), 9, white, 28);
+    text(pt, LETTERS[i], 13 / em, '#10171a', 4.5);
+    if (big) text(pt, pt.name.toUpperCase(), 9, white, coast && i === 9 ? -13 : coast && i === 10 ? 34 : 28);
   });
   bases.forEach((b, i) => {
     x.save();
@@ -106,7 +114,7 @@ function drawMap(state, p, big) {
   });
   for (let v of state.vehicles)
     if (v.hp > 0 && v.team === p.team) {
-      const big = v.kind === 1 ? 1.6 : 1;
+      const big = (v.kind === 1 ? 1.6 : 1) * u * 0.9;
       x.fillStyle = '#1b1d16';
       x.fillRect(v.x - 5 * big, v.z - 4 * big, 10 * big, 8 * big);
       x.fillStyle = tint[v.team];
@@ -116,7 +124,7 @@ function drawMap(state, p, big) {
   for (let other of state.players)
     if (other.team === p.team && other.id !== p.id && other.hp > 0) {
       const mate = squadMate(p, other),
-        r = (mate ? 4.6 : 3.4) * em;
+        r = (mate ? 4.6 : 3.4) * em * u;
       x.save();
       x.translate(other.x, other.z);
       x.rotate(-(other.yaw || 0));
@@ -160,6 +168,7 @@ function drawMap(state, p, big) {
     }
   x.translate(p.x, p.z);
   x.rotate(-p.yaw);
+  x.scale(u, u);
   if (!big) {
     // Cono de visión propio.
     const g = x.createRadialGradient(0, 0, 0, 0, 0, 60);
@@ -216,7 +225,7 @@ export function matchCard(state, me) {
   return (
     '<div class="mcTime"><b>' + Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0') + '</b><span>' + (state.phase === 'waiting' ? 'ESPERANDO RIVALES' : lead > 0 ? 'VAN GANANDO POR ' + lead : lead < 0 ? 'VAN PERDIENDO POR ' + -lead : 'EMPATADOS') + '</span></div>' +
     [0, 1].map((i) => '<div class="mcBar" style="--c:' + color(i) + ';--v:' + state.scores[i] / best + '"><span>' + team[i] + (me.team === i ? ' · VOS' : '') + '</span><i><u></u></i><b>' + state.scores[i] + '</b></div>').join('') +
-    '<div class="mcZones">' + state.points.map((pt, i) => '<div style="--c:' + (pt.owner < 0 ? '#9aa39b' : color(pt.owner)) + '"><b>' + 'ABC'[i] + '</b><span>' + (names?.[i] ?? '') + '</span></div>').join('') + '</div>' +
+    '<div class="mcZones">' + state.points.map((pt, i) => '<div style="--c:' + (pt.owner < 0 ? '#9aa39b' : color(pt.owner)) + '"><b>' + LETTERS[i] + '</b><span>' + (names?.[i] ?? '') + '</span></div>').join('') + '</div>' +
     '<div class="mcMe"><div><b>' + me.kills + '</b>BAJAS</div><div><b>' + me.deaths + '</b>MUERTES</div><div><b>' + (me.kills / Math.max(1, me.deaths)).toFixed(1) + '</b>PROMEDIO</div></div>'
   );
 }
@@ -263,7 +272,7 @@ let message = '',
   ghostHold = 0,
   hpWas = 100,
   scoreWas = [-1, -1],
-  flagFlash = [0, 0, 0],
+  flagFlash = points.map(() => 0),
   streak = 0,
   streakT = 0,
   fallen = null,
@@ -762,6 +771,8 @@ export function hud(state, p, cam, ping, ads) {
   cls($('tip'), 'warn', !p.ammo && p.gun !== 5 && !inCar);
   // Zonas: rombo en el mundo, rombo en el marcador y cartel de captura.
   let inZone = -1;
+  // Con trece sectores, en el mundo se marcan solo los cuatro más cercanos.
+  const reach = coast ? points.map((q) => dist(q, p)).sort((a, b) => a - b)[3] : 1e9;
   points.forEach((pt, i) => {
     const a = state.points[i],
       d = dist(pt, p),
@@ -769,7 +780,7 @@ export function hud(state, p, cam, ping, ads) {
       el = tags[i],
       flagEl = $('territory').children[i],
       prog = Math.abs(a.progress);
-    if (d <= CAPTURE_RADIUS) inZone = i;
+    if (d <= zoneRadius(pt)) inZone = i;
     for (const f of [flagEl, el.firstElementChild]) {
       prop(f, '--c', c);
       prop(f, '--p', (prog < 1 ? prog : 0).toFixed(3));
@@ -783,7 +794,7 @@ export function hud(state, p, cam, ping, ads) {
     }
     txt(el.lastElementChild, Math.round(d) + ' m');
     project(el, pt, cam, 8.4);
-    if (d < 13) el.hidden = true;
+    if (d < 13 || d > reach) el.hidden = true;
     el.style.opacity = ads > 0.4 ? 0 : 0.95;
     if (Math.abs(view.x) < 0.078 && Math.abs(view.y) < 0.14) el.hidden = true;
   });
@@ -805,7 +816,7 @@ export function hud(state, p, cam, ping, ads) {
     const label = { wait: 'EN ESPERA', fight: 'EN DISPUTA', held: 'BAJO CONTROL', lose: 'NEUTRALIZANDO', take: 'CAPTURANDO' }[state2];
     cap.className = state2;
     const f = cap.firstElementChild;
-    txt(f.firstElementChild, 'ABC'[inZone]);
+    txt(f.firstElementChild, LETTERS[inZone]);
     prop(f, '--c', color(a.owner));
     prop(f, '--p', (frac / 100).toFixed(3));
     prop(f, '--pc', tint[a.progress > 0 ? 1 : 0]);

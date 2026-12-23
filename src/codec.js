@@ -1,7 +1,9 @@
 import { seatCount } from './shared.js';
+import { coast } from './map.js';
 // Formato binario de la red. El estado completo con 32 jugadores ocupa ~1,5 kB
 // (antes ~3,6 kB en JSON). Posiciones con 2 cm de resolución.
-const POS = 50,
+// En el istmo (±1024 m) no entra con 2 cm en 16 bits: ahí va con 3,3 cm.
+const POS = coast ? 30 : 50,
   PHASES = ['waiting', 'playing', 'ended'],
   TAU = Math.PI * 2;
 export const STATE = 1,

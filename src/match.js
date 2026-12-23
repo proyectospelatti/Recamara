@@ -8,6 +8,7 @@ import {
   MATCH_TIME,
   USE_RADIUS,
   CAPTURE_RADIUS,
+  zoneRadius,
   gunKit, BRAKE, weaponOf, lightArmor, velocity, WEAPONS, SECONDARIES, allowedGun, cleanPrimary, cleanSecondary, cleanLoadout,
   ROLES, cleanRole, MEDIC, DRAG, SUPPORT, SPOT,
   JEEP_W,
@@ -86,7 +87,7 @@ export const say = (ws, msg) => {
   if (ws.hear) return ws.hear(msg);
   if (ws.readyState === 1 && ws.bufferedAmount < 256 * 1024) ws.send(JSON.stringify(msg));
 };
-const newVehicle = (g, id) => ({
+export const newVehicle = (g, id) => ({
   ...g,
   id,
   y: height(g.x, g.z),
@@ -270,7 +271,7 @@ export class Match {
       z = base.z;
     for (let i = 0; i < 24; i++) {
       x = base.x + (p.team ? -1 : 1) * [0, 2.5, -2.5, 4][Math.floor(i / 6)];
-      z = [0, 2, -2, 4, -4, 5.25][i % 6];
+      z = base.z + [0, 2, -2, 4, -4, 5.25][i % 6];
       const pos = { x, z };
       if (
         !occupied.some((o) => dist(pos, o) < 1.15) &&
@@ -1909,7 +1910,7 @@ export class Match {
     for (const [i, pt] of this.points.entries()) {
       const count = [0, 0];
       for (const { p } of this.clients.values()) {
-        if (p.hp > 0 && dist(p, points[i]) <= CAPTURE_RADIUS) count[p.team]++;
+        if (p.hp > 0 && dist(p, points[i]) <= zoneRadius(points[i])) count[p.team]++;
       }
       pt.contested = !!(count[0] && count[1]);
       if (!pt.contested && (count[0] || count[1])) {

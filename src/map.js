@@ -1,4 +1,6 @@
 import { scenery } from './entorno.js';
+import * as istmo from './liberation/terreno.js';
+import { poblar } from './liberation/costa.js';
 // Shared, deterministic landscape. Coordinates and dimensions are in metres.
 // Qué mapa se arma: en la página lo elige el jugador (o el servidor al entrar) y queda guardado;
 // en Node, con --mapa=quebrada o la variable C17_MAPA. Cambiar de mapa recarga la página.
@@ -12,6 +14,11 @@ export const MAPS = {
     title: 'QUEBRADA ROJA', note: 'Pueblo de adobe, callejones y terrazas',
     points: [{ x: -78, z: 37, name: 'Aljibe' }, { x: 0, z: 0, name: 'Mercado' }, { x: 78, z: -37, name: 'Fortín' }],
     labels: ['EL ALJIBE', 'EL MERCADO', 'EL FORTÍN'], base: 300,
+  },
+  istmo: {
+    title: 'EL ISTMO', note: 'Liberation · 2 × 2 km de costa, ciudad y bosque', size: '2048 × 2048 m',
+    points: istmo.sectors.filter((s) => s.team === undefined).map((s) => ({ x: s.x, z: s.z, name: s.name, r: Math.round(s.r * 0.55) })),
+    labels: istmo.sectors.filter((s) => s.team === undefined).map((s) => s.name.toUpperCase()), base: 800,
   },
 };
 function pickMap() {
@@ -28,17 +35,20 @@ function pickMap() {
 }
 export const mapId = pickMap();
 export const desert = mapId === 'quebrada';
+// Mapa grande del modo Liberation: el terreno sale de src/liberation/terreno.js y lo que lleva encima, de costa.js.
+export const coast = mapId === 'istmo';
 const site = MAPS[mapId];
 export const pointLabels = site.labels;
-export const bounds = { x: 410, z: 287 };
+export const LETTERS = 'ABCDEFGHIJKLM';
+export const bounds = coast ? { x: 1016, z: 1016 } : { x: 410, z: 287 };
 export const bases = [
-  { x: -site.base, z: 0 },
-  { x: site.base, z: 0 },
+  { x: -site.base, z: coast ? 150 : 0 },
+  { x: site.base, z: coast ? -150 : 0 },
 ];
 export const points = site.points;
-const parked = (back, z, extra) => bases.map((base, team) => ({ x: base.x + (team ? -back : back), z, yaw: ((team ? 1 : -1) * Math.PI) / 2, team, ...extra }));
+const parked = (back, z, extra) => bases.map((base, team) => ({ x: base.x + (team ? -back : back), z: base.z + z, yaw: ((team ? 1 : -1) * Math.PI) / 2, team, ...extra }));
 export const vehicles = [
-  ...bases.flatMap((base, team) => [-7.5, 7.5].map((z) => ({ x: base.x + (team ? -10 : 10), z, yaw: ((team ? 1 : -1) * Math.PI) / 2, team, kind: 0 }))),
+  ...bases.flatMap((base, team) => [-7.5, 7.5].map((z) => ({ x: base.x + (team ? -10 : 10), z: base.z + z, yaw: ((team ? 1 : -1) * Math.PI) / 2, team, kind: 0 }))),
   // Un blindado por bando, entre los dos 4×4.
   ...parked(12, 0, { kind: 1 }),
   ...parked(0, -9, { kind: 1, light: true }),
@@ -46,6 +56,8 @@ export const vehicles = [
   ...parked(6, 5.5, { kind: 0, quad: true }),
   // Una camioneta con ametralladora pesada por bando, estacionada al costado, con la salida libre.
   ...parked(2, -24.5, { kind: 0, truck: true }),
+  // El istmo es veinte veces más grande: el doble de vehículos por bando.
+  ...(coast ? [...parked(-8, 24.5, { kind: 0 }), ...parked(2, 24.5, { kind: 0, truck: true }), ...parked(-8, -24.5, { kind: 0 }), ...parked(12, 24.5, { kind: 1, light: true }), ...parked(12, -24.5, { kind: 0, quad: true })] : []),
 ];
 
 export function seeded(seed) {
@@ -92,6 +104,7 @@ const pads = (desert
 ).map(([x, z, r]) => ({ x, z, r, y: relief(x, z) }));
 // Terreno exacto (curvo). Solo para sombrear la malla: para todo lo demás está height().
 export function smoothHeight(x, z) {
+  if (coast) return istmo.height(x, z);
   let h = relief(x, z);
   for (const p of pads) {
     const d = Math.hypot(x - p.x, z - p.z) - p.r;
@@ -102,13 +115,14 @@ export function smoothHeight(x, z) {
 // El suelo se dibuja con triángulos de 3,5 m (world.js usa esta misma grilla). La altura que usan
 // los tiros, las pisadas, los vehículos y los bots sale de esos mismos triángulos, así nunca
 // queda una loma invisible por encima de la que se ve, ni se atraviesa la que se ve.
-export const CELL = 3.5;
-export const ground = { x: 420, z: 336 };
-const COLS = (2 * ground.x) / CELL + 1,
-  ROWS = (2 * ground.z) / CELL + 1,
+export const CELL = coast ? istmo.CELL : 3.5;
+export const ground = coast ? { x: 1024, z: 1024 } : { x: 420, z: 336 };
+const COLS = coast ? 0 : (2 * ground.x) / CELL + 1,
+  ROWS = coast ? 0 : (2 * ground.z) / CELL + 1,
   grid = new Float32Array(COLS * ROWS);
 for (let j = 0, k = 0; j < ROWS; j++) for (let i = 0; i < COLS; i++) grid[k++] = smoothHeight(i * CELL - ground.x, j * CELL - ground.z);
 export function height(x, z) {
+  if (coast) return istmo.height(x, z);
   const u = (x + ground.x) / CELL,
     v = (z + ground.z) / CELL,
     i = Math.floor(u),
@@ -125,7 +139,10 @@ export function height(x, z) {
 
 // The main track clips the edge of each capture circle. Two rougher tracks
 // bypass the centre, leaving open approach routes for the vehicles.
+// Metros de agua en un lugar: 0 en seco. En los otros dos mapas no hay agua.
+export const depthAt = coast ? (x, z) => max(0, istmo.waterAt(x, z) - istmo.height(x, z)) : () => 0;
 export function road(x) {
+  if (coast) return 0;
   if (desert) return 7 * sin(x * 0.02) * ease((279 - abs(x)) / 60);
   let u = abs(x);
   return u < 135 ? -26 + 75 * ease(u / 135) : 49 - 49 * ease((u - 135) / 130);
@@ -149,20 +166,37 @@ export function laneDistance(x, z) {
   return d;
 }
 export function roadDistance(x, z) {
+  // Medida desde el eje de una huella de 5 m, como en los otros mapas.
+  if (coast) return max(0, istmo.roadNear(x, z) + 2.6);
   return min(abs(road(x) - z), abs(flank(x, 1) - z) + 1.7, abs(flank(x, -1) - z) + 1.7, abs(outer(x, z < 0 ? -1 : 1) - z) + 1.9, laneDistance(x, z) + 1.4);
 }
 
 export const solids = [];
 export const objects = [];
 const protectedPoints = bases.concat(vehicles.slice(0,6), points);
+const shelf = new Map();
+let indexed = 0;
 export function clear(x, z, w, d, pad = 0) {
   for (const p of protectedPoints) {
     const dx = max(0, abs(x - p.x) - w * 0.5),
       dz = max(0, abs(z - p.z) - d * 0.5);
     if (dx * dx + dz * dz < 6.3 * 6.3) return false;
   }
-  for (const o of solids)
-    if (abs(o.x - x) < (o.w + w) * 0.5 + pad && abs(o.z - z) < (o.d + d) * 0.5 + pad) return false;
+  // Los sólidos van a baldes de 16 m a medida que se agregan: con miles de casas y árboles, mirar todos no va.
+  for (; indexed < solids.length; indexed++) {
+    const o = solids[indexed];
+    for (let i = Math.floor((o.x - o.w / 2) / 16); i <= Math.floor((o.x + o.w / 2) / 16); i++)
+      for (let j = Math.floor((o.z - o.d / 2) / 16); j <= Math.floor((o.z + o.d / 2) / 16); j++) {
+        const k = i * 4096 + j;
+        if (!shelf.has(k)) shelf.set(k, []);
+        shelf.get(k).push(o);
+      }
+  }
+  const a = w * 0.5 + pad,
+    b = d * 0.5 + pad;
+  for (let i = Math.floor((x - a) / 16); i <= Math.floor((x + a) / 16); i++)
+    for (let j = Math.floor((z - b) / 16); j <= Math.floor((z + b) / 16); j++)
+      for (const o of shelf.get(i * 4096 + j) || []) if (abs(o.x - x) < (o.w + w) * 0.5 + pad && abs(o.z - z) < (o.d + d) * 0.5 + pad) return false;
   return true;
 }
 // Lo que un blindado aplasta al pasar. soft: todos los cuerpos que caen juntos con ese.
@@ -529,8 +563,10 @@ function kit(name, x, z, w, d, pieces, flip = 1) {
 const drums = (x, z, n, flip) =>
   kit('drums', x, z, 1.4, 1.4, [[-0.32, -0.3], [0.34, -0.26], [0.02, 0.36]].slice(0, n).flatMap(([a, b], i) => [['tambor', a, 0, b, i * 2.1, 1, [0x4b6e74, 0x96502f, 0x6d6a45][i]], ['#', a, 0, b, 0.58, 0.88, 0.58, 0, 'metalbox']]), flip);
 
+// Objetos de la biblioteca de Blender (props-liberation.js) puestos en el mapa: { k, x, y, z, giro, color, solids }.
+export const library = [];
 // Opposed staging areas, both with a clear exit to the road.
-for (let sign of [-1, 1]) {
+if (!coast) for (let sign of [-1, 1]) {
   const side = sign === 1 ? 1 : 0;
   add('hangar', sign * (site.base + 15), 0, 10, 17, 4.3, side);
   add('container', sign * (site.base - 1), -17, 12.1, 2.5, 2.58, side);
@@ -547,7 +583,8 @@ for (let sign of [-1, 1]) {
   }
 }
 
-if (desert) town();
+if (coast) poblar({ height, clear, solids, objects, library, add, house, kit, prop, drums, barrier, roadDistance, bases, vehicles, points, inside, soil, seeded });
+else if (desert) town();
 else valley();
 
 function valley() {
@@ -1103,7 +1140,7 @@ function town() {
   }
 }
 
-scenery({ desert, height, road, flank, outer, roadDistance, solids, props, inside, crops, soil, points, base: site.base, seeded, add, prop, both: (f) => (f(1), f(-1)) });
+if (!coast) scenery({ desert, height, road, flank, outer, roadDistance, solids, props, inside, crops, soil, points, base: site.base, seeded, add, prop, both: (f) => (f(1), f(-1)) });
 
 // Techos reales de casas, graneros, hangares, silos, molino, campanario y torre (coinciden con world.js).
 export function roofOf(b) {

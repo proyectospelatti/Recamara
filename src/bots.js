@@ -232,7 +232,7 @@ export class Bots {
         else v = pt.owner === -1 ? 3.6 : 3;
         return v + min(2, foes) * 0.3;
       });
-      const taken = [0, 0, 0],
+      const taken = points.map(() => 0),
         plans = this.plans[team];
       // El escuadrón con jugador lo acompaña: va a la zona más cercana al jugador.
       for (const [k, sq] of squads) {
@@ -1611,7 +1611,8 @@ export class Bots {
     let j = b.carI;
     while (j < path.length - 1 && hypot(path[j].x - v.x, path[j].z - v.z) < ahead && this.carLine(v.x, v.z, path[j + 1].x, path[j + 1].z, mode)) j++;
     if (hypot(path[b.carI].x - v.x, path[b.carI].z - v.z) > 22) b.carPathAt = -99;
-    return j === path.length - 1 && hypot(x - v.x, z - v.z) < ahead ? { x, z } : path[j];
+    if (path.leg && b.carI > path.length - 22) b.carPathAt = min(b.carPathAt, time - 15);
+    return j === path.length - 1 && !path.leg && hypot(x - v.x, z - v.z) < ahead ? { x, z } : path[j];
   }
   carLine(ax, az, bx, bz, mode) {
     const d = hypot(bx - ax, bz - az),
@@ -1696,7 +1697,8 @@ export class Bots {
     while (b.pathI < path.length - 1 && hypot(w.x - p.x, w.z - p.z) < 1.1) w = path[++b.pathI];
     // Se fue muy lejos del camino (lo empujaron, esquivó): rehacerlo.
     if (hypot(w.x - p.x, w.z - p.z) > 16) b.pathAt = min(b.pathAt, time - 9);
-    const last = b.pathI === path.length - 1;
+    if (path.leg && b.pathI > path.length - 8) b.pathAt = min(b.pathAt, time - 9.1);
+    const last = !path.leg && b.pathI === path.length - 1;
     const wx = last ? x : w.x,
       wz = last ? z : w.z;
     const l = hypot(wx - p.x, wz - p.z);

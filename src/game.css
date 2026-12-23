@@ -4351,3 +4351,11 @@ article p {
   #tankScreen .round { grid-template-columns: 2.5em 1fr; }
   #game #tankScreen.mini { bottom: 24rem; }
 }
+
+/* Istmo: trece sectores en la barra de arriba. */
+#territory.many { gap: 0.1rem; }
+#territory.many .flag { width: 1.25rem; height: 1.25rem; font-size: 0.86rem; border-width: 1.5px; }
+#territory.many .flag:before { inset: -4px; }
+#territory.many .flag:after { inset: 2px; }
+.psMaps { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+@media (max-width: 760px) { .psMap b { font-size: 1rem !important; white-space: normal !important; } .psMap small { display: none; } }

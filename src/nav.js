@@ -2,7 +2,8 @@
 // Se arma una sola vez, la primera vez que hace falta, a partir de los mismos sólidos que usa
 // la física (map.js). Los bots no atraviesan nada: además de que la física los frena, el camino
 // ya rodea paredes, casas, rocas, árboles y bolsas de arena.
-import { solids, bounds, height, bases } from './map.js';
+import { solids, bounds, height, bases, coast, depthAt } from './map.js';
+import { roadLines } from './liberation/terreno.js';
 import { BASE_RADIUS } from './shared.js';
 
 const { abs, min, max, floor, hypot, SQRT2 } = Math;
@@ -69,7 +70,7 @@ function build() {
   // Bordes del valle.
   for (let ix = 0; ix < NX; ix++)
     for (let iz = 0; iz < NZ; iz++)
-      if (ix < 2 || iz < 2 || ix >= NX - 2 || iz >= NZ - 2) grid[iz * NX + ix] = 2;
+      if (ix < 2 || iz < 2 || ix >= NX - 2 || iz >= NZ - 2 || (coast && depthAt((ix + 0.5) * CELL - bounds.x, (iz + 0.5) * CELL - bounds.z) > 0.8)) grid[iz * NX + ix] = 2;
 }
 export function ready() {
   if (!grid) build();
@@ -100,7 +101,7 @@ function carGrid(mode) {
       }
   }
   for (let ix = 0; ix < NX; ix++)
-    for (let iz = 0; iz < NZ; iz++) if (ix < 4 || iz < 4 || ix >= NX - 4 || iz >= NZ - 4) g[iz * NX + ix] = 2;
+    for (let iz = 0; iz < NZ; iz++) if (ix < 4 || iz < 4 || ix >= NX - 4 || iz >= NZ - 4 || (coast && depthAt((ix + 0.5) * CELL - bounds.x, (iz + 0.5) * CELL - bounds.z) > 0.45)) g[iz * NX + ix] = 2;
   return (carGrids[mode] = g);
 }
 // Vehículos quietos en el camino (restos quemados, estacionados sin chofer): no están en el mapa, así que
@@ -262,7 +263,65 @@ const DIRS = [
   [-1, -1, SQRT2],
 ];
 export let lastExpanded = 0;
+// ---------- Viajes largos (istmo) ----------
+// Con 2 km de mapa, buscar celda por celda hasta el otro lado costaría demasiado: primero se elige el
+// recorrido por la red de caminos y después se busca en detalle solo el próximo tramo.
+const LEG = 150;
+let net = null;
+function buildNet() {
+  const nodes = [];
+  for (const r of roadLines) {
+    let last = -1;
+    r.line.forEach(([x, z], i) => {
+      if (i % 3 && i !== r.line.length - 1) return;
+      nodes.push({ x, z, to: [], road: r });
+      if (last >= 0) link(last, nodes.length - 1);
+      last = nodes.length - 1;
+    });
+  }
+  function link(a, b) {
+    const d = hypot(nodes[a].x - nodes[b].x, nodes[a].z - nodes[b].z);
+    nodes[a].to.push([b, d]), nodes[b].to.push([a, d]);
+  }
+  for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++) if (nodes[i].road !== nodes[j].road && hypot(nodes[i].x - nodes[j].x, nodes[i].z - nodes[j].z) < 13) link(i, j);
+  return nodes;
+}
+// Punto intermedio hacia un destino lejano, siguiendo los caminos; null si conviene ir derecho.
+export function waypoint(ax, az, bx, bz, team = -1) {
+  if (!coast || hypot(bx - ax, bz - az) < LEG * 1.25) return null;
+  net ??= buildNet();
+  const foe = team >= 0 ? bases[1 - team] : null,
+    cost = new Float32Array(net.length).fill(1e9),
+    next = new Int32Array(net.length).fill(-1),
+    done = new Uint8Array(net.length),
+    banned = (n) => foe && hypot(n.x - foe.x, n.z - foe.z) < BASE_RADIUS + 9;
+  // Desde el destino hacia atrás; fuera del camino cada metro cuesta más.
+  net.forEach((n, i) => {
+    const d = hypot(n.x - bx, n.z - bz);
+    if (d < 190 && !banned(n)) cost[i] = d * 1.5;
+  });
+  for (;;) {
+    let at = -1;
+    for (let i = 0; i < net.length; i++) if (!done[i] && cost[i] < 1e9 && (at < 0 || cost[i] < cost[at])) at = i;
+    if (at < 0) break;
+    done[at] = 1;
+    for (const [j, d] of net[at].to) if (cost[at] + d < cost[j] && !banned(net[j])) (cost[j] = cost[at] + d), (next[j] = at);
+  }
+  let from = -1,
+    best = 1e9;
+  net.forEach((n, i) => {
+    const d = hypot(n.x - ax, n.z - az);
+    if (cost[i] < 1e9 && d < 260 && d * 1.5 + cost[i] < best) (best = d * 1.5 + cost[i]), (from = i);
+  });
+  if (from < 0) return null;
+  let left = LEG - hypot(net[from].x - ax, net[from].z - az),
+    at = from;
+  while (left > 0 && next[at] >= 0) (left -= hypot(net[next[at]].x - net[at].x, net[next[at]].z - net[at].z)), (at = next[at]);
+  return { x: net[at].x, z: net[at].z };
+}
 export function findPath(ax, az, bx, bz, team = -1, limit = 26000, mode = 0) {
+  const leg = waypoint(ax, az, bx, bz, team);
+  if (leg) (bx = leg.x), (bz = leg.z);
   const grid = mode ? carGrid(mode) : ready();
   const from = nearestFree(ax, az, 3, mode) || { x: ax, z: az },
     to = nearestFree(bx, bz, 6, mode);
@@ -328,5 +387,6 @@ export function findPath(ax, az, bx, bz, team = -1, limit = 26000, mode = 0) {
   cells.reverse();
   const path = cells.map((c) => ({ x: cx(c), z: cz(c), low: grid[c] === 1 }));
   if (best === goal) path.push({ x: to.x, z: to.z, low: false });
+  path.leg = !!leg; // es solo el próximo tramo: al llegar hay que pedir otro
   return path.length ? path : null;
 }

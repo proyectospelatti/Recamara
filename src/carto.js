@@ -1,12 +1,65 @@
 // Plancheta del terreno: relieve, caminos y casas. La comparten el radar, el mapa grande (hud.js) y
 // la tableta de los vehículos (cabin.js).
-import { height, bases, road, flank, outer, lanes, objects, desert, bounds } from './map.js';
+import { roadLines, shore, lakeAt, forest } from './liberation/terreno.js';
+import { coast, solids, library, height, bases, road, flank, outer, lanes, objects, desert, bounds } from './map.js';
 // Medio ancho y medio alto, en metros. Sobra alrededor del campo para que el radar no se corte.
-export const SHEET = { x: 530, z: 407 };
+export const SHEET = coast ? { x: 1150, z: 1150 } : { x: 530, z: 407 };
 export const plate = document.createElement('canvas');
-plate.width = 4 * SHEET.x;
-plate.height = 4 * SHEET.z;
+plate.width = coast ? 2300 : 4 * SHEET.x;
+plate.height = coast ? 2300 : 4 * SHEET.z;
+// El istmo: mar, playas, relieve con curvas de nivel, bosques, caminos y casas.
+function chart() {
+  const ctx = plate.getContext('2d'),
+    n = 1150,
+    im = ctx.createImageData(n, n),
+    d = im.data;
+  for (let j = 0, k = 0; j < n; j++)
+    for (let i = 0; i < n; i++, k += 4) {
+      const x = 2 * i - 1149,
+        z = 2 * j - 1149,
+        out = Math.abs(x) > 1024 || Math.abs(z) > 1024,
+        h = out ? -3 : height(x, z),
+        sea = h < 0 && shore(x, z) < 30,
+        lake = !out && h < 14 && lakeAt(x, z) < 1.06;
+      let c;
+      if (out) c = [21, 38, 46];
+      else if (sea) c = h > -1.2 ? [70, 112, 116] : h > -5 ? [44, 80, 90] : [29, 57, 68];
+      else if (lake) c = [52, 92, 104];
+      else {
+        const lit = Math.max(-1.6, Math.min(1.6, height(x - 3, z - 3) - h)) * -17,
+          line = Math.floor(h / 10) !== Math.floor(height(x + 2, z) / 10) || Math.floor(h / 10) !== Math.floor(height(x, z + 2) / 10) ? 16 : 0,
+          sand = h < 2.2 ? 1 : 0,
+          wood = forest(x, z) > 0.42 ? 1 : 0,
+          base = sand ? [150, 138, 104] : wood ? [50, 74, 50] : [92, 100, 70];
+        c = base.map((v) => v + lit + line + h * 0.28);
+      }
+      (d[k] = c[0]), (d[k + 1] = c[1]), (d[k + 2] = c[2]), (d[k + 3] = 255);
+    }
+  const small = document.createElement('canvas');
+  small.width = small.height = n;
+  small.getContext('2d').putImageData(im, 0, 0);
+  ctx.drawImage(small, 0, 0, 2300, 2300);
+  ctx.setTransform(1, 0, 0, 1, 1150, 1150);
+  ctx.lineCap = ctx.lineJoin = 'round';
+  for (const pass of [0, 1])
+    for (const r of roadLines) {
+      ctx.strokeStyle = pass ? (r.paved ? '#d9cfa6' : '#b9a677') : '#2a2a20';
+      ctx.lineWidth = r.w * (r.paved ? 0.9 : 0.7) + (pass ? 0 : 2.6);
+      ctx.beginPath();
+      for (const [x, z] of r.line) ctx.lineTo(x, z);
+      ctx.stroke();
+    }
+  const box = (b, c) => ((ctx.fillStyle = c), ctx.fillRect(b.x - b.w / 2, b.z - b.d / 2, b.w, b.d));
+  for (const b of objects) if (b.kind !== 'rock' && b.kind !== 'pole') box(b, '#1d1a14'), box({ ...b, w: b.w - 1.6, d: b.d - 1.6 }, b.kind === 'villa' ? '#e6dcc0' : '#b9b3a2');
+  for (const o of library) if (o.k !== 'alambrado' && o.k !== 'cerco_tablas') for (const s of o.solids) if (s.w * s.d > 1.2) box(s, o.k.startsWith('muelle') ? '#b08d5e' : '#40443c');
+  ctx.strokeStyle = '#f7eed124';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let q = -1000; q <= 1000; q += 200) ctx.moveTo(q, -1024), ctx.lineTo(q, 1024), ctx.moveTo(-1024, q), ctx.lineTo(1024, q);
+  ctx.stroke();
+}
 function cartography() {
+  if (coast) return chart();
   let ctx = plate.getContext('2d');
   ctx.setTransform(2, 0, 0, 2, 2 * SHEET.x, 2 * SHEET.z);
   for (let z = -SHEET.z; z < SHEET.z; z += 2)
