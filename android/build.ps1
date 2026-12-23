@@ -42,7 +42,7 @@ foreach ($path in "$stage\classes","$stage\assets","$stage\dex",([IO.Path]::GetD
 Copy-Item -LiteralPath $source -Destination "$stage\assets\index.html"
 
 Invoke-AndroidBuildTool $aapt compile --dir "$PSScriptRoot\res" -o "$stage\res.zip"
-Invoke-AndroidBuildTool $aapt link -I $api --manifest "$PSScriptRoot\AndroidManifest.xml" -A "$stage\assets" -o "$stage\base.apk" "$stage\res.zip"
+Invoke-AndroidBuildTool $aapt link -I $api --version-code 1 --version-name "0.2.local" --manifest "$PSScriptRoot\AndroidManifest.xml" -A "$stage\assets" -o "$stage\base.apk" "$stage\res.zip"
 Invoke-AndroidBuildTool $javac -encoding UTF-8 '-Xlint:-options' -source 8 -target 8 -bootclasspath $api -d "$stage\classes" "$PSScriptRoot\src\GameActivity.java"
 Invoke-AndroidBuildTool $jar cf "$stage\classes.jar" -C "$stage\classes" .
 Invoke-AndroidBuildTool $java -cp $d8 com.android.tools.r8.D8 --lib $api --min-api 24 --release --output "$stage\dex" "$stage\classes.jar"
