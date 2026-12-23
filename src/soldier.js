@@ -1,9 +1,9 @@
-import {glove} from './gloves.js';
+import {glove, CUFF_L_OUT, CUFF_R_OUT } from './gloves.js';
 import { bodyGeometry, restInverses } from './cuerpo.js';
 import { textile } from './camuflaje.js';
 import * as T from 'three';
 import { parts, makeTex, photograph } from './parts.js';
-import { isShort, REVOLVER, KIT } from './shared.js';
+import { isShort, REVOLVER, KIT, hasPost } from './shared.js';
 import { setRest, REST } from './gunplay.js';
 import { fallen, fallPose } from './heridos.js';
 import { setBipod } from './kit.js';
@@ -1620,6 +1620,9 @@ export function makeSoldier(team, rifle, role = 0) {
     // Vendándose (o vendando a otro): peso de la pose, de 0 a 1, y si es a un compañero.
     wrap = 0,
     wrapMate = false,
+    // Subiendo o bajando de un vehículo: de dónde se agarra cada mano (puntos del mundo, con su peso w) y
+    // k, cuánto soltó el arma, que queda colgada de la correa delante del pecho.
+    grab = null,
   } = {}) => {
     // Sentarse o pararse (o agarrar la ametralladora) no es un corte: el cuerpo pasa de una postura a
     // la otra desde donde estaba en el mundo.
@@ -1645,8 +1648,8 @@ export function makeSoldier(team, rifle, role = 0) {
       tumble = 0;
     }
     const slot=rifle.userData.slot||0;
-    const post=setRest(slot,(rifle.userData.kit||0)&KIT.GRIP).glove==='hold';
-    const open=!isShort(slot)&&slot!==5&&!post&&!(seated&&driver)&&!mount&&(reload<.1||reload>.93)&&!(toss>0)&&!(down>0);
+    const post=setRest(slot,hasPost(rifle.userData.kit||0)).glove==='hold';
+    const open=!isShort(slot)&&slot!==5&&!post&&!(seated&&driver)&&!mount&&(reload<.1||reload>.93)&&!(toss>0)&&!(down>0)&&!grab;
     hands[0].visible=lod.levels[0].object.visible && open;
     hands[1].visible=lod.levels[0].object.visible && !open;
     hands[2].visible=lod.levels[0].object.visible && slot!==5;
@@ -1882,6 +1885,15 @@ export function makeSoldier(team, rifle, role = 0) {
     }
     if (seated && driver) face.rotation.set(0.015, -0.14 * steer, 0);
     if (mount) face.rotation.set(-0.05 + pitch * 0.8, 0, 0, 'YXZ');
+    if (grab && grab.k > 0 && !seated) {
+      // Colgada de la correa: cruzada en el pecho con la boca para abajo, se mece con el paso.
+      const short = isShort(slot) || slot === 5;
+      point.set(short ? 0.2 : 0.07, short ? -0.03 : 0.27, short ? -0.02 : -0.25).applyQuaternion(chest.quaternion).add(chest.position);
+      flat.setFromEuler(turned.set(-1.28, 0.62 + 0.05 * drift, 0.2, 'YXZ')).premultiply(chest.quaternion);
+      rifle.position.lerp(point, grab.k);
+      rifle.quaternion.slerp(flat, grab.k);
+      root.updateMatrixWorld();
+    }
     rifle.visible = !mount && (!seated || !driver);
     for (let i = 0; i <= 1; i++) {
       const s = i * 2 - 1,
@@ -2133,6 +2145,21 @@ export function makeSoldier(team, rifle, role = 0) {
         arm.position.set(s * 0.1, 1.63 + 0.33 * n - 0.19 * c, -0.33 * c - 0.19 * n + 0.028 * fire);
         arm.rotation.set(-0.1 + pitch, s * 0.3, s * 0.12, 'YXZ');
       }
+      if (grab) {
+        const g = i ? grab.R : grab.L;
+        if (!seated) {
+          // Lo que no está agarrado cae al costado y acompaña el paso.
+          const beat = sin(phase + (i ? 0 : pi)) * gait;
+          hint.set(s * 0.29, 0.04 + 0.05 * abs(beat), -0.13 - 0.16 * beat).applyQuaternion(chest.quaternion).add(chest.position);
+          arm.position.lerp(hint, grab.k);
+        }
+        if (g.w > 0) arm.position.lerp(root.worldToLocal(target.set(g.x, g.y, g.z)), g.w);
+        // El puño sigue la línea del antebrazo.
+        hint.subVectors(start, arm.position).normalize();
+        hint.y -= 0.35;
+        flat.setFromUnitVectors(i ? CUFF_R_OUT : CUFF_L_OUT, hint.normalize());
+        arm.quaternion.slerp(flat, seated ? g.w : max(grab.k, g.w));
+      }
       pole.set(s * (i && !mount ? 0.65 : mount ? 0.8 : 0.289), -0.98, 0.54).lerp(hint.set(s * 0.836, -0.44, -0.12), fall);
       // En el piso los codos se abren y se apoyan.
       if (prone > 0) pole.lerp(hint.set(s, -0.42, 0.25), prone);
@@ -2145,7 +2172,7 @@ export function makeSoldier(team, rifle, role = 0) {
       // El brazo no se estira: si no llega, la mano se corre hacia atrás por el guardamanos (o se
       // queda más cerca del cuerpo, si no está en el arma).
       const far = target.subVectors(point, start).length() - 0.606;
-      if (far > 0 && !(post && i === 0 && !(haul > 0) && !ache)) {
+      if (far > 0 && (grab || !(post && i === 0 && !(haul > 0) && !ache))) {
         if (i === 0 && open && !(haul > 0) && !(wrap > 0)) {
           hint.set(0, 0, 1).applyQuaternion(rifle.quaternion);
           hint.multiplyScalar(min(0.13, far / max(0.35, -hint.dot(target) / (far + 0.606))));

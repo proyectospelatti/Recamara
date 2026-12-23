@@ -127,5 +127,94 @@ export function tripAt(p, v, k, seat, ground) {
     open = !q.part ? 0 : p.tripWay === 5 ? 1 - smooth((u - 0.55) / 0.45) : smooth(near / 0.38) * (1 - smooth((u - 0.8) / 0.2));
     // Saltando va de cara para afuera, no de espaldas.
   if (p.tripWay === 5) yaw += Math.PI;
-  return { x, y, z, yaw, walk, u, sit: u >= (p.tripWay === 5 ? 0.82 : q.at), crouch: q.duck ? smooth(u / 0.4) : smooth(u / max(0.3, q.at)) * 0.55, part: q.part, open, hidden: q.at === 1 && u > (q.gone || 0.96) };
+  return { x, y, z, yaw, walk, u, sit: u >= (p.tripWay === 5 ? 0.82 : q.at), crouch: q.duck ? smooth(u / 0.4) : smooth(u / max(0.3, q.at)) * 0.55, part: q.part, open, near: smooth(near / 0.22), hidden: q.at === 1 && u > (q.gone || 0.96) };
 }
+
+// ---------- Las manos ----------
+// De dónde se agarra mientras abre, trepa y cierra. Puntos en el marco del vehículo; w: cuánto está
+// tomada la mano (0 suelta, 1 en la manija). Izquierda primero. bring: el arma va colgada al pecho.
+const DOOR = {
+  // bisagra [x, z], manija de afuera [x, y, z], tirador de adentro [x, y, z] y marco de donde se cuelga.
+  jeep: { hinge: [0.872, -0.57], out: [0.95, 1.02, 0.4], in: [0.8, 1.02, 0.2], frame: [0.82, 1.52, -0.42], swing: 1.2 },
+  truck: { hinge: [0.872, -0.855], out: [0.95, 1.05, 0.02], in: [0.76, 1.05, -0.2], frame: [0.82, 1.58, -0.66], swing: 1.2 },
+};
+const window_ = (u, a, b, c, d) => smooth((u - a) / (b - a)) * (1 - smooth((u - c) / (d - c)));
+// Un punto de la puerta cuando está abierta: gira con ella sobre la bisagra.
+const onDoor = (d, s, [x, y, z], open) => {
+  const a = d.swing * open,
+    dx = x - d.hinge[0],
+    dz = z - d.hinge[1];
+  return [s * (d.hinge[0] + dx * cos(a) + dz * sin(a)), y, d.hinge[1] - dx * sin(a) + dz * cos(a)];
+};
+export function handsAt(p, v, trip) {
+  const s = p.tripSide || 1,
+    u = trip.u,
+    name = kindName(v),
+    none = [0, 1, 0],
+    L = { at: none, w: 0 },
+    R = { at: none, w: 0 },
+    put = (h, at, w) => w > h.w && ((h.at = at), (h.w = w)),
+    walkIn = trip.near; // 0 lejos, 1 ya junto a la entrada
+  if (p.tripWay === 5) {
+    // Salta: empuja la puerta (o el borde) con las dos manos.
+    const x = s * (kindName(v) === 'quad' ? 0.4 : 0.85);
+    put(L, [x, 1.05, -0.15], window_(u, 0.45, 0.6, 0.92, 1.01));
+    put(R, [x, 1.05, 0.35], window_(u, 0.45, 0.6, 0.92, 1.01));
+  } else if (p.tripWay === 0 || p.tripWay === 4) {
+    // Trepando por la chapa: las dos manos en el borde, y después en su lugar.
+    const h = DECK[name],
+      a = p.tripA,
+      l = hypot(a[0], a[2]) || 1,
+      k = kindHalf[name],
+      // Borde del casco hacia donde está parado.
+      f = min(1, 1 / max(abs(a[0]) / k[0], abs(a[2]) / k[1], 1e-3)),
+      x = a[0] * f,
+      z = a[2] * f,
+      w = window_(u, 0, 0.12, 0.42, 0.6);
+    put(L, [x + (0.24 * a[2]) / l, h, z - (0.24 * a[0]) / l], w);
+    put(R, [x - (0.24 * a[2]) / l, h, z + (0.24 * a[0]) / l], w);
+  } else if (DOOR[name] && trip.part) {
+    const d = DOOR[name],
+      // De frente a la puerta, la manija queda del lado contrario a la bisagra.
+      far = s < 0 ? R : L,
+      other = s < 0 ? L : R;
+    put(far, onDoor(d, s, d.out, trip.open), walkIn * (1 - smooth((u - 0.26) / 0.12)));
+    // Con la otra se cuelga del parante para entrar; después cierra tirando de adentro.
+    put(other, [s * d.frame[0], d.frame[1], d.frame[2]], window_(u, 0.16, 0.32, 0.56, 0.72));
+    put(other, onDoor(d, s, d.in, trip.open), window_(u, 0.68, 0.8, 0.96, 1.02));
+  } else if (name === 'jeep') {
+    put(L, [s * 0.86, 1.2, 1.0 + s * 0.28], window_(u, 0, 0.14, 0.6, 0.8));
+    put(R, [s * 0.86, 1.2, 1.0 - s * 0.28 + 0.4], window_(u, 0, 0.14, 0.6, 0.8));
+  } else if (name === 'truck') {
+    put(L, [s * 0.9, 1.22, 1.95 + s * 0.3], window_(u, 0, 0.14, 0.62, 0.8));
+    put(R, [s * 0.9, 1.22, 1.95 - s * 0.3], window_(u, 0, 0.14, 0.62, 0.8));
+  } else if (name === 'quad') {
+    // Una mano en el manubrio y la otra en la parrilla (o en el hombro del que maneja).
+    const front = s < 0 ? L : R,
+      back = s < 0 ? R : L,
+      dz = p.seat ? 0.45 : 0;
+    put(front, [s * (p.seat ? 0.2 : 0.4), p.seat ? 1.15 : 1.08, -0.3 + dz], window_(u, 0, 0.18, 0.6, 0.85) || walkIn * 0.5 * (u <= 0));
+    put(back, [s * 0.3, 0.98, 0.55 + dz], window_(u, 0, 0.18, 0.5, 0.75));
+  } else if (trip.part === 'ramp') {
+    put(s < 0 ? L : R, [s * 0.66, 1.42, 2.62], window_(u, 0.12, 0.3, 0.6, 0.8));
+    put(s < 0 ? R : L, [-s * 0.3, 1.3, 2.7], walkIn * (1 - smooth((u - 0.1) / 0.14)));
+  } else {
+    // Blindados: borde del casco para subir; después, el borde de la escotilla para dejarse caer.
+    const tank = name === 'tank',
+      seat = p.seat,
+      z = tank ? (seat === 2 ? 0.95 : -2.0) : -1.05,
+      edge = [s * (tank ? 1.5 : 1.3), tank ? 1.72 : 1.6, z],
+      hatch = tank ? (seat === 2 ? [0.42, 2.45, 0.6] : [0, 1.62, -2.1]) : [-0.56, 1.66, -1.02],
+      r = tank && seat === 2 ? 0.34 : 0.36;
+    put(L, [edge[0], edge[1], z + s * 0.26], window_(u, 0, 0.1, 0.32, 0.46));
+    put(R, [edge[0], edge[1], z - s * 0.26], window_(u, 0, 0.1, 0.32, 0.46));
+    put(L, [hatch[0] - r, hatch[1], hatch[2]], window_(u, 0.42, 0.58, 0.9, 1.02));
+    put(R, [hatch[0] + r, hatch[1], hatch[2]], window_(u, 0.42, 0.58, 0.9, 1.02));
+  }
+  const world = (h) => {
+    const [x, z] = toWorld(v, h.at[0], h.at[2]);
+    return { x, y: v.y + h.at[1], z, w: h.w };
+  };
+  return { L: world(L), R: world(R) };
+}
+const kindHalf = { jeep: [0.92, 2.1], truck: [0.92, 2.3], quad: [0.5, 0.9], tank: [1.5, 3.2], ifv: [1.3, 2.6] };

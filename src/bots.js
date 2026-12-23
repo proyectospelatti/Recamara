@@ -13,12 +13,12 @@
 //    costado de cerca, retrocede herido, recarga a cubierto y tira granadas a quien se esconde.
 //  - Puntería humana: tarda en reaccionar, gira con velocidad limitada, arranca con error que se
 //    va cerrando y se abre al moverse, al recibir un tiro y con el retroceso de cada ráfaga.
-import { DT, WEAPONS, weaponOf, ROLES, CAPTURE_RADIUS, GRENADE, ROCKET, LAUNCHER, SNIPER, LMG, CANNON, eyeHeight, inBase, stepGrenade, kindOf, cleanKit, KIT, isQuad, isTruck, mans, onHatch, heavyArmor, freeSeat, HATCH, lightArmor, WOUND, MEDIC, seatAt, inArc } from './shared.js';
+import { DT, WEAPONS, weaponOf, ROLES, CAPTURE_RADIUS, GRENADE, ROCKET, LAUNCHER, SNIPER, LMG, CANNON, eyeHeight, inBase, stepGrenade, kindOf, cleanKit, KIT, SUPP_STYLE, styleOf, isQuad, isTruck, mans, onHatch, heavyArmor, freeSeat, HATCH, lightArmor, WOUND, MEDIC, seatAt, inArc } from './shared.js';
 import { points, bases, height, crops, vehicles as garages } from './map.js';
 import { obstacleDistance } from './collision.js';
 import { vehicleHit } from './targets.js';
 import { crewBrain } from './crew.js';
-import { findPath, lineClear, blockedAt, coversNear, nearestFree, carFree } from './nav.js';
+import { findPath, lineClear, blockedAt, coversNear, nearestFree, carFree, setParked, parkedOn, parkedAt } from './nav.js';
 import { houseAt, stepIn, doorFor, postsNear } from './refugio.js';
 
 const { sin, cos, atan2, hypot, min, max, abs, sqrt, exp, PI } = Math;
@@ -89,7 +89,7 @@ export class Bots {
     const pick = (list) => list[(random() * list.length) | 0],
       primary = pick([[0, 0, 0, 1, 1, 10, 10], [2, 2, 12, 12, 3], [LMG, LMG, 14], [SNIPER, SNIPER, 13]][role]),
       secondary = pick([4, 4, 15, 17]),
-      kit = (random() < 0.4 ? 4 : 0) | (random() < 0.25 ? 32 : 0) | pick([0, 0, 64, 128]);
+      kit = (random() < 0.4 ? 4 : 0) | (random() < 0.25 ? 32 : 0) | pick([0, 0, 64, 128]) | pick([0, 0, 1, 2, 3]) * KIT.GV | pick([0, 1]) * KIT.OV | pick([0, 0, 0, 0, 0, 2, 1024, 2 | 1024]);
     const ws = { readyState: 3, bufferedAmount: 0, send() {}, close() {}, hear: null };
     // Los de apoyo llevan trazadora; de los demás, uno de cada cinco.
     const trace = role === 2 || random() < 0.2 ? KIT.TRACER : 0;
@@ -138,6 +138,10 @@ export class Bots {
     const m = this.m,
       time = m.time;
     this.looks = 1; // un vehículo buscando reparo por paso
+    if (!(this.m.time < this.parkedNext)) {
+      this.parkedNext = this.m.time + 0.4;
+      setParked(this.m.vehicles.filter((v) => !v.absent && v.y > -40 && abs(v.speed || 0) < 0.6 && (v.hp <= 0 || v.seats[0] === null)).map((v) => ({ x: v.x, z: v.z, yaw: v.yaw, w: kindOf(v).w, d: kindOf(v).d })));
+    }
     this.paths = 2; // caminos A* por paso como máximo (el resto espera al siguiente)
     if (time >= this.planAt) {
       this.plan();
@@ -326,7 +330,7 @@ export class Bots {
       const d = dist(p, q);
       const inArmor = q.vehicle >= 0 && m.vehicles[q.vehicle]?.kind === 1 && !onHatch(q) && !(q.trip > 0);
       // Oído: disparos cercanos (los silenciados se oyen mucho menos).
-      if (time - (o.lastFire ?? -9) < 0.7 && d < (q.kit & 1 ? 26 : 95) && !(b.target === o)) {
+      if (time - (o.lastFire ?? -9) < 0.7 && d < (q.kit & 1 ? SUPP_STYLE[styleOf(q.kit, KIT.SV)].oye : 95) && !(b.target === o)) {
         if (!b.alert || time - b.alert.t > 0.6) b.alert = { x: q.x + rand(-4, 4), z: q.z + rand(-4, 4), t: time };
       }
       if (inArmor || q.protect > 0.2 || inBase(q, q.team)) continue;
@@ -1589,12 +1593,13 @@ export class Bots {
   // Camino para vehículos: grilla más ancha, atajos en línea recta y rehace el camino cada tanto.
   carRoute(c, b, v, x, z, mode) {
     const time = this.m.time;
-    const stale = !b.carPath || hypot(b.carGX - x, b.carGZ - z) > 8 || time - b.carPathAt > 14;
+    const stale = !b.carPath || b.carPathV !== parkedAt || hypot(b.carGX - x, b.carGZ - z) > 8 || time - b.carPathAt > 14;
     if (stale && this.paths > 0 && time - (b.carPathAt || -99) > 1) {
       this.paths--;
       b.carPath = findPath(v.x, v.z, x, z, v.team, 12000, mode);
       b.carI = 0;
       b.carPathAt = time;
+      b.carPathV = parkedAt;
       b.carGX = x;
       b.carGZ = z;
     }
@@ -1611,7 +1616,12 @@ export class Bots {
   carLine(ax, az, bx, bz, mode) {
     const d = hypot(bx - ax, bz - az),
       n = max(1, Math.ceil(d / 1.5));
-    for (let i = 1; i <= n; i++) if (!carFree(ax + ((bx - ax) * i) / n, az + ((bz - az) * i) / n, mode)) return false;
+    for (let i = 1; i <= n; i++) {
+      const x = ax + ((bx - ax) * i) / n,
+        z = az + ((bz - az) * i) / n;
+      // Pegado a un resto se puede salir; lo que no vale es pasarle por encima más adelante.
+      if (!carFree(x, z, mode) || ((d * i) / n > 3.5 && parkedOn(x, z, mode))) return false;
+    }
     return true;
   }
   // ---------- Caminar: A* + atajos + destrabarse ----------

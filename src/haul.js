@@ -46,22 +46,63 @@ export function haulArms(scene, cam, body, dt, t, moving) {
     shoulder.set(s * 0.21, -0.27 - 0.25 * (1 - mix), 0.06);
     // Un poco más arriba y adelante de lo real, para que los brazos se vean sin mirar al piso.
     if (at.z < 0) at.lerp(wrist.set(s * (0.12 + 0.015 * Math.sin(t * 3.5)), -0.205 + pull * 0.6, -0.64), 0.88);
-    at.sub(shoulder);
-    if (at.length() > 0.7) at.setLength(0.7);
-    at.add(shoulder);
-    holder.position.copy(at);
-    // La muñeca apunta al hombro: la mano queda estirada en la línea del brazo.
-    out.copy(shoulder).sub(at).normalize();
-    wrist.copy(CUFF_OUT);
-    if (s > 0) wrist.x *= -1;
-    holder.quaternion.setFromUnitVectors(wrist, out);
-    holder.updateMatrix();
-    wrist.copy(CUFF);
-    if (s > 0) wrist.x *= -1;
-    wrist.applyMatrix4(holder.matrix);
-    out.copy(CUFF_OUT);
-    if (s > 0) out.x *= -1;
-    out.applyQuaternion(holder.quaternion);
-    arm.userData.pose(wrist, out, shoulder, s);
+    reachTo({ s, hand, holder, arm });
+  }
+}
+
+// Estira un brazo hasta "at" (en el marco de la cámara), sin pasarse de su largo.
+function reachTo({ s, holder, arm }) {
+  at.sub(shoulder);
+  if (at.length() > 0.7) at.setLength(0.7);
+  at.add(shoulder);
+  holder.position.copy(at);
+  // La muñeca apunta al hombro: la mano queda estirada en la línea del brazo.
+  out.copy(shoulder).sub(at).normalize();
+  wrist.copy(CUFF_OUT);
+  if (s > 0) wrist.x *= -1;
+  holder.quaternion.setFromUnitVectors(wrist, out);
+  holder.updateMatrix();
+  wrist.copy(CUFF);
+  if (s > 0) wrist.x *= -1;
+  wrist.applyMatrix4(holder.matrix);
+  out.copy(CUFF_OUT);
+  if (s > 0) out.x *= -1;
+  out.applyQuaternion(holder.quaternion);
+  arm.userData.pose(wrist, out, shoulder, s);
+}
+// Subiendo o bajando de un vehículo: las manos van a la manija, al parante o al borde de la chapa.
+// hands: { L, R } con su punto del mundo y su peso (ver handsAt en subida.js), o null.
+let climb = null;
+export function boardArms(scene, cam, hands, t) {
+  if (!hands || !(hands.L.w > 0.01 || hands.R.w > 0.01)) {
+    if (climb) climb.visible = false;
+    return;
+  }
+  if (!climb) {
+    const kept = rig;
+    build();
+    climb = rig;
+    rig = kept;
+  }
+  if (climb.parent !== scene) scene.add(climb);
+  climb.visible = true;
+  climb.position.copy(cam.position);
+  climb.quaternion.copy(cam.quaternion);
+  climb.updateMatrix();
+  inv.copy(climb.matrix).invert();
+  for (const a of climb.arms) {
+    const g = a.s < 0 ? hands.L : hands.R;
+    a.holder.visible = a.arm.visible = g.w > 0.01;
+    if (!(g.w > 0.01)) continue;
+    shoulder.set(a.s * 0.24, -0.44, 0.1);
+    at.set(g.x, g.y, g.z).applyMatrix4(inv);
+    // Si lo que agarra queda detrás o debajo de la vista, la mano asoma igual por el borde de abajo; y
+    // cada brazo se queda de su lado, para que no se crucen delante de los ojos.
+    if (at.z > -0.48) at.z = -0.48;
+    at.y = Math.min(0.12, Math.max(at.y, -0.15));
+    at.x = a.s * Math.min(0.34, Math.max(0.1, at.x * a.s));
+    // Sale desde abajo de la pantalla y vuelve.
+    at.lerp(wrist.set(a.s * 0.2, -0.62, -0.2), 1 - g.w);
+    reachTo(a);
   }
 }

@@ -8,14 +8,15 @@
 // Lo que vuelve con locked se ve con candado y no se puede elegir; cost se muestra como etiqueta.
 import * as T from 'three';
 import { rifle } from './rifle.js';
-import { SUPP, LASER, SCOPE, COMP, GRIP, EXT, BIPOD, TRACER, fitKit } from './kit.js';
+import { SUPP, LASER, SCOPE, COMP, GRIP, EXT, BIPOD, TRACER, LIGHT, fitKit } from './kit.js';
 import { WEAPONS, gunKit, isShort, familyOf, ROLES, SHOTGUN, REVOLVER, LMG } from './shared.js';
-import { equip } from './variants.js';
+import { equip, IRONS } from './variants.js';
 import { applyEnv } from './parts.js';
 import { height, bounds } from './map.js';
 import { ZONES, STATS, GUN_INFO, zoneOf, chosen, withOption, blocked, closedZone, fixedPart, read, changes, rackFor, mountedNames } from './armory-data.js';
 
-const NODES = { [SUPP]: 'kit-supp', [LASER]: 'kit-laser', [SCOPE]: 'kit-scope', [COMP]: 'kit-comp', [GRIP]: 'kit-grip', [BIPOD]: 'kit-bipod' };
+const nodeFor = (bits) =>
+  bits & 28 ? 'kit-scope' : bits & SUPP ? 'kit-supp' : bits & (LASER | LIGHT) ? 'kit-laser' : bits & COMP ? 'kit-comp' : bits & GRIP ? 'kit-grip' : bits & BIPOD ? 'kit-bipod' : undefined;
 // Desde dónde entra cada accesorio al encastrar.
 const ENTRY = { 'kit-supp': [0, 0, -0.14], 'kit-laser': [0.09, 0, 0], 'kit-comp': [0, 0, -0.12], 'kit-grip': [0, -0.09, 0], 'kit-bipod': [0, -0.09, 0], 'kit-scope': [0, 0.09, 0], sight: [0, 0.08, 0], mag: [0, -0.15, 0.02] };
 const ease = (x) => 1 + 2.4 * (x - 1) ** 3 + 1.4 * (x - 1) ** 2; // sale y se pasa un poquito
@@ -573,14 +574,14 @@ export function buildArmory(panel, deps) {
     }
     const now = gunKit(view, kit) & z.bits.reduce((a, b) => a | b, 0),
       old = gunKit(view, before) & z.bits.reduce((a, b) => a | b, 0),
-      nameOf = (bits) => (bits & 28 ? 'kit-scope' : NODES[bits]);
+      nameOf = nodeFor;
     if (now) {
       syncGun();
       pushAnim(gun.getObjectByName(nameOf(now)), ENTRY[nameOf(now)], 0, false);
     } else if (old) {
       // Sale primero; recién al final se saca del arma.
       pushAnim(gun.getObjectByName(nameOf(old)), ENTRY[nameOf(old)], 0, true);
-      const sight = old & 28 && gun.getObjectByName('sight');
+      const sight = old & 28 && !(view in IRONS) && gun.getObjectByName('sight');
       if (sight) {
         sight.visible = true;
         pushAnim(sight, ENTRY.sight, -0.12, false);
@@ -641,7 +642,7 @@ export function buildArmory(panel, deps) {
         node = proto.getObjectByName('variant' + g).getObjectByName(g === LMG ? 'ammoBox' : g === REVOLVER ? 'cylinder' : 'mag' + g);
         dir = [1, 0.12, -0.5];
       } else {
-        node = child(z.bits[opt] & 28 ? 'kit-scope' : NODES[z.bits[opt]]);
+        node = child(nodeFor(z.bits[opt]));
         dir = zkey === 'mira' ? [1, 0.25, 0.75] : [1, 0.2, -0.6];
         if (!node && zkey === 'mira' && (node = child('sight'))) crop = new T.Box3().setFromCenterAndSize(new T.Vector3(0, 0.155, 0.02), new T.Vector3(0.04, 0.07, 0.05));
       }

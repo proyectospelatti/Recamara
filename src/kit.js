@@ -1,13 +1,13 @@
 import {obstacleDistance} from './collision.js';
-// Accesorios del AR-4: silenciador, láser y mira de 2 aumentos.
+// Accesorios: silenciadores, láseres, linterna, agarres y miras (modelos de blender/accesorios.py).
 // Se guardan como bits en un número (kit) que viaja al servidor y vuelve en el estado.
 import * as T from 'three';
-import { parts, label, group, V } from './parts.js';
+import { group, V } from './parts.js';
 import { height, bounds, solids } from './map.js';
 
-import { KIT, cleanKit, cleanLoadout } from './shared.js';
+import { KIT, SUPP_STYLE, styleOf, cleanKit, cleanLoadout } from './shared.js';
 export { cleanKit, cleanLoadout };
-export const { SUPP, LASER, SCOPE, COMP, GRIP, EXT, BIPOD, TRACER } = KIT;
+export const { SUPP, LASER, SCOPE, COMP, GRIP, EXT, BIPOD, TRACER, LIGHT, GREEN } = KIT;
 import { blenderModel } from './modelos.js';
 // Accesorios hechos en Blender: compensador, empuñadura delantera y bípode (con patas que abren).
 function fromBlender(name, detail) {
@@ -60,12 +60,6 @@ export function saveLoadout(l) {
   } catch {}
 }
 
-const k = 0x1a1d1c,
-  d = 0x2c2f2c,
-  g = 0x4d514a,
-  l = 0x6f7064,
-  fde = 0x8b7b58,
-  ranger = 0x59573f;
 const glass = (() => {
   let tex;
   return () => {
@@ -106,215 +100,97 @@ function lens(r, z, facing, opacity = 1) {
   if (facing < 0) m.rotation.y = Math.PI;
   return m;
 }
-const glow = (color, o = 1) =>
-  new T.MeshBasicMaterial({ color, transparent: true, opacity: o, blending: T.AdditiveBlending, depthWrite: false });
+const glow = (color, o = 1, map = null) =>
+  new T.MeshBasicMaterial({ color, map, transparent: true, opacity: o, blending: T.AdditiveBlending, depthWrite: false });
 
 // ---------- Modelos ----------
-function suppressor(detail) {
-  const root = group(),
-    { b, rod, ring, end } = parts(),
-    n = detail ? 30 : 10;
-  // Collar de ajuste rápido con caras para llave
-  rod(d, [0, 0.09, -0.552], [0, 0.09, -0.6], 0.0195, 0.0205, n);
-  if (detail)
-    for (let i = 0; i < 6; i++) {
-      const a = (i * Math.PI) / 3;
-      b(k, [0.0205 * Math.cos(a), 0.09 + 0.0205 * Math.sin(a), -0.575], [0.004, 0.009, 0.03], [0, 0, a]);
+const disc = (r, n, mat, x, y, z, name) => {
+  const m = new T.Mesh(new T.CircleGeometry(r, n), mat);
+  m.position.set(x, y, z);
+  m.rotation.y = Math.PI; // mira hacia adelante
+  if (name) m.name = name;
+  return m;
+};
+// Lo que se enciende: lente y halo del láser, y vidrio de la linterna.
+function emitters(root, { laser, green, lamp }) {
+  if (laser) {
+    const [x, y, z, r] = laser,
+      c = green ? 0x35ff4a : 0xff3020,
+      eye = disc(r, 16, glow(c), x, y, z, 'laserEye');
+    eye.userData.green = !!green;
+    root.add(eye, disc(r * 3, 16, glow(green ? 0x22ff3a : 0xff2a10, 0.6, dotTexture()), x, y, z - 0.0008, 'laserHalo'));
+  }
+  if (lamp) {
+    const [x, y, z, r] = lamp;
+    root.add(
+      disc(r, 28, new T.MeshBasicMaterial({ map: glass(), transparent: true, opacity: 0.22, depthWrite: false }), x, y, z),
+      disc(r * 0.98, 28, glow(0xfff4dc, 0.95), x, y, z - 0.0006, 'lampEye'),
+      disc(r * 2.6, 28, glow(0xffe9c0, 0.55, dotTexture()), x, y, z - 0.0012, 'lampHalo'),
+    );
+  }
+}
+// Punto de las miras abiertas. win: medio ancho y medio alto del vidrio por donde se lo puede ver.
+function reddot(root, kind, win) {
+  const dot = group(),
+    light = glow(kind === 'verde' ? 0x69ff76 : 0xff3214, 1);
+  dot.name = 'holoDot';
+  dot.userData.win = win;
+  dot.position.set(0, 0.194, 0.039);
+  if (kind === 'punto') dot.add(new T.Mesh(new T.CircleGeometry(0.0017, 20), light), new T.Mesh(new T.CircleGeometry(0.0046, 20), glow(0xff3214, 0.55, dotTexture())));
+  else {
+    dot.add(new T.Mesh(new T.RingGeometry(0.008, 0.00865, 64), light), new T.Mesh(new T.CircleGeometry(0.0008, 16), light));
+    for (let j = 0; j < 4; j++) {
+      const a = (j * Math.PI) / 2,
+        m = new T.Mesh(new T.PlaneGeometry(0.003, 0.0006), light);
+      m.rotation.z = a;
+      m.position.set(0.009 * Math.cos(a), 0.009 * Math.sin(a), 0);
+      dot.add(m);
     }
-  // Tubo principal y tapa frontal achaflanada
-  rod(0x2a2b28, [0, 0.09, -0.598], [0, 0.09, -0.778], 0.0242, 0.0242, n);
-  rod(k, [0, 0.09, -0.778], [0, 0.09, -0.79], 0.0242, 0.019, n);
-  // Banda color arena y estrías de agarre en la parte de atrás
-  rod(fde, [0, 0.09, -0.606], [0, 0.09, -0.632], 0.0246, 0.0246, n);
-  if (detail) {
-    for (let i = 0; i < 7; i++) ring(k, [0, 0.09, -0.645 - i * 0.008], 0.0243, 0.0016, undefined, 32);
-    ring(l, [0, 0.09, -0.6], 0.0207, 0.0012, undefined, 32);
-    ring(0x3a3c38, [0, 0.09, -0.77], 0.0245, 0.0015, undefined, 32);
   }
-  const body = end('metal');
-  root.add(body);
-  // Boca: agujero negro en la tapa
-  const bore = new T.Mesh(new T.CircleGeometry(0.0065, 16), new T.MeshBasicMaterial({ color: 0x020202 }));
-  bore.position.set(0, 0.09, -0.7905);
-  bore.rotation.y = Math.PI;
-  root.add(bore);
-  if (detail) {
-    const txt = label('S·04  ·  5.56', '#b8ab86', 'bold 44px monospace');
-    txt.position.set(0.0249, 0.09, -0.705);
-    txt.rotation.set(0, Math.PI / 2, 0);
-    txt.scale.set(0.07, 0.011, 1);
-    root.add(txt);
-  }
-  return root;
+  root.add(dot);
 }
-function laser(detail) {
-  const root = group(),
-    { b, rod, add, end } = parts(),
-    x = 0.059;
-  // Abrazadera al riel derecho, caja con botones y dos ventanas al frente
-  b(k, [0.039, 0.09, -0.37], [0.02, 0.03, 0.052]);
-  b(ranger, [x, 0.091, -0.37], [0.032, 0.046, 0.078], null, detail ? 0.005 : 0);
-  b(0x4b4935, [x, 0.115, -0.37], [0.026, 0.004, 0.064]);
-  b(k, [x, 0.118, -0.352], [0.012, 0.004, 0.014], null, detail ? 0.002 : 0);
-  b(k, [x, 0.118, -0.385], [0.012, 0.004, 0.014], null, detail ? 0.002 : 0);
-  rod(k, [x - 0.006, 0.1, -0.408], [x - 0.006, 0.1, -0.414], 0.0085, 0.0085, detail ? 18 : 8);
-  rod(k, [x + 0.007, 0.08, -0.408], [x + 0.007, 0.08, -0.414], 0.0068, 0.0068, detail ? 18 : 8);
-  if (detail) {
-    b(l, [x + 0.0165, 0.091, -0.37], [0.002, 0.03, 0.05]);
-    for (let i = 0; i < 4; i++) b(k, [x + 0.0168, 0.082 + i * 0.006, -0.37], [0.0015, 0.0018, 0.044]);
-    b(k, [x, 0.088, -0.33], [0.02, 0.014, 0.006]);
-    // Cable del pulsador que corre por el guardamanos hacia atrás
-    const curve = new T.CatmullRomCurve3([
-      V(x, 0.082, -0.329),
-      V(x - 0.004, 0.072, -0.31),
-      V(0.04, 0.066, -0.27),
-      V(0.037, 0.064, -0.22),
-    ]);
-    add(new T.TubeGeometry(curve, 16, 0.0024, 6), k, [0, 0, 0]);
-    b(k, [0.038, 0.064, -0.205], [0.008, 0.02, 0.04], null, 0.003);
-  }
-  const body = end('polymer');
-  root.add(body);
-  // Lente del láser: se enciende y apaga con el haz.
-  const eye = new T.Mesh(new T.CircleGeometry(0.0052, 16), glow(0xff3020));
-  eye.name = 'laserEye';
-  eye.position.set(x - 0.006, 0.1, -0.4145);
-  eye.rotation.y = Math.PI;
-  root.add(eye);
-  const halo = new T.Mesh(new T.CircleGeometry(0.014, 16), glow(0xff2a10, 0.35));
-  halo.name = 'laserHalo';
-  halo.position.copy(eye.position).add(V(0, 0, -0.0008));
-  halo.rotation.y = Math.PI;
-  root.add(halo);
-  const ir = new T.Mesh(new T.CircleGeometry(0.0042, 12), new T.MeshBasicMaterial({ color: 0x1c2328 }));
-  ir.position.set(x + 0.007, 0.08, -0.4145);
-  ir.rotation.y = Math.PI;
-  root.add(ir);
-  return root;
+function pane(geo, color, opacity, y, z, tilt = 0) {
+  const m = new T.Mesh(geo, new T.MeshBasicMaterial({ color, opacity, transparent: true, depthWrite: false, side: T.DoubleSide }));
+  m.position.set(0, y, z);
+  m.rotation.x = tilt;
+  return m;
 }
-function scope(detail) {
-  const root = group(),
-    { b, rod, ring, end } = parts(),
-    n = detail ? 32 : 10,
-    r = detail ? 0.007 : 0;
-  // Base al riel, cuerpo prismático, campana del objetivo y ocular
-  b(g,[0,.145,-.02],[.049,.035,.079],null,r);
-  b(k, [0, 0.168, -0.02], [0.036, 0.014, 0.074], null, r ? 0.003 : 0);
-  b(d, [0, 0.194, -0.02], [0.046, 0.046, 0.086], null, r);
-  rod(d, [0, 0.194, -0.058], [0, 0.194, -0.118], 0.0235, 0.0305, n);
-  rod(d, [0, 0.194, 0.018], [0, 0.194, 0.062], 0.0225, 0.024, n);
-  ring(k, [0, 0.194, 0.062], 0.0238, 0.0042, undefined, n);
-  ring(k, [0, 0.194, -0.118], 0.0305, 0.0032, undefined, n);
-  // Torretas de elevación y deriva
-  rod(g, [0, 0.214, -0.031], [0, 0.231, -0.031], 0.0115, 0.0115, detail ? 20 : 8);
-  rod(g, [0.02, 0.194, -0.031], [0.037, 0.194, -0.031], 0.0115, 0.0115, detail ? 20 : 8);
-  if (detail) {
-    rod(k, [0, 0.231, -0.031], [0, 0.234, -0.031], 0.0118, 0.0095, 20);
-    rod(k, [0.037, 0.194, -0.031], [0.04, 0.194, -0.031], 0.0118, 0.0095, 20);
-    for (let i = 0; i < 18; i++) {
-      const a = (i * Math.PI) / 9;
-      rod(l, [0.0118 * Math.sin(a), 0.217, -0.031 + 0.0118 * Math.cos(a)], [0.0118 * Math.sin(a), 0.229, -0.031 + 0.0118 * Math.cos(a)], 0.001, 0.001, 4);
-    }
-    for (const s of [-1, 1]) b(k, [0.006 * s, 0.2195, 0.004], [0.003, 0.006, 0.036]);
-    b(l, [-0.0232, 0.194, -0.02], [0.0015, 0.03, 0.06]);
-    ring(l, [0, 0.194, -0.06], 0.0236, 0.0012, undefined, n);
-    // Palanca de la base
-    b(k, [0.022, 0.168, -0.005], [0.008, 0.01, 0.03], [0, 0.2, 0], 0.002);
-  }
-  const body = end('metal');
-  root.add(body);
-  // Fibra óptica que ilumina el retículo: la tira ámbar de arriba.
-  const fiber = new T.Mesh(new T.BoxGeometry(0.0065, 0.004, 0.032), glow(0xffa53a, 0.95));
-  fiber.position.set(0, 0.2185, 0.004);
-  root.add(fiber);
-  root.add(lens(0.0275, -0.1185, -1));
-  // Ocular: en primera persona muestra la imagen aumentada (scopeLens en rifle.js).
-  const eyepiece = lens(0.0205, 0.0628, 1, 0.92);
-  eyepiece.name = 'scopeLens';
-  root.add(eyepiece);
-  if (detail) {
-    const txt = label('2 × 32', '#c9c1a1', 'bold 50px monospace');
-    txt.position.set(-0.0242, 0.194, -0.02);
-    txt.rotation.set(0, -Math.PI / 2, 0);
-    txt.scale.set(0.05, 0.0085, 1);
-    root.add(txt);
-  }
-  return root;
-}
-function longScope(detail){
-  const root=group(),{b,rod,ring,end}=parts(),n=detail?48:14;
-  const tube=(color,z0,z1,a,b=a)=>rod(color,[0,.194,z0],[0,.194,z1],a,b,n);
-  tube(d,.083,-.194,.017);
-  tube(k,.084,.023,.031,.029);
-  tube(g,.023,-.006,.029,.017);
-  tube(g,-.128,-.184,.017,.034);
-  tube(k,-.184,-.222,.034);
-  for(const z of [.083,.076,.045,.038,-.188,-.216])ring(d,[0,.194,z],z>0?.031:.034,.002,undefined,n);
-  b(k,[0,.137,-.055],[.042,.02,.143],null,.003);
-  for(const z of [-.016,-.115]){
-    b(d,[0,.161,z],[.032,.036,.023]);
-    tube(k,z-.013,z+.013,.021);
-    for(const s of [-1,1])b(g,[s*.021,.194,z],[.009,.01,.026],null,.002);
-  }
-  tube(d,-.047,-.089,.022);
-  rod(k,[0,.21,-.068],[0,.239,-.068],.016,.016,n);
-  rod(g,[-.04,.194,-.068],[.04,.194,-.068],.014,.014,n);
-  if(detail)for(let i=0;i<40;i++){
-    const a=i*Math.PI/20;
-    b(g,[.031*Math.sin(a),.194+.031*Math.cos(a),.061],[.002,.002,.022],[0,0,-a]);
-    b(i%5?g:l,[.016*Math.sin(a),.232,-.068+.016*Math.cos(a)],[.001,i%5?.006:.011,.001]);
-  }
-  b(0xcda760,[0,.226,.061],[.003,.001,.013]);
-  root.add(end('metal'),lens(.032,-.2225,-1));
-  const ocular=lens(.028,.0845,1,.92);ocular.name='scopeLens';root.add(ocular);
-  if(detail){
-    const txt=label('4 × 40','#e5dfc6','bold 50px monospace');
-    txt.rotation.y=-Math.PI/2;txt.position.set(-.0341,.194,-.201);txt.scale.set(.038,.009,1);root.add(txt);
-  }
-  return root;
-}
-function holographic(detail,tan){
-  const root=group(),{b,rod,end}=parts(),metal=tan?fde:d;
-  b(k,[0,.145,-.012],[.061,.033,.095],null,.005);
-  b(metal,[0,.156,-.007],[.078,.018,.075],null,.004);
-  for(const s of [-1,1]){
-    b(metal,[s*.035,.187,.009],[.008,.061,.046],null,.003);
-    b(metal,[s*.03,.217,.009],[.008,.02,.046],[0,0,s*.76],.002);
-    b(k,[s*.03,.19,.012],[.004,.052,.042]);
-    rod(g,[s*.035,.164,.014],[s*.042,.164,.014],.005);
-  }
-  b(metal,[0,.223,.009],[.052,.007,.046],null,.003);
-  b(k,[0,.217,.012],[.056,.005,.042]);
-  if(tan)b(metal,[0,.149,-.083],[.058,.041,.079],null,.006);
-  else rod(d,[-.035,.148,-.061],[.035,.148,-.061],.017);
-  for(const x of [-.014,0,.014])b(x?g:0x232624,[x,.15,.037],[.011,.012,.005],null,.002);
-  root.add(end('metal'));
-  const glassPanel=new T.Mesh(new T.PlaneGeometry(.057,.05),new T.MeshBasicMaterial({color:0x66bdba,opacity:.105,transparent:true,depthWrite:false,side:T.DoubleSide}));
-  glassPanel.position.set(0,.19,.019);root.add(glassPanel);
-  if(detail){
-    const dot=group(),light=glow(tan?0x69ff76:0xff3214,1);
-    dot.name='holoDot';dot.position.set(0,.194,.039);
-    dot.add(new T.Mesh(new T.RingGeometry(.008,.00865,64),light),new T.Mesh(new T.CircleGeometry(.0008,16),light));
-    for(let j=0;j<4;j++){
-      const a=j*Math.PI/2,m=new T.Mesh(new T.PlaneGeometry(.003,.0006),light);
-      m.rotation.z=a;m.position.set(.009*Math.cos(a),.009*Math.sin(a),0);dot.add(m);
-    }
-    root.add(dot);
-  }
-  return root;
-}
-const builders = {
-  'kit-supp': suppressor,
-  'kit-laser': laser,
-  'kit-comp': (d) => fromBlender('comp', d),
-  'kit-grip': (d) => fromBlender('grip', d),
-  'kit-bipod': (d) => fromBlender('bipod', d),
+const ocular = (r, z) => {
+  const m = lens(r, z, 1, 0.92);
+  m.name = 'scopeLens'; // en primera persona muestra la imagen aumentada (scopeLens en rifle.js)
+  return m;
+};
+// Vidrios, luces y retículos que se suman a cada modelo.
+const EXTRAS = {
+  laser0: (o) => emitters(o, { laser: [0.0525, 0.1005, -0.4126, 0.0052] }),
+  laser1: (o) => emitters(o, { laser: [0.05, 0.0945, -0.4076, 0.006], green: true }),
+  lamp: (o) => emitters(o, { lamp: [0.059, 0.089, -0.4348, 0.0157] }),
+  combo: (o) => emitters(o, { laser: [0.0465, 0.1055, -0.4071, 0.0044], lamp: [0.0625, 0.0835, -0.4278, 0.0154] }),
+  sc4: (o) => o.add(lens(0.0276, -0.1192, -1), ocular(0.0205, 0.0628)),
+  scPrisma: (o) => o.add(lens(0.0276, -0.1192, -1), ocular(0.0205, 0.0628)),
+  sc12: (o) => o.add(lens(0.0322, -0.2217, -1), ocular(0.028, 0.0845)),
+  sc16: (o, detail) => (o.add(pane(new T.PlaneGeometry(0.056, 0.048), 0x66bdba, 0.105, 0.192, 0.01)), detail && reddot(o, 'rojo', [0.027, 0.021])),
+  sc24: (o, detail) => (o.add(pane(new T.PlaneGeometry(0.063, 0.05), 0x66bdba, 0.105, 0.192, 0.01)), detail && reddot(o, 'verde', [0.031, 0.022])),
+  scTubo: (o, detail) => (o.add(pane(new T.CircleGeometry(0.0222, 40), 0xc98a5a, 0.09, 0.194, -0.07)), detail && reddot(o, 'punto', [0.018, 0.018])),
+  scReflex: (o, detail) => (o.add(pane(new T.PlaneGeometry(0.033, 0.037), 0x86b8c8, 0.1, 0.193, -0.0142, 0.05)), detail && reddot(o, 'punto', [0.0145, 0.015])),
 };
 const templates = {};
 function piece(name, detail) {
-  const key = name + (detail ? 1 : 0);
-  return (templates[key] ??= builders[name](detail)).clone();
+  return (templates[name + (detail ? 1 : 0)] ??= (() => {
+    const root = fromBlender(name, detail);
+    EXTRAS[name]?.(root, detail);
+    return root;
+  })()).clone();
 }
+// Qué modelo va en cada lugar según el kit.
+const FITS = [
+  ['kit-supp', (k) => k & SUPP && 'supp' + styleOf(k, KIT.SV)],
+  ['kit-comp', (k) => k & COMP && 'comp'],
+  ['kit-laser', (k) => (k & LASER && k & LIGHT ? 'combo' : k & LIGHT ? 'lamp' : k & LASER && (k & GREEN ? 'laser1' : 'laser0'))],
+  ['kit-grip', (k) => k & GRIP && 'grip' + styleOf(k, KIT.GV)],
+  ['kit-bipod', (k) => k & BIPOD && 'bipod'],
+  ['kit-scope', (k) => ({ 4: ['sc4', 'scPrisma'], 12: ['sc12'], 16: ['sc16', 'scTubo', 'scReflex'], 24: ['sc24'] })[k & 28]?.[styleOf(k, KIT.OV)]],
+];
 
 // Pone o saca los accesorios de un fusil hecho con rifle(). El fogonazo se corre a la
 // punta del silenciador y se achica.
@@ -323,47 +199,40 @@ export function fitKit(gun, kit) {
   if (gun.userData.kit === kit) return;
   gun.userData.kit = kit;
   const detail = !!gun.userData.detail;
-  for (const [bit, name] of [
-    [SUPP, 'kit-supp'],
-    [LASER, 'kit-laser'],
-    [COMP, 'kit-comp'],
-    [GRIP, 'kit-grip'],
-    [BIPOD, 'kit-bipod'],
-  ]) {
+  for (const [name, pick] of FITS) {
+    const want = pick(kit) || null;
     let node = gun.children.find((c) => c.name === name);
-    if (!(kit & bit)) {
+    if (node && want && node.userData.model !== want) {
+      gun.remove(node);
+      if (name === 'kit-bipod') gun.userData.legs = null;
+      node = null;
+    }
+    if (!want) {
       if (node) node.visible = false;
       continue;
     }
     if (!node) {
-      node = piece(name, detail);
+      node = piece(want, detail);
       node.name = name;
+      node.userData.model = want;
       gun.add(node);
     }
     node.visible = true;
   }
-  const optics=kit&28;
-  let current=gun.children.find(c=>c.name==='kit-scope');
-  if(current && current.userData.power!==optics){
-    gun.remove(current);
-    current=null;
-  }
-  if(optics && !current){
-    const key='optic'+optics+'-'+detail;
-    const model=templates[key]??=(optics===4?scope(detail):optics===12?longScope(detail):holographic(detail,optics===24));
-    current=model.clone();current.userData.power=optics;current.name='kit-scope';gun.add(current);
-  }
+  const optics = kit & 28;
   const sight = gun.getObjectByName('sight');
   if (sight) sight.visible = !optics;
   const flash = gun.getObjectByName('flash');
   if (flash) {
     flash.userData.z ??= flash.position.z;
-    flash.position.z = kit & SUPP ? -0.797 : kit & COMP ? -0.672 : flash.userData.z;
+    flash.position.z = muzzleTip(kit) ?? flash.userData.z;
     flash.scale.setScalar(kit & SUPP ? 0.34 : kit & COMP ? 0.72 : 1);
   }
 }
+// Punta del cañón con lo que tenga puesto (null: la de fábrica).
+export const muzzleTip = (kit) => (kit & SUPP ? SUPP_STYLE[styleOf(kit, KIT.SV)].tip : kit & COMP ? -0.672 : null);
 export function laserOn(gun, on) {
-  for (const n of ['laserEye', 'laserHalo']) {
+  for (const n of ['laserEye', 'laserHalo', 'lampEye', 'lampHalo']) {
     const o = gun.getObjectByName(n);
     if (o) o.visible = on;
   }
@@ -431,11 +300,12 @@ void main() {
 const beamFrag = `
 uniform float uLen;
 uniform float uPower;
+uniform vec3 uColor;
 varying float vM;
 void main() {
   // Fuerte junto al arma, se pierde con la distancia y vuelve un poco cerca del punto.
   float a = exp(-vM / 7.0) * 0.85 + 0.12 * exp(-vM / 40.0) + 0.25 * smoothstep(uLen - 1.5, uLen, vM);
-  gl_FragColor = vec4(1.0, 0.16, 0.08, a * uPower);
+  gl_FragColor = vec4(uColor, a * uPower);
 }`;
 let dotTex;
 function dotTexture() {
@@ -445,9 +315,10 @@ function dotTexture() {
   const x = c.getContext('2d'),
     r = x.createRadialGradient(32, 32, 0, 32, 32, 32);
   r.addColorStop(0, 'rgba(255,255,255,1)');
-  r.addColorStop(0.12, 'rgba(255,140,120,1)');
-  r.addColorStop(0.3, 'rgba(255,40,20,.55)');
-  r.addColorStop(1, 'rgba(255,0,0,0)');
+  // En blanco: el color lo pone cada láser (rojo o verde).
+  r.addColorStop(0.12, 'rgba(255,255,255,1)');
+  r.addColorStop(0.3, 'rgba(255,255,255,.5)');
+  r.addColorStop(1, 'rgba(255,255,255,0)');
   x.fillStyle = r;
   x.fillRect(0, 0, 64, 64);
   dotTex = new T.CanvasTexture(c);
@@ -462,7 +333,7 @@ export function makeLasers(scene) {
     const beam = new T.Mesh(
       beamGeo,
       new T.ShaderMaterial({
-        uniforms: { uLen: { value: 1 }, uPower: { value: 1 }, uW: { value: 0.004 } },
+        uniforms: { uLen: { value: 1 }, uPower: { value: 1 }, uW: { value: 0.004 }, uColor: { value: new T.Color(1, 0.16, 0.08) } },
         vertexShader: beamVert,
         fragmentShader: beamFrag,
         transparent: true,
@@ -479,10 +350,15 @@ export function makeLasers(scene) {
   }
   return {
     // from y to en coordenadas del mundo. power: 0 a 1.
-    set(key, from, to, power, cam, own = false) {
+    set(key, from, to, power, cam, own = false, green = false) {
       let o = list.get(key);
       if (!o) list.set(key, (o = make()));
       o.seen = true;
+      if (o.green !== green) {
+        o.green = green;
+        green ? o.beam.material.uniforms.uColor.value.setRGB(0.12, 1, 0.2) : o.beam.material.uniforms.uColor.value.setRGB(1, 0.16, 0.08);
+        o.dot.material.color.set(green ? 0x3dff55 : 0xff3020);
+      }
       const len = Math.max(0.01, from.distanceTo(to));
       dir.subVectors(to, from).divideScalar(len);
       o.beam.position.copy(from);
@@ -509,6 +385,72 @@ export function makeLasers(scene) {
     },
     clear() {
       for (const o of list.values()) o.beam.visible = o.dot.visible = false;
+    },
+  };
+}
+
+// ---------- Linterna ----------
+// La propia ilumina de verdad con un foco, que entra en la escena recién cuando el arma lleva linterna:
+// así el que no la usa no paga nada. La de los demás es un resplandor que encandila si apunta a la cámara.
+export function makeTorch(scene) {
+  const list = new Map(),
+    to = V();
+  let spot = null,
+    glow_ = 20,
+    level = 0;
+  return {
+    // El arma lleva linterna: deja el foco listo (apagado) para que prenderla no trabe el juego.
+    ready(on) {
+      if (on && !spot) {
+        spot = new T.SpotLight(0xfff0d6, 0, 46, 0.36, 1, 1.45);
+        spot.castShadow = false;
+        scene.add(spot, spot.target);
+      } else if (!on && spot) {
+        scene.remove(spot, spot.target);
+        spot.dispose();
+        spot = null;
+        level = 0;
+      }
+    },
+    own(on, from, dir, dt, reach = 30) {
+      if (!spot) return;
+      level += ((on ? 1 : 0) - level) * (1 - Math.exp(-dt * 34));
+      // La vista se acomoda: contra una pared cercana no encandila al que la lleva.
+      if (on) glow_ += (Math.min(80, 5 + 4.2 * reach) - glow_) * (1 - Math.exp(-dt * 9));
+      spot.intensity = glow_ * level;
+      if (!on) return;
+      spot.position.copy(from);
+      spot.target.position.copy(from).addScaledVector(dir, 8);
+      spot.target.updateMatrixWorld();
+    },
+    glare(key, from, dir, cam) {
+      let o = list.get(key);
+      if (!o) {
+        o = new T.Sprite(new T.SpriteMaterial({ map: dotTexture(), color: 0xfff1d8, blending: T.AdditiveBlending, depthWrite: false, transparent: true }));
+        scene.add(o);
+        list.set(key, o);
+      }
+      o.userData.seen = true;
+      to.subVectors(cam.position, from);
+      const far = to.length(),
+        face = Math.max(0, to.dot(dir) / (far || 1));
+      // De costado se ve apenas la lente prendida; de frente, encandila.
+      const hard = Math.pow(face, 14),
+        s = (0.12 + 0.75 * hard) * Math.max(0.7, Math.min(5, far * 0.09));
+      o.position.copy(from).addScaledVector(dir, 0.03);
+      o.scale.set(s, s, 1);
+      o.material.opacity = 0.35 * Math.pow(face, 2) + 0.65 * hard;
+      o.visible = face > 0.05 && far < 260;
+    },
+    sweep() {
+      for (const [key, o] of list) {
+        if (!o.userData.seen) {
+          scene.remove(o);
+          o.material.dispose();
+          list.delete(key);
+        }
+        o.userData.seen = false;
+      }
     },
   };
 }

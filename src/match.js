@@ -51,7 +51,7 @@ import {
   LAUNCHER,
   COAX,
   aimTurret,
-  KIT,
+  KIT, SUPP_STYLE, styleOf,
   cleanKit, WOUND, KO, FINISH, wrapTime,
   seatSpot,
 } from './shared.js';
@@ -250,7 +250,7 @@ export class Match {
     const w=weaponOf(gun,gunKit(gun,c.mounted));
     Object.assign(p,{gun,reload:0},c.inventory[gun]||{ammo:w.mag,reserve:w.reserve});
     p.kit=gunKit(gun,c.mounted);
-    if(!(p.kit & KIT.LASER))p.beam=false;
+    if(!(p.kit & (KIT.LASER | KIT.LIGHT)))p.beam=false;
     c.pending=false;c.shot=max(c.shot||0,.33);c.switchAt=this.time+.33;
   }
   spawn(c) {
@@ -471,7 +471,7 @@ export class Match {
     // Al sacar el cargador ampliado, lo que sobra vuelve a la reserva.
     const full = weaponOf(p.gun, p.kit).mag;
     if (p.ammo > full) (p.reserve = min(255, p.reserve + p.ammo - full)), (p.ammo = full);
-    if (!(p.kit & KIT.LASER)) p.beam = false;
+    if (!(p.kit & (KIT.LASER | KIT.LIGHT))) p.beam = false;
     if (oldPrimary !== c.primary || oldSecondary !== c.secondary || oldRole !== c.role) {
       say(c.ws, { t: 'loadout', role: c.role, primary: c.primary, secondary: c.secondary });
     }
@@ -508,7 +508,7 @@ export class Match {
       return;
     c.serial = m.seq;
     c.lastInput = this.time;
-    c.p.beam = m.beam === true && !!(c.p.kit & KIT.LASER);
+    c.p.beam = m.beam === true && !!(c.p.kit & (KIT.LASER | KIT.LIGHT));
     // Cada mensaje es un paso de 1/30 s del cliente. Se aplican en orden, uno por paso del
     // servidor, para que la predicción del cliente coincida y no haya correcciones bruscas.
     c.queue.push({
@@ -912,7 +912,7 @@ export class Match {
     c.lastFire = this.time;
     // El láser encendido cierra la dispersión sin apuntar.
     const spread =
-      (p.ads ? 0.0012 * (WEAPON.ads ?? 1) : 0.0105 * (WEAPON.hip ?? 1) * (p.beam ? 0.65 : 1)) *
+      (p.ads ? 0.0012 * (WEAPON.ads ?? 1) : 0.0105 * (WEAPON.hip ?? 1) * (p.beam && p.kit & KIT.LASER ? 0.65 : 1)) *
         poseSpread(p) * (p.moving ? 1 + (2 * (WEAPON.move ?? 1) - 1) * strideOf(p) : 1) *
         (WEAPON.brace && (p.crouch || p.prone) ? WEAPON.brace : 1) +
       (!p.ground ? 0.035 : 0);
@@ -992,7 +992,7 @@ export class Match {
       const q = target.p;
       // El silenciador baja un poco la velocidad de la bala: pierde daño antes.
       const scale = suppressed
-        ? 1 - (WEAPON.falloff ? WEAPON.falloff + 0.06 : 0.38) * clamp((range - 45) / 125, 0, 1)
+        ? 1 - (WEAPON.falloff ? WEAPON.falloff + 0.06 : 0.38) * SUPP_STYLE[styleOf(p.kit, KIT.SV)].lejos * clamp((range - 45) / 125, 0, 1)
         : 1 - (WEAPON.falloff ?? 0.32) * clamp((range - (WEAPON.from ?? 65)) / (WEAPON.span ?? 135), 0, 1);
       const raw = Math.round(WEAPON.damage * scale * (head ? 1.85 : 1)),
         before = q.hp;

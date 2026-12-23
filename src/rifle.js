@@ -4,8 +4,9 @@ import { buildWrap } from './vendaje.js';
 import * as T from 'three';
 import { parts, label, group, rad, V, applyEnv } from './parts.js';
 import { blenderModel } from './modelos.js';
-import { equip } from './variants.js';
-import { fitKit, scopeLensMaterial, SUPP, LASER, SCOPE, GRIP as POST_GRIP } from './kit.js';
+import { equip, IRONS } from './variants.js';
+import { hasPost } from './shared.js';
+import { fitKit, scopeLensMaterial, SUPP, LASER, LIGHT, SCOPE, GRIP as POST_GRIP } from './kit.js';
 import { rocketModel } from './rocket-model.js';
 import { track, reloadPose, reloadHits, hasReload, magName, carryPose, cutPose, KICK, REST, setRest } from './gunplay.js';
 import { isShort, REVOLVER } from './shared.js';
@@ -648,7 +649,7 @@ export function firstPerson() {
     rig.rotation.z -= 0.09 * lurch * (1 - 0.6 * ads);
     const pistol=isShort(gun.userData.slot);
     const tube=gun.userData.slot===6;
-    setRest(gun.userData.slot,(gun.userData.kit||0)&POST_GRIP);
+    setRest(gun.userData.slot,hasPost(gun.userData.kit||0));
     if(pistol)rig.position.y+=.074*ads;
     else if(tube){
       // Lanzacohetes: siempre al hombro; desde la cadera queda más arriba y a la derecha.
@@ -858,7 +859,7 @@ export function firstPerson() {
     load.swap = swap;
     // Mantener el centro óptico sobre la línea de visión al apoyar la culata.
     if(ads>.4 && !toss && !reload && swap>=.85){
-      const eye=tube?V(-.078,.204,-.065):lens?lens.position:V(0,pistol?.12:holo?.194:.174,holo?.039:.026);
+      const eye=tube?V(-.078,.204,-.065):lens?lens.position:V(0,pistol?.12:holo?.194:IRONS[gun.userData.slot]??.174,holo?.039:.026);
       const projected=eye.clone().applyQuaternion(rig.quaternion).add(rig.position);
       const weight=T.MathUtils.smoothstep(ads,.4,.98);
       rig.position.x-=projected.x*weight;
@@ -871,7 +872,7 @@ export function firstPerson() {
       center.x=center.y=0;
       holo.parent.worldToLocal(center);
       holo.position.set(0,.194,.039).lerp(center,ads);
-      holo.visible=ads>.4 && swap>=.85 && Math.abs(center.x)<.028 && Math.abs(center.y-.194)<.021;
+      holo.visible=ads>.4 && swap>=.85 && Math.abs(center.x)<holo.userData.win[0] && Math.abs(center.y-.194)<holo.userData.win[1];
     }
     flash.visible = fire > 0.62;
     star.material.opacity = Math.min(1, (fire - 0.62) * 4);
@@ -899,10 +900,12 @@ export function firstPerson() {
       lens.material.uniforms.map.value = draw.scope.map;
       lens.material.uniforms.uOn.value = draw.scope.on;
     }
-    if (gun.userData.kit & LASER) {
+    if (gun.userData.kit & (LASER | LIGHT)) {
       eye = gun.getObjectByName('laserEye');
-      if (eye) {
-        eye.getWorldPosition(draw.laser);
+      const bulb = gun.getObjectByName('lampEye');
+      if (bulb) bulb.getWorldPosition(draw.lamp);
+      if (eye || bulb) {
+        eye?.getWorldPosition(draw.laser);
         draw.laserDir.set(0, 0, -1).applyQuaternion(rig.quaternion).normalize();
       }
     }
@@ -924,7 +927,7 @@ export function firstPerson() {
   draw.kit = (kit) => {
     fitKit(gun, kit);
     quiet = !!(kit & SUPP);
-    eye = kit & LASER ? gun.getObjectByName('laserEye') : null;
+    eye = kit & (LASER | LIGHT) ? gun.getObjectByName('laserEye') : null;
     draw.laser.set(0, 0, 0);
     eyeIn = kit & SCOPE ? 0.14 : kit&16?.052:0;
     holo = kit&16 ? gun.getObjectByName('holoDot') : null;
@@ -936,6 +939,7 @@ export function firstPerson() {
   draw.scope = { map: null, on: 0 };
   draw.gun = gun;
   draw.laser = new T.Vector3();
+  draw.lamp = new T.Vector3();
   draw.laserDir = new T.Vector3(0, 0, -1);
   draw.recoil = recoil;
   return draw;

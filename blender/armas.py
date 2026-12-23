@@ -10,6 +10,79 @@ NEGRO, FOSF, GRIS, ACERO, PULIDO = 0x1a1d1c, 0x343836, 0x474c4a, 0x5c615e, 0xa6a
 NOGAL, NOGAL2, LADO, OLIVA, ARENA, ARENA2 = 0x64422c, 0x4a2f1f, 0x70482e, 0x3b4032, 0x8d7d5d, 0x6f6249
 GOMA, POLI, LATON, COBRE, ROJO = 0x1c1d1b, 0x25282a, 0xb48d42, 0xa8643a, 0x93241c
 
+# ---------- Formas orgánicas ----------
+# Toda pieza con cuerpo (culatas, empuñaduras, cajones, cargadores) se talla con cantos que caen en
+# elipse, en vez de ser una chapa con bisel. Lo fino y los insertos quedan como estaban.
+HUECO = {}
+_lado, _c_lado = T.lado, T.c_lado
+def c_lado(pts, a, b):
+    m = _c_lado(pts, a, b); HUECO[m.name] = (pts, min(a, b), max(a, b)); return m
+BLANDO = {'wood': (.44, .10, .10), 'polymer': (.36, .10, .06), 'rubber': (.40, .12, .05), 'metal': (.19, .16, .035), 'steel': (.17, .16, .03)}
+def lado(mat, col, pts, w, bisel=.0015, x=0, cortes=(), forma=None, cono=None, r=None, **k):
+    zs, ys = [p[0] for p in pts], [p[1] for p in pts]; dz, dy = max(zs) - min(zs), max(ys) - min(ys)
+    if T.LITE or not bisel or w < .0125 or min(dz, dy) < .017 or k.get('simple'):
+        return _lado(mat, col, pts, w, bisel, x, cortes=cortes, **k)
+    f, canto, panza = BLANDO.get(mat, BLANDO['metal'])
+    if len(pts) > 40: panza = 0
+    med = min(dz, dy); rr = r or max(bisel, min(f * w, med * .42)); pas, res = [], []
+    for c in cortes or ():
+        h = HUECO.get(c.name) if c is not None else None
+        if h and h[1] <= x - w * .49 and h[2] >= x + w * .49: pas.append(h[0])
+        elif c is not None: res.append(c)
+    k.pop('angulo', 0); k.pop('desgaste', 0)
+    return talla(mat, col, pts, w, rr, x, huecos=pas, paso=.0042 if max(dz, dy) < .12 else .0055, canto=canto, panza=panza, cono=cono if cono is not None else (.10 if mat == 'wood' and dz > .15 else 0), forma=forma, cortes=res, desgaste=mat in ('metal', 'steel'), **k)
+
+def interp(z, tabla, c=1):
+    """Valor suave entre puntos (z, ...), con pendiente continua."""
+    if z <= tabla[0][0]: return tabla[0][c]
+    for i, (A, B) in enumerate(zip(tabla, tabla[1:])):
+        if z <= B[0]:
+            a, u, b, v = A[0], A[c], B[0], B[c]; t = (z - a) / (b - a); p, q = tabla[max(0, i - 1)], tabla[min(len(tabla) - 1, i + 2)]
+            m0 = (v - p[c]) / (b - p[0]) * (b - a); m1 = (q[c] - u) / (q[0] - a) * (b - a)
+            return (2 * t ** 3 - 3 * t * t + 1) * u + (t ** 3 - 2 * t * t + t) * m0 + (3 * t * t - 2 * t ** 3) * v + (t ** 3 - t * t) * m1
+    return tabla[-1][c]
+def loft(mat, col, secc, desgaste=False, **k):
+    bm = bmesh.new(); R = [[bm.verts.new(Vector(p)) for p in s] for s in secc]
+    for A, B in zip(R, R[1:]):
+        n = len(A)
+        for i in range(n): bm.faces.new((A[i], A[(i + 1) % n], B[(i + 1) % n], B[i]))
+    bm.faces.new(R[0]); bm.faces.new(R[-1]); bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    me = bpy.data.meshes.new('l'); bm.to_mesh(me); bm.free()
+    return cerrar(me, mat, col, simple=True, desgaste=desgaste, **k)
+def pasos(a, b, d, r):
+    """Cortes entre a y b: cada d en el medio y apretados en las dos puntas, donde redondea."""
+    s = 1 if b > a else -1; L = abs(b - a); r = min(r, L * .45); q = [r * (1 - math.cos(t * math.pi / 10)) for t in range(6)]
+    n = max(1, round((L - 2 * r) / d)); return [(a + s * v, v) for v in q] + [(a + s * (r + (L - 2 * r) * i / n), r) for i in range(1, n)] + [(b - s * v, v) for v in q[::-1]], r
+def cuerpo(mat, col, tabla, r=.006, n=32, d=.008, punta=.8, x=0, **k):
+    """Culata o guardamanos: tabla de (z, arriba, abajo, ancho, exponente, pera). Exponente 1 = óvalo, menos =
+    más cuadrado. pera > 0 = más ancho abajo."""
+    P, r = pasos(tabla[0][0], tabla[-1][0], d, r); S = []; orden = sorted(tabla)
+    for z, u in P:
+        t, b, w, e, g = (interp(z, orden, c) for c in range(1, 6)); q = punta + (1 - punta) * math.sqrt(max(0, 1 - (1 - u / r) ** 2)); m = r * (1 - q) * .9
+        h = (t - b) / 2; f = lambda v: math.copysign(abs(v) ** e, v); fila = []
+        for i in range(n):
+            a = 2 * math.pi * i / n; v = f(math.sin(a)); fila.append((x + f(math.cos(a)) * (w / 2 - m) * (1 - g * v), (t + b) / 2 + v * (h - m), z))
+        S.append(fila)
+    return loft(mat, col, S, **k)
+_frente = T.frente
+def frente(mat, col, pts, z0, z1, bisel=.0015, **k):
+    """Sección de frente con los hombros bien redondos, panza leve en madera y polímero, y puntas que caen."""
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    if T.LITE or not bisel or k.get('simple') or abs(z1 - z0) < .045 or max(xs) - min(xs) < .025: return _frente(mat, col, pts, z0, z1, bisel, **k)
+    k.pop('vueltas', 0); k.pop('angulo', 0); cx, cy = (max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2
+    f = {'wood': (3.2, .055, .008), 'polymer': (2.6, .04, .007)}.get(mat, (2.1, 0, .0045))
+    sec = [q for q in redondear([(p[0], p[1], (p[2] if len(p) > 2 else 0) * f[0]) for p in pts])]; sec = [q for q, o in zip(sec, sec[1:] + sec[:1]) if (Vector(q) - Vector(o)).length > 1e-5]
+    fin = []
+    for q, o in zip(sec, sec[1:] + sec[:1]):
+        m = max(1, round((Vector(o) - Vector(q)).length / .009)); fin += [Vector(q).lerp(Vector(o), i / m) for i in range(m)]
+    P, r = pasos(z0, z1, .012, f[2]); S = []
+    for z, u in P:
+        t = (z - z0) / (z1 - z0); m = r * .8 * (1 - math.sqrt(max(0, 1 - (1 - u / r) ** 2))); g = 1 - f[1] * (2 * t - 1) ** 2; fila = []
+        for q in fin:
+            x, y = q[0] - cx, q[1] - cy; fila.append((cx + math.copysign(max(0, abs(x) * g - m * min(1, abs(x) / .008)), x), cy + math.copysign(max(0, abs(y) * g - m * min(1, abs(y) / .008)), y), z))
+        S.append(fila)
+    return loft(mat, col, S, desgaste=False, **k)
+
 # ---------- Piezas comunes ----------
 def riel(z0, z1, y=.106, w=.0212, col=NEGRO):
     """Riel Picatinny con su perfil en T y las ranuras de verdad."""
@@ -20,19 +93,37 @@ def riel(z0, z1, y=.106, w=.0212, col=NEGRO):
     for i in range(n):
         z = z0 - .001 - i * paso
         frente('metal', col, T_, z - paso * .56, z, 0, simple=True)
-def guardamonte(col, z0=.012, z1=-.072, y=.046, fondo=.013, mat='metal', w=.013):
-    lado(mat, col, banda([(z0 + .004, y - .004), (z0 - .012, fondo + .003), (z0 - .03, fondo), (z1 + .022, fondo), (z1 + .004, fondo + .008), (z1, y)], .0036), w, .0008)
+def guardamonte(col, z0=.012, z1=-.072, y=.046, fondo=.013, mat='metal', w=.013, th=None):
+    lado(mat, col, banda([(z0 + .004, y - .004), (z0 - .012, fondo + .003), (z0 - .03, fondo), (z1 + .022, fondo), (z1 + .004, fondo + .008), (z1, y)], th or (.0054 if mat == 'polymer' else .004)), w, .0014)
 def cola(z=-.026, y=.052, col=0x858984):
     lado('steel', col, banda([(z - .004, y), (z + .0025, y - .012), (z + .001, y - .021), (z - .007, y - .029)], .006), .0075, .0012)
 def empunadura(col, mat='polymer', w=.034, z=.0, largo=.108, panel=None):
-    """Empuñadura anatómica: dorso curvo, apoyo para los dedos y cantos muy redondeados."""
-    b = [(z - .021, .05), (z - .0165, .028, .01), (z - .0085, .008, .01), (z - .002, -.014, .01), (z + .008, -.04, .01), (z + .0095, .042 - largo, .004),
-         (z + .052, .05 - largo, .006), (z + .05, -.03, .02), (z + .038, .004, .03), (z + .031, .028, .012), (z + .04, .05)]
-    lado(mat, col, b, w, .0085, vueltas=3, desgaste=False)
-    if not T.LITE:
-        for i in range(9):
-            y = .012 - i * .0062
-            for s in (-1, 1): lado('rubber', panel or GOMA, [(z + .004 - y * .27, y), (z + .036 - y * .24, y), (z + .036 - y * .24, y + .0032), (z + .004 - y * .27, y + .0032)], .0016, .0005, x=s * (w / 2 + .0001))
+    """Empuñadura anatómica: secciones ovaladas, dorso curvo que sigue la palma, valles para los dedos,
+    vientre más ancho a media altura y picado en relieve alrededor."""
+    F = .05 - largo
+    if T.LITE:
+        lado(mat, col, [(z - .021, .05), (z - .0165, .028, .01), (z - .002, -.014, .01), (z + .0095, F - .008, .004), (z + .052, F, .006), (z + .038, .004, .03), (z + .031, .028, .012), (z + .04, .05)], w, .0085)
+        return
+    # (alto, frente, dorso, ancho)
+    G = [(F - .006, .0105, .0515, .93), (F + .006, .0085, .0535, .97), (-.036, .0062, .0505, 1), (-.02, .0008, .0455, 1.06), (-.004, -.0045, .0405, 1.08), (.01, -.0085, .0365, 1.02), (.024, -.014, .0315, .9), (.034, -.0175, .0325, .86), (.043, -.0205, .037, .9), (.0505, -.023, .0415, .96)]
+    S = []; n = 34; N = 74
+    for i in range(N + 1):
+        y = F - .006 + (.0505 - F + .006) * i / N; a, b, q = interp(y, G, 1), interp(y, G, 2), interp(y, G, 3)
+        en = max(0, min(1, (.016 - y) / .006)) * max(0, min(1, (y - F - .012) / .006))
+        a -= .0013 * en * math.cos((y - .006) / .0195 * 2 * math.pi) if mat != 'wood' else 0
+        rel = .0005 * en * (1 if i % 3 == 0 else -1 if i % 3 == 1 else 0) if mat != 'wood' else 0
+        c = 0 if i > 2 else (.0042, .0014, .0003)[i]; fila = []
+        for j in range(n):
+            t = 2 * math.pi * j / n; co, se = math.cos(t), math.sin(t); f = lambda v: math.copysign(abs(v) ** .8, v)
+            # El frente es más angosto que el dorso, como una mano cerrada.
+            fila.append((f(co) * (w * q / 2 * (1 + .10 * se) - c + rel), y - (b - a) * .10 * se, z + (a + b) / 2 + f(se) * ((b - a) / 2 - c + rel)))
+        S.append(fila)
+    loft(mat, col, S)
+    cuerpo_tapa = [[(x * 1.03, y - .0005 - h, zz) for x, y, zz in ((p[0] * e, p[1], z + .031 + (p[2] - z - .031) * e * 1.02) for p in S[3])] for h, e in ((0, .96), (.001, 1), (.0045, 1), (.0062, .95), (.0068, .86))]
+    loft('rubber', panel or GOMA, cuerpo_tapa)
+def culata(mat, col, tabla, cortes=()):
+    if T.LITE: lado(mat, col, [(t[0], t[1]) for t in tabla[::3]] + [(t[0], t[2]) for t in tabla[::3][::-1]], tabla[3][3], .006)
+    else: cuerpo(mat, col, tabla, r=.004, n=36, punta=.9, cortes=cortes)
 def cargador(n, fila, w, ang, col, mat='metal', costillas=3, base=True, prof=.03, balas=True, tapa=None, extra=0):
     """Cargador que se curva: coordenadas relativas a la boca (0, 0.026, -0.1)."""
     pasos = n * fila; k = 5 if T.LITE else 12
@@ -70,6 +161,40 @@ def tornillo(col, x, y, z, r=.0035):
 def anilla(x, y, z, r=.009):
     cano('steel', FOSF, [(x, y + r * math.cos(t), z + r * math.sin(t)) for t in [i * math.pi / 4 for i in range(9)]], .0017, 6, 2)
 
+def aro(mat, col, pts, c=(0, .09), n=36, forma=None):
+    """Torno hueco: pts es un perfil cerrado (z, radio), con pared de afuera y de adentro."""
+    n = max(10, int(n * .36)) if T.LITE else n; bm = bmesh.new(); R = []
+    for z, r in pts: R.append([bm.verts.new((c[0] + (r if forma is None else forma(z, r, 2 * math.pi * i / n)) * math.cos(2 * math.pi * i / n), c[1] + (r if forma is None else forma(z, r, 2 * math.pi * i / n)) * math.sin(2 * math.pi * i / n), z)) for i in range(n)])
+    for P, Q in zip(R, R[1:] + R[:1]):
+        for i in range(n): bm.faces.new((P[i], P[(i + 1) % n], Q[(i + 1) % n], Q[i]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces); me = bpy.data.meshes.new('a'); bm.to_mesh(me); bm.free()
+    return cerrar(me, mat, col, simple=True, desgaste=False)
+def riel_aparte(z0, z1):
+    """Riel que el juego sólo muestra con una óptica puesta: el arma clásica se ve con su perfil propio."""
+    nodo('riel'); riel(z0, z1); nodo('body')
+def guion(z, y0, y, capucha=False):
+    """Guion con su base, la aguja y las orejas (o la capucha) que la protegen."""
+    lado('metal', NEGRO, [(z + .012, y0 - .004), (z + .0075, y0 + .008, .005), (z + .006, y - .012, .002), (z - .006, y - .012, .002), (z - .0075, y0 + .008, .005), (z - .012, y0 - .004)], .0128, .0022)
+    torno('steel', NEGRO, [(y - .014, .0026), (y - .0095, .0022), (y - .009, .0013), (y, .0012)], (0, z), 12, 'y')
+    if capucha: aro('metal', NEGRO, [(z + .0085, .0125), (z + .0075, .0134), (z - .0075, .0134), (z - .0085, .0125), (z - .0085, .0112), (z + .0085, .0112)], (0, y - .001), 36)
+    else:
+        for s in (-1, 1): cano('metal', NEGRO, [(s * .0045, y - .013, z), (s * .0088, y - .0085, z), (s * .0102, y - .001, z), (s * .0086, y + .0065, z)], .0021, 9, 5)
+def alza_leva(y):
+    """Alza tangencial: bloque sobre el cajón, hoja inclinada y muesca en U."""
+    nodo('alza')
+    lado('metal', FOSF, [(-.142, .104), (-.146, .117, .004), (-.196, .1215, .004), (-.206, .113, .006), (-.208, .104)], .0275, .003)
+    lado('steel', NEGRO, [(-.144, .1255, .001), (-.144, .1295, .001), (-.202, .1235, .001), (-.202, .12, .001)], .0165, .0008)
+    lado('steel', NEGRO, [(-.1445, .124), (-.1445, y + .0045, .001), (-.1495, y + .0045, .001), (-.1525, .124)], .0185, .0008, cortes=[c_frente([(-.0024, y - .0032, .002), (.0024, y - .0032, .002), (.0028, y + .02), (-.0028, y + .02)], -.17, -.13)])
+    lado('steel', FOSF, [(-.166, .1185, .002), (-.166, .13, .002), (-.174, .13, .002), (-.174, .1185, .002)], .0215, .0012)
+    nodo('body')
+def alza_anillo(z, y0, y, r=.0076):
+    """Alza de anillo de la época: base, orejas curvas y ojal."""
+    nodo('alza')
+    lado('metal', NEGRO, [(z + .015, y0 - .003), (z + .011, y0 + .007, .004), (z + .004, y - r - .002, .003), (z - .004, y - r - .002, .003), (z - .013, y0 + .006, .004), (z - .017, y0 - .003)], .0215, .0028)
+    aro('steel', NEGRO, [(z + .0022, r + .0024), (z + .0012, r + .0033), (z - .0012, r + .0033), (z - .0022, r + .0024), (z - .0022, r + .0004), (z, r), (z + .0022, r + .0004)], (0, y), 40)
+    for s in (-1, 1): cano('metal', NEGRO, [(s * .0085, y - r - .003, z - .001), (s * .0132, y - r * .5, z - .001), (s * .0138, y + r * .35, z - .001)], .0021, 9, 5); torno('metal', FOSF, sorted([(s * .0105, .0052), (s * .0148, .0052), (s * .0158, .004)]), (y0 + .0055, z - .001), 16, 'x')
+    nodo('body')
+
 # ---------- 10: KR-47 y 14: RP-60 (misma familia) ----------
 def familia_kr(rp):
     madera, mad2 = (0x2a2d2a, 0x1f2220) if rp else (LADO, 0x4f3220)
@@ -92,15 +217,18 @@ def familia_kr(rp):
     lado('metal', NEGRO, [(-.072, .066), (-.092, .066), (-.092, .061, .003), (-.072, .061, .003)], .007, .001, x=A + .003)
     # Bloque delantero, tubo de gases y riel que corre sobre la tapa.
     lado('metal', FOSF, [(-.155, .052, .004), (-.155, .106), (-.208, .108), (-.208, .056, .004)], .0405, .002)
-    riel(.045, -.405)
+    riel_aparte(.045, -.405); alza_leva(.1395); guion(-.531, .1035, .1395)
     # Guardamanos de abajo con su panza y el de arriba sobre el tubo de gases.
     cor = [] if T.LITE else [ranura(-.262 - i * .034, -.285 - i * .034, .0855, .0935, -.05, .05) for i in range(4)]
     if rp:
-        lado(mm, madera, [(-.206, .052, .006), (-.23, .047, .012), (-.38, .048, .012), (-.402, .056, .006), (-.402, .088), (-.206, .088)], .056, .009, vueltas=3)
-        for i in range(0 if T.LITE else 9): lado(mm, mad2, [(-.232 - i * .017, .0455), (-.24 - i * .017, .0455), (-.24 - i * .017, .076, .002), (-.232 - i * .017, .076, .002)], .0585, .002)
+        if T.LITE: lado(mm, madera, [(-.206, .052), (-.23, .047), (-.38, .048), (-.402, .056), (-.402, .088), (-.206, .088)], .056, .009)
+        else:
+            for k_ in range(1): cuerpo(mm, madera, [(z_, .0885, .0475 + .005 * (abs(z_ + .305) / .1) ** 4 + (.0016 if i_ % 2 else 0), .056 + (-.0032 if i_ % 2 else 0) - .005 * (abs(z_ + .305) / .1) ** 4, .6, .04) for i_, z_ in enumerate([-.206 - q_ * .0098 for q_ in range(21)])], d=.0025)
+        pass
     else:
-        lado(mm, madera, [(-.206, .053, .006), (-.225, .049, .012), (-.3, .043, .05), (-.375, .05, .012), (-.402, .058, .006), (-.402, .0845), (-.206, .0845)], .055, .0105, vueltas=3)
-        for s in (-1, 1): lado(mm, mad2, [(-.225, .066, .004), (-.385, .0675, .004), (-.385, .0725, .004), (-.225, .0725, .004)], .002, .0008, x=s * .0275)
+        if T.LITE: lado(mm, madera, [(-.206, .053), (-.3, .043), (-.402, .058), (-.402, .0845), (-.206, .0845)], .055, .0105)
+        else: cuerpo(mm, madera, [(-.206, .0865, .053, .05, .6, .02), (-.225, .0865, .0495, .055, .64, .06), (-.27, .0865, .0455, .059, .68, .1), (-.32, .0865, .0435, .0595, .7, .12), (-.37, .0865, .0485, .055, .66, .08), (-.403, .0865, .056, .05, .6, .02)])
+        pass
     frente(mm, madera, [(-.0235, .0855), (.0235, .0855), (.0235, .1, .01), (.012, .1085, .008), (-.012, .1085, .008), (-.0235, .1, .01)], -.398, -.21, .002, cortes=cor)
     frente('metal', FOSF, [(-.03, .052, .008), (.03, .052, .008), (.03, .092, .008), (.018, .111, .008), (-.018, .111, .008), (-.03, .092, .008)], -.41, -.399, .0012)
     # Cañón, bloque de gases, soporte y baqueta.
@@ -117,24 +245,25 @@ def familia_kr(rp):
     else:
         bocacha(NEGRO, l=.052)
         # Bípode propio, plegado hacia adelante bajo el cañón.
-        lado('metal', FOSF, [(-.47, .068, .003), (-.47, .078), (-.5, .078), (-.5, .068, .003)], .034, .0018)
+        lado('metal', FOSF, [(-.47, .068, .003), (-.47, .084), (-.5, .084), (-.5, .068, .003)], .034, .0018)
         for s in (-1, 1):
             cano('steel', FOSF, [(s * .013, .069, -.484), (s * .0165, .066, -.54), (s * .0185, .063, -.606)], .0048, 10, 2)
             lado('rubber', GOMA, [(-.6, .057, .003), (-.6, .069, .003), (-.622, .069, .004), (-.622, .053, .004)], .013, .002, x=s * .0187)
-    empunadura(0x2b1c12 if not rp else POLI, 'polymer', .033, .0)
+    empunadura(POLI if rp else madera, 'polymer' if rp else 'wood', .033, .0, panel=GOMA if rp else mad2)
     guardamonte(FOSF, .008, -.066, .052)
     lado('metal', FOSF, banda([(-.066, .05), (-.064, .036), (-.058, .024)], .0035), .012, .0008)
     cola(-.026, .054)
     # Culata.
     if rp:
-        lado('polymer', madera, [(.034, .056, .004), (.034, .095, .004), (.075, .0935, .02), (.27, .0885, .012), (.293, .083, .006), (.293, -.028, .008), (.26, -.031, .014), (.21, -.012, .03), (.11, .043, .04)], .041, .0085, vueltas=3,
-             cortes=() if T.LITE else [c_lado([(.13, .062, .01), (.245, .062, .012), (.245, .012, .012), (.205, .022, .015)], .012, .05), c_lado([(.13, .062, .01), (.245, .062, .012), (.245, .012, .012), (.205, .022, .015)], -.05, -.012)])
+        pan = [(.135, .064, .01), (.25, .062, .012), (.25, .008, .012), (.21, .02, .015)]
+        culata('polymer', madera, [(.034, .095, .056, .038, .55, 0), (.06, .0945, .054, .037, .62, 0), (.11, .0925, .043, .037, .66, .04), (.17, .091, .018, .0395, .66, .08), (.225, .0895, -.013, .042, .66, .1), (.27, .087, -.029, .043, .62, .08), (.295, .083, -.03, .043, .6, .06)],
+               () if T.LITE else [c_lado(pan, .0145, .05), c_lado(pan, -.05, -.0145)])
     else:
-        lado('wood', madera, [(.034, .057, .004), (.034, .0945, .004), (.07, .0935, .03), (.292, .08, .004), (.292, -.024, .006), (.255, -.018, .03), (.1, .044, .05)], .0405, .0115, vueltas=3)
-        tornillo(ACERO, .0195, .076, .06)
+        culata('wood', madera, [(.034, .0945, .0565, .037, .62, 0), (.06, .0945, .055, .034, .72, .02), (.1, .0925, .0455, .0335, .78, .06), (.16, .0885, .026, .0365, .8, .1), (.225, .0845, .001, .0395, .78, .12), (.27, .0815, -.017, .0405, .74, .1), (.294, .0795, -.025, .0405, .7, .08)])
+        tornillo(ACERO, .016, .076, .06)
     lado('rubber' if rp else 'metal', GOMA if rp else FOSF, [(.291, -.0265, .006), (.291, .083, .006), (.302, .081, .006), (.304, -.0235, .006)], .043, .003)
     lado('metal', FOSF, [(.03, .054), (.03, .096), (.046, .095, .003), (.046, .0545, .003)], .0415, .0015)
-    anilla(-.022, .04, .235); anilla(-.0225, .072, -.428, .007)
+    anilla(-.0198 if not rp else -.0168, .04, .235); anilla(-.0122, .074, -.428, .007)
     # Portacerrojo con la manija curva a la derecha.
     nodo('action')
     lado('steel', PULIDO, [(-.056, .0815), (-.056, .0965), (-.134, .0965), (-.134, .0815)], .007, .001, x=.0135)
@@ -177,18 +306,18 @@ def sg12():
     for s in (-1, 1):
         lado('metal', NEGRO, [(-.004, .058, .004), (-.004, .066, .004), (-.03, .069, .003), (-.03, .064, .003)], .0035, .0009, x=s * .0245)
     lado('metal', NEGRO, [(-.05, .05, .003), (-.05, .062, .003), (-.064, .062, .003), (-.064, .05, .003)], .003, .0008, x=.0245)
-    riel(.045, -.405)
-    # Guardamanos: tubo facetado de aluminio con ranuras alargadas y apoyo de goma.
-    H = [(-.0205, .05, .006), (.0205, .05, .006), (.0305, .066, .008), (.0305, .094, .008), (.018, .1075, .006), (-.018, .1075, .006), (-.0305, .094, .008), (-.0305, .066, .008)]
-    cor = []
-    if not T.LITE:
-        for i in range(4):
-            z = -.24 - i * .042
-            cor += [ranura(z, z - .031, .0765, .0855, -.05, .05), c_frente([(-.006, .04), (.006, .04), (.006, .058), (-.006, .058)], z - .029, z - .002)]
-    frente('metal', 0x2d312e, H, -.408, -.222, .0014, cortes=cor)
-    frente('metal', 0x070808, [(-.024, .056), (.024, .056), (.024, .101), (-.024, .101)], -.4, -.224, 0)
-    for s in (-1, 1):
-        for i in range(0 if T.LITE else 3): frente('rubber', GOMA, [(s * .026, .0565, 0), (s * .0315, .0655, 0), (s * .0335, .0645, 0), (s * .028, .0555, 0)], -.26 - i * .05, -.225 - i * .05, .0012)
+    riel_aparte(.045, -.215); alza_anillo(.016, .1085, .138, .0084); guion(-.556, .107, .138)
+    # Guardamanos de corredera: óvalo de polímero con canaletas alrededor, montado en el tubo de los cartuchos.
+    torno('metal', FOSF, [(-.215, .0135), (-.462, .0135), (-.464, .0155), (-.478, .0155), (-.482, .0135), (-.483, .006)], (0, .0605), 30)
+    moleteo = [(-.4655 - i * .0016) for i in range(7)]
+    if T.LITE: lado('polymer', POLI, [(-.24, .04), (-.24, .084), (-.405, .084), (-.405, .04)], .05, .004)
+    else:
+        S = []; n = 40; N = 116
+        for i in range(N + 1):
+            z = -.236 - .176 * i / N; m = min(i, N - i); en = max(0, min(1, (-.262 - z) / .006)) * max(0, min(1, (z + .388) / .006)); r = 1 + .035 * math.cos((z + .324) / .088 * math.pi / 2) - (.055 * en * (.5 + .5 * math.cos((z + .324) / .0098 * 2 * math.pi))) - (0 if m > 5 else (.13, .07, .035, .016, .006, .002)[m])
+            S.append([(.0268 * r * math.copysign(abs(math.cos(t)) ** .86, math.cos(t)), .0622 + (.0222 if math.sin(t) < 0 else .0205) * r * math.copysign(abs(math.sin(t)) ** .8, math.sin(t)), z) for t in [2 * math.pi * j / n for j in range(n)]])
+        loft('polymer', POLI, S)
+    torno('steel', ACERO, [(-.21, .0165), (-.226, .0165), (-.23, .0152)], n=30)
     # Cañón grueso con anillos, bloque de gases y boca ventilada.
     torno('steel', ACERO, [(-.22, .0152), (-.47, .015), (-.472, .0135), (-.6, .0135)])
     lado('metal', FOSF, [(-.41, .07, .006), (-.41, .108, .006), (-.445, .108, .008), (-.45, .07, .006)], .034, .003)
@@ -199,13 +328,14 @@ def sg12():
     empunadura(POLI, w=.035)
     guardamonte(OLIVA, .01, -.054, .046, .01)
     cola(-.027, .052)
-    # Culata regulable: tubo, cuerpo calado y cantonera ancha de goma.
-    torno('metal', FOSF, [(.03, .0185), (.036, .0195), (.046, .0195), (.048, .0155), (.215, .0155)], (0, .078), 24)
-    lado('polymer', POLI, [(.115, .06, .008), (.115, .1, .01), (.268, .1025, .01), (.283, .095, .006), (.283, -.022, .008), (.262, -.026, .01), (.232, .004, .02), (.15, .05, .02)], .043, .0075, vueltas=3,
-         cortes=() if T.LITE else [c_lado([(.205, .054, .006), (.262, .054, .006), (.262, .008, .008), (.243, .012, .01)], -.05, .05)])
-    for s in (-1, 1): lado('polymer', 0x303437, [(.13, .066, .005), (.13, .09, .005), (.26, .092, .005), (.26, .066, .005)], .003, .001, x=s * .0215)
-    lado('polymer', POLI, [(.135, .05, .003), (.128, .04, .004), (.158, .03, .004), (.17, .044, .003)], .02, .002)
-    lado('rubber', GOMA, [(.282, -.0245, .008), (.282, .101, .008), (.302, .096, .01), (.305, -.018, .01)], .047, .005, vueltas=3)
+    # Culata de polímero con carrillera, cuello fino y cantonera ancha de goma.
+    lado('metal', FOSF, [(.032, .052, .005), (.032, .103, .005), (.05, .1, .005), (.05, .053, .005)], .042, .003)
+    culata('polymer', POLI, [(.046, .0995, .052, .0385, .56, 0), (.075, .0975, .05, .036, .64, 0), (.115, .0935, .0445, .0355, .7, .05), (.17, .091, .0245, .0385, .7, .08), (.225, .0885, -.004, .0415, .7, .1), (.265, .0865, -.0205, .0435, .64, .08), (.286, .0855, -.0235, .044, .6, .06)])
+    if not T.LITE: cuerpo('polymer', 0x303437, [(.108, .0935, .08, .032, .7, 0), (.13, .098, .076, .039, .66, .1), (.2, .0985, .074, .0415, .66, .1), (.245, .0965, .074, .042, .66, .1), (.262, .091, .078, .038, .7, 0)], r=.004, n=36, punta=.9)
+    for s in (-1, 1): tapon(ACERO, .15, .0845, .0042, s * .0205, .0018); tapon(ACERO, .225, .0845, .0042, s * .021, .0018)
+    anilla(0, -.014, .245, .0085)
+    lado('rubber', GOMA, [(.284, -.0245, .008), (.284, .087, .008), (.303, .083, .01), (.306, -.018, .01)], .0465, .005, vueltas=3)
+    for i in range(0 if T.LITE else 6): lado('rubber', 0x141513, [(.3005, -.006 + i * .0135), (.3005, -.001 + i * .0135), (.3068 - i * .0004, -.001 + i * .0135), (.3068 - i * .0004, -.006 + i * .0135)], .032, .0008)
     nodo('action')
     lado('steel', PULIDO, [(-.052, .083), (-.052, .099), (-.137, .099), (-.137, .083)], .006, .001, x=.0185)
     cano('steel', FOSF, [(.0205, .091, -.13), (.036, .091, -.13), (.042, .0915, -.13)], .0052, 12, 3, .0062)
@@ -237,8 +367,8 @@ def sb5():
     cola(-.027, .05)
     for s in (-1, 1):
         lado('polymer', 0x111312, [(.003, .052, .005), (.003, .06, .005), (-.022, .0635, .003), (-.022, .0585, .003)], .004, .001, x=s * .0208)
-        for i, c in enumerate((0xd9d9cf, 0xb02a1e, 0xb02a1e)): pasador(c, -.026 - i * .0065, .0535 + i * .0018, .0014, .0004, s * .0197, 'polymer') if not T.LITE else None
-    riel(.045, -.405)
+        for i, c in enumerate((0xd9d9cf, 0xb02a1e, 0xb02a1e)): pasador(c, -.026 - i * .0065, .0535 + i * .0018, .0014, .0004, s * .0189, 'polymer') if not T.LITE else None
+    riel_aparte(.045, -.405); alza_anillo(.018, .1085, .1435, .007); guion(-.4, .1175, .1435, True)
     # Tubo de la palanca de carga, a la izquierda y arriba del cañón.
     torno('metal', 0x2b2e2f, [(-.19, .0112), (-.392, .0112), (-.396, .009)], (-.0145, .106), 18)
     # Guardamanos ancho «tropical», con panza y ranuras de ventilación.
@@ -252,11 +382,12 @@ def sb5():
     torno('steel', ACERO, [(-.39, .0098), (-.56, .0098), (-.561, .0088), (-.6, .0088)])
     torno('metal', NEGRO, [(-.572, .0102), (-.574, .0122), (-.617, .0122), (-.6235, .0102)])
     for i in range(3):
-        a = i * 2 * math.pi / 3 + math.pi / 2; m = malla(redondear([(-.0035, .1005), (.0035, .1005), (.0035, .106, .001), (-.0035, .106, .001)]), -.566, -.556, 'z')
+        a = i * 2 * math.pi / 3 + math.pi / 2; m = malla(redondear([(-.0035, .0985), (.0035, .0985), (.0035, .106, .001), (-.0035, .106, .001)]), -.566, -.556, 'z')
         m.transform(gira((0, .09, 0), rz=a)); cerrar(m, 'metal', NEGRO, .0008)
     # Culata fija: puente superior, calado y cantonera de goma.
-    lado('polymer', POLI, [(.034, .054, .005), (.034, .1, .005), (.09, .098, .03), (.272, .091, .01), (.285, .086, .006), (.285, -.018, .008), (.262, -.021, .012), (.225, .0, .03), (.12, .05, .03)], .04, .0085, vueltas=3)
-    for s in (-1, 1): lado('polymer', 0x303437, [(.11, .07, .006), (.11, .083, .006), (.262, .077, .006), (.262, .022, .01), (.235, .03, .01)], .002, .0008, x=s * .0198)
+    pan = [(.12, .072, .007), (.25, .069, .008), (.25, .014, .012), (.225, .022, .012)]
+    culata('polymer', POLI, [(.034, .1, .054, .0385, .55, 0), (.07, .0995, .053, .037, .62, 0), (.12, .097, .0475, .037, .66, .05), (.18, .0945, .025, .039, .68, .08), (.235, .0925, -.006, .041, .68, .1), (.27, .09, -.0195, .042, .64, .08), (.287, .0865, -.0215, .042, .6, .06)],
+           () if T.LITE else [c_lado(pan, .0145, .05), c_lado(pan, -.05, -.0145)])
     lado('rubber', GOMA, [(.284, -.02, .008), (.284, .089, .008), (.298, .085, .008), (.301, -.014, .01)], .043, .004, vueltas=3)
     anilla(-.021, .075, .05, .008)
     nodo('action')
@@ -319,17 +450,43 @@ def rs14():
         nodo('mag/' + nd); cargador(n, .0056, .0285, .1 * n / 20, 0x33342f, costillas=3, prof=.034, tapa=NEGRO)
 
 # ---------- Pistolas ----------
-def armazon(col, z1, w=.032, largo=.118, mat='polymer', dedos=True):
-    """Armazón con riel, guardamonte y empuñadura en una pieza curva."""
+def puno(mat, col, w, F, frente_=0, dedos=True, rayas=True, hondo=1, ancho=None, alto=None, n=34):
+    """Puño de pistola: óvalo que sigue la mano, con vientre, valles para los dedos y picado. hondo < 1 deja
+    sólo el medio: así se hacen las cachas, que asoman a los dos lados con su propia curva."""
+    G = [(F - .003, .0095, .0565, .97), (F + .01, .0085, .0555, 1), (-.036, .0025, .0535, 1.0), (-.018, -.004, .0495, 1.04), (.0, -.0092, .0452, 1.06), (.014, -.013, .0405, 1.02), (.026, -.0165, .0345, .95), (.036, -.0185, .034, .92), (.047, -.02, .0385, .93)]
+    y0, y1 = alto or (F - .003, .047); N = 70; S = []
+    for i in range(N + 1):
+        y = y0 + (y1 - y0) * i / N; a, b, q = (interp(y, G, c) for c in (1, 2, 3)); a += frente_
+        en = max(0, min(1, (.018 - y) / .006)) * max(0, min(1, (y - F - .01) / .006))
+        if dedos: a -= .0014 * en * math.cos((y - .004) / .02 * 2 * math.pi)
+        rel = .0005 * en * (1 if i % 3 == 0 else -1 if i % 3 == 1 else 0) if rayas else 0
+        m = min(i, N - i); c = 0 if m > 3 else (.0036, .0017, .0007, .0002)[m]
+        if hondo < 1: k = (b - a) * (1 - hondo) / 2; a += k; b -= k; k = max(0, 1 - m / 9); a += (b - a) * .16 * k * k; b -= (b - a) * .16 * k * k
+        fila = []
+        for l in range(n):
+            t = 2 * math.pi * l / n; co, se = math.cos(t), math.sin(t); f = lambda v: math.copysign(abs(v) ** .74, v)
+            fila.append((f(co) * ((ancho or w) * q / 2 * (1 + .07 * se) - c + rel), y, (a + b) / 2 + f(se) * ((b - a) / 2 - c + (rel if hondo == 1 else 0))))
+        S.append(fila)
+    loft(mat, col, S)
+def armazon(col, z1, w=.032, largo=.118, mat='polymer', dedos=True, techo=.074):
+    """Armazón: caja angosta de abajo del cañón, cola de castor y puño ovalado."""
     F = -.058 - (largo - .118)
-    p = [(.05, .066, .004), (.05, .058, .006), (.034, .046, .012), (.034, .03, .02), (.05, -.02, .02), (.056, F, .006), (.0085, F - .004, .006)]
-    p += [(.004, -.045, .006), (.0025, -.036, .006), (-.0045, -.024, .006), (-.0045, -.016, .006), (-.012, -.002, .006), (-.0115, .006, .006)] if dedos and not T.LITE else [(-.008, -.02, .02)]
-    p += [(-.0185, .03, .01), (-.02, .046), (z1, .046, .003), (z1, .066)]
-    lado(mat, col, p, w, .0055, vueltas=3, desgaste=False)
-def corredera(col, z0, z1, w=.0265, mat='steel', extra=(), y0=.063, y1=.112):
-    lado(mat, col, [(z0, y0), (z0, y1, .003), (z1 + .012, y1, .008), (z1, y1 - .012, .004), (z1, y0)], w, .0035, vueltas=2,
-         cortes=() if T.LITE else [c_lado([(-.024, .092, .002), (-.024, .13), (-.068, .13), (-.068, .092, .002)], .002, .04)] + list(extra))
-def estrias(z0, n, w, paso=-.0052, y0=.066, y1=.104, incl=.004):
+    if T.LITE:
+        lado(mat, col, [(.05, techo), (.05, .058), (.034, .046), (.034, .03), (.05, -.02), (.056, F), (.0085, F - .004), (-.012, -.002), (-.02, .046), (z1, .05), (z1, techo)], w, .0055); return
+    lado(mat, col, [(.056, techo - .0055, .002), (.0535, .059, .005), (.036, .045, .012), (.012, .036, .02), (-.017, .036, .01), (-.0225, .046, .012), (-.09, .0475, .03), (z1 + .006, .0525, .006), (z1, .0565, .004), (z1, techo, .002)], w * .93, .006, r=.0075)
+    puno(mat, col, w, F, dedos=dedos)
+def corredera(col, z0, z1, w=.0265, mat='steel', extra=(), y0=.0705, y1=.112):
+    """Corredera forjada: hombros redondos, lomo angosto y trompa que baja."""
+    if T.LITE: lado(mat, col, [(z0, y0), (z0, y1), (z1 + .012, y1), (z1, y1 - .012), (z1, y0)], w, .0035); return
+    h = w / 2; e = [c for c in extra if c is not None]
+    for s in (-1, 1):
+        m = _c_lado([(z1 - .01, y0 - .01), (z1 + .03, y0 - .01), (z1 + .03, y1 + .01), (z1 - .01, y1 + .01)], 0, .02); m.transform(gira((0, 0, z1 + .028), ry=-.13)); m.transform(Matrix.Translation((h, 0, 0)))
+        if s < 0: m.transform(Matrix.Scale(-1, 4, (1, 0, 0))); m.flip_normals()
+        e.append(m)
+    e.append(c_frente([(-.03, y1 - .0015), (.03, y1 - .0015), (.03, y1 + .02), (-.03, y1 + .02)], z1 - .01, z1 + .004))
+    frente(mat, col, [(-h, y0, .0008), (h, y0, .0008), (h, y1 - .0125, .004), (.0062, y1, .0035), (-.0062, y1, .0035), (-h, y1 - .0125, .004)], z1, z0, .0018,
+           cortes=[c_lado([(-.024, .092, .002), (-.024, .13), (-.068, .13), (-.068, .092, .002)], .002, .04)] + e)
+def estrias(z0, n, w, paso=-.0052, y0=.074, y1=.1035, incl=.004):
     out = []
     for i in range(n):
         z = z0 + i * paso
@@ -346,31 +503,26 @@ def canon_corto(z1, col=ACERO, r=.0078):
     lado('steel', PULIDO, [(-.026, .092), (-.026, .1105, .002), (-.066, .1105, .002), (-.066, .092)], .016, .001, x=.0045)
 def cargador_corto(n, col, w=.0225, base=.032, tapa=NEGRO, extra=0):
     """Cargador de pistola: va por dentro de la empuñadura, inclinado como ella."""
-    L = -.066 - extra
+    L = -.0605 - extra
     dz = lambda y: .0215 - y * .27
     lado('metal', col, [(dz(.05) - .018, .05), (dz(L) - .017, L), (dz(L) + .015, L), (dz(.05) + .012, .05)], w, .002)
-    lado('polymer', tapa, [(dz(L) - .0215, L + .001, .003), (dz(L) - .0215, L - .0095, .004), (dz(L) + .021, L - .0075, .004), (dz(L) + .021, L + .003, .003)], base, .003)
+    lado('polymer', tapa, [(dz(L) - .0235, L + .001, .002), (dz(L) - .0225, L - .0065, .004), (dz(L) + .016, L - .0055, .004), (dz(L) + .0185, L + .003, .002)], base, .0032, vueltas=3)
     if not T.LITE:
         for i in range(5): pasador(LATON, dz(.03 - i * .016) + .006, .03 - i * .016, .0022, w + .0006)
         for s, y in ((.0035, .053), ): torno('steel', LATON, [(.02, .0044), (.018, .0049), (.001, .0049), (-.003, .0045), (-.009, .0015)], (s, y), 12)
 
 def p17():
     nodo('body')
-    armazon(0x2a2c2d, -.156, .031)
-    if not T.LITE:
-        for s in (-1, 1):
-            for i in range(7):
-                y = -.004 - i * .0068
-                lado('rubber', 0x1f2121, [(.009 - y * .27, y), (.032 - y * .27, y), (.032 - y * .27, y + .0036), (.009 - y * .27, y + .0036)], .0014, .0005, x=s * .0156)
-        for i in range(3): lado('polymer', 0x1d1f20, [(-.114 - i * .012, .0445), (-.114 - i * .012, .049), (-.119 - i * .012, .049), (-.119 - i * .012, .0445)], .0318, .0008)
+    armazon(0x2a2c2d, -.172, .031)
+    for i in range(0 if T.LITE else 3): lado('polymer', 0x1d1f20, [(-.126 - i * .012, .0465), (-.126 - i * .012, .058), (-.131 - i * .012, .058), (-.131 - i * .012, .0465)], .0268, .0008)
     guardamonte(0x2a2c2d, -.02, -.094, .048, .017, 'polymer', .0125)
     cola(-.044, .05, 0x1c1e1e)
     lado('steel', FOSF, [(-.006, .0555, .002), (-.006, .061, .002), (-.03, .0605, .002), (-.03, .057, .002)], .003, .0008, x=-.0162)
     for z, y in ((-.052, .055), (.012, .054)): pasador(FOSF, z, y, .0022, .0318)
     canon_corto(-.211)
     nodo('action')
-    corredera(0x2f3334, .05, -.158, extra=estrias(.041, 7, .0265) + estrias(-.118, 6, .0265))
-    miras(.05, -.156)
+    corredera(0x2f3334, .05, -.186, extra=estrias(.041, 7, .0265) + estrias(-.13, 5, .0265))
+    miras(.05, -.18)
     lado('steel', FOSF, [(-.02, .096), (-.02, .1, .001), (-.05, .1, .001), (-.05, .096)], .0012, .0003, x=.0134)
     nodo('mag/std'); cargador_corto(17, 0x3a3e3d)
     nodo('mag/ext'); cargador_corto(23, 0x3a3e3d, extra=.03)
@@ -381,19 +533,27 @@ def r357():
     # Armazón abierto, con la ventana del tambor, y cañón con costilla ventilada.
     lado('steel', ac, [(.03, .054, .008), (.036, .078, .006), (.03, .107, .008), (.012, .1125, .004), (-.094, .1125, .004), (-.094, .056, .006), (-.084, .049, .006), (-.012, .045, .01), (.0, .03, .01), (.026, .03, .01)], .0235, .0028,
          cortes=[c_lado([(-.0265, .0545, .003), (-.0265, .1035, .003), (-.0775, .1035, .003), (-.0775, .0545, .003)], -.05, .05)])
-    lado('steel', ac, [(-.092, .062, .004), (-.092, .1115), (-.1, .1125), (-.196, .1125, .003), (-.196, .064, .008), (-.186, .06, .008)], .0205, .0045, vueltas=3,
-         cortes=() if T.LITE else [ranura(-.112 - i * .021, -.126 - i * .021, .1035, .1068, -.05, .05) for i in range(4)] + [ranura(-.102, -.186, .069, .0745, a, b) for a, b in ((.0092, .05), (-.05, -.0092))])
-    torno('steel', osc, [(-.19, .0098), (-.2085, .0098), (-.2105, .0085)], n=24)
+    torno('steel', ac, [(-.088, .0128), (-.1, .0128), (-.104, .0112), (-.2, .0108), (-.204, .0102), (-.2055, .009)], n=32)
+    torno('steel', ac, [(-.09, .0088), (-.176, .0084), (-.184, .0072), (-.188, .005), (-.1895, .001)], (0, .0735), 26)
+    lado('steel', ac, [(-.09, .072), (-.09, .088), (-.186, .088), (-.18, .074, .004)], .0105, .002)
+    _lado('steel', ac, [(-.09, .0985), (-.09, .1125, .001), (-.196, .1125, .002), (-.2, .099)], .0082, .0012, cortes=() if T.LITE else [_c_lado([(-.108 - i * .021, .1035, .0015), (-.124 - i * .021, .1035, .0015), (-.124 - i * .021, .1078, .0015), (-.108 - i * .021, .1078, .0015)], -.05, .05) for i in range(4)])
+    torno('steel', osc, [(-.2, .0066), (-.2085, .0066), (-.2105, .006)], n=24)
     # Miras: guion en rampa con inserto y alza regulable.
     lado('steel', osc, [(-.158, .1115), (-.1665, .1225, .001), (-.172, .1225, .001), (-.192, .1115)], .0042, .0006)
     torno('polymer', 0xff7a30, [(-.1658, .0013), (-.1651, .0013)], (0, .1202), 10)
     lado('steel', NEGRO, [(.028, .1105), (.028, .1235, .001), (.018, .1235, .001), (-.004, .1165, .002), (-.012, .1115)], .0205, .0008, cortes=[c_lado([(.05, .1175), (.05, .14), (-.03, .14), (-.03, .1175)], -.0034, .0034)])
     # Cachas de nogal con la curva clásica, medallón y tornillo.
-    lado('steel', ac, [(.026, .05), (.042, .03, .02), (.05, -.02, .02), (.052, -.048, .006), (.018, -.05, .006), (.008, -.018, .02), (-.002, .036, .01)], .014, .003)
-    for s in (-1, 1):
-        lado('wood', NOGAL, [(.026, .056, .01), (.036, .034, .02), (.05, -.012, .03), (.057, -.054, .01), (.016, -.057, .01), (.006, -.022, .02), (-.006, .018, .015), (-.002, .04, .01)], .0135, .0075, x=s * .0112, vueltas=3)
-        torno('steel', LATON, sorted([(s * .0165, .0055), (s * .0188, .0048)]), (.03, .018), 16, 'x')
-    tornillo(PULIDO, .0178, -.012, .03, .0032)
+    if T.LITE: lado('wood', NOGAL, [(.026, .056), (.05, -.012), (.057, -.054), (.016, -.057), (-.006, .018), (-.002, .04)], .034, .0075)
+    else:
+        # Cacha entera de nogal, tallada: cuello angosto, vientre para la palma y talón acampanado.
+        R = [(-.061, .013, .06, 1.02), (-.05, .0115, .0605, 1.04), (-.034, .0065, .056, .96), (-.016, .001, .051, .98), (.002, -.0045, .046, 1.04), (.018, -.0075, .0405, 1), (.032, -.0065, .037, .86), (.044, -.002, .036, .7), (.054, .006, .034, .52)]
+        S = []; N = 46
+        for i in range(N + 1):
+            y = -.061 + .115 * i / N; a, b, q = (interp(y, R, c) for c in (1, 2, 3)); m = min(i, N - i); c = 0 if m > 3 else (.0052, .0026, .0011, .0003)[m]
+            S.append([(math.copysign(abs(math.cos(t)) ** .84, math.cos(t)) * (.0172 * q * (1 + .08 * math.sin(t)) - c), y - .0016 * (1 - math.sin(t)) * (i < 4), (a + b) / 2 + math.copysign(abs(math.sin(t)) ** .84, math.sin(t)) * ((b - a) / 2 - c)) for t in [2 * math.pi * l / 34 for l in range(34)]])
+        loft('wood', NOGAL, S)
+    for s in (-1, 1): torno('steel', LATON, sorted([(s * .0155, .0055), (s * .0181, .0052), (s * .0184, .004)]), (.022, .018), 16, 'x')
+    tornillo(PULIDO, .0166, -.02, .03, .0032)
     guardamonte(ac, -.004, -.082, .05, .014, 'steel', .011)
     cola(-.036, .053, 0x8b8f8d)
     lado('steel', osc, [(-.0, .066, .003), (-.0, .076, .003), (-.018, .0745, .003), (-.018, .068, .003)], .004, .001, x=-.0135)
@@ -425,17 +585,11 @@ def r357():
 
 def pm9():
     nodo('body')
-    armazon(0x33373a, -.128, .0325, .122, dedos=False)
-    if not T.LITE:
-        for s in (-1, 1):
-            lado('polymer', 0x23272a, [(.006, .016, .006), (.03, .02, .008), (.043, -.045, .006), (.017, -.049, .006)], .002, .0008, x=s * .0162)
-            for i in range(6):
-                y = .008 - i * .009
-                lado('rubber', GOMA, [(.01 - y * .27, y), (.028 - y * .27, y + .003), (.028 - y * .27, y + .0065), (.01 - y * .27, y + .0035)], .0014, .0005, x=s * .0174)
+    armazon(0x33373a, -.148, .0325, .122, dedos=False)
     guardamonte(0x33373a, -.02, -.096, .048, .013, 'polymer', .0135)
     cola(-.044, .05, 0x9a9e99)
     # Empuñadura delantera abatible y caño con ranuras de compensación.
-    lado('polymer', 0x23272a, [(-.1, .047, .003), (-.128, .047, .003), (-.126, .036, .004), (-.118, .004, .005), (-.107, .004, .005), (-.103, .036, .004)], .018, .0035, vueltas=3)
+    lado('polymer', 0x23272a, [(-.1, .062, .003), (-.132, .062, .003), (-.128, .04, .008), (-.119, .004, .006), (-.107, .004, .006), (-.103, .036, .006)], .0195, .0035, vueltas=3)
     lado('metal', FOSF, [(.018, .0585, .003), (.018, .066, .003), (-.008, .068, .002), (-.008, .062, .002)], .004, .001, x=-.0168)
     torno('steel', ACERO, [(.0, .0088), (-.16, .0088)])
     cor = [] if T.LITE else [c_cilindro('z', (0, .09), .0058, -.24, -.16)] + [c_frente([(-.004, .09), (.004, .09), (.004, .12), (-.004, .12)], -.192 - i * .0085, -.1875 - i * .0085) for i in range(3)]
@@ -457,15 +611,6 @@ def compensador():
     torno('metal', GRIS, [(-.568, .0168), (-.57, .0186), (-.588, .0186), (-.59, .0175), (-.604, .0175)])
     for i in range(0 if T.LITE else 6):
         a = i * math.pi / 3; m = malla(redondear([(-.0045, .1075), (.0045, .1075), (.0045, .1095, .001), (-.0045, .1095, .001)]), -.587, -.571, 'z'); m.transform(gira((0, .09, 0), rz=a)); cerrar(m, 'metal', NEGRO, .0006)
-def empunadura_delantera():
-    # Tope de mano corto e inclinado, tomado al riel de abajo: la mano se apoya contra él.
-    nodo('body')
-    frente('metal', NEGRO, [(-.0145, .046, .003), (.0145, .046, .003), (.0165, .053, .002), (.0165, .06, .002), (-.0165, .06, .002), (-.0165, .053, .002)], -.402, -.352, .0012)
-    lado('polymer', POLI, [(-.352, .049, .003), (-.402, .049, .004), (-.401, .038, .01), (-.3925, .006, .02), (-.391, -.024, .006), (-.384, -.029, .006), (-.363, -.027, .006), (-.361, -.012, .01), (-.363, .012, .02), (-.357, .036, .01)], .03, .0075, vueltas=3)
-    for i in range(0 if T.LITE else 6):
-        y = -.016 + i * .0075
-        lado('rubber', GOMA, [(-.3615, y), (-.3925, y), (-.3925, y + .0034), (-.3615, y + .0034)], .0312, .0012)
-    torno('steel', ACERO, [(-.0185, .0035), (-.0175, .0045), (.0175, .0045), (.0185, .0035)], (.053, -.3775), 14, 'x')
 def bipode():
     nodo('body')
     frente('metal', NEGRO, [(-.0145, .044, .003), (.0145, .044, .003), (.017, .052, .002), (.017, .06, .002), (-.017, .06, .002), (-.017, .052, .002)], -.402, -.36, .0012)
@@ -506,7 +651,7 @@ def ar4():
     lado('metal', U, [(.012, .083, .006), (.012, .0975, .006), (-.012, .0975, .006), (-.012, .083, .006)], .009, .002, x=.0225)
     torno('metal', NEGRO, [(-.004, .0062), (.0095, .0062), (.0165, .0075), (.0185, .0066)], (.0255, .0902), 16)
     # Tapa de la ventana abierta, colgando de su varilla.
-    lado('metal', 0x26292a, [(-.05, .06, .002), (-.05, .0765), (-.119, .0765), (-.119, .06, .002)], .0016, .0005, x=.0238)
+    lado('metal', 0x26292a, [(-.05, .06, .002), (-.05, .0765), (-.119, .0765), (-.119, .06, .002)], .0016, .0005, x=.0209)
     # Cajón inferior: boca del cargador abocinada, refuerzos, retenes y pasadores.
     lado('metal', LO, [(.034, .0555, .009), (.034, .071), (-.142, .071), (-.142, .046, .004), (-.139, .031, .003), (-.06, .0315, .003), (-.056, .043, .008), (.012, .044, .006)], .0385, .0022)
     lado('metal', LO, [(-.0565, .0295, .002), (-.0565, .0385, .003), (-.1425, .038, .003), (-.1425, .029, .002)], .0445, .003)
@@ -563,7 +708,7 @@ def ar4():
         tapon(NEGRO, .243, .0585, .0062, s * .019, .0028)
     lado('polymer', NEGRO, [(.118, .056, .003), (.118, .049, .004), (.15, .038, .004), (.164, .046, .003)], .017, .002)
     lado('rubber', GOMA, [(.277, -.0265, .007), (.277, .0995, .007), (.293, .096, .009), (.297, -.02, .009)], .043, .0045, vueltas=3)
-    for i in range(0 if T.LITE else 9): lado('rubber', 0x141513, [(.2925, -.012 + i * .012), (.2925, -.0075 + i * .012), (.2972 - i * .0004, -.0075 + i * .012), (.2972 - i * .0004, -.012 + i * .012)], .037, .0006)
+    for i in range(0 if T.LITE else 9): lado('rubber', 0x141513, [(.289, -.012 + i * .012), (.289, -.0075 + i * .012), (.2958 - i * .0004, -.0075 + i * .012), (.2958 - i * .0004, -.012 + i * .012)], .031, .0008)
     nodo('action')
     lado('steel', PULIDO, [(-.05, .082), (-.05, .0955), (-.118, .0955), (-.118, .082)], .005, .0008, x=.0158)
     if not T.LITE:
@@ -589,7 +734,7 @@ def fal7():
     lado('metal', NEGRO, [(.004, .0535, .004), (.004, .0615, .004), (-.021, .0655, .003), (-.021, .06, .003)], .0036, .001, x=-.0202); tapon(ACERO, -.0008, .0575, .0045, -.0185, .003)
     lado('metal', NEGRO, [(-.05, .037, .002), (-.05, .0465, .002), (-.06, .0465, .002), (-.0565, .031, .003)], .012, .0015)
     for s in (-1, 1): letras(0x92958e, -.066, .0645, 14, s * (A + .0001), .003); letras(0x92958e, -.07, .0585, 9, s * (A + .0001), .0024)
-    riel(.045, -.405)
+    riel_aparte(.045, -.405); alza_anillo(.016, .108, .1425); guion(-.447, .1235, .1425)
     # Guardamanos de nogal en dos mitades, con sus calados, fajas de chapa y tornillo.
     cor = [] if T.LITE else [ranura(-.24 - i * .036, -.263 - i * .036, .0745, .0825, -.05, .05) for i in range(4)]
     frente('wood', W, [(-.0175, .046, .012), (.0175, .046, .012), (.0275, .062, .014), (.0265, .092, .01), (.016, .1, .006), (-.016, .1, .006), (-.0265, .092, .01), (-.0275, .062, .014)], -.394, -.203, .004, cortes=cor, vueltas=3)
@@ -607,14 +752,14 @@ def fal7():
     for i, m in enumerate(cor[1:]): m.transform(gira((0, .09, 0), rz=i * math.pi / 3))
     torno('metal', NEGRO, [(-.55, .0118), (-.552, .0132), (-.6235, .0132), (-.6245, .0122)], cortes=() if T.LITE else cor)
     for z in (-.558, -.566, -.584): torno('metal', NEGRO, [(z, .0132), (z - .0008, .0146), (z - .0032, .0146), (z - .004, .0132)])
-    empunadura(0x242625, w=.0345)
+    empunadura(W, 'wood', w=.0345, panel=0x1f201e)
     guardamonte(0x2b2f31, .004, -.056, .046, .0115)
     cola(-.026, .051)
     # Culata de nogal clásica con cantonera de chapa y anilla.
     lado('metal', M, [(.034, .053, .003), (.034, .098, .004), (.05, .0975, .003), (.05, .054, .003)], .0405, .002)
-    lado('wood', W, [(.046, .0545, .004), (.046, .0965, .006), (.09, .096, .03), (.288, .0825, .006), (.288, -.026, .008), (.25, -.021, .03), (.105, .045, .05)], .0415, .012, vueltas=3)
+    culata('wood', W, [(.046, .0965, .0545, .0385, .62, 0), (.075, .0965, .053, .0355, .7, .02), (.115, .095, .043, .0345, .78, .06), (.17, .092, .0235, .0375, .8, .1), (.235, .0875, -.006, .0405, .78, .12), (.27, .0845, -.022, .0415, .74, .1), (.29, .0825, -.0275, .0415, .7, .08)])
     lado('rubber', 0x1f201e, [(.286, -.0285, .008), (.286, .085, .008), (.302, .081, .01), (.304, -.022, .01)], .043, .005, vueltas=3)
-    tornillo(ACERO, .0203, .07, .075); tapon(ACERO, .2, .03, .005, .0199, .0022); anilla(0, -.0165, .225, .0095)
+    tornillo(ACERO, .0168, .075, .075); tapon(ACERO, .2, .03, .005, .0199, .0022); anilla(0, -.0095, .225, .0095)
     nodo('action')
     lado('steel', PULIDO, [(-.054, .078), (-.054, .0985), (-.124, .0985), (-.124, .078)], .006, .001, x=A - .0025)
     # Palanca de carga a la izquierda, con su perilla torneada.
@@ -633,7 +778,7 @@ def c9():
     lado('metal', 0x0a0b0b, [(-.052, .08), (-.052, .097), (-.114, .097), (-.114, .08)], .004, 0, x=.0135)
     lado('polymer', P2, [(-.058, .028, .004), (-.056, .058, .004), (-.146, .058, .004), (-.144, .028, .004)], .0385, .0035, vueltas=3)
     for i in range(0 if T.LITE else 4):
-        for s in (-1, 1): lado('polymer', P, [(-.066, .0335 + i * .0055), (-.066, .0362 + i * .0055), (-.137, .0362 + i * .0055), (-.137, .0335 + i * .0055)], .0016, .0005, x=s * .0193)
+        for s in (-1, 1): lado('polymer', P, [(-.066, .0335 + i * .0055), (-.066, .0362 + i * .0055), (-.137, .0362 + i * .0055), (-.137, .0335 + i * .0055)], .0024, .0005, x=s * .0182)
     lado('polymer', P, [(.036, .038, .01), (.038, .056), (-.058, .056), (-.058, .046, .005), (-.046, .04, .006)], .036, .004, vueltas=3)
     for z, y in ((.022, .0535), (-.052, .0635), (-.158, .0605)): pasador(ACERO, z, y, .0034, .0462 if y > .058 else .0372)
     for s in (-1, 1):
@@ -655,7 +800,7 @@ def c9():
     torno('steel', 0x3a3e3d, [(-.39, .0118), (-.58, .0118), (-.581, .0095), (-.6, .0095)])
     torno('metal', NEGRO, [(-.583, .0132), (-.585, .0152), (-.617, .0152), (-.6235, .0128)], cortes=() if T.LITE else [c_cilindro('z', (0, .09), .0055, -.65, -.57)])
     for i in range(3):
-        a = i * 2 * math.pi / 3 + math.pi / 2; m = malla(redondear([(-.0042, .102), (.0042, .102), (.0042, .1085, .001), (-.0042, .1085, .001)]), -.576, -.564, 'z'); m.transform(gira((0, .09, 0), rz=a)); cerrar(m, 'metal', NEGRO, .0008)
+        a = i * 2 * math.pi / 3 + math.pi / 2; m = malla(redondear([(-.0042, .1005), (.0042, .1005), (.0042, .1085, .001), (-.0042, .1085, .001)]), -.576, -.564, 'z'); m.transform(gira((0, .09, 0), rz=a)); cerrar(m, 'metal', NEGRO, .0008)
     empunadura(POLI, w=.0345, largo=.104)
     guardamonte(P, .006, -.06, .046, .0115, 'polymer', .0145)
     cola(-.027, .05)
@@ -677,24 +822,21 @@ def c9():
 def p9():
     nodo('body')
     C = 0x30342f
-    armazon(C, -.158, .0325, .118, 'metal')
-    for s in (-1, 1):
-        lado('polymer', 0x1b1d1b, [(-.0085, .038, .006), (.028, .04, .012), (.04, -.004, .02), (.0455, -.05, .005), (.012, -.053, .005), (.0035, -.02, .01)], .0055, .0022, x=s * .0172, vueltas=3)
-        for i in range(0 if T.LITE else 10):
-            y = .03 - i * .0079; lado('polymer', 0x272a27, [(.0025 - y * .2, y), (.032 - y * .2, y + .002), (.032 - y * .2, y + .0048), (.0025 - y * .2, y + .0028)], .0012, .0004, x=s * .0201)
-        tapon(ACERO, .0235, .0115, .0036, s * .0196, .0014); tapon(ACERO, .0125, -.0435, .0036, s * .0196, .0014)
-    for i in range(0 if T.LITE else 4): lado('metal', 0x1f221f, [(-.114 - i * .0095, .0445), (-.114 - i * .0095, .0495), (-.1185 - i * .0095, .0495), (-.1185 - i * .0095, .0445)], .0335, .0008)
+    armazon(C, -.172, .0325, .118, 'metal')
+    if not T.LITE: puno('polymer', 0x1b1d1b, .0325, -.058, dedos=False, hondo=.74, ancho=.0362, alto=(-.054, .036))
+    for s in (-1, 1): tapon(ACERO, .0215, .0115, .0034, s * .0186, .0012); tapon(ACERO, .0325, -.0405, .0034, s * .0176, .0012)
+    for i in range(0 if T.LITE else 4): lado('metal', 0x1f221f, [(-.122 - i * .0095, .0465), (-.122 - i * .0095, .058), (-.1265 - i * .0095, .058), (-.1265 - i * .0095, .0465)], .028, .0008)
     guardamonte(C, -.02, -.096, .048, .0155, 'metal', .0125)
     cola(-.045, .05, 0x2a2c2b)
-    lado('steel', NEGRO, [(-.02, .0545, .002), (-.02, .061, .002), (-.062, .0625, .002), (-.062, .0575, .002)], .0032, .0008, x=-.0175)
-    lado('steel', NEGRO, [(.03, .06, .003), (.03, .068, .003), (.012, .066, .002), (.012, .0615, .002)], .0034, .0009, x=-.0178); tapon(NEGRO, -.0035, .031, .0046, -.0165, .0035)
+    lado('steel', NEGRO, [(-.02, .0545, .002), (-.02, .061, .002), (-.062, .0625, .002), (-.062, .0575, .002)], .0036, .0009, x=-.0157)
+    lado('steel', NEGRO, [(.03, .06, .003), (.03, .068, .003), (.012, .066, .002), (.012, .0615, .002)], .0038, .0009, x=-.0157); tapon(NEGRO, -.0035, .031, .0046, -.0128, .0045)
     canon_corto(-.211, 0x3a3e3d, .0082)
     # Martillo redondeado, a la vista.
     lado('steel', NEGRO, [(.045, .066), (.049, .088, .004), (.0575, .0995, .004), (.064, .0965, .004), (.0595, .085, .004), (.055, .066)], .0075, .0014, cortes=() if T.LITE else [c_cilindro('x', (.0928, .0575), .0028, -.02, .02, 14)])
     nodo('action')
     # Corredera con el lomo cortado: deja el cañón a la vista.
-    corredera(0x25292a, .05, -.162, .028, extra=() if T.LITE else estrias(.043, 9, .028, -.0042) + [c_lado([(-.066, .0985, .004), (-.066, .14), (-.142, .14), (-.142, .0985, .004)], -.05, .05), ranura(-.07, -.138, .073, .077, .0132, .05), ranura(-.07, -.138, .073, .077, -.05, -.0132)])
-    miras(.05, -.158)
+    corredera(0x25292a, .05, -.186, .028, extra=() if T.LITE else estrias(.043, 9, .028, -.0042) + [c_lado([(-.066, .0985, .004), (-.066, .14), (-.158, .14), (-.158, .0985, .004)], -.05, .05), ranura(-.07, -.15, .078, .082, .0128, .05), ranura(-.07, -.15, .078, .082, -.05, -.0128)])
+    miras(.05, -.18)
     lado('steel', FOSF, [(-.018, .095), (-.018, .0995, .001), (-.052, .0995, .001), (-.052, .095)], .0012, .0003, x=.0141)
     for s in (-1, 1): letras(0x8b8f88, -.082, .0845, 14, s * .01405, .003)
     nodo('mag/std'); cargador_corto(17, 0x3a3e3d, .0228, .034)
@@ -706,17 +848,15 @@ def p45():
     I, I2 = 0xc6cac5, 0xadb1ac
     # Armazón de acero, sin riel, con la cola de castor larga y la espina rayada.
     F = -.058
-    lado('steel', I2, [(.062, .066, .003), (.066, .061, .003), (.05, .054, .008), (.037, .044, .01), (.037, .03, .02), (.0505, -.02, .02), (.0565, F, .005), (.0105, F - .004, .005), (-.0055, -.004, .02), (-.0155, .03, .01), (-.018, .046), (-.142, .046, .004), (-.15, .054, .004), (-.15, .066)], .0215, .0035, vueltas=2, desgaste=False)
-    for i in range(0 if T.LITE else 9):
-        y = .02 - i * .0078; lado('steel', 0x4a4d4a, [(-.0135 + (.03 - y) * .27, y), (-.0095 + (.03 - y) * .27, y), (-.0095 + (.03 - y) * .27, y + .0038), (-.0135 + (.03 - y) * .27, y + .0038)], .0195, .0004)
-    # Seguro de empuñadura y cachas de nogal cuadrilladas con sus rombos.
-    lado('steel', I, [(.034, .046, .004), (.0415, .042, .006), (.0415, .024, .01), (.05, -.004, .008), (.044, -.004, .006), (.035, .02, .01)], .014, .002)
+    if T.LITE: armazon(I2, -.17, .0235, mat='steel')
+    else:
+        lado('steel', I2, [(.066, .0685, .002), (.07, .0635, .003), (.054, .056, .01), (.037, .0445, .012), (.012, .036, .02), (-.017, .036, .01), (-.021, .0465, .012), (-.146, .0485, .008), (-.156, .0555, .006), (-.156, .074, .002)], .0225, .004, r=.0065)
+        puno('steel', I2, .0235, F, dedos=False, rayas=False)
+        puno('wood', NOGAL, .0235, F, dedos=False, rayas=False, hondo=.76, ancho=.0318, alto=(-.054, .037))
+    # Seguro de empuñadura, y tornillos de las cachas.
+    lado('steel', I, [(.034, .046, .004), (.0425, .042, .006), (.0435, .024, .01), (.0515, -.004, .008), (.044, -.004, .006), (.035, .02, .01)], .0135, .002)
     for s in (-1, 1):
-        lado('wood', NOGAL, [(-.006, .036, .005), (.03, .037, .01), (.035, .018, .02), (.0475, -.026, .01), (.0525, -.051, .004), (.013, -.054, .004), (.0, -.006, .01)], .0062, .0028, x=s * .0135, vueltas=3)
-        if not T.LITE:
-            for i in range(11):
-                y = .022 - i * .006; lado('wood', NOGAL2, [(.0035 + (.01 - y) * .25, y), (.031 + (.01 - y) * .25, y + .0085), (.031 + (.01 - y) * .25, y + .0099), (.0035 + (.01 - y) * .25, y + .0014)], .0008, .0002, x=s * .0167, simple=True)
-        for z, y in ((.0115, .0285), (.0325, -.0445)): tapon(0x5b5e59, z, y, .0038, s * .0163, .0016)
+        for z, y in ((.0085, .0275), (.0335, -.0425)): tapon(0x5b5e59, z, y, .0036, s * (.0148 if y > 0 else .0152), .0014)
     guardamonte(I2, -.018, -.093, .048, .0165, 'steel', .0105)
     # Gatillo largo con tres agujeros.
     lado('steel', 0xa9ada7, [(-.036, .048, .002), (-.036, .031, .004), (-.041, .024, .002), (-.047, .026, .002), (-.0445, .036, .006), (-.047, .048, .002)], .0072, .001, cortes=() if T.LITE else [c_cilindro('x', (.0355 + i * .0045, -.0412), .0013, -.02, .02, 8) for i in range(3)])
@@ -727,9 +867,9 @@ def p45():
     lado('steel', 0x4a4d4a, [(.052, .064), (.0545, .086, .004), (.063, .0985, .003), (.0695, .094, .003), (.064, .082, .004), (.06, .064)], .0085, .0014, cortes=() if T.LITE else [c_lado([(.0585, .083, .002), (.0625, .092, .002), (.0655, .0905, .002), (.0615, .0815, .002)], -.02, .02)])
     nodo('action')
     # Corredera de lomo redondo.
-    Z0, Z1 = .055, -.172
-    frente('steel', I, [(-.0128, .063), (.0128, .063), (.0128, .1005, .009), (.0065, .1115, .006), (-.0065, .1115, .006), (-.0128, .1005, .009)], Z1, Z0, .0018,
-           cortes=() if T.LITE else estrias(.049, 10, .0256, -.0036, .067, .1, .005) + estrias(-.128, 7, .0256, -.0044, .067, .1, .005) + [c_lado([(-.026, .091, .002), (-.026, .13), (-.071, .13), (-.071, .091, .002)], .001, .04)])
+    Z0, Z1 = .055, -.19
+    frente('steel', I, [(-.0128, .0705), (.0128, .0705), (.0128, .1005, .009), (.0065, .1115, .006), (-.0065, .1115, .006), (-.0128, .1005, .009)], Z1, Z0, .0018,
+           cortes=() if T.LITE else estrias(.049, 10, .0256, -.0036, .0745, .101, .005) + estrias(-.145, 7, .0256, -.0044, .0745, .101, .005) + [c_lado([(-.026, .091, .002), (-.026, .13), (-.071, .13), (-.071, .091, .002)], .001, .04)])
     torno('steel', I2, [(Z1 + .004, .0098), (Z1 - .0005, .0098), (Z1 - .0025, .0088)], (0, .0885), 24)
     miras(Z0 - .002, Z1 + .002)
     for s in (-1, 1): letras(0x4a4d4a, -.075, .078, 15, s * .01285, .0036)
@@ -804,7 +944,7 @@ def al100():
     lado('polymer', B, [(-.038, .036, .006), (-.162, .036, .006), (-.1635, -.045, .012), (-.157, -.058, .008), (-.043, -.058, .008), (-.0365, -.045, .012)], .072, .007, x=x0, vueltas=3)
     lado('polymer', B2, [(-.0355, .031, .003), (-.0355, .0425, .005), (-.1645, .0425, .005), (-.1645, .031, .003)], .0755, .0035, x=x0)
     for s in (-1, 1):
-        for i in range(0 if T.LITE else 4): lado('polymer', B2, [(-.052 - i * .026, .024, .002), (-.056 - i * .026, .024, .002), (-.056 - i * .026, -.048, .002), (-.052 - i * .026, -.048, .002)], .003, .001, x=x0 + s * .036)
+        for i in range(0 if T.LITE else 4): lado('polymer', B2, [(-.056 - i * .025, .024, .002), (-.060 - i * .025, .024, .002), (-.060 - i * .025, -.045, .002), (-.056 - i * .025, -.045, .002)], .003, .001, x=x0 + s * .0355)
         letras(0x2b2718, -.0665, -.004, 13, x0 + s * .0363, .006, .0055)
     lado('polymer', 0x2f2b1f, [(-.09, .0425), (-.09, .046, .002), (-.11, .046, .002), (-.11, .0425)], .03, .001, x=x0)
     lado('metal', NEGRO, [(-.0345, .022, .002), (-.0345, .038, .002), (-.0315, .038, .001), (-.0315, .022, .001)], .02, .0008, x=x0)
@@ -902,11 +1042,12 @@ def miras_riel():
 
 ARMAS = [('0', ar4), ('1', fal7), ('2', c9), ('3', p9), ('4', p45), ('7', al100), ('8', tp8), ('sight', miras_riel),
          ('10', lambda: familia_kr(False)), ('11', sg12), ('12', sb5), ('13', rs14), ('14', lambda: familia_kr(True)), ('15', p17), ('16', r357), ('17', pm9),
-         ('comp', compensador), ('grip', empunadura_delantera), ('bipod', bipode)]
+         ('comp', compensador), ('bipod', bipode)]
 
 if __name__ == '__main__':
-    import equipo
-    ARMAS += equipo.MODELOS  # lanzacohetes, cuchillo, granada y cohete
+    sys.modules['armas'] = sys.modules['__main__']
+    import equipo, accesorios
+    ARMAS += equipo.MODELOS + accesorios.MODELOS  # lanzacohetes, cuchillo, granada y cohete
     bpy.ops.wm.read_factory_settings(use_empty=True)
     buf, tabla = bytearray(), []
     solo = sys.argv[1:]

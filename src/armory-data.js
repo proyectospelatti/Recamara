@@ -1,9 +1,9 @@
 // Armería, la parte que no dibuja: zonas del arma, opciones de cada una, por qué una pieza no va
 // en un arma y qué cambia al ponerla. Los números salen de weaponOf y gunKit, los mismos que usa
 // el servidor: lo que dice la armería es lo que pasa.
-import { KIT, WEAPONS, weaponOf, gunKit, isShort, ROLES, SECONDARIES, LMG, SNIPER, SHOTGUN, REVOLVER } from './shared.js';
+import { KIT, SUPP_STYLE, styleOf, WEAPONS, weaponOf, gunKit, isShort, ROLES, SECONDARIES, LMG, SNIPER, SHOTGUN, REVOLVER } from './shared.js';
 import { KICK } from './gunplay.js';
-const { SUPP, LASER, SCOPE, COMP, GRIP, EXT, BIPOD, TRACER } = KIT;
+const { SUPP, LASER, SCOPE, COMP, GRIP, EXT, BIPOD, TRACER, LIGHT, GREEN, SV, GV, OV } = KIT;
 
 // Tipo, una línea de carácter y el tipo corto que entra en la tira de armas.
 export const GUN_INFO = {
@@ -35,27 +35,36 @@ export const ZONES = [
     ],
   },
   {
-    key: 'mira', title: 'Mira', bits: [0, SCOPE, 12, 16, 24], row: 'top', dx: -0.95,
+    key: 'mira', title: 'Mira', bits: [0, 16 | OV, 16 | (OV * 2), 16, 24, SCOPE, SCOPE | OV, 12], row: 'top', dx: -0.95,
     options: [
       { key: 'hierro', name: 'Alza y guion', text: 'La mira de fábrica, limpia y rápida.' },
+      { key: 'tubo', name: 'Punto rojo', text: 'Tubo cerrado con tapas. Punto fino.' },
+      { key: 'reflex', name: 'Mini réflex', text: 'Chiquita: tapa muy poco la vista.' },
+      { key: 'holoc', name: 'Holo compacta', text: 'Círculo rojo, ventana chica.' },
+      { key: 'hololar', name: 'Holo ancha', text: 'Círculo verde, ventana grande.' },
       { key: 'x2', name: 'Mira 2×', text: 'Doble aumento. Tarda más en subir.' },
+      { key: 'prisma', name: 'Prismática 2×', text: 'Doble aumento, cuerpo redondo y goma larga.' },
       { key: 'x4', name: 'Mira 4×', text: 'Para lejos. Tarda más en subir.' },
-      { key: 'holoc', name: 'Holo compacta', text: 'Punto rojo, ventana chica.' },
-      { key: 'hololar', name: 'Holo ancha', text: 'Punto verde, ventana grande.' },
     ],
   },
   {
-    key: 'lateral', title: 'Riel lateral', bits: [0, LASER], row: 'top', dx: 0.3,
+    key: 'lateral', title: 'Riel lateral', bits: [0, LASER, LASER | GREEN, LIGHT, LASER | LIGHT], row: 'top', dx: 0.3,
     options: [
       { key: 'vacio', name: 'Vacío', text: 'Nada que te delate.' },
-      { key: 'laser', name: 'Láser', text: 'Tirás mejor sin apuntar. Los demás ven el punto.' },
+      { key: 'laser', name: 'Láser rojo', text: 'Tirás mejor sin apuntar. Los demás ven el punto.' },
+      { key: 'laserverde', name: 'Láser verde', text: 'Más compacto. El punto se ve mejor de día.' },
+      { key: 'linterna', name: 'Linterna', text: 'Alumbra adentro de las casas y encandila.' },
+      { key: 'combo', name: 'Láser y linterna', text: 'Los dos juntos: se prenden a la vez.' },
     ],
   },
   {
-    key: 'boca', title: 'Boca del cañón', bits: [0, SUPP, COMP], row: 'top', dx: 0.35,
+    key: 'boca', title: 'Boca del cañón', bits: [0, SUPP, SUPP | SV, SUPP | (SV * 2), SUPP | (SV * 3), COMP], row: 'top', dx: 0.35,
     options: [
       { key: 'apagallamas', name: 'De fábrica', text: 'Daño pleno. Se oye en todo el valle.' },
       { key: 'silenciador', name: 'Silenciador', text: 'Casi sin ruido ni fogonazo. Menos daño de lejos.' },
+      { key: 'supcorto', name: 'Silenciador corto', text: 'Pierde menos de lejos, pero tapa menos el ruido.' },
+      { key: 'supfunda', name: 'Con funda', text: 'El más callado. Largo y pesado.' },
+      { key: 'supmono', name: 'Monobloque', text: 'Silencia y además patea menos.' },
       { key: 'compensador', name: 'Compensador', text: 'Patea menos y agrupa mejor en ráfaga.' },
     ],
   },
@@ -67,10 +76,13 @@ export const ZONES = [
     ],
   },
   {
-    key: 'inferior', title: 'Riel inferior', bits: [0, GRIP, BIPOD], row: 'bottom', dx: 0.55,
+    key: 'inferior', title: 'Riel inferior', bits: [0, GRIP, GRIP | GV, GRIP | (GV * 2), GRIP | (GV * 3), BIPOD], row: 'bottom', dx: 0.55,
     options: [
       { key: 'vacio', name: 'Vacío', text: 'El arma como viene.' },
-      { key: 'empunadura', name: 'Empuñadura', text: 'Más firme al moverte y sin apuntar.' },
+      { key: 'empunadura', name: 'Tope inclinado', text: 'Parejo: más firme al moverte y sin apuntar.' },
+      { key: 'vertical', name: 'Vertical', text: 'El que más controla la patada.' },
+      { key: 'corto', name: 'Corto', text: 'El mejor para tirar sin apuntar.' },
+      { key: 'angulado', name: 'Angulado', text: 'El mejor para tirar caminando.' },
       { key: 'bipode', name: 'Bípode', text: 'Agachado o cuerpo a tierra casi no se mueve.' },
     ],
   },
@@ -130,9 +142,9 @@ export const STATS = [
   { key: 'recarga', name: 'Recarga', good: -1, get: (g, k, w) => w.reload, text: (v) => coma(v) + ' s', bar: (v) => 11.4 - v * 2 },
   { key: 'precision', name: 'Precisión', good: 1, get: (g, k, w) => lim(10 - (w.ads ?? 1) * 2.6 - (w.pellets ? 4 : 0)) },
   { key: 'control', name: 'Control', good: 1, get: (g, k, w) => lim(9.6 - (KICK[g]?.p ?? 1.6) * 1.25 * (w.kick ?? 1)) },
-  { key: 'alcance', name: 'Alcance', good: 1, get: (g, k, w) => lim((w.pellets ? 1.6 : 3 + 7 * (1 - (w.falloff ?? 0.32))) * (k & SUPP ? 0.86 : 1) * (isShort(g) ? 0.62 : 1)) },
+  { key: 'alcance', name: 'Alcance', good: 1, get: (g, k, w) => lim((w.pellets ? 1.6 : 3 + 7 * (1 - (w.falloff ?? 0.32))) * (k & SUPP ? 1 - 0.14 * SUPP_STYLE[styleOf(k, SV)].lejos : 1) * (isShort(g) ? 0.62 : 1)) },
   { key: 'cadera', name: 'Sin apuntar', good: 1, get: (g, k, w) => lim(9.4 - (w.hip ?? 1) * 3.6 * (k & LASER ? 0.65 : 1)) },
-  { key: 'sigilo', name: 'Sigilo', good: 1, get: (g, k) => 3 + (k & SUPP ? 6 : 0) - (k & LASER ? 2 : 0) - (k & TRACER ? 1.5 : 0) },
+  { key: 'sigilo', name: 'Sigilo', good: 1, get: (g, k) => 3 + (k & SUPP ? 8.4 - SUPP_STYLE[styleOf(k, SV)].oye * 0.092 : 0) - (k & LASER ? 2 : 0) - (k & LIGHT ? 2.4 : 0) - (k & TRACER ? 1.5 : 0) },
   { key: 'moviendo', name: 'En movimiento', good: 1, side: true, get: (g, k, w) => lim(9.4 - (w.move ?? 1) * 3.6) },
   { key: 'apoyado', name: 'Apoyado', good: 1, side: true, get: (g, k, w) => lim(9.4 - (w.hip ?? 1) * (w.brace ?? 1) * 3.6) },
   { key: 'aumento', name: 'Aumento', good: 0, side: true, get: (g, k) => ({ 4: 2, 12: 4 })[k & 28] || 1, text: (v) => v + '×' },

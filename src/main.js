@@ -2,7 +2,8 @@ import { makeRecoil } from './recoil.js';
 import {practice} from './practice.js';
 import {obstacleDistance} from './collision.js';
 import { load } from './openings.js';
-import { haulArms } from './haul.js';
+import { haulArms, boardArms } from './haul.js';
+import { handsAt } from './subida.js';
 import { panes, doors, solids } from './map.js';
 import {soldierHit,vehicleHit} from './targets.js';
 import {equip} from './variants.js';
@@ -39,7 +40,7 @@ import { settings, onChange, buildPanel } from './settings.js';
 import { makePost } from './post.js';
 import { watchLayout } from './layout.js';
 import { readMessage } from './codec.js';
-import { SUPP, LASER, SCOPE, GRIP, BIPOD, fitKit, laserOn, makeLasers, loadKit, saveKit, loadLoadout, saveLoadout, scopeFov } from './kit.js';
+import { SUPP, LASER, LIGHT, GREEN, SCOPE, GRIP, BIPOD, fitKit, laserOn, makeLasers, makeTorch, loadKit, saveKit, loadLoadout, saveLoadout, scopeFov } from './kit.js';
 import { buildArmory } from './armory.js';
 import { launch, preview } from './throw.js';
 import { makeArc } from './arc.js';
@@ -146,7 +147,8 @@ const wrecks = makeWrecks(scene, fx),
   shedAt = {}, // cuándo se desprendió cada cosa, hasta que llega el estado que lo confirma
   wreckSoft = /red|bolso|lona|funda/;
 const rockets = makeRockets(scene, fx);
-const lasers = makeLasers(scene);
+const lasers = makeLasers(scene),
+  torch = makeTorch(scene);
 // Granada de mano: cuerpo verde oliva con bandas, espoleta y palanca.
 const grenadeModel = (() => {
   const g = new T.Group(),
@@ -492,7 +494,7 @@ if (openDeploy)
     deploy.open('menu');
   };
 ctl.onLaser = () => {
-  if (me && me.kit & LASER && me.hp > 0) audio.laserToggle();
+  if (me && me.kit & (LASER | LIGHT) && me.hp > 0) audio.laserToggle();
 };
 function discard(o) {
   drop(o.root);
@@ -1584,6 +1586,13 @@ function turnDoors() {
     else swings.delete(key);
   }
 }
+// Las manos del que sube: dónde se agarran y cuánto soltó el arma.
+function grabOf(p, v, trip) {
+  const e = p.tripOut ? p.trip : (p.tripT || 1) - p.trip,
+    q = handsAt(p, v, trip);
+  q.k = T.MathUtils.smoothstep(e, 0, 0.22) * (trip.sit && p.seat ? 1 - T.MathUtils.smoothstep(trip.u, 0.86, 1) : 1);
+  return q;
+}
 function animatePlayers(t, dt) {
   turnDoors();
   if (me?.trip > 0 && me.vehicle >= 0 && carState[me.vehicle]) swing(me.vehicle, boarding(me, carState[me.vehicle]));
@@ -1795,6 +1804,7 @@ function animatePlayers(t, dt) {
       wrapMate: !!p.wrapMate,
       down: o.lie > 0 ? o.lie : 0,
       fall: p.fall,
+      grab: ride ? grabOf(ip, ride, trip) : null,
     });
     o.jolt = null;
     seep(p, ip, dt, near);
@@ -1823,9 +1833,10 @@ function animatePlayers(t, dt) {
         const w = gun.getObjectByName('warhead');
         if (w) w.visible = p.ammo > 0 || (p.reload > 0 && p.reload < 1.5);
       }
-      const beam = !!(p.kit & LASER) && p.beam && !o.dead && !(v && p.seat === 0) && near < 300;
-      if (beam !== o.beam) {
-        if (o.beam !== undefined && near < 16) audio.laserToggle({ x: ip.x, y: ip.y + 1.3, z: ip.z });
+      const beam = !!(p.kit & (LASER | LIGHT)) && p.beam && !o.dead && !(v && p.seat === 0) && near < 300;
+      if (beam !== o.beam || gun.userData.kit !== o.beamKit) {
+        o.beamKit = gun.userData.kit;
+        if (o.beam !== undefined && beam !== o.beam && near < 16) audio.laserToggle({ x: ip.x, y: ip.y + 1.3, z: ip.z });
         laserOn(gun, beam);
         o.beam = beam;
       }
@@ -1872,14 +1883,21 @@ function raycastLaser(origin, dir, playerId, vehicleId, out) {
 }
 // Láser de otro soldado: sigue la dirección real del arma en el mundo.
 function beamOf(gun, ip, o, p) {
-  const eye = gun.getObjectByName('laserEye');
+  const eye = gun.getObjectByName('laserEye'),
+    bulb = gun.getObjectByName('lampEye');
+  if (bulb) {
+    bulb.updateWorldMatrix(true, false);
+    bulb.getWorldPosition(eyeAt);
+    gun.getWorldQuaternion(rq);
+    torch.glare(p.id, eyeAt, gunDir.set(0, 0, -1).applyQuaternion(rq).normalize(), cam);
+  }
   if (!eye) return;
   eye.updateWorldMatrix(true, false);
   eye.getWorldPosition(eyeAt);
   gun.getWorldQuaternion(rq);
   gunDir.set(0, 0, -1).applyQuaternion(rq).normalize();
   raycastLaser(eyeAt, gunDir, p.id, p.vehicle, hitAt);
-  lasers.set(p.id, eyeAt, hitAt, 1, cam);
+  lasers.set(p.id, eyeAt, hitAt, 1, cam, false, eye.userData.green);
 }
 // Mira 2×: cuánto se ve el ocular (0 a 1) y el campo visual al apuntar.
 let scopeView = 0;
@@ -1944,7 +1962,13 @@ function match(t, dt) {
   // Subiendo o bajando: la cámara y los controles van como a pie, siguiendo el recorrido del cuerpo.
   const ridden = car;
   if (car && me.trip > 0) {
-    if (!me.tripOut && me.trip < 0.6) {
+    const step = boarding(me, carState[car.id] || car);
+    if (!me.tripOut && step.near > 0 && step.u < 0.55) {
+      // Junto a la puerta, la vista se va sola hacia donde se mete.
+      const k = 1 - Math.exp(-dt * 5 * step.near);
+      ctl.yaw = lerpAngle(ctl.yaw, step.yaw, k);
+      ctl.pitch = mix(ctl.pitch, -0.2, k * 0.7);
+    } else if (!me.tripOut && me.trip < 0.6) {
       // Llega a su lugar mirando para donde mira el vehículo (o el arma).
       const d = carState[car.id] || car,
         want = me.seat === gunSeat(car) ? gunYaw(d) : d.yaw + (car.kind === 1 ? d.ty || 0 : 0),
@@ -1985,7 +2009,8 @@ function matchFrame(t, dt) {
       drawGun.kit(worn);
       equip(drawGun.gun, shownGun);
       armory.refresh();
-      $('laser').hidden = !(ctl.hasLaser = !!(worn & LASER));
+      $('laser').hidden = !(ctl.hasLaser = !!(worn & (LASER | LIGHT)));
+      torch.ready(!!(worn & LIGHT));
     } else if (swapTo !== me.gun) {
       swapTo = me.gun;
       swapT = swapT < 0.5 ? swapT : 0;
@@ -2005,7 +2030,8 @@ function matchFrame(t, dt) {
       drawGun.kit(worn);
       equip(drawGun.gun, shownGun);
       armory.refresh();
-      $('laser').hidden = !(ctl.hasLaser = !!(worn & LASER));
+      $('laser').hidden = !(ctl.hasLaser = !!(worn & (LASER | LIGHT)));
+      torch.ready(!!(worn & LIGHT));
     }
   } else if (me.kit !== worn) {
     if (worn >= 0 && drawGun.gun.userData.slot === me.gun) {
@@ -2016,7 +2042,8 @@ function matchFrame(t, dt) {
     drawGun.kit(worn);
     equip(drawGun.gun, shownGun);
     armory.refresh();
-    $('laser').hidden = !(ctl.hasLaser = !!(worn & LASER));
+    $('laser').hidden = !(ctl.hasLaser = !!(worn & (LASER | LIGHT)));
+      torch.ready(!!(worn & LIGHT));
   }
   const scoped = !!(worn & SCOPE);
   // Con la mira 2× subir el arma tarda un poco más; durante el cambio se suelta el apuntado.
@@ -2324,13 +2351,23 @@ function matchFrame(t, dt) {
   $('toss').classList.toggle('empty', !me.grenades);
   // Láser propio: sale de la lente y sigue la orientación real del arma en primera persona
   // (al correr, recargar, cambiar de arma o lanzar granadas).
-  const beam = shoot && !!(worn & LASER) && ctl.beam && (swapT < 0.5 || shownGun === me.gun);
+  const beam = shoot && !!(worn & (LASER | LIGHT)) && ctl.beam && (swapT < 0.5 || shownGun === me.gun);
   laserOn(drawGun.gun, beam);
-  if (beam && drawGun.laser.z < -0.05) {
+  if (worn & LIGHT) {
+    const lit = beam && drawGun.lamp.z < -0.05;
+    if (lit) {
+      fpToWorld(drawGun.lamp, ownEye);
+      ownDir.copy(drawGun.laserDir).applyQuaternion(cam.quaternion).normalize();
+    }
+    if (lit) raycastLaser(ownEye, ownDir, me.id, me.vehicle, ownHit);
+    torch.own(lit, ownEye, ownDir, dt, lit ? ownEye.distanceTo(ownHit) : 30);
+  }
+  torch.sweep();
+  if (beam && worn & LASER && drawGun.laser.z < -0.05) {
     fpToWorld(drawGun.laser, ownEye);
     ownDir.copy(drawGun.laserDir).applyQuaternion(cam.quaternion).normalize();
     raycastLaser(ownEye, ownDir, me.id, me.vehicle, ownHit);
-    lasers.set('own', ownEye, ownHit, 1, cam, true);
+    lasers.set('own', ownEye, ownHit, 1, cam, true, (worn & (GREEN | LIGHT)) === GREEN);
   }
   lasers.sweep();
   fx.update(dt, cam);
@@ -2340,6 +2377,8 @@ function matchFrame(t, dt) {
   // Arrastrando: las manos van al chaleco del herido más cercano que llevo.
   ownTeam(me.team);
   const load0 = me.drag && me.hp > 0 ? state.players.filter((q) => q.hauled && q.team === me.team).sort((a, b) => dist(a, me) - dist(b, me))[0] : null;
+  const ridden = trip && me.vehicle >= 0 ? carState[me.vehicle] || state.vehicles[me.vehicle] : null;
+  boardArms(scene, cam, ridden ? grabOf(me, ridden, boarding(me, ridden)) : null, t);
   haulArms(scene, cam, load0 ? others.get(load0.id)?.root.position ?? load0 : null, dt, t, moving);
   drawScene();
   // Mira 2×: una segunda cámara con el doble de aumento que el punto rojo se dibuja en una

@@ -1,8 +1,11 @@
 import * as T from 'three';
 import { group } from './parts.js';
 import { blenderModel } from './modelos.js';
+import { muzzleTip } from './kit.js';
 import { isShort, KIT, LMG, REVOLVER } from './shared.js';
 const cache = {};
+// Altura de la línea de mira de las armas con alza y guion propios (las demás usan los del riel: 0,174).
+export const IRONS = { 1: 0.1425, 10: 0.1395, 11: 0.138, 12: 0.1435, 14: 0.1395 };
 // Dónde encastra el cargador de las armas largas (las cortas lo llevan en su propio origen).
 const SEAT = [0, 0.026, -0.1];
 // Las armas vienen de Blender. Se separan las piezas que se mueven para las animaciones.
@@ -22,6 +25,13 @@ function imported(slot, detail) {
       return a;
     };
   out.add(m.body.clone());
+  // Armas clásicas: el riel aparece con una óptica puesta y le deja el lugar el alza propia.
+  for (const k of ['riel', 'alza'])
+    if (m[k]) {
+      const g = m[k].clone();
+      g.name = k;
+      out.add(g);
+    }
   if (slot === REVOLVER) {
     // El tambor cuelga de un brazo (crane): sale a la izquierda para cargar y gira en cada tiro.
     const crane = group(),
@@ -102,7 +112,7 @@ export function equip(gun, slot = 0) {
   gun.userData.mounted = gun.userData.kit;
   const kit = gun.userData.kit || 0,
     detail = !!gun.userData.detail,
-    tip = kit & KIT.SUPP ? -0.797 : kit & KIT.COMP ? -0.672 : -0.624;
+    tip = muzzleTip(kit) ?? -0.624;
   for (const obj of gun.children) {
     if (obj.name.startsWith('kit-')) {
       obj.position.z = short(slot) ? (obj.name === 'kit-supp' ? 0.414 : obj.name === 'kit-comp' ? (slot === REVOLVER ? 0.392 : 0.414) : obj.name === 'kit-laser' ? 0.22 : 0) : 0;
@@ -112,7 +122,7 @@ export function equip(gun, slot = 0) {
       obj.position.z = slot === 6 ? -0.62 : tip + (short(slot) ? 0.414 : 0);
       obj.position.y = slot === 6 ? 0.12 : 0.09;
     }
-    else if (obj.name === 'sight') obj.visible = slot !== 5 && slot !== 6 && slot !== 8 && !isShort(slot) && !(kit & 28);
+    else if (obj.name === 'sight') obj.visible = slot !== 5 && slot !== 6 && slot !== 8 && !isShort(slot) && !(slot in IRONS) && !(kit & 28);
     else if (obj.name === 'reloadRocket') obj.visible = false;
     else obj.visible = false;
   }
@@ -125,6 +135,10 @@ export function equip(gun, slot = 0) {
       gun.add(item);
     }
     item.visible = true;
+    if (slot in IRONS)
+      for (const o of item.children)
+        if (o.name === 'riel') o.visible = !!(kit & 28);
+        else if (o.name === 'alza') o.visible = !(kit & 28);
   }
   extended(gun, slot, !!(kit & KIT.EXT));
 }

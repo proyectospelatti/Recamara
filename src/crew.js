@@ -14,7 +14,7 @@
 // Todo sale de lo que ven, de por dónde les pegan y de lo que avisa el equipo por radio.
 import { DT, CANNON, HMG, GUNNER, HATCH, LAUNCHER, HMG_UP, AP, HE, shellsOf, gunFloor, gunYaw, gunPitch, onHatch, inBase, kindOf, isQuad, isTruck, lightArmor, heavyArmor } from './shared.js';
 import { points, bases, height } from './map.js';
-import { nearestFree, carFree } from './nav.js';
+import { nearestFree, carFree, parkedOn } from './nav.js';
 
 const { sin, cos, atan2, hypot, min, max, abs, exp, sqrt, PI, sign } = Math;
 const random = () => Math.random();
@@ -76,7 +76,7 @@ export const crewBrain = {
         r = sqrt(random()) * s.r,
         x = s.x + cos(a) * r,
         z = s.z + sin(a) * r;
-      if (!carFree(x, z, mode) || inBase({ x, z }, 1 - v.team, 42) || hypot(x - foe.x, z - foe.z) < 26) continue;
+      if (!carFree(x, z, mode) || parkedOn(x, z, mode) || inBase({ x, z }, 1 - v.team, 42) || hypot(x - foe.x, z - foe.z) < 26) continue;
       const y = height(x, z);
       const turret = this.clearTo(foe.x, ey, foe.z, x, y + top, z),
         hull = turret && this.clearTo(foe.x, ey, foe.z, x, y + 0.9, z);
@@ -116,6 +116,38 @@ export const crewBrain = {
     out.f = v.speed > 0.4 ? -1 : v.speed < -0.4 ? 1 : 0;
     out.s = 0;
   },
+  // Un vehículo quieto (un resto, sobre todo) cruzado adelante: apuntar a su costado más despejado y
+  // mantener el lado hasta pasarlo.
+  skirt(b, v, to, mode) {
+    const k = kindOf(v),
+      L = hypot(to.x - v.x, to.z - v.z) || 1,
+      ux = (to.x - v.x) / L,
+      uz = (to.z - v.z) / L;
+    let hit = null,
+      near = Infinity;
+    for (const o of this.m.vehicles) {
+      if (o === v || o.absent || o.y < -40 || abs(o.speed || 0) > 1.5) continue;
+      const rx = o.x - v.x,
+        rz = o.z - v.z,
+        along = rx * ux + rz * uz,
+        q = kindOf(o),
+        a = o.yaw - atan2(-ux, -uz),
+        wide = q.w * abs(cos(a)) + q.d * abs(sin(a)) + k.w + 0.7,
+        deep = q.w * abs(sin(a)) + q.d * abs(cos(a)) + k.d;
+      if (along < 0 || along - deep > min(L, 14) || abs(rx * uz - rz * ux) > wide || along > near) continue;
+      near = along;
+      hit = { o, wide, along };
+    }
+    if (!hit) return (b.skirt = null), to;
+    const { o, wide } = hit,
+      side = (s) => ({ x: o.x + uz * s * (wide + 0.6), z: o.z - ux * s * (wide + 0.6) }),
+      cost = (s) => {
+        const p = side(s);
+        return hypot(p.x - v.x, p.z - v.z) + (carFree(p.x, p.z, mode) ? 0 : 60) + (parkedOn(p.x, p.z, mode) ? 25 : 0) + (this.carLine(v.x, v.z, p.x, p.z, mode) ? 0 : 12);
+      };
+    if (b.skirt?.id !== o.id || b.carStuck > (b.skirt.stuck || 0) + 1) b.skirt = { id: o.id, s: b.skirt?.id === o.id ? -b.skirt.s : cost(1) < cost(-1) ? 1 : -1, stuck: b.carStuck };
+    return side(b.skirt.s);
+  },
   // Avanzar hacia un punto con velocidad según la curva y lo que haya adelante. back: marcha atrás.
   steerCar(c, b, v, out, to, remain, mode, top, back = false) {
     const time = this.m.time,
@@ -126,6 +158,7 @@ export const crewBrain = {
       return;
     }
     let want;
+    if (!back) to = this.skirt(b, v, to, mode);
     if (back) {
       const a = wrap(yawTo(v.x - to.x, v.z - to.z) - v.yaw);
       out.s = clamp(a * 2.4 * (v.speed < -0.2 ? 1 : -1), -1, 1);

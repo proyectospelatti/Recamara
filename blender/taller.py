@@ -109,6 +109,73 @@ def gira(pivote, rx=0, ry=0, rz=0):
 def lado(mat, col, pts, w, bisel=.0015, x=0, **k):
     """Perfil visto de costado (z, y[, radio]) con ancho w centrado en x."""
     return cerrar(malla(redondear(pts), x - w / 2, x + w / 2, 'x'), mat, col, bisel, **k)
+def _dist(px, py, seg):
+    """Distancia de cada punto al contorno (segmentos ax, ay, bx, by)."""
+    d = np.full(len(px), 9.)
+    for i in range(0, len(seg), 64):
+        a = seg[i:i + 64]; ex, ey = a[:, 2] - a[:, 0], a[:, 3] - a[:, 1]; l = np.maximum(ex * ex + ey * ey, 1e-14)
+        wx, wy = px[:, None] - a[None, :, 0], py[:, None] - a[None, :, 1]; t = np.clip((wx * ex + wy * ey) / l, 0, 1)
+        d = np.minimum(d, np.sqrt((wx - t * ex) ** 2 + (wy - t * ey) ** 2).min(1))
+    return d
+def _dentro(px, py, pol):
+    r = np.zeros(len(px), bool); n = len(pol)
+    for i in range(n):
+        (ax, ay), (bx, by) = pol[i], pol[(i + 1) % n]
+        if ay != by: r ^= ((ay > py) != (by > py)) & (px < (bx - ax) * (py - ay) / (by - ay) + ax)
+    return r
+def talla(mat, col, pts, w, r, x=0, huecos=(), paso=.006, canto=.12, cono=0, panza=0, forma=None, **k):
+    """Pieza tallada: el perfil (z, y) no se estira plano, se redondea como una pieza limada a mano. El
+    ancho crece desde el contorno en cuarto de elipse a lo largo de r y termina con una panza suave.
+    huecos: agujeros pasantes, con el borde igual de redondeado. cono: cuánto más angosta es arriba.
+    forma(z, y): factor de ancho propio de la pieza."""
+    from mathutils.geometry import delaunay_2d_cdt
+    loops = []
+    for j, p in enumerate([pts, *huecos]):
+        q = redondear(p); q = [Vector(a) for a, b in zip(q, q[1:] + q[:1]) if (Vector(a) - Vector(b)).length > 1e-5]
+        d = []
+        for a, b in zip(q, q[1:] + q[:1]):
+            n = max(1, round((b - a).length / (paso * .8))); d += [a.lerp(b, i / n) for i in range(n)]
+        ar = sum(a.x * b.y - b.x * a.y for a, b in zip(d, d[1:] + d[:1])); loops.append(d if (ar > 0) == (j == 0) else d[::-1])
+    seg = np.array([(a.x, a.y, b.x, b.y) for l in loops for a, b in zip(l, l[1:] + l[:1])])
+    P = [p for l in loops for p in l]; nb = len(P); E = []; o = 0
+    for l in loops: E += [(o + i, o + (i + 1) % len(l)) for i in range(len(l))]; o += len(l)
+    # Anillos en la zona curva y una grilla más abierta adentro.
+    ext = []
+    ang = (.22, .5, .85, 1.2, math.pi / 2)
+    for t in ang:
+        q = r * (1 - math.cos(t))
+        for l in loops:
+            n = len(l)
+            for i in range(0, n):
+                tg = (l[(i + 1) % n] - l[i - 1]); tg = tg.normalized() if tg.length > 1e-9 else Vector((1, 0)); ext.append((l[i].x - tg.y * q, l[i].y + tg.x * q, q))
+    xs = [p.x for p in loops[0]]; ys = [p.y for p in loops[0]]; g = paso * 1.5
+    for i in range(int((max(xs) - min(xs)) / g) + 1):
+        for j in range(int((max(ys) - min(ys)) / g) + 1): ext.append((min(xs) + (i + (j % 2) * .5) * g, min(ys) + j * g, r + g * .45))
+    e = np.array(ext); ins = _dentro(e[:, 0], e[:, 1], loops[0])
+    for h in loops[1:]: ins &= ~_dentro(e[:, 0], e[:, 1], h)
+    ds = _dist(e[:, 0], e[:, 1], seg); keep = ins & (ds > e[:, 2] * .93) & (ds > r * .015); cel = set()
+    for (a, b, q), ok in zip(ext, keep):
+        c = (round(a / (paso * .33)), round(b / (paso * .33)))
+        if ok and c not in cel: cel.add(c); P.append(Vector((a, b)))
+    V, _, F, *_ = delaunay_2d_cdt([Vector((p.x, p.y)) for p in P], E, [], 0, 1e-7)
+    A = np.array([(v.x, v.y) for v in V]); d = _dist(A[:, 0], A[:, 1], seg); top = max(d.max(), 1e-6)
+    u = np.clip(d / r, 0, 1); f = canto + (1 - canto) * np.sqrt(np.maximum(0, 1 - (1 - u) ** 2)); f *= 1 - panza * (1 - np.clip(d / top, 0, 1)) ** 2
+    if cono: ym = (min(ys) + max(ys)) / 2; f *= 1 - cono * np.clip((A[:, 1] - ym) / max(1e-6, max(ys) - ym), -1, 1)
+    if forma: f *= np.array([forma(a, b) for a, b in A])
+    cen = np.array([[sum(A[i][0] for i in t) / 3, sum(A[i][1] for i in t) / 3] for t in F]); ok = _dentro(cen[:, 0], cen[:, 1], loops[0])
+    for h in loops[1:]: ok &= ~_dentro(cen[:, 0], cen[:, 1], h)
+    bm = bmesh.new(); L = [bm.verts.new((-w / 2 * q, b, a)) for (a, b), q in zip(A, f)]; R = [bm.verts.new((w / 2 * q, b, a)) for (a, b), q in zip(A, f)]
+    cnt = {}
+    for t, y in zip(F, ok):
+        if not y: continue
+        bm.faces.new([L[i] for i in t]); bm.faces.new([R[i] for i in t][::-1])
+        for a, b in zip(t, (*t[1:], t[0])): cnt[(a, b)] = 1
+    for a, b in cnt:
+        if (b, a) not in cnt: bm.faces.new((L[b], L[a], R[a], R[b]))
+    for v in [v for v in bm.verts if not v.link_faces]: bm.verts.remove(v)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces); me = bpy.data.meshes.new('t'); bm.to_mesh(me); bm.free()
+    if x: me.transform(Matrix.Translation((x, 0, 0)))
+    k.pop('bisel', 0); k.pop('vueltas', 0); return cerrar(me, mat, col, 0, simple=True, **k)
 def frente(mat, col, pts, z0, z1, bisel=.0015, **k):
     """Sección vista de frente (x, y[, radio]) estirada de z0 a z1."""
     return cerrar(malla(redondear(pts), z0, z1, 'z'), mat, col, bisel, **k)

@@ -132,14 +132,26 @@ export const velocity=(gun,quiet)=>WEAPONS[gun||0].speed*(quiet?.95:1);
 // Accesorios del fusil, como bits: silenciador, láser y mira 2×.
 //   32 compensador (va en la boca: excluye al silenciador), 64 empuñadura delantera, 256 bípode
 //   (los dos van en el riel de abajo: uno u otro) y 128 cargador ampliado.
-export const KIT = { SUPP: 1, LASER: 2, SCOPE: 4, COMP: 32, GRIP: 64, EXT: 128, BIPOD: 256, TRACER: 512 };
+export const KIT = { SUPP: 1, LASER: 2, SCOPE: 4, COMP: 32, GRIP: 64, EXT: 128, BIPOD: 256, TRACER: 512,
+  // Linterna (sola, o junto al láser: módulo combinado) y diseños de cada pieza, que van de 0 a 3:
+  // SV silenciador, GREEN láser verde, GV agarre, OV mira.
+  LIGHT: 1024, SV: 2048, GREEN: 8192, GV: 16384, OV: 65536 };
+// Agarre que se toma en puño (el angulado no: la mano se apoya detrás).
+export const hasPost = (kit) => !!(kit & KIT.GRIP) && styleOf(kit, KIT.GV) !== 3;
+export const styleOf = (kit, unit) => Math.floor(kit / unit) & 3;
 // Con munición trazadora, una de cada tantas balas deja la estela encendida.
 export const TRACER_EVERY = 3;
 export const cleanKit = (k) => {
   if (!Number.isInteger(k) || k < 0) return 0;
-  let out = (k & 3) | ([0,4,12,16,24].includes(k & 28) ? k & 28 : k & 4) | (k & (KIT.EXT | KIT.TRACER));
+  const optic = [0, 4, 12, 16, 24].includes(k & 28) ? k & 28 : k & 4;
+  let out = (k & 3) | optic | (k & (KIT.EXT | KIT.TRACER | KIT.LIGHT));
   if (k & KIT.COMP && !(k & KIT.SUPP)) out |= KIT.COMP;
-  return out | (k & KIT.GRIP ? KIT.GRIP : k & KIT.BIPOD);
+  if (k & KIT.SUPP) out |= k & (KIT.SV * 3);
+  if ((out & (KIT.LASER | KIT.LIGHT)) === KIT.LASER) out |= k & KIT.GREEN;
+  // La mira 2× tiene dos cuerpos; la familia de punto rojo, tres; las otras, uno.
+  const ov = styleOf(k, KIT.OV);
+  if (ov <= (optic === 4 ? 1 : optic === 16 ? 2 : 0)) out |= ov * KIT.OV;
+  return out | (k & KIT.GRIP ? KIT.GRIP | (k & (KIT.GV * 3)) : k & KIT.BIPOD);
 };
 // El fusil conserva la configuración al pasar a pistola o cuchillo.
 export function gunKit(gun,selection){
@@ -147,26 +159,51 @@ export function gunKit(gun,selection){
   // El rifle del tirador lleva siempre su mira 4×.
   if (gun===5 || gun===6) return 0;
   if (gun === REVOLVER) return k & (KIT.COMP | KIT.TRACER); // sin cargador ni rosca para silenciador
-  if (isShort(gun)) return k & (KIT.SUPP | KIT.COMP | KIT.EXT | KIT.TRACER);
+  if (isShort(gun)) return k & (KIT.SUPP | (k & KIT.SUPP ? KIT.SV * 3 : 0) | KIT.COMP | KIT.EXT | KIT.TRACER);
   // La AL-100, la RP-60 y el TP-8 ya traen bípode; las cortas de hombro no lo admiten.
-  const under = [LMG, RP60, SNIPER].includes(gun) ? 0 : [2, SB5, SHOTGUN].includes(gun) ? KIT.GRIP : KIT.GRIP | KIT.BIPOD;
+  const under = [LMG, RP60, SNIPER].includes(gun) ? 0 : [2, SB5, SHOTGUN].includes(gun) ? KIT.GRIP | (KIT.GV * 3) : KIT.GRIP | (KIT.GV * 3) | KIT.BIPOD;
   // La caja de 100 de la AL-100 ya es el cargador más grande.
-  const keep = k & (3 | KIT.COMP | (gun === SHOTGUN ? 0 : KIT.TRACER) | (gun === LMG ? 0 : KIT.EXT) | under);
-  return gun === SNIPER ? keep | 12 : keep | (k & 28);
+  const keep = k & (3 | KIT.LIGHT | KIT.GREEN | (KIT.SV * 3) | KIT.COMP | (gun === SHOTGUN ? 0 : KIT.TRACER) | (gun === LMG ? 0 : KIT.EXT) | under);
+  return gun === SNIPER ? keep | 12 : keep | (k & (28 | (KIT.OV * 3)));
 }
+// Carácter de cada diseño. Silenciadores: lejos es lo que pierde de daño (multiplica la pérdida), oye a
+// cuántos metros lo escuchan los bots. Clásico, compacto, con funda y monobloque.
+export const SUPP_STYLE = [
+  { lejos: 1, oye: 26, kick: 1, move: 1, tip: -0.797 },
+  { lejos: 0.6, oye: 42, kick: 1, move: 0.92, tip: -0.711 },
+  { lejos: 1.15, oye: 17, kick: 1, move: 1.1, tip: -0.799 },
+  { lejos: 1.1, oye: 28, kick: 0.86, move: 1.06, tip: -0.791 },
+];
+// Agarres: tope, vertical, corto y angulado.
+export const GRIP_STYLE = [
+  { hip: 0.74, move: 0.82, kick: 0.84 },
+  { hip: 0.82, move: 0.9, kick: 0.74 },
+  { hip: 0.7, move: 0.86, kick: 0.92 },
+  { hip: 0.84, move: 0.7, kick: 0.86 },
+];
 // Arma con sus accesorios puestos: qué cambia cada uno. Es lo que usan el servidor, el tablero y
 // los bots, así lo que dice la armería es lo que pasa.
 const built = new Map();
 export function weaponOf(gun, kit = 0) {
   const base = WEAPONS[gun || 0],
-    k = kit & (KIT.COMP | KIT.GRIP | KIT.EXT | KIT.BIPOD);
+    k = kit & (KIT.SUPP | (KIT.SV * 3) | KIT.COMP | KIT.GRIP | (KIT.GV * 3) | KIT.EXT | KIT.BIPOD);
   if (!k) return base;
-  const key = gun * 1024 + k;
+  const key = gun * 262144 + k;
   if (!built.has(key)) {
     const w = { ...base };
     if (k & KIT.EXT) (w.mag = Math.round(base.mag * (base.mag >= 60 ? 1.3 : base.mag <= 8 ? 1.5 : 1.34))), (w.reload = Math.round(base.reload * 112) / 100);
     if (k & KIT.COMP) (w.ads = (base.ads ?? 1) * 0.8), (w.kick = 0.7);
-    if (k & KIT.GRIP) (w.hip = (base.hip ?? 1) * 0.74), (w.move = (base.move ?? 1) * 0.82), (w.kick = (w.kick ?? 1) * 0.84);
+    if (k & KIT.SUPP) {
+      const q = SUPP_STYLE[styleOf(k, KIT.SV)];
+      w.kick = (w.kick ?? 1) * q.kick;
+      w.move = (base.move ?? 1) * q.move;
+    }
+    if (k & KIT.GRIP) {
+      const q = GRIP_STYLE[styleOf(k, KIT.GV)];
+      w.hip = (base.hip ?? 1) * q.hip;
+      w.move = (w.move ?? 1) * q.move;
+      w.kick = (w.kick ?? 1) * q.kick;
+    }
     if (k & KIT.BIPOD) (w.brace = (base.brace ?? 1) * 0.42), (w.hip = (base.hip ?? 1) * 1.08);
     built.set(key, w);
   }

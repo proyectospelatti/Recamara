@@ -127,3 +127,16 @@ test('granada: cae donde muestra la trayectoria, la corta queda cerca y si muere
   const [, dropped] = land(false, true);
   assert.ok(Math.hypot(dropped.x - 86, dropped.z) < 2.5, 'se le cae a los pies');
 });
+test('los diseños nuevos de accesorios viajan enteros y cada uno arma su modelo', () => {
+  const { LIGHT, LASER, GREEN, SV, GV, OV, SUPP, GRIP, SCOPE } = KIT;
+  assert.equal(cleanKit(LASER | GREEN | LIGHT), LASER | LIGHT, 'el combinado no lleva variante');
+  assert.equal(cleanKit(SV * 2 | GV * 3 | OV), 0, 'un diseño sin su pieza no existe');
+  assert.equal(cleanKit(16 | OV * 3), 16);
+  assert.equal(cleanKit(12 | OV), 12);
+  const m = new Match(), a = m.join(mock(), 'A', 0, { role: 0 }, 0);
+  for (const kit of [SUPP | SV * 3 | GRIP | GV * 3 | 16 | OV * 2 | LASER | LIGHT, SUPP | SV | LASER | GREEN | SCOPE | OV, GRIP | GV * 2 | LIGHT]) {
+    assert.equal(cleanKit(kit), kit);
+    a.p.kit = kit;
+    assert.equal(decodeState(encodeState(m.state ? m.state() : m.snapshot())).players[0].kit, kit);
+  }
+});

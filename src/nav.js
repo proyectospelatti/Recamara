@@ -103,6 +103,33 @@ function carGrid(mode) {
     for (let iz = 0; iz < NZ; iz++) if (ix < 4 || iz < 4 || ix >= NX - 4 || iz >= NZ - 4) g[iz * NX + ix] = 2;
   return (carGrids[mode] = g);
 }
+// Vehículos quietos en el camino (restos quemados, estacionados sin chofer): no están en el mapa, así que
+// van en una capa aparte. No cierran el paso del todo, encarecen: si no hay otro lugar, se intenta igual.
+const parked = [null, new Uint8Array(N), new Uint8Array(N)];
+let parkedKey = '';
+export let parkedAt = 0; // cambia cada vez que aparece, se corre o se va uno
+export function setParked(list) {
+  const key = list.map((o) => o.x.toFixed(0) + ',' + o.z.toFixed(0) + ',' + o.yaw.toFixed(1)).join(';');
+  if (key === parkedKey) return;
+  parkedKey = key;
+  parkedAt++;
+  for (const mode of [1, 2]) {
+    const g = parked[mode].fill(0),
+      r = mode === 2 ? 2.2 : 1.6;
+    for (const { x, z, yaw, w, d } of list) {
+      const R = hypot(w, d) + r,
+        c = Math.cos(yaw),
+        s = Math.sin(yaw);
+      for (let ix = max(0, floor((x - R + bounds.x) / CELL)); ix <= min(NX - 1, floor((x + R + bounds.x) / CELL)); ix++)
+        for (let iz = max(0, floor((z - R + bounds.z) / CELL)); iz <= min(NZ - 1, floor((z + R + bounds.z) / CELL)); iz++) {
+          const px = ix * CELL - bounds.x + CELL / 2 - x,
+            pz = iz * CELL - bounds.z + CELL / 2 - z;
+          if (abs(px * c - pz * s) < w + r && abs(px * s + pz * c) < d + r) g[iz * NX + ix] = 1;
+        }
+    }
+  }
+}
+export const parkedOn = (x, z, mode = 1) => parked[mode][cellOf(x, z)] === 1;
 // ¿Pasa un vehículo por este punto? (para elegir dónde parar)
 export function carFree(x, z, mode = 1) {
   const g = carGrid(mode);
@@ -287,7 +314,7 @@ export function findPath(ax, az, bx, bz, team = -1, limit = 26000, mode = 0) {
           pz = cz(k) - foe.z;
         if (px * px + pz * pz < foeR) continue;
       }
-      const cost = gScore[c] + w * (g === 1 ? 4 : 1);
+      const cost = gScore[c] + w * (g === 1 ? 4 : mode && parked[mode][k] ? 14 : 1);
       if (stamp[k] === round && gScore[k] <= cost) continue;
       stamp[k] = round;
       gScore[k] = cost;
