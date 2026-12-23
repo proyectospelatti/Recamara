@@ -35,6 +35,17 @@ jobs:
           ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: bash android/build.sh public/index.html salida/Cota17.apk
+      - name: Armar el AAB para Google Play
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+          PLAY_KEYSTORE_B64: ${{ secrets.PLAY_KEYSTORE_B64 }}
+          PLAY_KEYSTORE_PASS: ${{ secrets.PLAY_KEYSTORE_PASS }}
+        run: bash android/bundle.sh public/index.html salida/Cota17-PlayStore.aab
+      - name: Guardar el AAB
+        uses: actions/upload-artifact@v4
+        with:
+          name: Cota17-PlayStore
+          path: salida/*.aab
       - name: Guardar el APK
         uses: actions/upload-artifact@v4
         with:
@@ -65,9 +76,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete ultima --yes --cleanup-tag || true
-          gh release create ultima salida/Cota17.apk salida/Cota17-PC.zip \
+          gh release create ultima salida/Cota17.apk salida/Cota17-PC.zip salida/*.aab \
             --title "Cota 17 · última versión (0.1.${{ github.run_number }})" \
-            --notes "Compilado automáticamente desde el commit ${GITHUB_SHA::7}. Android: instalá Cota17.apk encima del anterior, se actualiza sin perder nada. PC (Windows): extraé Cota17-PC.zip y abrí Iniciar-servidor.cmd; no hace falta instalar nada." \
+            --notes "Compilado automáticamente desde el commit ${GITHUB_SHA::7}. Android: instalá Cota17.apk encima del anterior, se actualiza sin perder nada. PC (Windows): extraé Cota17-PC.zip y abrí Iniciar-servidor.cmd; no hace falta instalar nada. El .aab es para subir a Google Play, no se instala." \
             --prerelease --target "$GITHUB_SHA"
           # Que no quede como borrador.
           gh release edit ultima --draft=false

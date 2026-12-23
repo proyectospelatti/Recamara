@@ -17,7 +17,7 @@ import { rideWrap } from './vendaje.js';
 import { makeWorld, vehicleSurface } from './world.js';
 import { camion, updateCamion } from './camion.js';
 import { depots, height, bases, vehicles as garages, roadDistance, mapId, MAPS, desert, coast } from './map.js';
-import { clampSeat, stepVehicle, stepPlayer, braking, eyeHeight, strideOf, poseOf, POSE, DT, gunKit, loadoutOf, cleanLoadout, velocity, WEAPONS, weaponOf, familyOf, aimTurret, CANNON, AUTOCANNON, COAX, knockTrees, felled, isQuad, isCargo, isTruck, GUNNER, looseOf, HMG, HMG_UP, hmgFloor, lightArmor, kindOf, wrapTime, KNIFE, gunSeat, gunYaw, gunPitch, gunPivot, gunFloor, heavyArmor, shellsOf, boarding } from './shared.js';
+import { FALL, fallHeight, clampSeat, stepVehicle, stepPlayer, braking, eyeHeight, strideOf, poseOf, POSE, DT, gunKit, loadoutOf, cleanLoadout, velocity, WEAPONS, weaponOf, familyOf, aimTurret, CANNON, AUTOCANNON, COAX, knockTrees, felled, isQuad, isCargo, isTruck, GUNNER, looseOf, HMG, HMG_UP, hmgFloor, lightArmor, kindOf, wrapTime, KNIFE, gunSeat, gunYaw, gunPitch, gunPivot, gunFloor, heavyArmor, shellsOf, boarding } from './shared.js';
 import { V, shadow, applyEnv } from './parts.js';
 import { rifle, firstPerson } from './rifle.js';
 import { truck, updateTruck, kickTruck, gunnerHands } from './truck.js';
@@ -26,6 +26,7 @@ import { cloth, ownTeam } from './gloves.js';
 import { jeep, drivingHands, hideHands, handsShown, wheelArms, updateJeep, deformJeep, trimDetail } from './jeep.js';
 import { quad, updateQuad } from './quad.js';
 import { armor, updateArmor, fireArmor } from './armor.js';
+import { devPanel, acts, online } from './dev.js';
 import { cancelNade, $, ctl, touch, bind, controlPacket, rest, lock, handHeld } from './controls.js';
 import { wireSpawn, matchCard, hud, events, wipe, note, dist, spotted } from './hud.js';
 import { buildDeploy } from './deploy.js';
@@ -351,6 +352,7 @@ let car = null,
   lag = 0,
   lastTime = 0,
   airborne = false,
+  dropSpeed = 0,
   stride = 0,
   stepX = null,
   stepZ = 0,
@@ -655,7 +657,7 @@ $('sound').onclick = () => {
 };
 $('name').value = read('name') || 'Lince ' + (10 + Math.floor(Math.random() * 90));
 $('server').value = location.host ? (location.pathname.startsWith('/j/')?location.origin+location.pathname:location.host) : read('host')||'';
-if(window.cotaPC){
+if(window.cotaPC && online()){
   const pc=window.cotaPC;
   const menu=document.createElement('div');
   menu.style.cssText='grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap';
@@ -680,6 +682,11 @@ if(window.cotaPC){
   }
   resetRoom();pc.onEnd(msg=>{$('status').textContent=msg;resetRoom()});
 }
+// En línea: apagado hasta tener servidor propio (se prende desde el panel de desarrollo).
+const NET = online();
+document.body.classList.toggle('offline', !NET);
+if (NET) $('netTag').textContent = 'JcJ';
+else $('practice').textContent = 'JUGAR CON BOTS';
 function endpoint(raw) {
   raw = raw.trim().replace(/^http/i, 'ws');
   if (!raw) throw Error('Ingresá la IP del servidor. Tocá ? para ver cómo conectarte.');
@@ -691,7 +698,7 @@ function endpoint(raw) {
   if (!own && !url.port && url.protocol === 'ws:' && !location.host) url.port = '8787';
   return url.href;
 }
-$('join').onsubmit = (e) => {e.preventDefault(); connect(false)};
+$('join').onsubmit = (e) => {e.preventDefault(); NET ? connect(false) : $('practice').click()};
 // Práctica: primero se eligen las tropas y la dificultad de los bots.
 $('practice').onclick=()=>{
   if (!$('name').value.trim()) { $('status').textContent = 'Escribí un indicativo.'; return; }
@@ -735,7 +742,7 @@ $('mapSwap').onclick = () => changeMap(Object.keys(MAPS)[(Object.keys(MAPS).inde
 // Sala con bots en la que estoy (la manda el servidor al entrar).
 let room = null;
 function connect(solo,bots){
-  if (ws) return;
+  if (ws || (!solo && !NET)) return;
   let name = $('name').value.trim(),
     addr = $('server').value.trim(),
     url;
@@ -744,7 +751,7 @@ function connect(solo,bots){
     return;
   }
   try {
-    ws = solo ? practice() : new WebSocket(endpoint(addr));
+    ws = solo ? practice(acts.step) : new WebSocket(endpoint(addr));
   } catch (err) {
     $('status').textContent = addr ? 'Dirección inválida. Ingresá IP:puerto o wss://servidor.' : err.message;
     return;
@@ -2545,12 +2552,17 @@ function matchFrame(t, dt) {
   audio.exert(dt,run,me.hp>0 && !car); audio.heart(me.hp);
   audio.update();
   if (!car && me.hp > 0) {
-    if (!me.ground) airborne = true;
+    if (!me.ground) (airborne = true), (dropSpeed = max(dropSpeed, -(me.vy || 0)));
     else if (airborne) {
       airborne = false;
       audio.land();
+      // Cuanto más alto, más se clava la vista al pisar.
+      const drop = fallHeight(dropSpeed);
+      if (drop > 1.5) shake = max(shake, min(1.1, 0.12 + drop * 0.08));
+      if (drop > FALL.safe) audio.runOver(null, min(1, drop / 9));
+      dropSpeed = 0;
     }
-  }
+  } else dropSpeed = 0;
   flash = max(0, flash - dt * 9);
   raise *= Math.exp(-dt * 12);
   hud(state, me, cam, ping, zoom);
@@ -2579,6 +2591,7 @@ function frame(now) {
   let dt = min(0.115, max(0.001, (now - lastTime) * 0.001)),
     t = now * 0.001;
   lastTime = now;
+  dev.frame(now);
   if (state) match(t, dt);
   else if (!armory.isOpen) menuScene(t, dt);
   $('boot').hidden = true;
@@ -2612,5 +2625,6 @@ function frame(now) {
   }
 }
 leave();
+const dev = devPanel({ scene, renderer, rest, game: () => ws?.dev || null, cost: () => ws?.cost });
 resumeAfterMap();
 requestAnimationFrame(frame);

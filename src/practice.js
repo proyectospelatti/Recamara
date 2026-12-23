@@ -2,10 +2,10 @@ import {Match} from './match.js';
 
 // La misma simulación que en red, un paso por entrada del cliente a 30 Hz.
 // La práctica no abre puertos ni publica la sesión.
-export function practice(){
+export function practice(devStep){
   const match=new Match();
   match.practice=true;
-  let player;
+  let player,cost=0;
   const peer={readyState:1,bufferedAmount:0,send(data){
     queueMicrotask(()=>{if(socket.readyState===1)socket.onmessage?.({data})});
   }};
@@ -25,7 +25,10 @@ export function practice(){
       else if(player){
         if(m.t==='input'){
           match.input(player,m);
+          const t=performance.now();
+          devStep?.({m:match,c:player});
           match.tick();
+          cost+=(performance.now()-t-cost)*.05;
           match.publish();
         }else if(m.t==='kit')match.setKit(player,m.kit,(m.primary!==undefined||m.secondary!==undefined||m.role!==undefined)?{role:m.role,primary:m.primary,secondary:m.secondary}:undefined);
         else if(m.t==='squad')match.setSquad(player,m.squad);
@@ -33,6 +36,9 @@ export function practice(){
         else if(m.t==='weapon')match.changeGun(player,m.gun);
       }
     },
+    // Acceso del panel de desarrollo a la partida local.
+    get dev(){return player?{m:match,c:player}:null},
+    get cost(){return cost},
     close(){
       this.readyState=peer.readyState=3;
       if(player)match.leave(player);

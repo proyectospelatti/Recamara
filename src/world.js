@@ -1412,6 +1412,8 @@ function buildVillage(scene) {
           home ? 2 : barn ? 14 : 4,
           home ? (v === 1 ? 0xdebda5 : 0xffffff) : 0xb3b4ae,
         );
+        // Revés del techo: sin esto, el alero se veía transparente desde abajo.
+        face([x + s * (w * 0.5 + 0.39), H - 0.16, pz + 0.34 * s], [x - s * (w * 0.5 + 0.39), H - 0.16, pz + 0.34 * s], [x - s * (w * 0.5 + 0.39), ridge - 0.06, z], [x + s * (w * 0.5 + 0.39), ridge - 0.06, z], home || barn ? 5 : 4, home || barn ? 0x7a5a3c : 0x8d8f8a);
         box(x, H - 0.25, pz + s * 0.315, w + 0.8, 0.16, 0.19, home ? wood : metal);
         for (const q of [-1, 1])
           beam(
@@ -1649,13 +1651,13 @@ function buildVillage(scene) {
         // Cielo raso.
         face([x, y + M.roof - 0.02, z], P(R(y + M.roof) - 0.2, j, y + M.roof - 0.02), P(R(y + M.roof) - 0.2, j + 1, y + M.roof - 0.02), undefined, 5, 0x8d6a48);
         skin(j, y + M.roof, H, true, 1, white);
-        beam(P(R(U) + 0.03, j, U - 0.12), P(R(U) + 0.03, j + 1, U - 0.12), 0.2, stone, 3);
+        if (!millOpen([M.exit], j)) beam(P(R(U) + 0.03, j, U - 0.12), P(R(U) + 0.03, j + 1, U - 0.12), 0.2, stone, 3);
         // Piso alto: tablas arriba, vigas a la vista abajo, con el hueco de la escalera.
         const inner = millHole(j + 0.5) ? M.stair[0] : R(U) - 0.2;
         face([x, U, z], P(inner, j + 1, U), P(inner, j, U), undefined, 5, 0xb98f62);
         face([x, U - M.slab, z], P(inner, j, U - M.slab), P(inner, j + 1, U - M.slab), undefined, 5, 0x7d5d3e);
         if (inner < 3) {
-          face(P(inner, j, U - M.slab), P(inner, j + 1, U - M.slab), P(inner, j + 1, U), P(inner, j, U), 5, frame);
+          face(P(inner, j + 1, U - M.slab), P(inner, j, U - M.slab), P(inner, j, U), P(inner, j + 1, U), 5, frame);
           if (j % 2 === 0) beam(P(inner - 0.12, j, U), P(inner - 0.12, j, U + 0.95), 0.07, frame, 5);
           beam(P(inner - 0.12, j, U + 0.95), P(inner - 0.12, j + 1, U + 0.95), 0.09, 0x6d4f35, 5);
         }
@@ -1683,8 +1685,8 @@ function buildVillage(scene) {
             face(P(r0, q, Y - 0.12), P(r0, p, Y - 0.12), P(r0, p, Y), P(r0, q, Y), 5, tint);
           };
         slab(a, m), slab(m, c);
-        face(P(r1, a, Y - 0.12), P(r0, a, Y - 0.12), P(r0, a, Y), P(r1, a, Y), 5, 0x8a6342);
-        face(P(r0, c, Y - 0.12), P(r1, c, Y - 0.12), P(r1, c, Y), P(r0, c, Y), 5, 0x8a6342);
+        face(P(r0, a, Y - 0.12), P(r1, a, Y - 0.12), P(r1, a, Y), P(r0, a, Y), 5, 0x8a6342);
+        face(P(r1, c, Y - 0.12), P(r0, c, Y - 0.12), P(r0, c, Y), P(r1, c, Y), 5, 0x8a6342);
         beam(P(r0 + 0.05, m, Y - 0.1), P(r0 + 0.05, m, Y + 0.9), 0.06, frame, 5);
         if (i) beam(P(r0 + 0.05, m, Y + 0.9), P(r0 + 0.05, m + M.turn, Y + 0.9 - M.rise), 0.075, 0x6d4f35, 5);
       }
@@ -1694,8 +1696,8 @@ function buildVillage(scene) {
       const B0 = M.exit.at - M.balcony, B1 = M.exit.at + M.balcony, L = M.ledge;
       for (let j = B0; j < B1; j++) {
         const r0 = R(U) - M.wall;
-        face(P(r0, j + 1, U), P(r0, j, U), P(L, j, U), P(L, j + 1, U), 5, 0xb98f62);
-        face(P(r0, j, U - 0.16), P(r0, j + 1, U - 0.16), P(L, j + 1, U - 0.16), P(L, j, U - 0.16), 5, 0x6d4f35);
+        face(P(r0, j, U), P(r0, j + 1, U), P(L, j + 1, U), P(L, j, U), 5, 0xb98f62);
+        face(P(r0, j + 1, U - 0.16), P(r0, j, U - 0.16), P(L, j, U - 0.16), P(L, j + 1, U - 0.16), 5, 0x6d4f35);
         const wood2 = j % 2 ? 0x8a6342 : 0x7d5b3c, top = U + M.rail - 0.05;
         face(P(L, j + 1, U - 0.16), P(L, j, U - 0.16), P(L, j, top), P(L, j + 1, top), 5, wood2);
         face(P(L - 0.09, j, U), P(L - 0.09, j + 1, U), P(L - 0.09, j + 1, top), P(L - 0.09, j, top), 5, wood2);

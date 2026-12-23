@@ -13,7 +13,7 @@ let keys = {},
   // Correr con el joystick: se activa al borde y se suelta un poco antes, para que no titile
   // cuando el dedo queda justo en el límite.
   dash = false;
-const allow = () => !$('game').hidden && $('dialog').hidden && $('mapPanel').hidden && $('settings').hidden && $('deploy')?.hidden !== false;
+const allow = () => !document.body.classList.contains('devOpen') && !$('game').hidden && $('dialog').hidden && $('mapPanel').hidden && $('settings').hidden && $('deploy')?.hidden !== false;
 function look(dx, dy) {
   let sensitivity = (touch ? 3.35 / innerWidth : 0.00235) * settings.sens * (ctl.tank && ctl.gunner ? .32 : ctl.ads && !ctl.tank ? settings.adsSens * ctl.zoomSens : 1);
   ctl.yaw -= dx * sensitivity;

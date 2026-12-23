@@ -4405,3 +4405,8 @@ article p {
 /* Al elegir dónde reaparecer, la vida y las balas no hacen falta: dejan lugar a los sectores. */
 #vitals { transition: opacity 0.25s; }
 #game:has(#death:not([hidden]) #spawnPick:not([hidden])) :is(#vitals, #tip) { opacity: 0; pointer-events: none; }
+/* Sin juego en línea: el menú queda para un jugador, con la práctica como acción principal. */
+body.offline :is(#enter, #withBots, #join label:has(#server)) { display: none; }
+body.offline #join label:has(#name) { grid-column: 1 / -1; }
+body.offline #join #practice { grid-column: 1 / -1; min-height: 3.9rem; font: 800 1.35rem Narrow; letter-spacing: 0.14em; color: #14100a; background: linear-gradient(100deg, #ffd98a, var(--gold)); border: 0; clip-path: polygon(0 0, 100% 0, 100% calc(100% - 0.9rem), calc(100% - 0.9rem) 100%, 0 100%); }
+body.offline #join #practice:hover { filter: brightness(1.08); }

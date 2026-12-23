@@ -4,6 +4,11 @@ import { tripAt } from './subida.js';
 import { rockTop, segmentHit } from './collision.js';
 
 export const DT = 1 / 30;
+// Caída: hasta safe metros no pasa nada (un muro, un escalón alto, la planta baja de una casa); de ahí
+// en más cada metro lastima, y desde unos 11 m mata. impact: metros de caída según la velocidad al pisar.
+export const FALL = { safe: 3.4, per: 13, heavy: 30 };
+export const fallHeight = (speed) => (speed * speed) / 23;
+export const fallDamage = (speed) => max(0, Math.round((fallHeight(speed) - FALL.safe) * FALL.per));
 // Lo que tarda el fusil en salir de la posición de pique y quedar listo para disparar.
 export const RISE = 7 * DT;
 // Después de un disparo el soldado se queda en posición de tiro este tiempo antes de poder
@@ -638,8 +643,19 @@ export function seatPlayer(p, v) {
 }
 
 // A pie, y se refiere al piso bajo los pies. Al subir al jeep se refiere a su chasis.
+// Vuelo del panel de desarrollo: solo lo enciende la práctica local, para quien la juega.
+export const devFly = { id: -1 };
 export function stepPlayer(p, input, dt, vehicles = []) {
   if (dt <= 0) return p;
+  if (devFly.id === p.id && p.hp > 0 && p.vehicle < 0) {
+    p.yaw = input.yaw ?? p.yaw;
+    p.pitch = input.pitch ?? p.pitch;
+    const f = input.f || 0, s = input.s || 0, k = (input.sprint ? 48 : 13) * dt, flat = cos(p.pitch);
+    p.x = clamp(p.x + (-sin(p.yaw) * f * flat + cos(p.yaw) * s) * k, -bounds.x + 1, bounds.x - 1);
+    p.z = clamp(p.z + (-cos(p.yaw) * f * flat - sin(p.yaw) * s) * k, -bounds.z + 1, bounds.z - 1);
+    p.y = clamp(p.y + sin(p.pitch) * f * k, height(p.x, p.z), 160);
+    return Object.assign(p, { vx: 0, vy: 0, vz: 0, fell: 0, ragdoll: 0, brake: 0, ground: true, moving: false, sprint: false, ads: !!input.ads, prone: false, crouch: false, pose: 0 });
+  }
   // Caído: queda tendido donde cayó, sin moverse ni girar; solo puede mirar alrededor.
   const down = p.hp <= 0;
   if (down) {
@@ -705,6 +721,7 @@ export function stepPlayer(p, input, dt, vehicles = []) {
       const fl = height(p.x, p.z);
       if (p.y <= fl) {
         p.y = fl;
+        p.fell = max(p.fell || 0, -p.vy);
         p.vy = 0;
         p.ground = true;
       } else p.ground = false;
@@ -917,6 +934,7 @@ export function stepPlayer(p, input, dt, vehicles = []) {
     p.ground = p.y <= floor + (p.ground ? STEP : 0);
     if (p.ground) {
       p.y = floor;
+      p.fell = max(p.fell || 0, -p.vy);
       p.vy = 0;
     }
   }

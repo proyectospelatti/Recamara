@@ -56,6 +56,7 @@ import {
   KIT, SUPP_STYLE, styleOf,
   cleanKit, WOUND, KO, FINISH, wrapTime,
   seatSpot,
+  FALL, fallDamage,
 } from './shared.js';
 import { LEAP, doorstep, inner, corners, tripTime, toWorld, toLocal } from './subida.js';
 import { encodeState, encodeShot } from './codec.js';
@@ -818,6 +819,8 @@ export class Match {
   }
   kill(c, attacker, weapon) {
     const p = c.p;
+    // Invulnerable (panel de desarrollo, solo en práctica).
+    if (c.god && this.practice) return void (p.hp = 100);
     this.unseat(p);
     this.letGo(c);
     p.hp = 0;
@@ -1222,6 +1225,21 @@ export class Match {
         say(c.ws, { t: 'event', kind: 'hurt', id: -1, damage: hurt, x: v.x, z: v.z });
         if (!c.p.hp) this.kill(c, { id: c.p.id, team: 1 - c.p.team, kills: 0 }, -2);
       }
+  }
+  // Cayó desde alto: se lastima según los metros, y una caída fuerte lo deja unos segundos torpe. El
+  // agua honda la amortigua.
+  landed(c) {
+    const p = c.p,
+      damage = p.vehicle >= 0 || depthAt(p.x, p.z) > 0.9 ? 0 : min(p.hp, fallDamage(p.fell));
+    p.fell = 0;
+    if (!damage) return;
+    const self = { id: p.id, team: 1 - p.team, kills: 0 };
+    p.hp -= damage;
+    c.rest = 0;
+    if (damage >= FALL.heavy) (p.stun = max(p.stun || 0, 1.4)), (p.sprint = false);
+    this.gash(c, damage, self);
+    say(c.ws, { t: 'event', kind: 'hurt', id: p.id, damage, x: p.x, z: p.z });
+    if (p.hp <= 0) this.kill(c, self, -5);
   }
   // Atropello: el rival a pie que agarra de frente (o marcha atrás). El daño crece con la velocidad
   // a la que se le viene encima y con el peso: el tanque aplasta casi parado, el 4×4 mata desde
@@ -2102,12 +2120,14 @@ export class Match {
       if (p.hp <= 0) {
         // Caído: no se mueve; el paso solo lo deja apoyado en el piso.
         if (p.down && p.respawn > 0 && !p.hauled) stepPlayer(p, input, DT, this.vehicles);
+        p.fell = 0;
         continue;
       }
       // Médico reanimando: agachado y quieto mientras mantiene apretado.
       if (input.revive && c.role === 1 && (c.helping || this.downNear(c))) Object.assign(input, { f: 0, s: 0, sprint: false, fire: false, ads: false, crouch: true, jump: false });
       stepPlayer(p, input, DT, this.vehicles);
       if (p.vehicle >= 0 && p.tripOut && !p.trip) this.stepOff(c);
+      if (p.fell) this.landed(c);
       p.protect = countdown(p.protect);
       const WEAPON=weaponOf(p.gun,p.kit); const home = inBase(p, p.team);
       if (home && this.time - c.lastFire > 6) p.protect = max(p.protect, 0.1);

@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# Arma el AAB para Google Play (y prueba que de él salga un APK correcto).
+# Uso: bash android/bundle.sh public/index.html salida/Cota17-PlayStore.aab
+# Diferencias con el APK de prueba: nombre de paquete propio de la tienda (así conviven los dos) y sin
+# permiso de Internet, porque el juego en línea está apagado hasta tener servidor.
+# Firma: con los secretos PLAY_KEYSTORE_B64 y PLAY_KEYSTORE_PASS sale firmado con la clave de subida;
+# si no están, sale sin firmar y hay que firmarlo aparte con jarsigner.
+set -euo pipefail
+html=$(realpath "$1"); target=$(realpath -m "$2")
+here=$(cd "$(dirname "$0")" && pwd)
+sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}}
+tools=$(ls -d "$sdk"/build-tools/*/ | sort -V | tail -1)
+api=$(ls -d "$sdk"/platforms/android-*/ | sort -V | tail -1)android.jar
+version=${VERSION_CODE:-1}
+package=com.winglaygames.cota17
+stage=$(mktemp -d)
+mkdir -p "$stage"/{classes,assets,dex,base/manifest,base/dex} "$(dirname "$target")"
+cp "$html" "$stage/assets/index.html"
+
+curl -fsSL https://github.com/google/bundletool/releases/download/1.18.1/bundletool-all-1.18.1.jar -o "$stage/bundletool.jar"
+echo "675786493983787ffa11550bdb7c0715679a44e1643f3ff980a529e9c822595c  $stage/bundletool.jar" | sha256sum -c
+
+grep -v 'android.permission.INTERNET' "$here/AndroidManifest.xml" | sed 's/ *android:usesCleartextTraffic="true"//' > "$stage/AndroidManifest.xml"
+"$tools/aapt2" compile --dir "$here/res" -o "$stage/res.zip"
+"$tools/aapt2" link --proto-format --auto-add-overlay -I "$api" --manifest "$stage/AndroidManifest.xml" -A "$stage/assets" \
+  --rename-manifest-package "$package" --version-code "$version" --version-name "0.2.$version" -o "$stage/proto.zip" "$stage/res.zip"
+javac -encoding UTF-8 -Xlint:-options -source 8 -target 8 -bootclasspath "$api" -d "$stage/classes" "$here/src/GameActivity.java"
+jar cf "$stage/classes.jar" -C "$stage/classes" .
+java -cp "$tools/lib/d8.jar" com.android.tools.r8.D8 --lib "$api" --min-api 24 --release --output "$stage/dex" "$stage/classes.jar"
+
+# Módulo base con el orden de carpetas que pide el formato.
+(cd "$stage/base" && unzip -q ../proto.zip && mv AndroidManifest.xml manifest/ && cp ../dex/classes.dex dex/ && zip -q -r ../base.zip .)
+java -jar "$stage/bundletool.jar" build-bundle --modules="$stage/base.zip" --output="$stage/app.aab"
+java -jar "$stage/bundletool.jar" validate --bundle="$stage/app.aab" | tail -5
+
+# Prueba: el APK que Play armaría a partir del AAB.
+java -jar "$stage/bundletool.jar" build-apks --mode=universal --bundle="$stage/app.aab" --output="$stage/app.apks" \
+  --aapt2="$tools/aapt2" --ks="$here/ci-test.p12" --ks-key-alias=cota17test --ks-pass=pass:cota17-prueba
+unzip -q "$stage/app.apks" universal.apk -d "$stage"
+"$tools/aapt2" dump badging "$stage/universal.apk" > "$stage/badging.txt"
+grep -E "^package|targetSdk|launchable|uses-permission" "$stage/badging.txt" || true
+grep -q "package: name='$package' versionCode='$version'" "$stage/badging.txt"
+grep -q "targetSdkVersion:'36'" "$stage/badging.txt"
+grep -q "launchable-activity: name='com.valle.cota17.GameActivity'" "$stage/badging.txt"
+! grep -q "uses-permission" "$stage/badging.txt"
+unzip -p "$stage/universal.apk" assets/index.html | cmp - "$html"
+
+if [[ -n "${PLAY_KEYSTORE_B64:-}" && -n "${PLAY_KEYSTORE_PASS:-}" ]]; then
+  echo "$PLAY_KEYSTORE_B64" | base64 -d > "$stage/subida.p12"
+  jarsigner -keystore "$stage/subida.p12" -storepass "$PLAY_KEYSTORE_PASS" -digestalg SHA-256 -sigalg SHA256withRSA "$stage/app.aab" subida > /dev/null
+  jarsigner -verify "$stage/app.aab" | tail -1
+  cp "$stage/app.aab" "$target"
+else
+  target="${target%.aab}-sin-firmar.aab"
+  cp "$stage/app.aab" "$target"
+fi
+sha256sum "$target"

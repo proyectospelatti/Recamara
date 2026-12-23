@@ -4,3 +4,6 @@ node_modules/
 .DS_Store
 Thumbs.db
 __pycache__/
+*.aab
+*.p12.txt
+subida*.p12

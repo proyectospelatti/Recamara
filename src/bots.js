@@ -135,6 +135,7 @@ export class Bots {
   }
   // Un paso: decide la entrada de cada bot para este tick del servidor.
   step() {
+    if (this.frozen) return;
     const m = this.m,
       time = m.time;
     this.looks = 1; // un vehículo buscando reparo por paso

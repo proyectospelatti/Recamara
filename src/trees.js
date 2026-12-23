@@ -213,7 +213,7 @@ function builder(ratio) {
           if (j && k) {
             const i = b + j * (sides + 1) + k,
               o = i - sides - 1;
-            wood.idx.push(o - 1, i - 1, o, o, i - 1, i);
+            wood.idx.push(o - 1, o, i - 1, o, i, i - 1);
           }
         }
       });
