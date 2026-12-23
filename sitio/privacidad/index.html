@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0a1112">
+<title>Política de privacidad · Cota 17</title><link rel="icon" href="/arte/icono.png"><link rel="stylesheet" href="/arte/sitio.css"></head>
+<body><main class="hoja">
+<a class="marca" href="/"><b>COTA</b> 17</a>
+<h1>Política de privacidad</h1>
+<p class="fecha">Vigente desde el 23 de diciembre de 2026.</p>
+<p>Esta política es de <b>Cota 17</b> (com.cota17.app), un juego de <b>WinglayGames</b> para Android y PC. El juego no pide crear una cuenta, no muestra publicidad y no mide lo que hacés. Solo recibimos información si vos mandás un reporte de errores.</p>
+<h2>Lo que queda en tu equipo</h2>
+<p>Tu indicativo, tu clase, tus armas y tus ajustes se guardan en tu celular o computadora para la próxima vez. No los recibimos. Se borran cuando desinstalás el juego o borrás sus datos.</p>
+<h2>Jugar por wifi</h2>
+<p>En las partidas del mismo wifi, los equipos se comunican directamente entre ellos. Los demás jugadores de esa red ven tu indicativo y lo que hacés en la partida. Esa información no pasa por nuestros servidores.</p>
+<h2>Reportes de errores</h2>
+<p>Se mandan solamente cuando tocás <b>Enviar</b> en «Reportar un error». Un reporte incluye:</p>
+<ul>
+<li>lo que escribís y el tipo de problema que elegís;</li>
+<li>una captura del juego, que podés sacar antes de enviar;</li>
+<li>el mapa, tu posición y tu recorrido de los últimos segundos dentro del juego (nunca tu ubicación real);</li>
+<li>el modelo del equipo, la versión de Android o del navegador, la placa de video, la pantalla y el rendimiento;</li>
+<li>la versión del juego y los mensajes de error internos.</li>
+</ul>
+<p>No incluye tu nombre, tu indicativo, tu correo ni tu ubicación. No escribas datos personales en el comentario.</p>
+<p>Los usamos únicamente para encontrar y corregir errores. No los vendemos ni los compartimos con anunciantes. Viajan cifrados y se guardan en nuestro servidor, alojado en Hostinger. Se borran solos a los 90 días.</p>
+<p>Para frenar envíos abusivos, el servidor calcula una huella de tu dirección de internet y la descarta en unos dos días. Como cualquier sitio web, el proveedor de alojamiento puede conservar por un tiempo registros técnicos de las conexiones.</p>
+<h2 id="borrar">Borrar un reporte</h2>
+<p>Al enviar un reporte, el juego te muestra un código. Escribilo acá y se borra en el momento.</p>
+<p class="eco" id="eco" hidden></p>
+<form method="post" action="/reportes/borrar.php"><label>Código del reporte<input name="codigo" maxlength="14" autocomplete="off" autocapitalize="characters" required></label><button>BORRAR</button></form>
+<h2>Permisos</h2>
+<p>El juego usa el acceso a la red para las partidas por wifi y los reportes, y la vibración. No pide cámara, micrófono, contactos, archivos ni ubicación.</p>
+<h2>Menores</h2>
+<p>Cota 17 es un juego de combate y no está dirigido a menores de 13 años.</p>
+<h2>Cambios y contacto</h2>
+<p>El juego está en pruebas y va a sumar funciones. Si alguna cambia lo que se explica acá, actualizamos esta página antes de publicarla. Por consultas, escribinos al correo de contacto que figura en la ficha de Cota 17 en Google Play.</p>
+</main>
+<script>const b=new URLSearchParams(location.search).get('borrado'),e=document.getElementById('eco');if(b){e.hidden=false;e.textContent=b==='si'?'Listo: el reporte se borró.':'No encontramos un reporte con ese código. Fijate que esté bien escrito.';b==='si'||e.classList.add('mal')}</script>
+</body></html>
