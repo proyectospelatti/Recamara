@@ -29,6 +29,10 @@ const setup = (size = 2) => {
 };
 const controls = (m, c, input = {}) =>
   m.input(c, { seq: c.serial + 1, yaw: c.p.yaw, pitch: c.p.pitch, ...input });
+// Deja terminar las animaciones de subir y bajar.
+const settle = (m) => {
+  for (let i = 0; i < 150 && [...m.clients.values()].some((c) => c.p.trip > 0); i++) m.tick();
+};
 function advance(m, count) {
   for (let i = 0; i < count; i++) m.tick();
 }
@@ -249,6 +253,7 @@ test('Plazas, conducción, salida, colisión, abandono y destrucción del vehíc
   m.tick();
   assert.deepEqual(v.seats, [a.p.id, c.p.id, null, null]);
   assert.equal(b.p.vehicle, -1);
+  settle(m);
   controls(m, a, { f: 1, fire: true });
   controls(m, c, { fire: true });
   advance(m, 7);
@@ -260,6 +265,7 @@ test('Plazas, conducción, salida, colisión, abandono y destrucción del vehíc
   controls(m, a, { use: true });
   controls(m, c, { use: true });
   m.tick();
+  settle(m);
   assert.deepEqual(v.seats, [null, null, null, null]);
   assert.equal(a.p.vehicle, -1);
   assert.equal(c.p.vehicle, -1);
@@ -488,7 +494,7 @@ test(
       clearInterval(walking);
     }
     a.control({ use: true });
-    await waitFor(() => a.me.vehicle === 0 && b.state.vehicles[0].seats[0] === a.id);
+    await waitFor(() => a.me.vehicle === 0 && b.state.vehicles[0].seats[0] === a.id && !(a.me.trip > 0));
     a.control({ f: 1 });
     await waitFor(() => b.state.vehicles[0].speed > 0);
     await pause(400);
@@ -619,6 +625,7 @@ test('Blindado: sale de la base, gira en el lugar, la torreta sigue la mira y el
   setAt(a.p, apc.x, apc.z + 3.2);
   controls(m, a, { use: true });
   m.tick();
+  settle(m);
   assert.equal(a.p.vehicle, apc.id);
   const x0 = apc.x;
   for (let i = 0; i < 130; i++) {
@@ -675,6 +682,7 @@ test('Choques: el 4×4 pierde vida según la velocidad y se abolla en la zona de
   setAt(a.p, jeep.x, jeep.z + 2.8);
   controls(m, a, { use: true });
   m.tick();
+  settle(m);
   assert.equal(a.p.vehicle, jeep.id);
   // Se lanza a toda velocidad contra una pared cercana al camino.
   const wall = solids.find((b) => b.h > 1.5 && Math.min(b.w, b.d) > 0.5 && Math.abs(b.x) < 150 && Math.abs(b.z) < 100);
@@ -809,6 +817,7 @@ test('Blindado: la coaxial dispara al soldado que apunta la torreta y el cañón
   setAt(a.p, apc.x, apc.z + 3.2);
   controls(m, a, { use: true });
   m.tick();
+  settle(m);
   assert.equal(a.p.vehicle, apc.id);
   // Un rival a pie, a 30 m al frente, en campo abierto
   setAt(b.p, apc.x, apc.z - 30);
@@ -1182,6 +1191,7 @@ test('El 4×4 lleva cuatro: chofer, acompañante y dos atrás', () => {
   }
   assert.deepEqual(v.seats, crew.slice(0, 4).map((c) => c.p.id));
   assert.notEqual(crew[4].p.vehicle, v.id, 'el quinto no entra en ese 4×4');
+  settle(m);
   // Los de atrás van más atrás que los de adelante, del lado de su asiento.
   const back = (p) => (p.x - v.x) * Math.sin(v.yaw) + (p.z - v.z) * Math.cos(v.yaw);
   assert.ok(back(crew[2].p) > back(crew[0].p) + 1);

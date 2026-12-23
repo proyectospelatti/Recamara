@@ -209,7 +209,7 @@ test('El tanque pesado suma el asiento de la escotilla y viaja entero por la red
   assert.equal(s.vehicles[0].shells, undefined);
   // Un estado de un servidor anterior (sin estos bytes) se sigue leyendo.
   const old = encodeState(m.state());
-  assert.doesNotThrow(() => decodeState(old.slice(0, old.byteLength - 32), new Map()));
+  assert.doesNotThrow(() => decodeState(old.slice(0, old.byteLength - 32 - m.clients.size), new Map()));
 });
 
 test('Se sube primero el que maneja, después la ametralladora, y F recorre en ese orden', () => {
@@ -224,7 +224,7 @@ test('Se sube primero el que maneja, después la ametralladora, y F recorre en e
   step({}, { use: true });
   assert.equal(driver.p.seat, 0);
   assert.equal(gunner.p.seat, HATCH);
-  for (let i = 0; i < 15; i++) step();
+  for (let i = 0; i < 90; i++) step();
   step({}, { swap: true });
   assert.equal(gunner.p.seat, 1);
   for (let i = 0; i < 15; i++) step();

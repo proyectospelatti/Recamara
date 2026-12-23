@@ -53,7 +53,9 @@ import {
   aimTurret,
   KIT,
   cleanKit, WOUND, KO, FINISH, wrapTime,
+  seatSpot,
 } from './shared.js';
+import { doorstep, inner, corners, tripTime, toWorld, toLocal } from './subida.js';
 import { encodeState, encodeShot } from './codec.js';
 import { Bots } from './bots.js';
 
@@ -61,7 +63,7 @@ export const MAX_PLAYERS = 32,
   REWIND = 0.3,
   WEAPON = WEAPONS[0];
 const DROP = 9.81 / (2 * 850 ** 2);
-const { sin, cos, hypot, min, max, abs } = Math;
+const { sin, cos, hypot, min, max, abs, sign } = Math;
 const clamp = (x, a, b) => min(b, max(a, x));
 // Fuerza de onda (0 a 1) a partir de la cual una explosión que mata despide el cuerpo y lo deja
 // muerto del todo: con granada, a unos 4 m o menos; con cohete, unos 2 m; con el cañón, unos 3 m.
@@ -113,6 +115,22 @@ import { armorHit, shellSpec, wreckFate, PLATES, RICOCHET, PIERCED } from './pen
 import { chooseFall, packFall, BACK, sideOfFall } from './caidos.js';
 export {soldierHit,vehicleHit};
 const r2 = (v) => Math.round(v * 100) / 100;
+// ¿El segmento a-b pasa por adentro de un rectángulo centrado (medios lados w y d)?
+function throughBox(a, b, w, d) {
+  let t0 = 0,
+    t1 = 1;
+  for (const [p, q, h] of [[a[0], b[0] - a[0], w], [a[1], b[1] - a[1], d]]) {
+    if (abs(q) < 1e-6) {
+      if (abs(p) >= h) return false;
+      continue;
+    }
+    const u = (-h - p) / q,
+      v = (h - p) / q;
+    t0 = max(t0, min(u, v));
+    t1 = min(t1, max(u, v));
+  }
+  return t1 - t0 > 1e-3;
+}
 export class Match {
   constructor() {
     this.nextId = 1;
@@ -199,7 +217,7 @@ export class Match {
     this.history.push({
       time: this.time,
       players: new Map(
-        [...this.clients.values()].map(({ p }) => [p.id, { x: p.x, y: p.y, z: p.z, yaw:p.yaw,prone:p.prone,pose:p.pose, crouch: p.crouch, vehicle: p.vehicle }]),
+        [...this.clients.values()].map(({ p }) => [p.id, { x: p.x, y: p.y, z: p.z, yaw:p.yaw,prone:p.prone,pose:p.pose, crouch: p.crouch, vehicle: p.vehicle, trip: p.trip || 0 }]),
       ),
       vehicles: this.vehicles.map((v) => ({ x: v.x, y: v.y, z: v.z, yaw: v.yaw,ty:v.ty,gy:v.gy })),
     });
@@ -533,54 +551,158 @@ export class Match {
     const v = this.vehicles[p.vehicle];
     if (v && v.seats[p.seat] === p.id) v.seats[p.seat] = null;
     p.vehicle = p.seat = -1;
+    p.trip = p.tripT = 0;
+    p.tripOut = false;
   }
-  useJeep(c) {
-    if (c.use > 0) return;
-    c.use = 0.35;
+  // ¿Entra parado un soldado en este punto (marco del vehículo) y se llega desde donde está?
+  roomAt(p, v, lx, lz, from = p, wide = 0) {
+    const [x, z] = toWorld(v, lx, lz),
+      out = { ...p, x, z, y: height(x, z), vehicle: -1, seat: -1, vy: 0, trip: 0, tripT: 0, tripOut: false };
+    // Sobre un puente o un piso, el suelo está más arriba que el terreno.
+    stepPlayer(out, idle(p), DT, this.vehicles);
+    if (hypot(out.x - x, out.z - z) > 0.05 || abs(out.y - v.y) > 1.6) return null;
+    return from && !this.clearWay(from.x, from.y, from.z, x, z, wide) ? null : out;
+  }
+  // Línea libre entre dos puntos a la altura del pecho; con wide, también a los costados.
+  clearWay(x, y, z, tx, tz, wide = 0) {
+    const dx = tx - x,
+      dz = tz - z,
+      d = hypot(dx, dz);
+    if (d < 1e-3) return true;
+    for (const s of wide ? [-wide, 0, wide] : [0]) if (obstacleDistance(x - (dz / d) * s, y + 1, z + (dx / d) * s, dx / d, 0, dz / d, d, 0, true) < d) return false;
+    return true;
+  }
+  // Lo mismo para el cuerpo entero caminando: a la altura de las piernas y del pecho, y a los dos
+  // lados, así no roza la pared con el hombro.
+  walkWay(x, z, tx, tz) {
+    const dx = tx - x,
+      dz = tz - z,
+      d = hypot(dx, dz);
+    if (d < 1e-3) return true;
+    const nx = (-dz / d) * 0.27,
+      nz = (dx / d) * 0.27,
+      from = height(x, z),
+      rise = (height(tx, tz) - from) / d;
+    for (const h of [0.6, 1, 1.5])
+      for (const s of [-1, 0, 1]) if (obstacleDistance(x + nx * s, from + h, z + nz * s, dx / d, rise, dz / d, d, 0, true) < d - 1e-6) return false;
+    return true;
+  }
+  // ¿Hay otro vehículo atravesado en el tramo?
+  carBetween(own, x, z, tx, tz) {
+    return this.vehicles.some((o) => o !== own && !o.absent && abs(o.x - x) + abs(o.z - z) < 14 && throughBox(toLocal(o, x, z), toLocal(o, tx, tz), kindOf(o).w + 0.3, kindOf(o).d + 0.3));
+  }
+  // Elige por qué lado y por dónde caminar entre el punto de afuera y su lugar. Si al lado de la
+  // puerta no hay espacio (pared, otro vehículo), trepa derecho desde donde está.
+  route(p, v, a) {
+    const k = kindOf(v),
+      own = sign(seatSpot(p, v)[0]) || (a[0] < 0 ? -1 : 1),
+      near = abs(a[0]) < 0.3 ? own : a[0] < 0 ? -1 : 1,
+      // Por la otra puerta delantera solo si ese asiento está vacío: se corre por adentro.
+      mate = v.kind || isQuad(v) || own === near ? null : p.seat === 0 ? (isTruck(v) ? 2 : 1) : (isTruck(v) ? p.seat === 2 : p.seat === 1) ? 0 : null,
+      sides = mate !== null && v.seats[mate] !== null ? [own] : [near, -near],
+      [ax, az] = toWorld(v, a[0], a[2]);
+    let best = null;
+    // Parado arriba de una piedra o de un piso, no hay vuelta que dar: sube desde ahí.
+    for (const side of abs(a[1] + v.y - height(ax, az)) > 0.4 ? [] : sides) {
+      const door = doorstep(v, k, p.seat, side);
+      for (const way of [1, 2, 3]) {
+        const pts = [[a[0], a[2]], ...corners(k, a, door, way), door];
+        if (way > 1 && pts.length < 3) continue;
+        let ok = true,
+          [x, z] = [ax, az];
+        for (let i = 1; i < pts.length && ok; i++) {
+          const [nx, nz] = toWorld(v, ...pts[i]);
+          ok = !throughBox(pts[i - 1], pts[i], k.w + 0.1, k.d + 0.1) && this.walkWay(x, z, nx, nz) && !this.carBetween(v, x, z, nx, nz) && !!(i < pts.length - 1 || hypot(pts[i][0] - a[0], pts[i][1] - a[2]) > 0.05 ? this.roomAt(p, v, ...pts[i], null) : true);
+          x = nx;
+          z = nz;
+        }
+        if (!ok) continue;
+        const time = tripTime(v, k, p.seat, side, a, way);
+        if (!best || time < best.time - 0.05) best = { side, way, time };
+      }
+    }
+    if (best && best.time < 3.2) return best;
+    // Derecho a su lugar si no hay nada en el medio; si no, por el centro, que ya se sabe despejado.
+    const [ex, , ez] = inner(v, p.seat, seatSpot(p, v)),
+      [wx, wz] = toWorld(v, ex, ez),
+      way = this.clearWay(ax, a[1] + v.y, az, wx, wz) && this.clearWay(wx, v.y, wz, ax, az) ? 0 : 4;
+    return { side: near, way, time: tripTime(v, k, p.seat, near, a, way) };
+  }
+  startTrip(c, v, a, out) {
+    const p = c.p,
+      { side, way, time } = this.route(p, v, a);
+    Object.assign(p, { trip: time, tripT: time, tripOut: out, tripA: a, tripSide: side, tripWay: way, ads: false, sprint: false });
+    c.pending = false;
+    seatPlayer(p, v);
+  }
+  // Lugares donde bajarse, en orden: su puerta, el resto alrededor y, si está encerrado, pegado a la
+  // chapa. Devuelve el primero donde entra parado.
+  wayOut(p, v) {
+    const side = p.seat % 2 === 0 ? -1 : 1,
+      k = kindOf(v),
+      sx = k.w + 1,
+      sz = k.d + 1,
+      spots = [doorstep(v, k, p.seat, side), [sx * side, 0], [-sx * side, 0], [0, sz], [0, -sz]];
+    for (const z of [sz - 1.25, 1.25 - sz]) spots.push([sx * side, z], [-sx * side, z]);
+    for (const x of [side, -side]) for (const z of [0, 0.5, -0.5, 0.95, -0.95]) spots.push([(k.w + 0.45) * x, z * k.d]);
+    for (const z of [k.d + 0.45, -k.d - 0.45]) for (const x of [0, 0.7, -0.7]) spots.push([x * k.w, z]);
+    const [lx, , lz] = seatSpot(p, v),
+      [x, z] = toWorld(v, lx, lz),
+      from = { x, y: v.y, z };
+    // Primero con lugar para todo el cuerpo; si no hay ninguno, por donde pase justo.
+    for (const wide of [0.25, 0])
+      for (const [a, b] of spots) {
+        const out = this.roomAt(p, v, a, b, from, wide);
+        if (out) return { out, at: [a, out.y - v.y, b] };
+      }
+    return null;
+  }
+  // Terminó de bajar: queda parado donde llegó, o en el lugar libre más cercano si el vehículo se
+  // movió contra algo mientras tanto. Si no hay ninguno, vuelve a su asiento.
+  stepOff(c) {
     const p = c.p,
       v = this.vehicles[p.vehicle];
+    if (!v) return this.unseat(p);
+    const [lx, lz] = toLocal(v, p.x, p.z),
+      out = this.roomAt(p, v, lx, lz, null) || this.wayOut(p, v)?.out;
+    if (!out) {
+      p.trip = p.tripT = 0;
+      p.tripOut = false;
+      seatPlayer(p, v);
+      return;
+    }
+    const speed = abs(v.speed || 0);
+    this.unseat(p);
+    Object.assign(p, out);
+    if (speed >= 5.5) this.tumble(c, v, lx);
+  }
+  // Al tirarse de un vehículo en movimiento: caída con inercia (evita salir disparando al instante).
+  tumble(c, v, lx) {
+    const p = c.p,
+      speed = abs(v.speed || 0);
+    p.ragdoll = clamp(0.9 + speed * 0.045, 1.05, 1.9);
+    p.vx = -sin(v.yaw) * v.speed * 0.65 + (lx > 0 ? 1 : -1) * cos(v.yaw) * 1.4;
+    p.vz = -cos(v.yaw) * v.speed * 0.65 - (lx > 0 ? 1 : -1) * sin(v.yaw) * 1.4;
+    p.vy = 2.3;
+    p.ground = false;
+    p.ads = p.sprint = false;
+    c.pending = false;
+    this.event('ragdoll', { id: p.id, dur: p.ragdoll, speed });
+  }
+  useJeep(c) {
+    const p = c.p;
+    if (c.use > 0 || p.trip > 0) return;
+    c.use = 0.35;
+    const v = this.vehicles[p.vehicle];
     if (v) {
-      const exitSpeed = abs(v.speed || 0);
-      // Preferir la puerta propia. Probar las demás salidas si hay una pared.
-      // Asientos pares a la izquierda, impares a la derecha; los de atrás bajan más atrás.
-      const side = p.seat % 2 === 0 ? -1 : 1,
-        k = kindOf(v),
-        sx = k.w + 1,
-        sz = k.d + 1;
-      for (const [lx, lz] of [
-        [sx * side, 0],
-        [-sx * side, 0],
-        [0, sz],
-        [0, -sz],
-        [sx * side, sz - 1.25],
-        [-sx * side, sz - 1.25],
-        [sx * side, 1.25 - sz],
-        [-sx * side, 1.25 - sz],
-      ]) {
-        const x = v.x + lx * cos(v.yaw) + lz * sin(v.yaw);
-        const z = v.z - lx * sin(v.yaw) + lz * cos(v.yaw);
-        const out = { ...p, x, z, y: height(x, z), vehicle: -1, seat: -1, vy: 0 };
-        stepPlayer(out, idle(p), DT, this.vehicles);
-        if (hypot(out.x - x, out.z - z) > 0.05 || abs(out.y - v.y) > 1.6) continue;
-        const dx = x - p.x,
-          dz = z - p.z,
-          length = hypot(dx, dz);
-        if (length > 1e-4 && obstacleDistance(p.x, p.y + 1, p.z, dx / length, 0, dz / length, length) < length) continue;
+      const way = this.wayOut(p, v);
+      if (!way) return;
+      // Andando rápido no hay tiempo de abrir la puerta: se tira.
+      if (abs(v.speed || 0) >= 5.5) {
         this.unseat(p);
-        Object.assign(p, out);
-        // Al tirarse de un vehículo en movimiento: caída ragdoll con inercia (evita salir disparando al instante).
-        if (exitSpeed >= 5.5) {
-          p.ragdoll = clamp(0.9 + exitSpeed * 0.045, 1.05, 1.9);
-          p.vx = -sin(v.yaw) * v.speed * 0.65 + (lx > 0 ? 1 : -1) * cos(v.yaw) * 1.4;
-          p.vz = -cos(v.yaw) * v.speed * 0.65 - (lx > 0 ? 1 : -1) * sin(v.yaw) * 1.4;
-          p.vy = 2.3;
-          p.ground = false;
-          p.ads = p.sprint = false;
-          c.pending = false;
-          this.event('ragdoll', { id: p.id, dur: p.ragdoll, speed: exitSpeed });
-        }
-        break;
-      }
+        Object.assign(p, way.out);
+        this.tumble(c, v, way.at[0]);
+      } else this.startTrip(c, v, way.at, true);
       return;
     }
     if (p.ragdoll > 0) return;
@@ -598,14 +720,15 @@ export class Match {
     const d = dist(p, near);
     if (d > 0 && obstacleDistance(p.x, p.y + 1, p.z, (near.x - p.x) / d, 0, (near.z - p.z) / d, d) < d)
       return;
+    const [ax, az] = toLocal(near, p.x, p.z),
+      a = [ax, p.y - near.y, az];
     p.vehicle = near.id;
     p.seat = freeSeat(near);
     near.seats[p.seat] = p.id;
     // Con las manos ocupadas (volante, blindado, ametralladora) la recarga a medias se corta sin
     // sumar balas; el acompañante la termina sentado.
     if (this.busyHands(p)) p.reload = 0;
-    c.pending = false;
-    seatPlayer(p, near);
+    this.startTrip(c, near, a, false);
   }
   busyHands(p) {
     const v = this.vehicles[p.vehicle];
@@ -617,7 +740,7 @@ export class Match {
   swapSeat(c) {
     const p = c.p,
       v = this.vehicles[p.vehicle];
-    if (!v || v.hp <= 0 || c.use > 0 || p.hp <= 0) return;
+    if (!v || v.hp <= 0 || c.use > 0 || p.hp <= 0 || p.trip > 0) return;
     if (p.seat === 0 && abs(v.speed) > 4) return;
     const order = seatOrder(v),
       next = order.map((_, i) => order[(order.indexOf(p.seat) + 1 + i) % order.length]).slice(0, -1),
@@ -630,6 +753,8 @@ export class Match {
         v.seats[p.seat] = bot.p.id;
         bot.p.seat = p.seat;
         bot.p.reload = 0;
+        bot.p.trip = bot.p.tripT = 0;
+        bot.p.tripOut = false;
         seatPlayer(bot.p, v);
       }
       v.seats[to] = p.id;
@@ -833,7 +958,7 @@ export class Match {
     for (const other of this.clients.values()) {
       const q = then?.players.has(other.p.id) ? { ...other.p, ...then.players.get(other.p.id) } : other.p;
       if (!this.standing(other, p.team) || other.p === p || (p.vehicle >= 0 && q.vehicle === p.vehicle)) continue;
-      if (this.vehicles[q.vehicle]?.kind === 1 && !onHatch(q)) continue; // dentro del blindado
+      if (this.vehicles[q.vehicle]?.kind === 1 && !onHatch(q) && !(q.trip > 0)) continue; // dentro del blindado
       const {body,face}=soldierHit(q,x,y,z,dx,dy,dz,DROP);
       if (min(body, face) < range) {
         range = min(body, face);
@@ -929,7 +1054,7 @@ export class Match {
     }
     for (const other of this.clients.values()) {
       const q = then?.players.has(other.p.id) ? { ...other.p, ...then.players.get(other.p.id) } : other.p;
-      if (!this.standing(other, p.team) || other.p === p || (this.vehicles[q.vehicle]?.kind === 1 && !onHatch(q))) continue;
+      if (!this.standing(other, p.team) || other.p === p || (this.vehicles[q.vehicle]?.kind === 1 && !onHatch(q) && !(q.trip > 0))) continue;
       const { face, body } = soldierHit(q, x, y, z, dx, dy, dz, drop);
       const t = min(face, body);
       if (t < range) (range = t), (target = other), (car = seen = null);
@@ -1198,7 +1323,7 @@ export class Match {
     }
     for (const other of this.clients.values()) {
       const q = then?.players.has(other.p.id) ? { ...other.p, ...then.players.get(other.p.id) } : other.p;
-      if (!this.standing(other, p.team) || q.vehicle >= 0) continue;
+      if (!this.standing(other, p.team) || (q.vehicle >= 0 && !(q.trip > 0))) continue;
       const {face,body}=soldierHit(q,x,y,z,dx,dy,dz,drop);const t=min(face,body);
       if (t < range) (range = t), (target = other), (car = seen = null);
     }
@@ -1320,7 +1445,7 @@ export class Match {
     }
     for (const other of this.clients.values()) {
       const q = then?.players.has(other.p.id) ? { ...other.p, ...then.players.get(other.p.id) } : other.p;
-      if (!this.standing(other, p.team) || other.p === p || q.vehicle >= 0) continue;
+      if (!this.standing(other, p.team) || other.p === p || (q.vehicle >= 0 && !(q.trip > 0))) continue;
       const { body, face } = soldierHit(q, ox, oy, oz, ax, ay, az, cdrop);
       aim = min(aim, body, face);
     }
@@ -1367,7 +1492,7 @@ export class Match {
     for (const other of this.clients.values()) {
       const q = then?.players.has(other.p.id) ? { ...other.p, ...then.players.get(other.p.id) } : other.p;
       if (!this.standing(other, p.team) || other.p === p || q.vehicle === v.id) continue;
-      if (this.vehicles[q.vehicle]?.kind === 1 && !onHatch(q)) continue; // dentro del blindado
+      if (this.vehicles[q.vehicle]?.kind === 1 && !onHatch(q) && !(q.trip > 0)) continue; // dentro del blindado
       const {body,face}=soldierHit(q,x,y,z,dx,dy,dz,drop);
       if (min(body, face) < range) {
         range = min(body, face);
@@ -1467,7 +1592,7 @@ export class Match {
       const hatch = onHatch(q);
       const self = q.id === g.owner,
         down = q.hp <= 0;
-      if ((down && !(q.down && this.time - (target.downAt ?? 0) > FINISH.grace)) || q.protect > 0 || (q.vehicle >= 0 && !hatch)) continue;
+      if ((down && !(q.down && this.time - (target.downAt ?? 0) > FINISH.grace)) || q.protect > 0 || (q.vehicle >= 0 && !hatch && !(q.trip > 0))) continue;
       if (q.team === g.team && !self) continue;
       const cy = q.y + (hatch ? 1.35 : q.prone ? 0.25 : q.crouch ? 0.6 : 1),
         d = hypot(q.x - g.x, cy - g.y, q.z - g.z);
@@ -1770,7 +1895,7 @@ export class Match {
     c.reviving = 0;
     c.helping = null;
     // Se levanta donde está, con poca vida, aturdido un momento y sin protección.
-    Object.assign(p, { hp: MEDIC.reviveHp, respawn: 0, protect: 0, ragdoll: 0, vy: 0, vehicle: -1, seat: -1, reload: 0, rise: 0, throwing: 0, down: false, revive: 0, stun: MEDIC.stun, prone: true, crouch: true, pose: 2 });
+    Object.assign(p, { hp: MEDIC.reviveHp, respawn: 0, protect: 0, ragdoll: 0, vy: 0, vehicle: -1, seat: -1, trip: 0, tripT: 0, tripOut: false, reload: 0, rise: 0, throwing: 0, down: false, revive: 0, stun: MEDIC.stun, prone: true, crouch: true, pose: 2 });
     Object.assign(c, { queue: [], rest: 0, pending: false, shot: 0, input: idle(p) });
     this.scores[p.team] += 1;
     this.event('revive', { id: medic.p.id, to: p.id });
@@ -1830,13 +1955,13 @@ export class Match {
     };
     if (isTruck(v)) chill(v, HMG, gunner);
     else chill(v, COAX, driver), chill(v.top, HMG, gunner);
-    if (v.kind === 1 && driver && v.hp > 0) {
+    if (v.kind === 1 && driver && !(driver.p.trip > 0) && v.hp > 0) {
       aimTurret(v, driver.input.yaw, driver.input.pitch, DT);
       pickShell(v, driver.input.shell);
       this.rearm(v);
     }
     // Después de la torreta: el afuste viaja con ella y el arma vuelve a buscar la mira.
-    if (gunner && v.hp > 0) aimHmg(v, gunner.input.yaw, gunner.input.pitch, DT);
+    if (gunner && !(gunner.p.trip > 0) && v.hp > 0) aimHmg(v, gunner.input.yaw, gunner.input.pitch, DT);
     if (driver || v.seats.some((id, i) => i > 0 && id !== null) || (v.hp === kindOf(v).hp && dist(v, garages[v.id]) < 0.2))
       this.parked[v.id] = 0;
     else this.parked[v.id] += DT;
@@ -1904,6 +2029,12 @@ export class Match {
         for (const k of ['fire', 'ads', 'coax', 'jump', 'toss', 'reload', 'use', 'swap', 'drag', 'bandage', 'revive', 'sprint']) c.input[k] = false;
         c.pending = false;
       }
+      // Subiendo o bajando de un vehículo: tiene las manos en la puerta.
+      if (p.trip > 0) {
+        Object.assign(c.input, { f: 0, s: 0 });
+        for (const k of ['fire', 'ads', 'coax', 'jump', 'toss', 'reload', 'use', 'swap', 'drag', 'bandage', 'revive', 'sprint', 'hand']) c.input[k] = false;
+        c.pending = false;
+      }
       c.shot = max(-DT, (c.shot || 0) - DT);
       c.use = countdown(c.use);
       if (c.input.drag) this.grab(c);
@@ -1923,6 +2054,7 @@ export class Match {
       // Médico reanimando: agachado y quieto mientras mantiene apretado.
       if (input.revive && c.role === 1 && (c.helping || this.downNear(c))) Object.assign(input, { f: 0, s: 0, sprint: false, fire: false, ads: false, crouch: true, jump: false });
       stepPlayer(p, input, DT, this.vehicles);
+      if (p.vehicle >= 0 && p.tripOut && !p.trip) this.stepOff(c);
       p.protect = countdown(p.protect);
       const WEAPON=weaponOf(p.gun,p.kit); const home = inBase(p, p.team);
       if (home && this.time - c.lastFire > 6) p.protect = max(p.protect, 0.1);

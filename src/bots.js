@@ -323,7 +323,7 @@ export class Bots {
       // Muchos dan por muerto al noqueado y dejan de tirarle; otros lo rematan.
       if (q.ko > 0 && ((o.koSeed || 0) * 7 + p.id * 0.37) % 1 < 0.65) continue;
       const d = dist(p, q);
-      const inArmor = q.vehicle >= 0 && m.vehicles[q.vehicle]?.kind === 1 && !onHatch(q);
+      const inArmor = q.vehicle >= 0 && m.vehicles[q.vehicle]?.kind === 1 && !onHatch(q) && !(q.trip > 0);
       // Oído: disparos cercanos (los silenciados se oyen mucho menos).
       if (time - (o.lastFire ?? -9) < 0.7 && d < (q.kit & 1 ? 26 : 95) && !(b.target === o)) {
         if (!b.alert || time - b.alert.t > 0.6) b.alert = { x: q.x + rand(-4, 4), z: q.z + rand(-4, 4), t: time };

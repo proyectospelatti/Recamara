@@ -18,7 +18,7 @@ export function soldierHit(q,x,y,z,dx,dy,dz,drop){
   const hip=q.crouch?.49:.93;
   // Sentados asoma la cabeza; el artillero de la camioneta va parado y se le pega en todo el cuerpo.
   // En los livianos abiertos el cuerpo asoma por donde la chapa no lo tapa; adentro de un blindado, no.
-  const body=q.vehicle>=0 && !mans(q)?(q.vehicle>=4 && q.vehicle<8?Infinity:part(.03,eyeHeight(q)-.74,.21,.6,.17)):q.prone?
+  const body=q.vehicle>=0 && !mans(q) && !(q.trip>0)?(q.vehicle>=4 && q.vehicle<8?Infinity:part(.03,eyeHeight(q)-.74,.21,.6,.17)):q.prone?
     min(part(.37,.06,.25,.43,.39),part(1.01,.03,.205,.26,.37)):
     min(part(.02,hip-.16,.265,eyeHeight(q)-hip+.065,.2),part(.04,.015,.225,hip-.11,q.crouch?.255:.15));
   return {face,body};

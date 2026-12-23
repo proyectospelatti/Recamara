@@ -1,5 +1,6 @@
 // La cámara y la simulación emplean coordenadas de Three.js, en metros y segundos.
 import { height, bounds, bases, solids, roofOf, roofTopAt, chimneyOf, chimneyCapOf } from './map.js';
+import { tripAt } from './subida.js';
 import { rockTop, segmentHit } from './collision.js';
 
 export const DT = 1 / 30;
@@ -442,7 +443,7 @@ export const poseOf = (p) => p.pose ?? (p.prone ? 2 : p.crouch ? 1 : 0);
 // Arranca y termina suave: el cuerpo tiene peso.
 const glide = (k) => k * k * (3 - 2 * k);
 export const eyeHeight = (p) => {
-  if (p.vehicle >= 0) return p.vehicle === 8 || p.vehicle === 9 ? 1.32 : 1.63;
+  if (p.vehicle >= 0) return p.trip > 0 ? 1.6 :  p.vehicle === 8 || p.vehicle === 9 ? 1.32 : 1.63;
   const q = poseOf(p);
   return q <= 1 ? 1.62 - 0.54 * glide(q) : 1.08 - 0.66 * glide(q - 1);
 };
@@ -549,8 +550,24 @@ export function braking(p) {
   };
 }
 
-export function seatPlayer(p, v) {
+// Dónde va el cuerpo de este asiento, en el marco del vehículo.
+export function seatSpot(p, v) {
   if (p.seat === gunSeat(v)) {
+    const [px, py, pz] = gunPivot(v),
+      a = gunYaw(v) - v.yaw;
+    return [px + sin(a) * HMG.back, py + HMG.up - 1.63, pz + cos(a) * HMG.back];
+  }
+  const [x, z] = seatAt(p.seat, v);
+  return [x, 0, z];
+}
+export const boarding = (p, v) => tripAt(p, v, kindOf(v), seatSpot(p, v), height);
+export function seatPlayer(p, v) {
+  if (p.trip > 0) {
+    const at = boarding(p, v);
+    p.x = at.x;
+    p.y = at.y;
+    p.z = at.z;
+  } else   if (p.seat === gunSeat(v)) {
     // Parado detrás de la ametralladora: camina alrededor del pedestal al girarla (en el tanque,
     // asomado de la escotilla, gira con el afuste).
     const o = onCar(v, ...gunPivot(v)),
@@ -599,6 +616,14 @@ export function stepPlayer(p, input, dt, vehicles = []) {
   if (p.vehicle >= 0) {
     const v = vehicles.find((v) => v.id === p.vehicle);
     if (v) p.yaw = clampSeat(v, p.seat, p.yaw);
+    p.trip = max(0, (p.trip || 0) - dt);
+    if (p.trip < 1e-6) p.trip = 0;
+    if (v && (p.trip > 0 || p.tripOut)) p.ads = false;
+    // Terminó de bajar: queda parado afuera hasta que el servidor confirme el lugar.
+    if (v && p.tripOut && !p.trip) {
+      const at = boarding(p, v);
+      return Object.assign(p, { x: at.x, y: at.y, z: at.z, vx: 0, vy: 0, vz: 0 });
+    }
     return v ? seatPlayer(p, v) : p;
   }
   if (p.ragdoll > 0) {

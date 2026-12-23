@@ -1572,6 +1572,12 @@ export function makeSoldier(team, rifle, role = 0) {
     }
     return o;
   }
+  let posture,
+    ghost = null,
+    melt = 0;
+  const lastRoot = new T.Matrix4(),
+    ghostAt = new T.Matrix4(),
+    ghostScale = new T.Vector3();
   root.animate = ({
     t = 0,
     dt = 0.016,
@@ -1615,6 +1621,18 @@ export function makeSoldier(team, rifle, role = 0) {
     wrap = 0,
     wrapMate = false,
   } = {}) => {
+    // Sentarse o pararse (o agarrar la ametralladora) no es un corte: el cuerpo pasa de una postura a
+    // la otra desde donde estaba en el mundo.
+    const seat = seated ? (quad ? 2 : 1) : mount ? 3 : 0;
+    if (posture !== seat && posture !== undefined && root.visible) {
+      ghost = [...bones, rifle].map((b) => [b, b.position.clone(), b.quaternion.clone()]);
+      root.updateMatrix();
+      ghostAt.copy(root.matrix).invert().multiply(lastRoot).decompose(point, flat, ghostScale);
+      for (const g of ghost) g[1].applyQuaternion(flat).add(point), g[2].premultiply(flat);
+      // Si apareció en otro lado (cambio de asiento, reaparición), no hay nada que fundir.
+      melt = point.length() < 1.2 ? 1 : 0;
+    }
+    posture = seat;
     if (wrap > 0) (low = max(low, wrap)), (reload = toss = 0), wrapMate && (crouch = max(crouch, 0.4 * wrap));
     if (haul > 0) (low = max(low, haul)), (crouch = max(crouch, 0.34 * haul)), (reload = toss = 0);
     if (mount) speed = crouch = prone = low = reload = toss = strafe = 0;
@@ -2137,6 +2155,14 @@ export function makeSoldier(team, rifle, role = 0) {
       }
       solve(Larm + i, Lsleeve + i, start, point, pole, 0.311, 0.297);
     }
+    if (melt > 0) {
+      melt = max(0, melt - dt / 0.3);
+      const w = melt * melt * (3 - 2 * melt);
+      for (const [b, at, turnTo] of ghost) b.position.lerp(at, w), b.quaternion.slerp(turnTo, w);
+      if (!melt) ghost = null;
+    }
+    root.updateMatrix();
+    lastRoot.copy(root.matrix);
   };
   root.animate({});
   return root;

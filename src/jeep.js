@@ -759,9 +759,18 @@ export function deformJeep(obj, dents) {
 function dent(body, dents) {
   if (body?.userData.fullGeo) body.geometry = body.userData.fullGeo;
   if (!body?.geometry?.attributes?.position || !body?.geometry?.attributes?.color) return;
+  // Sano: se dibuja la pieza original, compartida, con sus normales exactas.
+  if (!dents.some((d) => d > 0.004)) {
+    if (body.userData.whole) (body.geometry = body.userData.fullGeo = body.userData.whole);
+    return;
+  }
+  if (body.userData.bent) body.geometry = body.userData.bent;
   if (!body.userData.base) {
-    // Cada vehículo necesita su propia copia para deformarse por separado.
-    body.geometry = body.geometry.clone();
+    // Cada vehículo necesita su propia copia para deformarse por separado. Las normales del modelo
+    // vienen comprimidas en bytes: recalcularlas ahí adentro daba cero y la chapa salía blanca.
+    body.userData.whole = body.geometry;
+    body.geometry = body.userData.bent = body.geometry.clone();
+    body.geometry.setAttribute('normal', new T.BufferAttribute(new Float32Array(body.geometry.attributes.position.count * 3), 3));
     body.userData.base = {
       pos: Float32Array.from(body.geometry.attributes.position.array),
       col: Float32Array.from(body.geometry.attributes.color.array),
@@ -803,6 +812,10 @@ function dent(body, dents) {
   }
   P.needsUpdate = C.needsUpdate = true;
   body.geometry.computeVertexNormals();
+  // Puntos sueltos o triángulos aplastados: conservan la normal del modelo.
+  const N = body.geometry.attributes.normal,
+    was = body.userData.whole.attributes.normal;
+  for (let i = 0; i < N.count; i++) if (!(N.getX(i) ** 2 + N.getY(i) ** 2 + N.getZ(i) ** 2 > 0.25)) N.setXYZ(i, was.getX(i), was.getY(i), was.getZ(i));
   reshaped(body);
 }
 

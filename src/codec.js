@@ -14,12 +14,13 @@ const PLAYER = 41,
   VEHICLE = 30,
   POINT = 4,
   HEAD = 20,
-  TANK = 8;
+  TANK = 8,
+  TRIP = 8;
 
 export function encodeState(s) {
   const grenades = s.grenades || [];
   const buf = new ArrayBuffer(
-      HEAD + s.players.length * (PLAYER+10) + s.vehicles.length * (VEHICLE + 7) + s.vehicles.filter((v) => v.kind === 1).length * TANK + 2 + s.points.length * POINT + grenades.length * GRENADE,
+      HEAD + s.players.length * (PLAYER+10) + s.vehicles.length * (VEHICLE + 7) + s.vehicles.filter((v) => v.kind === 1).length * TANK + 2 + s.points.length * POINT + grenades.length * GRENADE + s.players.length + s.players.filter((p) => p.trip > 0).length * TRIP,
     ),
     d = new DataView(buf);
   let o = 0;
@@ -166,6 +167,15 @@ export function encodeState(s) {
       d.setUint8(o + 7, u8(v.scar || 0, 255));
       o += TANK;
     }
+  // Subiendo o bajando de un vehículo: cuánto falta (0 = no) y, solo entonces, por dónde va.
+  for (const p of s.players) {
+    d.setUint8(o++, p.trip > 0 ? Math.max(1, u8(p.trip, 50)) : 0);
+    if (!(p.trip > 0)) continue;
+    d.setUint8(o, u8(p.tripT, 50));
+    d.setUint8(o + 1, (p.tripOut ? 1 : 0) | (p.tripSide > 0 ? 2 : 0) | ((p.tripWay || 0) << 2));
+    for (let i = 0; i < 3; i++) d.setInt16(o + 2 + i * 2, q16(p.tripA[i], POS));
+    o += TRIP;
+  }
   return buf;
 }
 
@@ -291,6 +301,20 @@ export function decodeState(buf, roster) {
       v.scar = d.getUint8(o + 7) / 255;
       o += TANK;
     }
+  for (const p of players) {
+    p.trip = d.byteLength > o ? d.getUint8(o++) / 50 : 0;
+    if (!p.trip || d.byteLength < o + TRIP) {
+      p.trip = 0;
+      continue;
+    }
+    const f = d.getUint8(o + 1);
+    p.tripT = d.getUint8(o) / 50;
+    p.tripOut = !!(f & 1);
+    p.tripSide = f & 2 ? 1 : -1;
+    p.tripWay = f >> 2;
+    p.tripA = [0, 1, 2].map((i) => d.getInt16(o + 2 + i * 2) / POS);
+    o += TRIP;
+  }
   return {
     t: 'state',
     left,

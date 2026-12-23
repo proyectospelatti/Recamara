@@ -73,6 +73,7 @@ test('Freno de mano: llega al servidor, se ve en la red y lo usa quien maneja', 
   m.input(a, { seq: a.serial + 1, yaw: a.p.yaw, pitch: a.p.pitch, use: true });
   m.tick();
   assert.equal(v.seats[0], a.p.id);
+  while (a.p.trip > 0) m.tick();
   Object.assign(v, { x: spot.x, z: spot.z, y: height(spot.x, spot.z), yaw: 0, speed: 20 });
   for (let i = 0; i < 18; i++) {
     m.input(a, { seq: a.serial + 1, yaw: a.p.yaw, pitch: a.p.pitch, s: 1, hand: true });
