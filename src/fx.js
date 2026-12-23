@@ -1,8 +1,9 @@
 // Efectos de combate: fogonazos, trazadoras, impactos por material, humo, chispas,
 // casquillos, marcas de bala y la explosión del 4×4. Todo en pocas llamadas de dibujo.
 import * as T from 'three';
-import { height, ground as field, rooms, roadDistance, roofOf, roofTopAt, chimneyOf } from './map.js';
+import { desert, height, ground as field, rooms, roadDistance, roofOf, roofTopAt, chimneyOf } from './map.js';
 import { kindOf, nearby } from './shared.js';
+import { leavesOnRay } from './matorrales.js';
 import { surfaceAt, rockTop } from './collision.js';
 import { touch } from './controls.js';
 import * as audio from './sound.js';
@@ -550,6 +551,7 @@ export function makeFx(scene) {
     boom = makeBoom(scene, touch);
   // Última huella de cada rueda que está derrapando (clave: vehículo y rueda).
   const tracks = new Map();
+  const TONE_DUST = desert ? 0xc9a273 : 0xa8946f;
   const TONE = {
     asfalto: new T.Color(0x0b0a09),
     piedra: new T.Color(0x1a1816),
@@ -1098,6 +1100,43 @@ export function makeFx(scene) {
     },
     // Ruedas que derrapan: marca en el suelo desde su último punto y, en tierra, una nube que
     // sale despedida. wheels: [{ x, y, z }], power de 0 a 1, along: dirección de avance.
+    // Hojas que se sueltan de una mata: al rozarla o cuando la cruza una bala.
+    leaves(p, dir, n = 5) {
+      for (let i = 0; i < n; i++)
+        dust.add({
+          pos: V(p.x + rnd(-0.25, 0.25), p.y + rnd(-0.2, 0.25), p.z + rnd(-0.25, 0.25)),
+          vel: V((dir?.x || 0) * rnd(0.4, 2.4) + rnd(-0.8, 0.8), rnd(0.2, 1.5), (dir?.z || 0) * rnd(0.4, 2.4) + rnd(-0.8, 0.8)),
+          life: rnd(0.9, 1.9),
+          size: [rnd(0.025, 0.055), rnd(0.02, 0.045)],
+          color: random() < 0.25 ? 0x8a7a3c : desert ? 0x77754f : 0x4f6a2c,
+          alpha: 1,
+          frame: SMOKE,
+          grav: 2.2,
+          drag: 2.4,
+          spin: rnd(-9, 9),
+          curve: 0.2,
+        });
+    },
+    // Polvareda que dejan las ruedas y las orugas en la tierra: crece con la velocidad y queda flotando.
+    trail(wheels, speed, surface, along, dt, big = 1) {
+      const soil = surface === 'tierra' ? 1 : surface === 'barro' ? 0.45 : surface === 'cesped' ? 0.3 : 0.08,
+        k = Math.min(1, (speed - 3) / 14) * soil;
+      if (k <= 0.02) return;
+      for (const w of wheels)
+        if (random() < dt * 15 * k * budget)
+          dust.add({
+            pos: V(w.x + rnd(-0.2, 0.2), w.y + 0.2, w.z + rnd(-0.2, 0.2)),
+            vel: V(-along.x * rnd(0.3, 1.6) + rnd(-0.6, 0.6), rnd(0.35, 1.2), -along.z * rnd(0.3, 1.6) + rnd(-0.6, 0.6)),
+            life: rnd(1.6, 3.4),
+            size: [0.4 * big, rnd(1.8, 3.4) * big * (0.6 + 0.5 * k)],
+            color: TONE_DUST,
+            alpha: 0.3 * (0.4 + 0.6 * k),
+            frame: SMOKE,
+            drag: 1.7,
+            spin: rnd(-0.6, 0.6),
+            fadeIn: 0.1,
+          });
+    },
     skid(key, wheels, power, surface, along, dt) {
       const soft = surface === 'tierra' || surface === 'barro' || surface === 'cesped',
         tone = TONE[surface] || TONE.tierra;
@@ -1208,6 +1247,9 @@ export function makeFx(scene) {
         const right = dir.clone().cross(UP).normalize();
         shells.add(a.clone().addScaledVector(dir, -0.55), right.multiplyScalar(rnd(1.5, 2.5)).add(V(0, rnd(1.2, 2), 0)), false);
       }
+      if (dist < 90 || b.distanceTo(cam.position) < 60)
+        for (const q of leavesOnRay(m.x, m.y, m.z, m.tx, m.ty, m.tz))
+          if (Math.hypot(q.x - cam.position.x, q.z - cam.position.z) < 70) pending.push({ at: Math.hypot(q.x - m.x, q.z - m.z) / (m.speed || 850), run: () => this.leaves(q, dir, many(5)) });
       const range = V(m.x, m.y, m.z).distanceTo(b);
       if (range > 515) return;
       const hit = surface(b, dir, players, vehicles);

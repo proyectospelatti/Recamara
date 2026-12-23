@@ -322,7 +322,8 @@ export function firstPerson() {
   scene.add(throwing.root);
   const wrapping = buildWrap();
   scene.add(wrapping.root);
-  scene.add(rig, new T.HemisphereLight(0xfff8eb, 0xb8ae97, 1.68));
+  const hemi = new T.HemisphereLight(0xe6eefb, 0xa89c80, 1.4);
+  scene.add(rig, hemi);
   let sun = new T.DirectionalLight(0xffe4b9, 2.5);
   sun.position.set(-2, 4, 1);
   scene.add(sun);
@@ -915,6 +916,14 @@ export function firstPerson() {
     renderer.clearDepth();
     if (!scene.environment) applyEnv(scene, renderer, false);
     renderer.render(scene, cam);
+  };
+  // dir: hacia el sol, visto desde la cámara. lit: 1 al sol, 0 a la sombra.
+  draw.sunlight = (dir, lit) => {
+    sun.position.copy(dir).multiplyScalar(5);
+    sun.intensity = 0.25 + 3.1 * lit;
+    hemi.intensity = 1.05 + 0.35 * lit;
+    sky.intensity = 0.55 + 0.45 * lit;
+    scene.environmentIntensity = 0.55 + 0.5 * lit;
   };
   draw.muzzle = new T.Vector3(0.18, -0.1, -1.04);
   draw.fov = cam.fov;

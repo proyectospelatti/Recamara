@@ -100,6 +100,13 @@ vec4 planar(float layer,vec3 p,vec3 n){
   // Manchas grandes para que no se note que se repite.
   float big=.86+.45*(texture(surf,vec3(q*.171+.37,16.)).a-.466)+.27*(texture(surf,vec3(q.yx*.083+.11,10.)).a-.517);
   a.rgb=surfLin(a.rgb)*(.55+.55*big)*mix(.72,1.08,a.a);
+  // Revoques: chorreaduras de lluvia que bajan por la pared y manchas de humedad.
+  if((li==1||li==6||li==7)&&abs(n.y)<.5){
+    float run=texture(surf,vec3(dot(p,U)*.23,p.y*.021+.4,16.)).a;
+    float spot=texture(surf,vec3(q*.31+.17,10.)).a;
+    a.rgb*=mix(vec3(1.),vec3(.70,.69,.64),smoothstep(.44,.62,run)*.75);
+    a.rgb*=mix(vec3(1.),vec3(.80,.82,.74),smoothstep(.54,.66,spot)*.6);
+  }
   return a;
 }
 `;
@@ -393,9 +400,11 @@ const groundMaterial = (map) => {
       vec4 A=lay(qa,LA),B=lay(qb,16.);
       ${desert ? 'float plaza=1.-smoothstep(13.5,17.,length(gp)+1.6*(biome.r-.4));if(plaza>0.){vec4 P=lay(gp/SURF_SIZE[11],11.);P.rgb*=1.12;B=mix(B,P,smoothstep(.2,.6,plaza*.9+.5*(P.a-.5)));}' : ''}
       ${desert ? '' : `// Hojarasca y ramitas en manchones, sobre todo donde el pasto ya es oscuro.
+      #if TIER > 1
       float lit=texture(surf,vec3(gp*.021+.13,16.)).a+.35*(texture(surf,vec3(gp.yx*.11,16.)).a-.466);
       lit=smoothstep(.50,.62,lit)*.8*smoothstep(130.,50.,far);
-      if(lit>0.){vec4 L=lay(gp/SURF_SIZE[25],25.);A=mix(A,vec4(L.rgb*vec3(1.18,.92,.86),L.a),smoothstep(.35,.65,lit*.9+.4*(L.a-A.a)));}`}
+      if(lit>0.){vec4 L=lay(gp/SURF_SIZE[25],25.);A=mix(A,vec4(L.rgb*vec3(1.18,.92,.86),L.a),smoothstep(.35,.65,lit*.9+.4*(L.a-A.a)));}
+      #endif`}
       float slope=smoothstep(.80,.62,vWn.y);
       float kb=clamp((biome.a-.5)*2.4+.5+(B.a-A.a)*1.1,0.,1.);
       vec3 det=mix(A.rgb,B.rgb,kb);
@@ -403,7 +412,7 @@ const groundMaterial = (map) => {
       vec3 wide=vec3(mix(.72,1.3,clamp(.533+.66*(texture(surf,vec3(gp*.043+.4,16.)).a-.466),0.,1.)))*mix(vec3(.9),vec3(1.1),clamp(.86+.66*(texture(surf,vec3(gp.yx*.017,10.)).a-.517),0.,1.));
       det*=wide;
       // Lejos el grano fino se promedia solo: queda el dibujo grande.
-      ${desert ? '' : 'float mid=smoothstep(10.,42.,far);if(mid>0.){vec3 bigM=lay(gp.yx/12.7+.2,LA).rgb;bigM*=mix(vec3(1.),lay(gp/47.+.6,LA).rgb,.55*smoothstep(40.,120.,far));det=mix(det,wide*mix(vec3(1.),bigM,.9),mid*(1.-.6*kb));}'}
+      ${desert ? '' : 'float mid=smoothstep(10.,42.,far);if(mid>0.){vec3 bigM=lay(gp.yx/12.7+.2,LA).rgb;\n      #if TIER > 1\n      bigM*=mix(vec3(1.),lay(gp/47.+.6,LA).rgb,.55*smoothstep(40.,120.,far));\n      #endif\n      det=mix(det,wide*mix(vec3(1.),bigM,.9),mid*(1.-.6*kb));}'}
       det=mix(det,wide,smoothstep(${desert ? '55.,130.' : '150.,420.'},far));
       vec3 land=biome.rgb*clamp(det,.18,2.4);
       if(slope>.0){vec4 C=lay(qc,17.);vec4 C2=lay(vec2(vWp.x+vWp.z,vWp.y*1.6)/7.,17.);float ks=smoothstep(.25,.75,slope*1.3+(C.a-A.a)*.6);land=mix(land,${desert ? 'vec3(.40,.235,.13)' : 'vec3(.235,.215,.175)'}*mix(C.rgb,C2.rgb,.6),ks);}

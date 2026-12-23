@@ -35,7 +35,7 @@ const cells = new Map();
     },
     plant = (x, z, big) => {
       const r = (0.95 + rnd() * 0.65) * big,
-        h = r * (1.25 + rnd() * 0.3),
+        h = r * (1.42 + rnd() * 0.32),
         turn = rnd() * 2 * PI,
         tone = rnd();
       if (!ok(x, z, r)) return false;
@@ -121,4 +121,30 @@ export function bushAt(x, z, pad = 0) {
   for (let i = -1; i <= 1; i++)
     for (let j = -1; j <= 1; j++) for (const b of cells.get(key(ci + i, cj + j)) || []) if (hypot(b.x - x, b.z - z) < b.r + pad) return b;
   return null;
+}
+// Matas que cruza una bala, hasta max puntos (para que vuelen hojas).
+export function leavesOnRay(x, y, z, tx, ty, tz, most = 3) {
+  const out = [],
+    dx = tx - x,
+    dz = tz - z,
+    len = hypot(dx, dz) || 1,
+    steps = min(60, Math.ceil(len / 9));
+  let last = null;
+  for (let s = 0; s <= steps && out.length < most; s++) {
+    const f = min(1, (s * 9) / len),
+      ci = floor((x + dx * f) / GRID),
+      cj = floor((z + dz * f) / GRID);
+    if (last === ci * 4096 + cj) continue;
+    last = ci * 4096 + cj;
+    for (let i = -1; i <= 1; i++)
+      for (let j = -1; j <= 1; j++)
+        for (const b of cells.get(key(ci + i, cj + j)) || []) {
+          const t = ((b.x - x) * dx + (b.z - z) * dz) / (len * len);
+          if (t < 0.002 || t > 1 || hypot(x + dx * t - b.x, z + dz * t - b.z) > b.r * 0.85) continue;
+          const h = y + (ty - y) * t;
+          if (h > b.y + b.h || h < b.y - 0.2 || out.some((o) => o.b === b) || out.length >= most) continue;
+          out.push({ b, x: x + dx * t, y: h, z: z + dz * t });
+        }
+  }
+  return out;
 }

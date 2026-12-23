@@ -8,6 +8,7 @@ import { handsAt } from './subida.js';
 import { panes, doors, solids } from './map.js';
 import {soldierHit,vehicleHit} from './targets.js';
 import {equip} from './variants.js';
+import { bushAt } from './matorrales.js';
 import { vehicleDetail, prepare } from './lejos.js';
 import { shadowPace } from './ahorro.js';
 import * as T from 'three';
@@ -378,6 +379,11 @@ let car = null,
 let onBack = (() => { try { return localStorage.getItem('c17.tercera') === '1'; } catch { return false; } })(),
   backK = 0, // 0 desde los ojos, 1 cámara al hombro
   backBody = null;
+const brushAt = {},
+  sunTurn = new T.Quaternion();
+let sunAt = 0,
+  sunSeen = 1,
+  sunNow = 1;
 const backAt = V(),
   aimAt = V();
 const fromBack = () => backK > 0.5 && !!backBody?.root.visible;
@@ -2359,6 +2365,18 @@ function matchFrame(t, dt) {
     cam.position.copy(deathCam.pos);
     cam.lookAt(deathCam.look);
   }
+  // Entre las matas: las hojas rozan la ropa y alguna se suelta. Quieto no hace ruido.
+  for (const q of state.players) {
+    if (q.hp <= 0 || q.vehicle >= 0 || !q.moving || dist(q, me) > 24) continue;
+    const own = q.id === id,
+      w = own ? me : q;
+    if (t < (brushAt[q.id] || 0)) continue;
+    const b = bushAt(w.x, w.z, 0.15);
+    brushAt[q.id] = t + (b ? (q.sprint ? 0.32 : q.crouch || q.prone ? 0.85 : 0.52) : 0.12);
+    if (!b) continue;
+    audio.crawl(own ? null : { x: w.x, y: w.y + 0.8, z: w.z });
+    fx.leaves({ x: w.x, y: w.y + min(1.1, b.h * 0.7), z: w.z }, { x: (w.vx || 0) * 0.2, z: (w.vz || 0) * 0.2 }, q.sprint ? 4 : 2);
+  }
   // Con la cámara al hombro la mira se corre al punto donde va a pegar la bala, que sale de los ojos.
   {
     const cross = $('aim');
@@ -2561,6 +2579,15 @@ function matchFrame(t, dt) {
   drawGun.reloadTime = weaponOf(me.gun, me.kit).reload;
   drawGun.stage = gunStage;
   drawGun.bare = mgTies;
+  // El arma en las manos recibe la misma luz que el mundo: el sol gira con la vista y, bajo techo o detrás
+  // de una pared, se apaga.
+  if (t > sunAt) {
+    sunAt = t + 0.14;
+    const L = world.lightDir;
+    sunSeen = obstacleDistance(cam.position.x, cam.position.y, cam.position.z, L.x, L.y, L.z, 60) < 59 ? 0 : 1;
+  }
+  sunNow = mix(sunNow, sunSeen, 1 - Math.exp(-dt * 7));
+  drawGun.sunlight?.(ownDir.copy(world.lightDir).applyQuaternion(sunTurn.copy(cam.quaternion).invert()), sunNow);
   if ((shoot || mgTies) && !jeepThird && !fromBack())
     drawGun(
       renderer,
@@ -2625,6 +2652,14 @@ function matchFrame(t, dt) {
             })
           : [];
       fx.skid(s.id, wheels.length ? wheels : [{}, {}], power > 0.12 ? power : 0, vehicleSurface(d.x, d.y, d.z), { x: -Math.sin(dir) * sg, z: -Math.cos(dir) * sg }, dt);
+    }
+    if (s.hp > 0 && Math.abs(d.speed || 0) > 3.2 && dist(d, me) < 190) {
+      const back = s.kind === 1 ? 2.7 : qd ? 0.7 : isCargo(s) ? 2.8 : 1.6,
+        wide = s.kind === 1 ? 1.35 : qd ? 0.5 : 0.88,
+        sg = d.speed < 0 ? -1 : 1,
+        sy = sin(d.yaw),
+        cy = cos(d.yaw);
+      fx.trail([-1, 1].map((k) => ({ x: d.x + cy * wide * k + sy * back * sg, y: d.y, z: d.z - sy * wide * k + cy * back * sg })), Math.abs(d.speed), vehicleSurface(d.x, d.y, d.z), { x: -sy * sg, z: -cy * sg }, dt, s.kind === 1 ? 1.5 : qd ? 0.7 : 1);
     }
     // Choque: la velocidad cae de golpe.
     const prev = crashSpeed[s.id] ?? d.speed,
