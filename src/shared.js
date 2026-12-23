@@ -232,9 +232,8 @@ export const LOOSE = {
     { name: 'red', at: [0, 2.05, 0.12], half: [0.62, 0.1, 0.1], hp: 60, mass: 0.9 },
   ],
   quad: [
-    { name: 'bidon', at: [0.42, 0.985, 0.78], half: [0.08, 0.2, 0.15], hp: 40, mass: 0.8, fuel: true },
-    { name: 'lona', at: [0, 0.986, -0.6], half: [0.34, 0.09, 0.09], hp: 45, mass: 0.7 },
-    { name: 'funda', at: [-0.03, 0.938, -0.772], half: [0.42, 0.06, 0.09], hp: 45, mass: 0.7 },
+    { name: 'bidon', at: [0.335, 1.085, 0.82], half: [0.085, 0.14, 0.18], hp: 45, mass: 1, fuel: true },
+    { name: 'bidon', at: [-0.03, 1.05, 0.82], half: [0.16, 0.1, 0.19], hp: 45, mass: 1, fuel: true },
   ],
 };
 // Reaparición de vehículos, en segundos por tipo. Los blindados tardan mucho más: perderlos pesa.
@@ -343,7 +342,7 @@ export function axesOf(v) {
 }
 // Lo que ocupa cada vehículo para el cuerpo del soldado: [x, z, medio ancho, medio largo, alto]. El
 // cuatriciclo no es un cajón: ejes con ruedas adelante y atrás, y el cuerpo angosto en el medio.
-const QUAD_BODY = [[0, -0.66, 0.62, 0.36, 0.9], [0, 0.66, 0.62, 0.38, 0.92], [0, 0, 0.27, 0.4, 0.92], [0, -0.32, 0.4, 0.1, 1.12]];
+const QUAD_BODY = [[0, -0.71, 0.66, 0.36, 0.94], [0, 0.71, 0.66, 0.38, 1.06], [0, 0, 0.3, 0.4, 0.94], [0, 0, 0.6, 0.3, 0.37], [0, -0.32, 0.48, 0.1, 1.14]];
 const pushCar = (p, v, k) => {
   if (!isQuad(v)) {
     if (p.y < v.y + k.h + 0.65) pushOut(p, v.x, v.z, k.w, k.d, cos(v.yaw), sin(v.yaw));
@@ -382,7 +381,7 @@ export function hmgSight(v) {
   return { x: o.x - d.x * HMG.back + u.x * HMG.up, y: o.y - d.y * HMG.back + u.y * HMG.up, z: o.z - d.z * HMG.back + u.z * HMG.up, d, pivot: o };
 }
 const lightKind={...KINDS[1],name:'ifv',w:1.36,d:2.75,hp:900};
-const quadKind = { name: 'quad', w: 0.62, d: 1.05, h: 1.18, hp: 220, use: 3.8, bullet: 26 };
+const quadKind = { name: 'quad', w: 0.67, d: 1.1, h: 1.22, hp: 220, use: 3.8, bullet: 26 };
 const truckKind = { name: 'truck', w: 0.98, d: 2.7, h: 1.5, hp: 420, use: 4.9, bullet: 19 };
 export const kindOf = (v) => (lightArmor(v) ? lightKind : isQuad(v) ? quadKind : isTruck(v) ? truckKind : KINDS[v?.kind || 0]);
 // Ametralladora coaxial del blindado (7,62): cadencia, daño por bala y dispersión.

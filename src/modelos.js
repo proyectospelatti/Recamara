@@ -8,9 +8,9 @@ import { materialFor } from './parts.js';
 let head = null,
   data = null,
   tint = null;
-function open() {
+function open(file = raw) {
   if (head) return;
-  const bytes = unzlibSync(raw),
+  const bytes = unzlibSync(file),
     d = new DataView(bytes.buffer, bytes.byteOffset),
     n = d.getUint32(0, true);
   head = JSON.parse(new TextDecoder().decode(bytes.subarray(4, 4 + n)));
@@ -64,4 +64,15 @@ export function blenderModel(name, detail = true) {
     (out[row[1]] ??= new T.Group()).add(m);
   }
   return (built[key] = out);
+}
+
+// Otro archivo del mismo formato (cuatri.bin). Devuelve sus piezas sueltas: [{ node, mat, geo }], ya en
+// metros (scale deshace el achique con que se guardó).
+export function blenderParts(file, scale = 1) {
+  const kept = [head, data, tint];
+  head = null;
+  open(file);
+  const out = head.tabla.map((row) => ({ node: row[1], mat: row[2], geo: geometry(row).scale(scale, scale, scale) }));
+  [head, data, tint] = kept;
+  return out;
 }
