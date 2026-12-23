@@ -11,13 +11,14 @@ globalThis.localStorage ??= { getItem: () => null, setItem() {} };
 const T = await import('three');
 const { quad } = await import('../src/quad.js'),
   { jeep } = await import('../src/jeep.js'),
-  { truck } = await import('../src/truck.js');
+  { truck } = await import('../src/truck.js'),
+  { camion } = await import('../src/camion.js');
 const { min, max, floor, ceil, hypot } = Math;
 // Lo que no frena: sombra, vidrios, antena, lona, carteles, piezas sueltas (tienen su propia caja) y el arma.
 const SKIP = /shade|shadow|glass|vidrio|loose|flash|mount|glow|light|label|dust|tarp/i;
 const out = {};
 // El último número: de ahí para arriba solo hay antena.
-for (const [k, make, c, top] of [['quad', quad, 0.045, 1.33], ['jeep', jeep, 0.07, 2.3], ['truck', truck, 0.07, 2.3]]) {
+for (const [k, make, c, top] of [['quad', quad, 0.045, 1.33], ['jeep', jeep, 0.07, 2.3], ['truck', truck, 0.07, 2.3], ['cargo', camion, 0.09, 2.75]]) {
   const root = make(0);
   root.updateMatrixWorld(true);
   const tri = [],

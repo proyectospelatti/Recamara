@@ -15,8 +15,9 @@ import { fling, slump, drop, updateRagdolls, ragdollOf } from './ragdoll.js';
 import { layDown } from './heridos.js';
 import { rideWrap } from './vendaje.js';
 import { makeWorld, vehicleSurface } from './world.js';
-import { height, bases, vehicles as garages, roadDistance, mapId, MAPS, desert, coast } from './map.js';
-import { clampSeat, stepVehicle, stepPlayer, braking, eyeHeight, strideOf, poseOf, POSE, DT, gunKit, loadoutOf, cleanLoadout, velocity, WEAPONS, weaponOf, familyOf, aimTurret, CANNON, AUTOCANNON, COAX, knockTrees, felled, isQuad, isTruck, GUNNER, looseOf, HMG, HMG_UP, hmgFloor, lightArmor, kindOf, wrapTime, KNIFE, gunSeat, gunYaw, gunPitch, gunPivot, gunFloor, heavyArmor, shellsOf, boarding } from './shared.js';
+import { camion, updateCamion } from './camion.js';
+import { depots, height, bases, vehicles as garages, roadDistance, mapId, MAPS, desert, coast } from './map.js';
+import { clampSeat, stepVehicle, stepPlayer, braking, eyeHeight, strideOf, poseOf, POSE, DT, gunKit, loadoutOf, cleanLoadout, velocity, WEAPONS, weaponOf, familyOf, aimTurret, CANNON, AUTOCANNON, COAX, knockTrees, felled, isQuad, isCargo, isTruck, GUNNER, looseOf, HMG, HMG_UP, hmgFloor, lightArmor, kindOf, wrapTime, KNIFE, gunSeat, gunYaw, gunPitch, gunPivot, gunFloor, heavyArmor, shellsOf, boarding } from './shared.js';
 import { V, shadow, applyEnv } from './parts.js';
 import { rifle, firstPerson } from './rifle.js';
 import { truck, updateTruck, kickTruck, gunnerHands } from './truck.js';
@@ -26,7 +27,7 @@ import { jeep, drivingHands, hideHands, handsShown, wheelArms, updateJeep, defor
 import { quad, updateQuad } from './quad.js';
 import { armor, updateArmor, fireArmor } from './armor.js';
 import { cancelNade, $, ctl, touch, bind, controlPacket, rest, lock, handHeld } from './controls.js';
-import { matchCard, hud, events, wipe, note, dist, spotted } from './hud.js';
+import { wireSpawn, matchCard, hud, events, wipe, note, dist, spotted } from './hud.js';
 import { buildDeploy } from './deploy.js';
 import { openPracticeSetup } from './practice-setup.js';
 import { ROLES, isShort, MEDIC, seatAt } from './shared.js';
@@ -252,7 +253,7 @@ function gunStage(slot, at, dry) {
 }
 const drawGun = firstPerson(),
   vehicles = garages.map((g) => {
-    let m = g.kind === 1 ? armor(g.team, g.light) : g.quad ? quad(g.team) : g.truck ? truck(g.team) : jeep(g.team);
+    let m = g.kind === 1 ? armor(g.team, g.light) : g.quad ? quad(g.team) : g.truck ? truck(g.team) : g.cargo ? camion(g.team) : jeep(g.team);
     scene.add(m);
     return m;
   });
@@ -901,6 +902,10 @@ ctl.changeGun = (index) => {
   const gun = index === undefined ? order[(order.indexOf(me.gun) + 1) % order.length] : order[index];
   if (gun !== undefined) ws.send(JSON.stringify({ t: 'weapon', gun }));
 };
+// Istmo: pallets a la vista en cada depósito y dónde reaparecer.
+const piles = [],
+  istmo = coast;
+ctl.pickSpawn = wireSpawn((at) => ws?.readyState === 1 && ws.send(JSON.stringify({ t: 'spawn', at })));
 // Ayudas entre clases: curación, munición, reanimación y marcas del tirador.
 function aid(m) {
   const nick = (pid) => state?.players.find((q) => q.id === pid)?.name || 'Soldado';
@@ -1148,7 +1153,10 @@ function onEvent(m) {
     d.solid.fallen = !!m.open;
     audio.woodDoor({ x: d.x, y: d.y + 1, z: d.z }, !!m.open);
   }
+  if (m.kind === 'ship') deploy.toast('LLEGÓ UN BARCO  ·  +' + m.n + ' SUMINISTROS', 'ammo'), audio.beep();
+  if (m.kind === 'delivery' && me?.team === m.team) deploy.toast('■  SUMINISTROS EN ' + MAPS[mapId].labels[m.point], 'ammo'), m.id === id && audio.attach(true);
   if (m.kind === 'reset') {
+    piles.length = 0;
     load();
     world.mend();
     world.glass();
@@ -1319,6 +1327,8 @@ function sync(s) {
               : 'CUATRICICLO  /  CONDUCTOR'
             : isTruck(car)
               ? 'CAMIONETA  /  ' + ['CONDUCTOR', 'ARTILLERO 12,7', 'ACOMPAÑANTE'][me.seat]
+            : isCargo(car)
+              ? 'CAMIÓN DE CARGA  /  ' + ['CONDUCTOR', 'ACOMPAÑANTE'][me.seat]
             : me.seat
               ? '4×4  /  PASAJERO'
               : '4×4  /  CONDUCTOR',
@@ -1638,7 +1648,7 @@ function animatePlayers(t, dt) {
       continue;
     }
     // En el istmo, a más de medio kilómetro un vehículo son unos puntos: no se dibuja.
-    if (coast && Math.hypot(d.x - cam.position.x, d.z - cam.position.z) > (touch ? 380 : 600) * Math.max(1, 60 / cam.fov)) {
+    if (istmo && Math.hypot(d.x - cam.position.x, d.z - cam.position.z) > (touch ? 380 : 600) * Math.max(1, 60 / cam.fov)) {
       vObj.visible = false;
       continue;
     }
@@ -1647,7 +1657,7 @@ function animatePlayers(t, dt) {
     if (s.kind === 1) updateArmor(vObj, d, dt);
     else if (qd) updateQuad(vObj, d, dt, d.steer || 0);
     else {
-      (isTruck(s) ? updateTruck : updateJeep)(vObj, d, dt, d.steer || 0);
+      (d.load = s.load), (isTruck(s) ? updateTruck : isCargo(s) ? updateCamion : updateJeep)(vObj, d, dt, d.steer || 0);
       // Los restos quedan bien abollados; al reaparecer el 4×4 vuelve sano.
       if (s.dents) deformJeep(vObj, s.hp > 0 ? s.dents : s.dents.map((x, k) => Math.max(x, [0.45, 0.3, 0.35, 0.4][k])));
     }
@@ -2080,6 +2090,7 @@ function matchFrame(t, dt) {
   fall = mix(fall, me.hp > 0 ? 0 : me.down && me.respawn > 0.3 ? 0.14 : 1, 1 - Math.exp(-dt * 5));
   dazed(dt);
   ctl.downed = me.hp <= 0 && !!me.down;
+  ctl.choosing = istmo && me.hp <= 0;
   // Pasos propios: misma cadencia que la animación de los soldados. La cámara baja en cada
   // pisada y el sonido sale justo en ese momento.
   // El ritmo sale de la velocidad real (lo que se movió en este cuadro), no de la máxima:
@@ -2192,7 +2203,7 @@ function matchFrame(t, dt) {
   // Interior con instrumentos: solo el del vehículo propio y en primera persona.
   if (car && carObj && !armored && !mg && !jeepThird && me.hp > 0 && (!isQuad(car) || me.seat === 0)) {
     const d = carState[car.id] || car;
-    showCabin(carObj, isQuad(car) ? 'quad' : isTruck(car) ? 'truck' : 'jeep', {
+    showCabin(carObj, isQuad(car) ? 'quad' : isTruck(car) || isCargo(car) ? 'truck' : 'jeep', {
       speed: d.speed || 0,
       steer: d.steer || 0,
       throttle: me.seat === 0 ? history.at(-1)?.f || 0 : 0,
@@ -2310,6 +2321,16 @@ function matchFrame(t, dt) {
     cam,
     state.points.map((o) => o.owner),
   );
+  if (istmo && state.port) {
+    world.sail(state.seaTime, t, dt, cam.position);
+    state.points.forEach((pt, i) => {
+      const n = pt.supply > 260 ? 3 : pt.supply > 120 ? 2 : pt.supply > 0 ? 1 : 0;
+      if (piles[i] === n) return;
+      piles[i] = n;
+      depots[i].pile.forEach((it, k) => it.solids.forEach((s) => (s.fallen = k >= n)));
+      world.pile(i, n);
+    });
+  }
   // Granadas en el aire, interpoladas como los soldados, girando.
   const live = new Set();
   for (const g of state.grenades || []) {
@@ -2442,7 +2463,7 @@ function matchFrame(t, dt) {
     const qd = isQuad(s);
     const bay = s.kind === 1 ? 2.2 : qd ? -0.1 : -1.7;
     audio.vehicle(s.id, {
-      kind: isTruck(s) ? 2 : qd ? 4 : lightArmor(s) ? 3 : s.kind,
+      kind: isTruck(s) || isCargo(s) ? 2 : qd ? 4 : lightArmor(s) ? 3 : s.kind,
       x: d.x + sin(d.yaw) * -bay,
       y: d.y + 0.2,
       z: d.z + cos(d.yaw) * -bay,
@@ -2464,7 +2485,7 @@ function matchFrame(t, dt) {
         side = Math.abs(Math.sin(d.slip || 0)),
         power = Math.min(1, (d.hand && v > 1.5 ? 0.45 + v / 30 : 0) + (v > 3 ? side * 1.6 : 0));
       const rx = qd ? 0.5 : 0.878,
-        rz = qd ? 0.64 : isTruck(s) ? 1.575 : 1.4,
+        rz = qd ? 0.64 : isCargo(s) ? 2.62 : isTruck(s) ? 1.575 : 1.4,
         sy = sin(d.yaw),
         cy = cos(d.yaw),
         dir = d.yaw + (d.slip || 0),

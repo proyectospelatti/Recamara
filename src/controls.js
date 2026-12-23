@@ -193,7 +193,8 @@ export function bind(pause) {
     if (!allow()) return;
     keys[e.code] = true;
     if (!e.repeat) {
-      if(ctl.tank && /^Digit[12]$/.test(e.code))ctl.pickShell?.(+e.code.slice(-1)-1);
+      if (ctl.choosing && /^Digit[1-9]$/.test(e.code)) ctl.pickSpawn?.(+e.code.slice(-1) - 1);
+      else if(ctl.tank && /^Digit[12]$/.test(e.code))ctl.pickShell?.(+e.code.slice(-1)-1);
       else if(ctl.tank && e.code==='KeyQ')ctl.pickShell?.();
       else if(/^Digit[1-4]$/.test(e.code))ctl.changeGun?.(+e.code.slice(-1)-1);
       let k = { KeyZ:'prone',KeyV:'viewTank',KeyC: 'crouch', Space: 'jump', KeyR: 'reload', KeyE: 'use', KeyL: 'laser', KeyF: 'swap', KeyX: 'drag', KeyB: 'bandage' }[e.code];

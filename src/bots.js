@@ -13,7 +13,7 @@
 //    costado de cerca, retrocede herido, recarga a cubierto y tira granadas a quien se esconde.
 //  - Puntería humana: tarda en reaccionar, gira con velocidad limitada, arranca con error que se
 //    va cerrando y se abre al moverse, al recibir un tiro y con el retroceso de cada ráfaga.
-import { DT, WEAPONS, weaponOf, ROLES, CAPTURE_RADIUS, GRENADE, ROCKET, LAUNCHER, SNIPER, LMG, CANNON, eyeHeight, inBase, stepGrenade, kindOf, cleanKit, KIT, SUPP_STYLE, styleOf, isQuad, isTruck, mans, onHatch, heavyArmor, freeSeat, HATCH, lightArmor, WOUND, MEDIC, seatAt, inArc } from './shared.js';
+import { DT, WEAPONS, weaponOf, ROLES, CAPTURE_RADIUS, GRENADE, ROCKET, LAUNCHER, SNIPER, LMG, CANNON, eyeHeight, inBase, stepGrenade, kindOf, cleanKit, KIT, SUPP_STYLE, styleOf, isQuad, isTruck, isCargo, mans, onHatch, heavyArmor, freeSeat, HATCH, lightArmor, WOUND, MEDIC, seatAt, inArc } from './shared.js';
 import { points, bases, height, crops, vehicles as garages } from './map.js';
 import { obstacleDistance } from './collision.js';
 import { vehicleHit } from './targets.js';
@@ -276,7 +276,7 @@ export class Bots {
     const m = this.m,
       time = m.time,
       mine = this.list.filter((c) => c.p.team === team && m.clients.has(c.p.id));
-    const rank = (v) => (v.kind === 1 ? (lightArmor(v) ? 1 : 0) : isQuad(v) ? 4 : isTruck(v) ? 2 : 3);
+    const rank = (v) => (isCargo(v) ? (v.id % 4 < 2 ? 0.5 : 3.5) : v.kind === 1 ? (lightArmor(v) ? 1 : 0) : isQuad(v) ? 4 : isTruck(v) ? 2 : 3);
     const order = m.vehicles.filter((v) => v.team === team && v.hp > 0).sort((a, b) => rank(a) - rank(b) || a.id - b.id);
     const need = [3, 5, 7, 10, 12, 14];
     const free = (c, v, r) => c.p.hp > 0 && c.p.vehicle < 0 && !c.bot.ride && !(m.time < c.bot.restAt) && !(c.bot.target && dist(c.p, c.bot.target.p) < 45) && dist(c.p, v) < r;
@@ -300,7 +300,7 @@ export class Bots {
       const driver = near.find((c) => c.role !== 1) || null;
       if (!driver || (isTruck(v) && near.length < 2)) return;
       driver.bot.ride = { id: v.id, seat: 0, at: time };
-      if (v.kind === 0 && !isQuad(v)) {
+      if (v.kind === 0 && !isQuad(v) && !isCargo(v)) {
         const gunner = near.find((c) => c !== driver);
         if (gunner) gunner.bot.ride = { id: v.id, seat: 1, at: time };
       } else if (heavyArmor(v) && mine.length >= 5) {
@@ -309,6 +309,27 @@ export class Bots {
         if (gunner) gunner.bot.ride = { id: v.id, seat: HATCH, at: time };
       }
     });
+  }
+
+  // Dónde reaparece un bot (istmo): cerca de su objetivo si hay suministros de sobra, para no dejar sin nada a
+  // las personas; siempre queda gente en la base para los vehículos y los camiones.
+  spawnFor(c) {
+    const m = this.m,
+      p = c.p,
+      own = bases[p.team],
+      home = this.list.filter((o) => o !== c && o.p.team === p.team && o.p.hp > 0 && o.p.vehicle < 0 && dist(o.p, own) < 45).length,
+      idle = m.vehicles.filter((v) => v.team === p.team && v.hp > 0 && !v.absent && v.seats[0] === null && dist(v, own) < 45).length;
+    if (idle && home < 2) return -1;
+    const plan = this.plans[p.team].get(p.squad ?? 0),
+      goal = plan >= 0 ? points[plan] : own;
+    let best = -1,
+      bd = dist(own, goal) - 120;
+    points.forEach((at, i) => {
+      if (m.points[i].supply < 60 || !m.canSpawnAt(p.team, i)) return;
+      const d = dist(at, goal);
+      if (d < bd) (bd = d), (best = i);
+    });
+    return best;
   }
 
   // ---------- Percepción ----------

@@ -1,4 +1,4 @@
-import {kindOf,lightArmor,heavyArmor,eyeHeight,isTruck,mans,looseOf,gunPivot,onCar,gunYaw,axesOf,isQuad,TOP} from './shared.js';
+import {kindOf,lightArmor,heavyArmor,eyeHeight,isTruck,isCargo,mans,looseOf,gunPivot,onCar,gunYaw,axesOf,isQuad,TOP} from './shared.js';
 import {rayBox} from './collision.js';
 import {unpack,rayBulto,normalBulto,last} from './bultos.js';
 import {SHAPES} from './vehiculos-datos.js';
@@ -53,12 +53,12 @@ export function looseHit(v,x,y,z,dx,dy,dz,drop=0){
 // con el terreno. Por los huecos y por arriba del capó pasa de largo.
 const shapes=new Map();
 function shapeOf(v){
-  const k=isQuad(v)?'quad':isTruck(v)?'truck':'jeep';
+  const k=isQuad(v)?'quad':isTruck(v)?'truck':isCargo(v)?'cargo':'jeep';
   if(!shapes.has(k))shapes.set(k,unpack(SHAPES[k]));
   return shapes.get(k);
 }
 function lightHit(v,x,y,z,dx,dy,dz,drop){
-  const R=isQuad(v)?1.9:3.4,along=(v.x-x)*dx+(v.z-z)*dz,flat=Math.hypot(dx,dz);
+  const R=isQuad(v)?1.9:isCargo(v)?4.4:3.4,along=(v.x-x)*dx+(v.z-z)*dz,flat=Math.hypot(dx,dz);
   if(flat>1e-6?Math.hypot(x+dx*along/flat**2-v.x,z+dz*along/flat**2-v.z)>R:Math.hypot(x-v.x,z-v.z)>R)return {t:Infinity};
   const near=max(0,along/max(1e-6,flat**2)-R/max(1e-3,flat)),mid=near+R,sink=dy-2*drop*mid;
   if(along+R*flat<0)return {t:Infinity};

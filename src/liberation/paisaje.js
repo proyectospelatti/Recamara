@@ -1,7 +1,10 @@
 // Dibujo del istmo: terreno por parches, mar y lagunas, caminos, sierras de fondo, bosque y objetos de Blender.
 // world.js lo usa solo en ese mapa y le presta sus materiales (H).
 import * as T from 'three';
-import { height, solids, library, seeded } from '../map.js';
+import { height, solids, library, seeded, piers, depots } from '../map.js';
+import { barco } from '../barco.js';
+import { shipAt } from './suministros.js';
+import { SUPPLY } from './suministros.js';
 import { SIZE, HALF, CELL, lakes, LAKE_Y, roadLines, roadNear, paved, waterAt, wild, forest, sectors, shore } from './terreno.js';
 import { broadleaf, needles, scales, broadCrown, pineCrown, cypressCrown, shrub, foliage, trunk } from '../trees.js';
 import { abrirGrupo, abrirCalcos, LoteLib, moldeLib, materialLib } from '../props-liberation-mallas.js';
@@ -613,12 +616,60 @@ export function landscape(scene, H, mobile) {
     scene.add(new T.LineSegments(g, new T.LineBasicMaterial({ color: 0x23272a, transparent: true, opacity: 0.75 })));
   }
 
+  // ---------- Barcos de suministros ----------
+  // Uno por bando. Llega costeando, atraca en la punta del muelle, descarga y sigue de largo.
+  const ships = piers.map((q) => {
+    const g = barco();
+    g.visible = false;
+    scene.add(g);
+    return { g, q, crates: g.children.filter((m) => m.name === 'carga') };
+  });
+  const berth = (q, t) => {
+    const s = shipAt(t);
+    if (!s) return null;
+    const k = s.turn ? -s.d : s.d;
+    return [q.x - q.side * (6 + s.d * 0.3), q.z + q.side * k];
+  };
+  let tide = -1;
+  function sail(sea, t, dt, p) {
+    if (tide < 0 || abs(sea - tide) > 0.6) tide = sea;
+    else tide += dt + (sea - tide) * min(1, dt * 2);
+    for (const { g, q, crates } of ships) {
+      const a = berth(q, tide),
+        b = a && berth(q, tide + 0.4);
+      g.visible = !!b && hypot(a[0] - p.x, a[1] - p.z) < 1600;
+      if (!g.visible) continue;
+      const dx = b[0] - a[0],
+        dz = b[1] - a[1],
+        run = hypot(dx, dz) / 0.4;
+      if (run > 0.15) g.userData.yaw = Math.atan2(-dx, -dz);
+      const base = q.side > 0 ? 0 : PI,
+        want = run > 0.15 ? g.userData.yaw : base;
+      let r = Math.atan2(sin(want - g.rotation.y), cos(want - g.rotation.y));
+      g.rotation.y += r * min(1, dt * 1.2);
+      // Se mece con el mar, más andando que amarrado.
+      g.rotation.x = 0.012 * sin(t * 0.7) - min(0.02, run * 0.0012);
+      g.rotation.z = 0.02 * sin(t * 0.53 + q.side);
+      g.position.set(a[0], 0.08 * sin(t * 0.9 + q.side), a[1]);
+      for (const m of crates) m.visible = tide < SUPPLY.dock + 6;
+    }
+  }
   const look = new T.Vector3();
   let zoomWas = 1;
   return {
     // Las sombras fijas ya se calcularon: las copias que solo servían para eso se van.
     baked() {
       for (const m of ghosts) m.removeFromParent(), m.dispose();
+    },
+    sail,
+    // Pallets del depósito de un sector: n de 0 a 3.
+    pile(i, n) {
+      depots[i].pile.forEach((it, k) => {
+        const c = copyOf.get(it.solids[0]);
+        c.whole ??= c.m.clone();
+        c.m = k < n ? c.whole.clone() : new T.Matrix4().makeScale(0, 0, 0).setPosition(it.x, -50, it.z);
+      });
+      lot.ultima.x = 1e9;
     },
     crush(s) {
       const c = copyOf.get(s);

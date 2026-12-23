@@ -39,5 +39,5 @@ test('Un tipo apagado no aparece, viaja por la red y sigue así en la partida si
   assert.ok(a);
 });
 test('Valores raros quedan en límites razonables', () => {
-  assert.deepEqual(cleanGarage({ jeep: 'x', quad: -4, truck: 1, tank: 9999, ifv: null }), { quad: 0, jeep: GARAGE.jeep, truck: 5, ifv: GARAGE.ifv, tank: 250 });
+  assert.deepEqual(cleanGarage({ jeep: 'x', quad: -4, truck: 1, tank: 9999, ifv: null }), { quad: 0, jeep: GARAGE.jeep, truck: 5, cargo: GARAGE.cargo, ifv: GARAGE.ifv, tank: 250 });
 });

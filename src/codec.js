@@ -22,7 +22,7 @@ const PLAYER = 41,
 export function encodeState(s) {
   const grenades = s.grenades || [];
   const buf = new ArrayBuffer(
-      HEAD + s.players.length * (PLAYER+11) + s.vehicles.length * (VEHICLE + 7) + s.vehicles.filter((v) => v.kind === 1).length * TANK + 2 + s.points.length * POINT + grenades.length * GRENADE + s.players.length + s.players.filter((p) => p.trip > 0).length * TRIP,
+      HEAD + s.players.length * (PLAYER+11) + s.vehicles.length * (VEHICLE + 7) + s.vehicles.filter((v) => v.kind === 1).length * TANK + 2 + s.points.length * POINT + grenades.length * GRENADE + s.players.length + s.players.filter((p) => p.trip > 0).length * TRIP + (s.port ? s.points.length * 2 + 6 + s.vehicles.length : 0),
     ),
     d = new DataView(buf);
   let o = 0;
@@ -178,6 +178,14 @@ export function encodeState(s) {
     for (let i = 0; i < 3; i++) d.setInt16(o + 2 + i * 2, q16(p.tripA[i], POS));
     o += TRIP;
   }
+  if (s.port) {
+    for (const pt of s.points) d.setUint16(o, Math.round((pt.supply || 0) * 10)), (o += 2);
+    d.setUint16(o, Math.round(s.port[0]));
+    d.setUint16(o + 2, Math.round(s.port[1]));
+    d.setUint16(o + 4, Math.round((s.seaTime || 0) * 100));
+    o += 6;
+    for (const v of s.vehicles) d.setUint8(o++, Math.min(127, Math.ceil(v.load || 0)) | (v.busy ? 128 : 0));
+  }
   return buf;
 }
 
@@ -317,6 +325,20 @@ export function decodeState(buf, roster) {
     p.tripA = [0, 1, 2].map((i) => d.getInt16(o + 2 + i * 2) / POS);
     o += TRIP;
   }
+  // Istmo: suministros de cada sector, de cada puerto, reloj de los barcos y carga de cada vehículo.
+  let port = null,
+    seaTime = 0;
+  if (coast && d.byteLength >= o + nq * 2 + 6 + nv) {
+    for (const pt of points) (pt.supply = d.getUint16(o) / 10), (o += 2);
+    port = [d.getUint16(o), d.getUint16(o + 2)];
+    seaTime = d.getUint16(o + 4) / 100;
+    o += 6;
+    for (const v of vehicles) {
+      const b = d.getUint8(o++);
+      v.load = b & 127;
+      v.busy = b & 128 ? 1 : 0;
+    }
+  }
   return {
     t: 'state',
     left,
@@ -329,6 +351,8 @@ export function decodeState(buf, roster) {
     vehicles,
     points,
     grenades,
+    port,
+    seaTime,
   };
 }
 

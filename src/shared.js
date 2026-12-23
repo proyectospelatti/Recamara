@@ -1,5 +1,5 @@
 // La cámara y la simulación emplean coordenadas de Three.js, en metros y segundos.
-import { height, coast, depthAt, bounds, bases, solids, roofOf, roofTopAt, chimneyOf, chimneyCapOf } from './map.js';
+import { vehicles as fleet, height, coast, depthAt, bounds, bases, solids, roofOf, roofTopAt, chimneyOf, chimneyCapOf } from './map.js';
 import { tripAt } from './subida.js';
 import { rockTop, segmentHit } from './collision.js';
 
@@ -221,22 +221,25 @@ export const KINDS = [
   { name: 'jeep', w: JEEP_W, d: JEEP_D, h: 1.38, hp: JEEP_HP, use: USE_RADIUS, bullet: 18 },
   { name: 'apc', w: 1.55, d: 3.35, h: 2.05, hp: 1800, use: 5.8, bullet: 3 },
 ];
-export const lightArmor=v=>v?.kind===1 && (v.light || v.id===6 || v.id===7);
+// Por la red viaja solo el número de cada vehículo: el tipo sale de la lista del mapa.
+export const lightArmor=v=>v?.kind===1 && (v.light || v.id===6 || v.id===7 || !!(v.id>11 && fleet[v.id]?.light));
 export const heavyArmor = (v) => v?.kind === 1 && !lightArmor(v);
-export const isQuad = (v) => v?.kind === 0 && (v.quad || v.id === 8 || v.id === 9);
+export const isQuad = (v) => v?.kind === 0 && (v.quad || v.id === 8 || v.id === 9 || !!(v.id > 11 && fleet[v.id]?.quad));
 // Asientos: el 4×4 lleva cuatro (chofer, acompañante y dos atrás, sobre los cajones de las
 // ruedas); el cuatriciclo y los blindados, dos. Posición de cada uno: [costado, hacia atrás].
 // Camioneta con ametralladora: chofer, artillero parado en la caja y acompañante.
-export const isTruck = (v) => v?.kind === 0 && (v.truck || v.id === 10 || v.id === 11);
+export const isTruck = (v) => v?.kind === 0 && (v.truck || v.id === 10 || v.id === 11 || !!(v.id > 11 && fleet[v.id]?.truck));
+// Camión de carga: chofer y acompañante en la cabina; lleva los suministros de Liberation.
+export const isCargo = (v) => v?.kind === 0 && !!(v.cargo || (v.id > 11 && fleet[v.id]?.cargo));
 export const GUNNER = 1;
 // ¿Este jugador está parado en la ametralladora? (asoma entero: le pueden pegar en el cuerpo)
 // Tanque pesado: el tercer asiento es la escotilla de la torreta, con otra ametralladora pesada.
 export const HATCH = 2;
 export const onHatch = (p) => (p.vehicle === 4 || p.vehicle === 5) && p.seat === HATCH;
-export const mans = (p) => ((p.vehicle === 10 || p.vehicle === 11) && p.seat === GUNNER) || onHatch(p);
+export const mans = (p) => ((p.vehicle === 10 || p.vehicle === 11 || (p.vehicle > 11 && fleet[p.vehicle]?.truck)) && p.seat === GUNNER) || onHatch(p);
 // Asiento de la ametralladora pesada de cada vehículo (-1 si no lleva).
 export const gunSeat = (v) => (isTruck(v) ? GUNNER : heavyArmor(v) ? HATCH : -1);
-export const seatCount = (v) => (!v || lightArmor(v) || isQuad(v) ? 2 : v.kind || isTruck(v) ? 3 : 4);
+export const seatCount = (v) => (!v || lightArmor(v) || isQuad(v) || isCargo(v) ? 2 : v.kind || isTruck(v) ? 3 : 4);
 // En qué orden se ocupan y se recorren los asientos: en el tanque la ametralladora va antes que el
 // lugar de adentro, que es solo para viajar.
 const SEAT_ORDER = [[0, 1], [0, 1, 2], [0, 1, 2, 3]],
@@ -281,21 +284,22 @@ export const LOOSE = {
   ],
 };
 // Reaparición de vehículos, en segundos por tipo. Los blindados tardan mucho más: perderlos pesa.
-export const GARAGE = { quad: 35, jeep: 45, truck: 60, ifv: 100, tank: 120 };
-export const garageKind = (v) => (v.kind === 1 ? (lightArmor(v) ? 'ifv' : 'tank') : isQuad(v) ? 'quad' : isTruck(v) ? 'truck' : 'jeep');
+export const GARAGE = { quad: 35, jeep: 45, truck: 60, cargo: 50, ifv: 100, tank: 120 };
+export const garageKind = (v) => (v.kind === 1 ? (lightArmor(v) ? 'ifv' : 'tank') : isQuad(v) ? 'quad' : isTruck(v) ? 'truck' : isCargo(v) ? 'cargo' : 'jeep');
 export const cleanGarage = (r) =>
   Object.fromEntries(Object.entries(GARAGE).map(([k, d]) => {
     const n = r?.[k];
     return [k, n === undefined || n === null || !Number.isFinite(Number(n)) ? d : Number(n) <= 0 ? 0 : clamp(Math.round(Number(n)), 5, 250)];
   }));
-export const looseOf = (v) => (v.kind ? [] : isQuad(v) ? LOOSE.quad : isTruck(v) ? LOOSE.truck : LOOSE.jeep);
+export const looseOf = (v) => (v.kind || isCargo(v) ? [] : isQuad(v) ? LOOSE.quad : isTruck(v) ? LOOSE.truck : LOOSE.jeep);
+const CARGO_SEAT = [[-0.41, -0.16], [0.41, -0.16]];
 const QUAD_SEAT = [[0, 0.08], [0, 0.56]]; // en fila, sobre el asiento
-export const seatAt = (seat, v) => (isQuad(v) ? QUAD_SEAT[seat] || QUAD_SEAT[1] : isTruck(v) ? TRUCK_SEAT[seat] || TRUCK_SEAT[2] : SEAT_AT[seat] || SEAT_AT[1]);
+export const seatAt = (seat, v) => (isQuad(v) ? QUAD_SEAT[seat] || QUAD_SEAT[1] : isTruck(v) ? TRUCK_SEAT[seat] || TRUCK_SEAT[2] : isCargo(v) ? CARGO_SEAT[seat] || CARGO_SEAT[1] : SEAT_AT[seat] || SEAT_AT[1]);
 // Hasta dónde puede girar cada acompañante sin que el arma choque con la carrocería o con otro:
 // [derecha, izquierda] en radianes desde el frente. Los de atrás tienen adelante los respaldos; el de
 // la derecha, al chofer a su izquierda. Chofer, artilleros y los de adentro de un blindado: sin límite acá.
-const ARC = { jeep: [null, [-2.35, 0.32], [-0.5, 2.6], [-2.6, 0.5]], truck: [null, null, [-1.95, 0.25]], quad: [null, [-1.95, 1.95]] };
-export const seatArc = (v, seat) => (!v || v.kind ? null : ARC[isQuad(v) ? 'quad' : isTruck(v) ? 'truck' : 'jeep'][seat] || null);
+const ARC = { jeep: [null, [-2.35, 0.32], [-0.5, 2.6], [-2.6, 0.5]], truck: [null, null, [-1.95, 0.25]], cargo: [null, [-1.95, 0.25]], quad: [null, [-1.95, 1.95]] };
+export const seatArc = (v, seat) => (!v || v.kind ? null : ARC[isQuad(v) ? 'quad' : isTruck(v) ? 'truck' : isCargo(v) ? 'cargo' : 'jeep'][seat] || null);
 const turnOf = (v, yaw) => Math.atan2(sin(yaw - v.yaw), cos(yaw - v.yaw));
 export const inArc = (v, seat, yaw) => {
   const a = seatArc(v, seat),
@@ -427,7 +431,8 @@ export function hmgSight(v) {
 const lightKind={...KINDS[1],name:'ifv',w:1.36,d:2.75,hp:900};
 const quadKind = { name: 'quad', w: 0.67, d: 1.1, h: 1.22, hp: 220, use: 3.8, bullet: 26 };
 const truckKind = { name: 'truck', w: 0.98, d: 2.7, h: 1.5, hp: 420, use: 4.9, bullet: 19 };
-export const kindOf = (v) => (lightArmor(v) ? lightKind : isQuad(v) ? quadKind : isTruck(v) ? truckKind : KINDS[v?.kind || 0]);
+const cargoKind = { name: 'cargo', w: 1.06, d: 3.05, h: 2.05, hp: 520, use: 5.2, bullet: 16 };
+export const kindOf = (v) => (lightArmor(v) ? lightKind : isQuad(v) ? quadKind : isTruck(v) ? truckKind : isCargo(v) ? cargoKind : KINDS[v?.kind || 0]);
 // Ametralladora coaxial del blindado (7,62): cadencia, daño por bala y dispersión.
 // x, y, z: boca respecto del pivote del cañón (derecha, arriba, adelante). car multiplica el
 // daño que una bala de fusil le hace a cada vehículo.
@@ -485,7 +490,7 @@ export const poseOf = (p) => p.pose ?? (p.prone ? 2 : p.crouch ? 1 : 0);
 // Arranca y termina suave: el cuerpo tiene peso.
 const glide = (k) => k * k * (3 - 2 * k);
 export const eyeHeight = (p) => {
-  if (p.vehicle >= 0) return p.trip > 0 ? 1.6 :  p.vehicle === 8 || p.vehicle === 9 ? 1.32 : 1.63;
+  if (p.vehicle >= 0) return p.trip > 0 ? 1.6 :  p.vehicle === 8 || p.vehicle === 9 || (p.vehicle > 11 && fleet[p.vehicle]?.quad) ? 1.32 : 1.63;
   const q = poseOf(p);
   return q <= 1 ? 1.62 - 0.54 * glide(q) : 1.08 - 0.66 * glide(q - 1);
 };
@@ -1035,6 +1040,8 @@ export function stepVehicle(v, input, dt, vehicles = []) {
     v.steer = abs(want - steer) <= rate ? want : steer + Math.sign(want - steer) * rate;
     const qd = isQuad(v),
       tk = isTruck(v),
+      cg = isCargo(v),
+      heavy = cg ? 1 - 0.0022 * (v.load || 0) : 1, // cargado sale más pesado
       hb = qd ? HAND.quad : HAND.jeep;
     const s = abs(v.speed),
       slip = v.slip || 0,
@@ -1046,7 +1053,7 @@ export function stepVehicle(v, input, dt, vehicles = []) {
       const pedal = f && f * v.speed < 0 ? abs(f) * (qd ? 18 : 14) * 0.6 : 0;
       v.speed = Math.sign(v.speed) * max(0, s - slice * (hb.drag + pedal + scrub));
     } else if (f && f * v.speed < 0) v.speed += f * slice * (qd ? 18 : 14); // freno
-    else if (f > 0) v.speed = min(qd ? 32 : tk ? 27.5 : 25, v.speed + f * slice * ((qd ? 13.5 : tk ? 9.4 : 9) - 0.2 * s)); // empuje
+    else if (f > 0) v.speed = min(qd ? 32 : tk ? 27.5 : cg ? 23 : 25, v.speed + f * slice * ((qd ? 13.5 : tk ? 9.4 : cg ? 7.6 * heavy : 9) - 0.2 * s)); // empuje
     else if (f < 0) v.speed = max(qd ? -9 : -7.5, v.speed + f * slice * (qd ? 6 : 4.5));
     else v.speed = Math.sign(v.speed) * max(0, s - slice * ((qd ? 2.2 : 1.6) + 0.05 * s)); // freno motor y rodadura
     if (scrub && !hand) v.speed = Math.sign(v.speed) * max(0, abs(v.speed) - slice * scrub);
@@ -1060,7 +1067,7 @@ export function stepVehicle(v, input, dt, vehicles = []) {
     const angle = hand
       ? (v.steer * (qd ? 0.68 : 0.6)) / (1 + (qd ? 0.07 : 0.04) * s)
       : (v.steer * (qd ? 0.68 : 0.6)) / (1 + 0.06 * s + 0.006 * s * s);
-    const turn = ((v.speed * Math.tan(angle)) / (qd ? 1.65 : tk ? 3.15 : 2.8)) * slice * (hand ? hb.turn : 1);
+    const turn = ((v.speed * Math.tan(angle)) / (qd ? 1.65 : tk ? 3.15 : cg ? 3.7 : 2.8)) * slice * (hand ? hb.turn : 1);
     let moved = 0;
     if (turn && clearVehicle(v, v.x, v.z, v.yaw - turn, vehicles)) {
       v.yaw -= turn;

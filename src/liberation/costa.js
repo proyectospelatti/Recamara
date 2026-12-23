@@ -13,7 +13,7 @@ const CRUSH = new Set(['pallet_cajones', 'caja_us', 'caja_ru', 'bidon', 'carpa_c
 const CHAIN = new Set(['hesco_recto', 'concertina', 'alambrado', 'cerco_tablas', 'muelle_tramo', 'barrera_hormigon']);
 export function poblar(map) {
   build();
-  const { height, clear, solids, library, add, house, drums, barrier, roadDistance, bases, soil, seeded } = map,
+  const { height, clear, solids, library, add, house, drums, barrier, roadDistance, bases, points, soil, seeded, piers, depots } = map,
     rnd = seeded(20482048);
   const at = (id) => sectors.find((s) => s.id === id);
   const calzada = (x, z) => roadDistance(x, z) - 2.6; // al borde del camino; negativo encima
@@ -104,6 +104,7 @@ export function poblar(map) {
     while (shore(B.x + edge * f, B.z) > 6 && edge > -130) edge--;
     for (let i = 0; i < 9; i++) p('muelle_tramo', edge + 2 - i * 6, 0, TURN, { y: 0, free: true });
     p('muelle_punta', edge + 2 - 54.1, 0, TURN, { y: 0, free: true });
+    piers[team] = { x: B.x + (edge - 62) * f, z: B.z, side: f };
     for (let i = 0; i < 6; i++) p('muelle_tramo', edge + 2 - i * 6, 34, TURN, { y: 0, free: true });
     p('muelle_punta', edge + 2 - 36.1, 34, TURN, { y: 0, free: true });
     p('grua_puerto', edge + 14, 12, TURN), p('grua_puerto', edge + 14, -14, TURN);
@@ -312,6 +313,26 @@ export function poblar(map) {
       poner(k, x * f, z * f, z * 0.13, { way: 2 });
     }
   });
+  // ---------- Depósitos de los sectores ----------
+  // Tres pallets y un par de cajas en un claro cerca del mástil. Se ven según cuántos suministros haya.
+  for (const s of points) {
+    let best = null;
+    for (let r = 7; r < 44 && !best; r += 3)
+      for (let a = 0; a < 6.28 && !best; a += 0.4) {
+        const x = s.x + cos(a) * r,
+          z = s.z + sin(a) * r,
+          c = calzada(x, z);
+        if (c > 3.6 && c < 24 && slope(x, z) < 0.16 && height(x, z) > waterAt(x, z) + 0.8 && clear(x, z, 7.5, 5, 0.3)) best = { x, z };
+      }
+    best ??= { x: s.x + 6, z: s.z + 6 };
+    const pile = [];
+    for (const [k, a, b, g] of [['pallet_cajones', -1.7, 0.2, 0.1], ['pallet_cajones', 0, -0.1, -0.12], ['pallet_cajones', 1.7, 0.25, 0.3]]) {
+      const it = poner(k, best.x + a, best.z + b, g, { free: true });
+      if (it) (it.pile = pile.length), pile.push(it);
+    }
+    poner('caja_us', best.x - 2.2, best.z - 1.8, 0.4, { free: true }), poner('bidon', best.x + 2.6, best.z - 1.3, 0, { free: true }), poner('bidon', best.x + 2.0, best.z - 1.7, 0, { free: true });
+    depots.push({ ...best, pile });
+  }
   // ---------- Rocas y bosque ----------
   for (let i = 0; i < 1500; i++) {
     const x = (rnd() - 0.5) * 1840,

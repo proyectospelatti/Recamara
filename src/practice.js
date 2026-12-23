@@ -29,6 +29,7 @@ export function practice(){
           match.publish();
         }else if(m.t==='kit')match.setKit(player,m.kit,(m.primary!==undefined||m.secondary!==undefined||m.role!==undefined)?{role:m.role,primary:m.primary,secondary:m.secondary}:undefined);
         else if(m.t==='squad')match.setSquad(player,m.squad);
+        else if(m.t==='spawn')match.setSpawn(player,m.at);
         else if(m.t==='weapon')match.changeGun(player,m.gun);
       }
     },

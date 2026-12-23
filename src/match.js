@@ -2,7 +2,7 @@ import { launch, THROW } from './throw.js';
 import {rayBox,obstacleDistance} from './collision.js';
 // Servidor autoritativo. Sólo los clientes conectados crean soldados.
 import { crossed, nearPanes, bumped, smashed, GLASS_DRAG, tickDoors, doorNear, turnDoor, restore, snapshot } from './openings.js';
-import { mapId, bases, points, vehicles as garages, height, bounds, solids } from './map.js';
+import { coast, docks, depots, mapId, bases, points, vehicles as garages, height, depthAt, bounds, solids } from './map.js';
 import {
   DT,
   MATCH_TIME,
@@ -28,6 +28,7 @@ import {
   kindOf,
   isQuad,
   isTruck,
+  isCargo,
   looseOf,
   garageKind,
   cleanGarage,
@@ -59,6 +60,8 @@ import {
 import { LEAP, doorstep, inner, corners, tripTime, toWorld, toLocal } from './subida.js';
 import { encodeState, encodeShot } from './codec.js';
 import { Bots } from './bots.js';
+import { supplies, SUPPLY } from './liberation/suministros.js';
+import { blockedAt } from './nav.js';
 
 export const MAX_PLAYERS = 32,
   REWIND = 0.3,
@@ -153,6 +156,7 @@ export class Match {
     this.vehicles = garages.map(newVehicle);
     this.parked = garages.map(() => 0);
     this.points = points.map(newPoint);
+    if (coast) this.stockSupplies(this.points);
     this.flights=[]; this.grenades = [];
     this.nextGrenade = 1;
     this.stock();
@@ -279,12 +283,14 @@ export class Match {
       )
         break;
     }
+    const field = coast ? this.fieldSpawn(c, occupied) : null;
+    if (field) (x = field.x), (z = field.z);
     Object.assign(p, {
       x,
       z,
       y: height(x, z),
       vy: 0,
-      yaw: ((p.team ? 1 : -1) * Math.PI) / 2,
+      yaw: field ? field.yaw : ((p.team ? 1 : -1) * Math.PI) / 2,
       pitch: 0,
       hp: 100,
       gun,
@@ -327,6 +333,45 @@ export class Match {
       serial: p.seq,
     });
     say(c.ws, { t: 'loadout', role: c.role, primary: c.primary, secondary: c.secondary });
+  }
+  // ---------- Reaparición adelantada (istmo) ----------
+  // Elige dónde volver: -1 la base, o el número de un sector propio con suministros.
+  setSpawn(c, at) {
+    if (Number.isInteger(at) && at >= -1 && at < points.length) c.spawnAt = at;
+  }
+  // Lugar despejado dentro del sector elegido, lejos de los rivales. Null: sale en la base.
+  fieldSpawn(c, occupied) {
+    const i = c.bot && this.bots ? this.bots.spawnFor(c) : c.spawnAt ?? -1,
+      team = c.p.team;
+    if (i < 0 || !this.started || !this.canSpawnAt(team, i)) return null;
+    const at = points[i],
+      R = zoneRadius(at),
+      foes = occupied.filter((o) => o.team !== team),
+      home = bases[team];
+    let best = null;
+    for (let k = 0; k < 40; k++) {
+      const a = Math.random() * 6.283,
+        r = 5 + Math.random() * (R - 6),
+        x = at.x + Math.cos(a) * r,
+        z = at.z + Math.sin(a) * r;
+      if (blockedAt(x, z) || depthAt(x, z) > 0.2 || occupied.some((o) => dist({ x, z }, o) < 1.4) || this.vehicles.some((v) => v.hp > 0 && dist({ x, z }, v) < kindOf(v).d + 1)) continue;
+      const near = min(80, ...foes.map((o) => dist({ x, z }, o))),
+        score = near - dist({ x, z }, home) * 0.02;
+      if (!best || score > best.score) best = { x, z, score };
+    }
+    if (!best) return null;
+    this.points[i].supply -= SUPPLY.spawn;
+    const foe = bases[1 - team];
+    return { ...best, yaw: Math.atan2(best.x - foe.x, best.z - foe.z) };
+  }
+  // Los pallets del depósito están o no según cuánto quede.
+  showPiles() {
+    this.points.forEach((pt, i) => {
+      const n = pt.supply > 260 ? 3 : pt.supply > 120 ? 2 : pt.supply > 0 ? 1 : 0;
+      if (pt.piles === n) return;
+      pt.piles = n;
+      depots[i].pile.forEach((it, k) => it.solids.forEach((s) => (s.fallen = k >= n)));
+    });
   }
   // Bots para la práctica en solitario (aliados y rivales, con nivel de dificultad).
   // Cuánto tarda en volver cada tipo de vehículo, en segundos; 0: ese tipo no aparece en la partida.
@@ -1906,6 +1951,7 @@ export class Match {
     this.event('revive', { id: medic.p.id, to: p.id });
   }
   capture() {
+    if (coast) this.stepSupplies(DT, { places: points, zoneRadius, docks, isCargo }), this.showPiles();
     this.scoreTimer = countdown(this.scoreTimer);
     for (const [i, pt] of this.points.entries()) {
       const count = [0, 0];
@@ -1921,6 +1967,8 @@ export class Match {
         if (pt.owner !== -1 && pt.owner !== team && pt.progress * sign >= -1e-8) pt.owner = -1;
         if (pt.progress * sign > 1 - 1e-8 && pt.owner !== team) {
           pt.owner = team;
+          // Lo que quedó en el depósito se salva a medias.
+          if (coast) pt.supply = Math.floor(pt.supply * SUPPLY.loot);
           pt.progress = sign;
           this.event('capture', { point: i, team });
         }
@@ -2137,6 +2185,8 @@ export class Match {
       players: [...this.clients.values()].map((c) => c.p),
       vehicles: this.vehicles,
       points: this.points,
+      port: this.port,
+      seaTime: this.seaTime,
       grenades: this.grenades,
       left: this.left,
     };
@@ -2149,3 +2199,4 @@ export class Match {
     }
   }
 }
+Object.assign(Match.prototype, supplies);

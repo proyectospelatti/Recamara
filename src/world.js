@@ -670,6 +670,8 @@ export function makeWorld(scene, renderer, quality = 2) {
     // Vista del menú: dónde se para la cámara en cada mapa.
     view: coast ? { x: -168, z: 74, up: 7, yaw: -0.95 } : desert ? { x: -31, z: 9.4, up: 3.1, yaw: -1.22 } : { x: -68, z: 37, up: 4.65, yaw: -0.65 },
     setTier,
+    pile: (i, n) => shoreline?.pile(i, n),
+    sail: (sea, t, dt, p) => shoreline?.sail(sea, t, dt, p),
     sun,
     lightDir,
     glass: furniture.glass,

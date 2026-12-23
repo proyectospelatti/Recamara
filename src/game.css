@@ -4359,3 +4359,49 @@ article p {
 #territory.many .flag:after { inset: 2px; }
 .psMaps { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
 @media (max-width: 760px) { .psMap b { font-size: 1rem !important; white-space: normal !important; } .psMap small { display: none; } }
+
+/* ---------- Suministros (istmo) ---------- */
+#supplyBar { display: flex; align-items: center; gap: 0.4rem; padding: 0.12rem 0.6rem 0.14rem; background: linear-gradient(90deg, transparent, #0d1412cc 18%, #0d1412cc 82%, transparent); font: 700 0.74rem Narrow; letter-spacing: 0.14em; color: #c9cfc3; }
+#supplyBar[hidden] { display: none; }
+#supplyBar svg, .dockTag svg, #cargoBox svg { width: 1rem; height: 1rem; fill: none; stroke: #ffd98a; stroke-width: 2; stroke-linejoin: round; }
+#supplyBar b { color: #ffd98a; font: 800 0.98rem Narrow; letter-spacing: 0.05em; font-variant-numeric: tabular-nums; }
+#supplyBar i { font-style: normal; opacity: 0.75; font-variant-numeric: tabular-nums; }
+#supplyBar.near i { color: #8fe0ff; opacity: 1; animation: supBlink 1s ease-in-out infinite alternate; }
+@keyframes supBlink { from { opacity: 0.45; } to { opacity: 1; } }
+#cargoBox { position: absolute; left: 50%; bottom: 9.3rem; transform: translateX(-50%); width: 15rem; padding: 0.4rem 0.8rem 0.45rem; background: #0d1412d9; border-left: 3px solid #ffd98a; clip-path: polygon(0 0, 100% 0, 100% calc(100% - 0.7rem), calc(100% - 0.7rem) 100%, 0 100%); pointer-events: none; animation: supIn 0.35s cubic-bezier(0.2, 1.3, 0.4, 1) both; }
+#cargoBox[hidden] { display: none; }
+@keyframes supIn { from { opacity: 0; transform: translate(-50%, 0.7rem); } }
+#cargoBox div { display: flex; align-items: baseline; gap: 0.35rem; }
+#cargoBox svg { align-self: center; }
+#cargoBox b { font: 800 1.35rem/1 Narrow; color: #ffd98a; font-variant-numeric: tabular-nums; }
+#cargoBox small { font: 700 0.8rem Narrow; color: #9aa39b; }
+#cargoBox i { display: block; height: 0.34rem; margin: 0.25rem 0 0.3rem; background: #ffffff1c; overflow: hidden; }
+#cargoBox u { display: block; height: 100%; width: 100%; transform-origin: 0 50%; transform: scaleX(var(--w, 0)); background: repeating-linear-gradient(90deg, #ffd98a 0 0.55rem, #d9ac52 0.55rem 0.6rem); transition: transform 0.2s linear; }
+#cargoBox.busy u { filter: brightness(1.25); animation: supBlink 0.5s ease-in-out infinite alternate; }
+#cargoBox p { margin: 0; font: 700 0.76rem Narrow; letter-spacing: 0.13em; color: #e8eadf; }
+#tags > .dockTag { display: flex; align-items: center; gap: 0.3rem; color: #ffd98a; }
+#tags > .dockTag[hidden] { display: none; }
+#tags > .dockTag span { margin: 0; color: #ffd98a; }
+#tags > .dockTag span:after { display: none; }
+#tags > .dockTag svg { width: 1.25rem; height: 1.25rem; filter: drop-shadow(0 1px 2px #000); }
+#spawnPick { display: flex; flex-direction: column; align-items: center; gap: 0.35rem; margin-top: 0.7rem; pointer-events: auto; animation: veil 0.5s 0.2s both; }
+#spawnPick[hidden] { display: none; }
+#spawnPick > span { font: 700 0.74rem Narrow; letter-spacing: 0.24em; color: #b9c0b7; }
+#spawnPick > div { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.35rem; max-width: min(92vw, 52rem); }
+#game #spawnPick button { position: relative; display: grid; grid-template-columns: auto auto; align-items: center; gap: 0 0.45rem; padding: 0.4rem 0.85rem 0.42rem; min-height: 2.6rem; border: 1px solid #ffffff30; background: #0f1718e6; color: #eef0e4; text-align: left; cursor: pointer; clip-path: polygon(0 0, calc(100% - 0.55rem) 0, 100% 0.55rem, 100% 100%, 0 100%); transition: border-color 0.2s, background 0.2s, transform 0.12s; }
+#game #spawnPick button:hover { background: #1c2829; }
+#game #spawnPick button:active { transform: scale(0.96); }
+#game #spawnPick button.on { border-color: #ffd98a; background: linear-gradient(90deg, #ffd98a33, #0f1718e6); box-shadow: inset 3px 0 0 #ffd98a; }
+#spawnPick kbd { grid-row: span 2; min-width: 1.25rem; padding: 0.12rem 0.2rem; border: 1px solid #ffffff40; font: 800 0.85rem Narrow; text-align: center; color: #ffd98a; }
+#spawnPick b { font: 800 0.98rem/1.05 Narrow; letter-spacing: 0.06em; }
+#spawnPick small { grid-column: -2 / -1; font: 700 0.7rem Narrow; letter-spacing: 0.08em; color: #ffd98acc; }
+@media (max-height: 520px), (pointer: coarse) {
+  #cargoBox { bottom: 7.7rem; width: 11.5rem; padding: 0.25rem 0.7rem 0.3rem; }
+  #cargoBox b { font-size: 1.1rem; }
+  #spawnPick { margin-top: 0.3rem; }
+  #game #spawnPick button { padding: 0.25rem 0.7rem; min-height: 2.7rem; }
+  #game #death.bleed { padding-bottom: 1.2rem; }
+}
+/* Al elegir dónde reaparecer, la vida y las balas no hacen falta: dejan lugar a los sectores. */
+#vitals { transition: opacity 0.25s; }
+#game:has(#death:not([hidden]) #spawnPick:not([hidden])) :is(#vitals, #tip) { opacity: 0; pointer-events: none; }

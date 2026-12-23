@@ -12,8 +12,9 @@
 // de lugar cada tanto y cuando le pegan.
 // Transportes: dejan a la gente en un lugar tapado y hacen zigzag si les están tirando.
 // Todo sale de lo que ven, de por dónde les pegan y de lo que avisa el equipo por radio.
-import { DT, CANNON, HMG, GUNNER, HATCH, LAUNCHER, HMG_UP, AP, HE, shellsOf, gunFloor, gunYaw, gunPitch, onHatch, inBase, kindOf, isQuad, isTruck, lightArmor, heavyArmor } from './shared.js';
-import { points, bases, height } from './map.js';
+import { DT, CANNON, HMG, GUNNER, HATCH, LAUNCHER, HMG_UP, AP, HE, shellsOf, gunFloor, gunYaw, gunPitch, onHatch, inBase, kindOf, isQuad, isTruck, isCargo, zoneRadius, lightArmor, heavyArmor } from './shared.js';
+import { points, bases, height, docks } from './map.js';
+import { SUPPLY } from './liberation/suministros.js';
 import { nearestFree, carFree, parkedOn } from './nav.js';
 
 const { sin, cos, atan2, hypot, min, max, abs, exp, sqrt, PI, sign } = Math;
@@ -230,7 +231,50 @@ export const crewBrain = {
     (b.carX = v.x), (b.carZ = v.z), (b.carStuck = 0);
     return true;
   },
+  // Camión de suministros: carga en el puerto, lleva al sector propio que más lo necesita y vuelve.
+  driveCargo(c, b, v, out) {
+    const m = this.m,
+      time = m.time,
+      hold = () => {
+        this.brakeCar(v, out);
+        b.carStuckAt = time;
+        (b.carX = v.x), (b.carZ = v.z), (b.carStuck = 0);
+      };
+    if (v.hp < kindOf(v).hp * 0.22 || b.carStuck > 9) {
+      this.brakeCar(v, out);
+      if (abs(v.speed) < 4) (out.use = true), (b.restAt = time + 20), (b.carStuck = 0);
+      return out;
+    }
+    const dock = docks[v.team],
+      load = v.load || 0;
+    // Se decide de a un viaje: lleno (o el puerto vacío) sale; vacío, vuelve.
+    if (b.haul !== 'out' && (load > SUPPLY.truck - 1 || (load > 30 && m.port[v.team] < 1))) (b.haul = 'out'), (b.drop = -1);
+    if (b.haul === 'out' && load <= 0) b.haul = 'in';
+    b.haul ??= 'in';
+    if (b.haul === 'out' && (b.drop === undefined || b.drop < 0 || m.points[b.drop].owner !== v.team || m.points[b.drop].supply >= SUPPLY.sector - 1)) {
+      const foe = bases[1 - v.team];
+      let best = -1,
+        top = -1e9;
+      points.forEach((at, i) => {
+        const pt = m.points[i];
+        if (pt.owner !== v.team || pt.supply > SUPPLY.sector - 40) return;
+        // Primero los más vacíos, los de adelante y los que no están peleando.
+        const s = (SUPPLY.sector - pt.supply) / 100 - dist(at, foe) / 420 - dist(at, v) / 900 - (pt.contested ? 1.5 : 0) + random() * 0.4;
+        if (s > top) (top = s), (best = i);
+      });
+      b.drop = best;
+    }
+    const at = b.haul === 'out' && b.drop >= 0 ? points[b.drop] : dock,
+      spot = at === dock ? dock : nearestFree(at.x, at.z, 8, 1) || at,
+      far = dist(v, at),
+      arrived = at === dock ? far < SUPPLY.reach - 5 : far < zoneRadius(at) * 0.72;
+    if (arrived) hold();
+    else this.steerCar(c, b, v, out, this.carRoute(c, b, v, spot.x, spot.z, 1), max(6, far), 1, 17);
+    if (b.target) out.yaw = yawTo(b.target.p.x - c.p.x, b.target.p.z - c.p.z);
+    return out;
+  },
   driveLight(c, b, v, out, plan, human) {
+    if (isCargo(v)) return this.driveCargo(c, b, v, out);
     const p = c.p,
       time = this.m.time,
       k = kindOf(v),

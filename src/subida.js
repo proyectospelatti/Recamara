@@ -6,11 +6,12 @@
 //   tripWay: 0 trepa derecho desde donde está (no hay lugar al lado de la puerta), 1 va directo a la
 //            puerta, 2 da la vuelta por adelante, 3 por atrás, 4 trepa por el medio del vehículo,
 //            5 salta en marcha: abre de un golpe y se tira para afuera.
+import { vehicles as fleet } from './map.js';
 const { hypot, abs, sin, cos, max, min, sign, atan2 } = Math;
 const smooth = (u) => ((u = max(0, min(1, u))), u * u * (3 - 2 * u));
 export const WALK = 4.3; // paso apurado hasta la puerta, m/s
 export const tripping = (p) => p.trip > 0 && p.vehicle >= 0;
-export const kindName = (v) => (v.kind === 1 ? (v.id === 6 || v.id === 7 || v.light ? 'ifv' : 'tank') : v.id === 8 || v.id === 9 || v.quad ? 'quad' : v.id === 10 || v.id === 11 || v.truck ? 'truck' : 'jeep');
+export const kindName = (v) => (v.id > 11 && fleet[v.id] ? kindName({ ...fleet[v.id], id: -1 }) : v.cargo ? 'cargo' : v.kind === 1 ? (v.id === 6 || v.id === 7 || v.light ? 'ifv' : 'tank') : v.id === 8 || v.id === 9 || v.quad ? 'quad' : v.id === 10 || v.id === 11 || v.truck ? 'truck' : 'jeep');
 
 // Cómo se sube a cada lugar. door: dónde se para afuera [z]; climb: puntos por los que pasa el cuerpo
 // [x, y, z] (x multiplicada por el lado si side); part: pieza que se abre; at: desde qué punto del
@@ -22,6 +23,8 @@ function plan(v, seat, side) {
       return seat < 2 ? { z: 0.42, climb: [], part: s < 0 ? 'doorL' : 'doorR', at: 0.5, time: 0.85 } : { z: 1.25, climb: [[s * 0.86, 0.62, 1.3]], at: 0.62, time: 0.95 };
     case 'truck':
       return seat === 1 ? { z: 1.95, climb: [[s * 0.84, 0.75, 1.95], [s * 0.45, 0.96, 1.98]], at: 0.85, time: 1.25 } : { z: 0.12, climb: [], part: s < 0 ? 'doorL' : 'doorR', at: 0.5, time: 0.9 };
+    case 'cargo':
+      return { z: 0.12, climb: [], part: s < 0 ? 'doorL' : 'doorR', at: 0.5, time: 0.9 };
     case 'quad':
       return { z: seat ? 0.6 : 0.2, climb: [], at: 0.45, time: 0.65 };
     case 'tank':
@@ -54,7 +57,7 @@ export function corners(k, a, door, way) {
   return out;
 }
 const long = (pts) => pts.reduce((n, p, i) => (i ? n + hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) : 0), 0);
-const DECK = { jeep: 1.2, truck: 1.3, quad: 0.35, tank: 1.6, ifv: 1.55 };
+const DECK = { jeep: 1.2, truck: 1.3, cargo: 1.3, quad: 0.35, tank: 1.6, ifv: 1.55 };
 export const LEAP = { time: 0.42, from: 2.2, roll: 6 }; // desde qué velocidad salta y desde cuál rueda, m/s
 const scales = (way) => way === 0 || way >= 4;
 // Trepando sin pasar por la puerta: por arriba de la chapa, derecho a su lugar.
@@ -138,6 +141,7 @@ const DOOR = {
   jeep: { hinge: [0.872, -0.57], out: [0.95, 1.02, 0.4], in: [0.8, 1.02, 0.2], frame: [0.82, 1.52, -0.42], swing: 1.2 },
   truck: { hinge: [0.872, -0.855], out: [0.95, 1.05, 0.02], in: [0.76, 1.05, -0.2], frame: [0.82, 1.58, -0.66], swing: 1.2 },
 };
+DOOR.cargo = DOOR.truck;
 const window_ = (u, a, b, c, d) => smooth((u - a) / (b - a)) * (1 - smooth((u - c) / (d - c)));
 // Un punto de la puerta cuando está abierta: gira con ella sobre la bisagra.
 const onDoor = (d, s, [x, y, z], open) => {
@@ -217,4 +221,4 @@ export function handsAt(p, v, trip) {
   };
   return { L: world(L), R: world(R) };
 }
-const kindHalf = { jeep: [0.92, 2.1], truck: [0.92, 2.3], quad: [0.5, 0.9], tank: [1.5, 3.2], ifv: [1.3, 2.6] };
+const kindHalf = { jeep: [0.92, 2.1], truck: [0.92, 2.3], cargo: [0.98, 2.6], quad: [0.5, 0.9], tank: [1.5, 3.2], ifv: [1.3, 2.6] };

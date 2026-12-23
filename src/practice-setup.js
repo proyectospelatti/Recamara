@@ -165,6 +165,7 @@ const CARS = [
   { k: 'quad', name: 'CUATRICICLO', art: 'M10 32a7 7 0 1 0 14 0 7 7 0 1 0-14 0zM56 32a7 7 0 1 0 14 0 7 7 0 1 0-14 0zM12 24q6-7 14-3l5 3h16l6-6q9-3 16 6l-2 2q-8-6-14 2l-3 4H27q-3-8-13-5zM44 20l5-8 5 1-4 8z' },
   { k: 'jeep', name: '4×4', art: 'M10 33a7 7 0 1 0 14 0 7 7 0 1 0-14 0zM60 33a7 7 0 1 0 14 0 7 7 0 1 0-14 0zM4 31V20l3-3 2-10h34l8 10 24 3 4 4v7h-5q-3-8-10-8t-11 8H27q-3-8-10-8T8 31zM14 10l-1 7h13v-7zM29 10v7h16l-5-7z' },
   { k: 'truck', name: 'CAMIONETA 12,7', art: 'M10 34a7 7 0 1 0 14 0 7 7 0 1 0-14 0zM62 34a7 7 0 1 0 14 0 7 7 0 1 0-14 0zM3 32V21h34l3-9h15l8 9 16 2 3 4v5h-5q-3-8-11-8t-11 8H28q-3-8-11-8T7 32zM43 14l-2 7h17l-5-7zM19 20v-6l-4-4 26-3v2l-20 3 3 8z' },
+  { k: 'cargo', name: 'CAMIÓN DE CARGA', only: 'istmo', art: 'M7 34a6 6 0 1 0 12 0 6 6 0 1 0-12 0zM48 34a6 6 0 1 0 12 0 6 6 0 1 0-12 0zM62 34a6 6 0 1 0 12 0 6 6 0 1 0-12 0zM2 32v-9l9-3 5-9h11v21h-6q-2-6-8-6t-7 6zM18 14l-4 6h9v-6zM30 9q22-5 46 0v23h-3q-2-5-6-5t-7 5q-2-5-6-5t-7 5H30z' },
   { k: 'ifv', name: 'BLINDADO LIVIANO', art: 'M8 29h68l4 5-6 6H12l-7-6zM6 27l5-9h16l3-7h22l4 5 26-1v2l-26 2-1 3 20 1 6 4zM14 34a2.6 2.6 0 1 0 .1 0zM26 34a2.6 2.6 0 1 0 .1 0zM38 34a2.6 2.6 0 1 0 .1 0zM50 34a2.6 2.6 0 1 0 .1 0zM62 34a2.6 2.6 0 1 0 .1 0z' },
   { k: 'tank', name: 'TANQUE PESADO', art: 'M4 28h76l4 5-8 8H12l-9-8zM5 26l6-6h12l3-9q2-3 6-3h18q5 0 6 5l33 0v4l-33 1v2h20l8 6zM36 8V5h8v3z' },
 ];
@@ -264,7 +265,9 @@ function saveGarage() {
 }
 function refreshCars() {
   for (const c of root.querySelectorAll('.psCar')) {
-    const s = garage[c.dataset.k];
+    const s = garage[c.dataset.k],
+      only = CARS.find((q) => q.k === c.dataset.k).only;
+    c.style.display = only && only !== map ? 'none' : '';
     c.classList.toggle('on', s > 0);
     c.querySelector('.sw').textContent = s ? 'APARECE' : 'NO APARECE';
     c.querySelector('.sw').setAttribute('aria-pressed', s ? 'true' : 'false');

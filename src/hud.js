@@ -2,10 +2,11 @@ import { countdownTick } from './sound.js';
 import { WEAPONS, isShort, weaponOf as built, WOUND, wrapTime } from './shared.js';
 import * as T from 'three';
 import { $, touch, ctl, handHeld } from './controls.js';
-import { coast, LETTERS, bounds, desert, pointLabels, points, bases, height } from './map.js';
+import { SUPPLY } from './liberation/suministros.js';
+import { docks, piers, coast, LETTERS, bounds, desert, pointLabels, points, bases, height } from './map.js';
 import { plate, SHEET } from './carto.js';
 import { doorNear } from './openings.js';
-import { zoneRadius, MATCH_TIME, USE_RADIUS, JEEP_HP, kindOf, isQuad, isTruck, GUNNER, ROLES, MEDIC, DRAG, gunSeat, heavyArmor } from './shared.js';
+import { zoneRadius, MATCH_TIME, USE_RADIUS, JEEP_HP, kindOf, isQuad, isTruck, isCargo, GUNNER, ROLES, MEDIC, DRAG, gunSeat, heavyArmor } from './shared.js';
 // Rivales marcados por un tirador del equipo: id -> hasta cuándo (ms).
 const marks = new Map();
 let tipSaid = '',
@@ -40,7 +41,7 @@ function drawMap(state, p, big) {
     k = big ? (coast ? Math.min(c.width, c.height) / (2.06 * bounds.x) : 1.4634) : coast ? 0.8 : 1.13,
     em = big ? 1.25 : 1,
     // En el istmo el mapa abarca mucho más: los signos se agrandan para leerse igual.
-    u = coast ? (big ? 2.3 : 1.35) : 1, // en el mapa grande los carteles y las flechas se agrandan
+    u = coast ? (big ? 2.6 : 1.35) : 1, // en el mapa grande los carteles y las flechas se agrandan
     now = performance.now();
   x.setTransform(1, 0, 0, 1, 0, 0);
   x.fillStyle = '#121a18';
@@ -101,6 +102,13 @@ function drawMap(state, p, big) {
     text(pt, LETTERS[i], 13 / em, '#10171a', 4.5);
     if (big) text(pt, pt.name.toUpperCase(), 9, white, coast && i === 9 ? -13 : coast && i === 10 ? 34 : 28);
   });
+  if (coast && state.port) {
+    points.forEach((pt, i) => {
+      const a = state.points[i];
+      if (a.owner === p.team) text(pt, '■ ' + Math.floor(a.supply || 0), 8.5, a.supply >= SUPPLY.spawn ? '#ffd98a' : '#8f978f', big ? (i === 9 ? -25 : i === 10 ? 45 : 39) : 25);
+    });
+    text({ x: bases[p.team].x, z: bases[p.team].z }, '■ ' + state.port[p.team], 9, '#ffd98a', 15);
+  }
   bases.forEach((b, i) => {
     x.save();
     x.setLineDash([3, 3]);
@@ -364,6 +372,97 @@ function replay(el, c) {
   void el.offsetWidth;
   el.classList.add(c);
 }
+// ---------- Suministros (istmo) ----------
+// Elegir dónde reaparecer: la base o un sector propio con carga. Con número en PC, tocando en el celular.
+let spawnAt = -1,
+  spawnList = [],
+  spawnKey = '',
+  tellSpawn = () => {};
+const choose = (n) => {
+  const o = spawnList[n];
+  if (!o) return;
+  spawnAt = o.i;
+  spawnKey = '';
+  tellSpawn(spawnAt);
+};
+export const wireSpawn = (send) => ((tellSpawn = send), choose);
+function spawnPanel(state, p, open) {
+  const box = $('spawnPick');
+  show(box, open);
+  if (!open) return void (spawnKey = '');
+  const can = state.points.map((pt, i) => ({ i, pt })).filter(({ pt }) => pt.owner === p.team && !pt.contested && pt.supply >= SUPPLY.spawn);
+  can.sort((a, b) => dist(points[a.i], p) - dist(points[b.i], p));
+  spawnList = [{ i: -1 }, ...can.slice(0, touch ? 4 : 6)];
+  // El elegido se perdió: vuelve a la base.
+  if (spawnAt >= 0 && !can.some((o) => o.i === spawnAt)) (spawnAt = -1), tellSpawn(-1);
+  if (spawnAt >= 0 && !spawnList.some((o) => o.i === spawnAt)) spawnList[spawnList.length - 1] = can.find((o) => o.i === spawnAt);
+  const key = spawnAt + '|' + spawnList.map((o) => o.i + ':' + (o.pt ? Math.floor(o.pt.supply / 10) : '')).join();
+  if (key === spawnKey) return;
+  spawnKey = key;
+  const row = box.lastElementChild;
+  row.replaceChildren(
+    ...spawnList.map((o, n) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = o.i === spawnAt ? 'on' : '';
+      const far = Math.round(dist(o.i < 0 ? bases[p.team] : points[o.i], p));
+      b.innerHTML = (touch ? '' : '<kbd>' + (n + 1) + '</kbd>') + '<b>' + (o.i < 0 ? 'BASE' : points[o.i].name.toUpperCase()) + '</b><small>' + (o.pt ? '■ ' + Math.floor(o.pt.supply) + '  ·  ' : '') + far + ' m</small>';
+      b.onclick = () => choose(n);
+      return b;
+    }),
+  );
+}
+// Cartel del muelle de carga y del barco, y caja de carga del camión.
+const dockTag = document.createElement('div');
+dockTag.className = 'dockTag';
+dockTag.innerHTML = '<svg viewBox="0 0 24 24"><path d="M3 8l9-5 9 5v9l-9 4-9-4zM3 8l9 4 9-4M12 12v9"/></svg><span></span>';
+function supplyHud(state, p, vehicle, driver, cam, ads) {
+  const bar = $('supplyBar');
+  show(bar, !!state.port);
+  if (!state.port) return;
+  const wait = Math.ceil((SUPPLY.dock - state.seaTime + SUPPLY.every) % SUPPLY.every);
+  txt(bar.children[1], state.port[p.team]);
+  txt(bar.children[2], wait <= 32 ? 'BARCO LLEGANDO' : 'BARCO ' + Math.floor(wait / 60) + ':' + String(wait % 60).padStart(2, '0'));
+  cls(bar, 'near', wait <= 32);
+  const box = $('cargoBox'),
+    mine = isCargo(vehicle);
+  show(box, mine);
+  if (!dockTag.parentElement) $('tags').append(dockTag);
+  dockTag.hidden = true;
+  if (!mine) return;
+  const load = vehicle.load || 0,
+    dock = docks[p.team],
+    near = dist(dock, vehicle) < SUPPLY.reach,
+    slow = Math.abs(vehicle.speed || 0) < 0.8,
+    zone = points.findIndex((q, i) => state.points[i].owner === p.team && dist(q, vehicle) <= zoneRadius(q));
+  txt(box.querySelector('b'), load);
+  prop(box.querySelector('u'), '--w', (load / SUPPLY.truck).toFixed(3));
+  cls(box, 'busy', !!vehicle.busy);
+  txt(
+    box.lastElementChild,
+    vehicle.busy
+      ? near
+        ? 'CARGANDO'
+        : 'DESCARGANDO'
+      : near && load < SUPPLY.truck
+        ? state.port[p.team] < 1
+          ? 'PUERTO VACÍO · ESPERÁ AL BARCO'
+          : slow
+            ? 'CARGANDO'
+            : 'FRENÁ PARA CARGAR'
+        : zone >= 0 && load > 0
+          ? state.points[zone].supply >= SUPPLY.sector
+            ? 'DEPÓSITO LLENO · PROBÁ OTRO'
+            : 'FRENÁ PARA DESCARGAR'
+          : load > 0
+            ? 'LLEVALO A UN SECTOR PROPIO'
+            : 'VOLVÉ AL PUERTO A CARGAR',
+  );
+  if (load >= SUPPLY.truck || near) return;
+  txt(dockTag.lastElementChild, 'CARGA  ·  ' + Math.round(dist(dock, p)) + ' m');
+  project(dockTag, dock, cam, 5);
+  dockTag.style.opacity = ads > 0.4 ? 0 : 1;
+}
 export function events(m, state, myId) {
   let t = performance.now(),
     nick = (id) => state?.players.find((q) => q.id === id)?.name || 'Soldado',
@@ -622,12 +721,13 @@ export function hud(state, p, cam, ping, ads) {
       const wait = Math.ceil(MEDIC.minRespawn - (MEDIC.bleed - left));
       const gu = $('giveup');
       gu.disabled = wait > 0 || reviving;
-      txt(gu, wait > 0 ? 'REAPARECER EN ' + wait : (touch ? '' : 'R  ·  ') + 'REAPARECER EN LA BASE');
+      txt(gu, wait > 0 ? 'REAPARECER EN ' + wait : (touch ? '' : 'R  ·  ') + 'REAPARECER EN ' + (spawnAt >= 0 ? points[spawnAt].name.toUpperCase() : 'LA BASE'));
     }
   } else {
     respawnMax = 1;
     if (live) fallen = null;
   }
+  if (coast) spawnPanel(state, p, p.hp <= 0 && !end), supplyHud(state, p, vehicle, driver, cam, ads);
   // Vida: número, barra segmentada y un rastro que baja con retraso (cuánto te sacaron).
   txt($('hpNum'), Math.ceil(Math.max(0, p.hp)));
   if (p.hp < hpWas) ghostHold = t + 450;
@@ -661,7 +761,7 @@ export function hud(state, p, cam, ping, ads) {
     prop($('gauge'), '--spd', clamp(kmh / top).toFixed(3));
     txt(
       $('carName'),
-      quadV ? 'CUATRICICLO' : isTruck(vehicle) ? (mg ? 'PESADA 12,7' : 'CAMIONETA') : '4×4',
+      quadV ? 'CUATRICICLO' : isTruck(vehicle) ? (mg ? 'PESADA 12,7' : 'CAMIONETA') : isCargo(vehicle) ? 'CAMIÓN' : '4×4',
     );
     prop($('hullBar'), '--hp', hull.toFixed(3));
     prop($('hullBar'), '--ghost', hull.toFixed(3));
@@ -792,7 +892,7 @@ export function hud(state, p, cam, ping, ads) {
       replay(el.firstElementChild, 'took');
       flagFlash[i] = 0;
     }
-    txt(el.lastElementChild, Math.round(d) + ' m');
+    txt(el.lastElementChild, Math.round(d) + ' m' + (coast && a.owner === p.team ? '  ■ ' + Math.floor(a.supply || 0) : ''));
     project(el, pt, cam, 8.4);
     if (d < 13 || d > reach) el.hidden = true;
     el.style.opacity = ads > 0.4 ? 0 : 0.95;
@@ -822,7 +922,7 @@ export function hud(state, p, cam, ping, ads) {
     prop(f, '--pc', tint[a.progress > 0 ? 1 : 0]);
     const info = cap.lastElementChild;
     txt(info.children[0], points[inZone].name.toUpperCase());
-    txt(info.children[1], label + '  ' + frac + '%');
+    txt(info.children[1], coast && state2 === 'held' ? 'SUMINISTROS  ' + Math.floor(a.supply || 0) : label + '  ' + frac + '%');
     prop(info.children[2], '--w', (frac / 100).toFixed(3));
     prop(info.children[2], '--bc', tint[a.progress > 0 ? 1 : 0]);
   }
@@ -884,8 +984,8 @@ export function hud(state, p, cam, ping, ads) {
       if (v.team === p.team && v.hp > 0 && dist(v, p) < 32 && !v.seats[0])
         tag(
           v,
-          (v.kind === 1 ? (v.id >= 6 ? (v.team ? 'B-2' : 'M-2') : 'BLINDADO') : isQuad(v) ? 'CUATRICICLO' : isTruck(v) ? 'CAMIONETA 12,7' : '4×4') + '  ·  ' + Math.round(dist(v, p)) + ' m',
-          v.kind === 1 ? 3.4 : isQuad(v) ? 1.85 : isTruck(v) ? 2.95 : 2.48,
+          (v.kind === 1 ? (!heavyArmor(v) ? (v.team ? 'B-2' : 'M-2') : 'BLINDADO') : isQuad(v) ? 'CUATRICICLO' : isTruck(v) ? 'CAMIONETA 12,7' : isCargo(v) ? 'CAMIÓN DE CARGA' + (v.load ? ' · ' + v.load : '') : '4×4') + '  ·  ' + Math.round(dist(v, p)) + ' m',
+          v.kind === 1 ? 3.4 : isQuad(v) ? 1.85 : isTruck(v) ? 2.95 : isCargo(v) ? 3.15 : 2.48,
         );
   for (let i = n; i < labels.length; i++) labels[i].hidden = true;
   if (t - lastMap > 90) {

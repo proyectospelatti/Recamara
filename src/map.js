@@ -57,7 +57,7 @@ export const vehicles = [
   // Una camioneta con ametralladora pesada por bando, estacionada al costado, con la salida libre.
   ...parked(2, -24.5, { kind: 0, truck: true }),
   // El istmo es veinte veces más grande: el doble de vehículos por bando.
-  ...(coast ? [...parked(-8, 24.5, { kind: 0 }), ...parked(2, 24.5, { kind: 0, truck: true }), ...parked(-8, -24.5, { kind: 0 }), ...parked(12, 24.5, { kind: 1, light: true }), ...parked(12, -24.5, { kind: 0, quad: true })] : []),
+  ...(coast ? [...parked(-8, 24.5, { kind: 0 }), ...parked(2, 24.5, { kind: 0, truck: true }), ...parked(-8, -24.5, { kind: 0 }), ...parked(12, 24.5, { kind: 1, light: true }), ...parked(12, -24.5, { kind: 0, quad: true }), ...parked(-13, 10, { kind: 0, cargo: true }), ...parked(-13, -10, { kind: 0, cargo: true })] : []),
 ];
 
 export function seeded(seed) {
@@ -565,6 +565,10 @@ const drums = (x, z, n, flip) =>
 
 // Objetos de la biblioteca de Blender (props-liberation.js) puestos en el mapa: { k, x, y, z, giro, color, solids }.
 export const library = [];
+// Istmo: dónde se cargan los camiones, la punta del muelle de cada bando y el depósito de cada sector.
+export const docks = coast ? bases.map((b, t) => ({ x: b.x + (t ? 24 : -24), z: b.z })) : [];
+export const piers = [],
+  depots = [];
 // Opposed staging areas, both with a clear exit to the road.
 if (!coast) for (let sign of [-1, 1]) {
   const side = sign === 1 ? 1 : 0;
@@ -583,7 +587,7 @@ if (!coast) for (let sign of [-1, 1]) {
   }
 }
 
-if (coast) poblar({ height, clear, solids, objects, library, add, house, kit, prop, drums, barrier, roadDistance, bases, vehicles, points, inside, soil, seeded });
+if (coast) poblar({ height, clear, solids, objects, library, add, house, kit, prop, drums, barrier, roadDistance, bases, vehicles, points, inside, soil, seeded, piers, depots });
 else if (desert) town();
 else valley();
 
