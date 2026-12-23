@@ -408,7 +408,8 @@ const backAt = V(),
   aimAt = V();
 const camWas = V(),
   glide = V();
-let glideRate = 5.5;
+let glideT = 1,
+  glideTime = 0.5;
 let viewWas = 'eyes';
 const fromBack = () => backK > 0.5 && !!backBody?.root.visible;
 function ownSoldier(dt) {
@@ -1096,7 +1097,7 @@ ctl.toggleLauncher = () => {
 ctl.changeView = () => {
   // En un 4×4, camioneta o cuatri la vista elegida es la misma que a pie: se conserva al subir y al bajar.
   if (car?.kind === 1 && !manning()) return void (ctl.gunner = !ctl.gunner);
-  if (car) onBack = ctl.gunner = !ctl.gunner;
+  if (car) ctl.gunner = onBack = !onBack;
   else onBack = !onBack;
   try { localStorage.setItem('c17.tercera', onBack ? '1' : '0'); } catch {}
 };
@@ -1540,7 +1541,8 @@ function sync(s) {
               : '4×4  /  CONDUCTOR',
       );
     }
-    actual.set(p.x, p.y + eyeHeight(p), p.z);
+    // Visto de afuera, la cámara ya viene viajando hacia su lugar.
+    if (snap || !car || !/car3|tank/.test(viewWas)) actual.set(p.x, p.y + eyeHeight(p), p.z);
   }
   if (!p.hp || s.phase === 'ended') {
     history = [];
@@ -2221,7 +2223,8 @@ function match(t, dt) {
   // Subiendo o bajando: la cámara y los controles van como a pie, siguiendo el recorrido del cuerpo.
   const ridden = car;
   boardEye = null;
-  if (car && me.trip > 0) {
+  // Terminó de bajar y todavía no lo confirmó el servidor: ya está parado afuera.
+  if (car && (me.trip > 0 || me.tripOut)) {
     const step = boarding(me, carState[car.id] || car);
     boardEye = step.eye || null;
     if (!me.tripOut && step.near > 0 && step.u < 0.55) {
@@ -2317,7 +2320,7 @@ function matchFrame(t, dt) {
   }
   zoom = mix(zoom, +(ctl.ads && !tied && !ctl.nade && ((mg && me.hp > 0) || (shoot && shownGun !== 5 && !me.reload && swapT >= 0.85))), 1 - Math.exp(-dt * (scoped ? 10.5 : 16)));
   const optic=armored && me.seat===0 && ctl.gunner;
-  const jeepThird = car && !armored && ctl.gunner;
+  const jeepThird = car && car.kind !== 1 && !mg && onBack;
   // Visor del cañón: el aumento pasa de uno a otro sin saltar.
   sightX = optic ? mix(sightX, SIGHTS[ctl.sight], 1 - Math.exp(-dt * 13)) : SIGHTS[ctl.sight];
   $('sight').hidden = !optic;
@@ -2397,6 +2400,7 @@ function matchFrame(t, dt) {
       back = V(-sin(ctl.yaw) * cos(ctl.pitch), sin(ctl.pitch), -cos(ctl.yaw) * cos(ctl.pitch));
     const want = pivot.clone().addScaledVector(back, -8.2).add(V(0, 1.7, 0));
     want.y = max(want.y, height(want.x, want.z) + 0.8);
+    if (viewWas !== 'tank') actual.copy(want), (camReach = null);
     actual.lerp(want, 1 - Math.exp(-dt * 14));
     guardCam(pivot, cam.position.copy(actual), dt, car.id);
   } else if (car && carObj) {
@@ -2406,6 +2410,8 @@ function matchFrame(t, dt) {
         back = V(-sin(ctl.yaw) * cos(ctl.pitch), sin(ctl.pitch), -cos(ctl.yaw) * cos(ctl.pitch));
       const want = pivot.clone().addScaledVector(back, qd ? -4.6 : -6.4).add(V(0, qd ? 0.9 : 1.15, 0));
       want.y = max(want.y, height(want.x, want.z) + 0.8);
+      // Viene de otra vista: de ahí para acá la lleva el deslizamiento de más abajo.
+      if (viewWas !== 'car3') actual.copy(want), (camReach = null);
       actual.lerp(want, 1 - Math.exp(-dt * 12));
       guardCam(pivot, cam.position.copy(actual), dt, car.id);
     } else if (mg) {
@@ -2440,6 +2446,7 @@ function matchFrame(t, dt) {
   } else {
     const ragdollK = me.ragdoll > 0 ? Math.min(1, (me.ragdoll / Math.max(0.01, me.ragdollMax || 1)) * 2.2) : 0;
     const lying = ownDown(t, dt);
+    if (/car3|tank/.test(viewWas) && !lying) actual.set(me.x, me.y + eyeHeight(me), me.z);
     actual.lerp(lying ?? V(me.x, me.y + eyeHeight(me), me.z), 1 - Math.exp(-dt * (lying ? 9 : 23)));
     cam.position.copy(actual);
     if (boardEye) cam.position.x += boardEye[0], cam.position.y += boardEye[1], cam.position.z += boardEye[2];
@@ -2453,7 +2460,7 @@ function matchFrame(t, dt) {
   const wantBack = onBack && !car && me.hp > 0 && !(koLeft > 0) && !(me.ragdoll > 0) ? 1 - T.MathUtils.smoothstep(zoom, 0.05, 0.7) : 0;
   backK = Math.abs(backK - wantBack) < 0.004 ? wantBack : mix(backK, wantBack, 1 - Math.exp(-dt * 11));
   // Al bajar de un vehículo visto de afuera no pasa por los ojos: sigue afuera.
-  if (wantBack && /car3|tank/.test(viewWas)) backK = wantBack;
+  if (wantBack && /car3|tank/.test(viewWas)) (backK = wantBack), (camReach = null);
   if (backK > 0.01 && !car) {
     const eye = cam.position.clone(),
       p = ctl.pitch + raise,
@@ -2476,14 +2483,14 @@ function matchFrame(t, dt) {
   if (view !== viewWas) {
     // Contra una pared, de atrás a los ojos y al revés, también se desliza, pero más rápido.
     const near = !car && backK > 0.9 && camWas.distanceTo(cam.position) < 2.6;
-    if ((near || (view !== 'eyes' && viewWas !== 'eyes')) && camWas.distanceTo(cam.position) < 14) glide.copy(camWas).sub(cam.position);
-    else glide.set(0, 0, 0);
-    glideRate = near && (view === 'eyes' || viewWas === 'eyes') ? 15 : 5.5;
+    if ((near || (view !== 'eyes' && viewWas !== 'eyes')) && camWas.distanceTo(cam.position) < 14) glide.copy(camWas).sub(cam.position), (glideT = 0);
+    else glideT = 1;
+    glideTime = near && (view === 'eyes' || viewWas === 'eyes') ? 0.16 : 0.2 + 0.05 * glide.length();
     viewWas = view;
   }
-  if (glide.lengthSq() > 1e-5) {
-    glide.multiplyScalar(Math.exp(-dt * glideRate));
-    cam.position.add(glide);
+  if (glideT < 1) {
+    cam.position.addScaledVector(glide, 1 - T.MathUtils.smoothstep(glideT, 0, 1));
+    glideT += dt / glideTime;
     cam.position.y = max(cam.position.y, height(cam.position.x, cam.position.z) + 0.35);
   }
   camWas.copy(cam.position);
