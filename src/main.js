@@ -8,7 +8,8 @@ import { handsAt } from './subida.js';
 import { panes, doors, solids } from './map.js';
 import {soldierHit,vehicleHit} from './targets.js';
 import {equip} from './variants.js';
-import { vehicleDetail } from './lejos.js';
+import { vehicleDetail, prepare } from './lejos.js';
+import { shadowPace } from './ahorro.js';
 import * as T from 'three';
 import { blenderModel } from './modelos.js';
 import { makeSoldier } from './soldier.js';
@@ -258,6 +259,7 @@ const drawGun = firstPerson(),
   vehicles = garages.map((g) => {
     let m = g.kind === 1 ? armor(g.team, g.light) : g.quad ? quad(g.team) : g.truck ? truck(g.team) : g.cargo ? camion(g.team) : jeep(g.team);
     scene.add(m);
+    prepare(m);
     return m;
   });
 let aspect = 2,
@@ -282,10 +284,12 @@ function setTier(q) {
   world.setTier(q);
   resize();
 }
+const pace = shadowPace(renderer);
 const canvasSize = new T.Vector2();
 // La escena, con postproceso en PC desde ALTA.
 function drawScene() {
   if (armory.isOpen) return; // la armería tapa todo: no se gasta la placa dos veces
+  pace(state ? (touch ? (tier > 0 ? 2 : 3) : tier < 2 ? 2 : 1) : 1);
   if (touch || tier < 2) return renderer.render(scene, cam);
   post ??= makePost(renderer);
   post.setTier(tier);
@@ -1704,7 +1708,7 @@ function animatePlayers(t, dt) {
         }
     if (s.kind !== 1) trimDetail(vObj, cam.position.distanceTo(vObj.position), touch ? 38 : 85);
     // Detalle según la distancia y la calidad; con mira de aumento se acerca lo que se ve.
-    vehicleDetail(vObj, cam.position.distanceTo(vObj.position) * (me?.ads && me.kit & 28 ? 0.4 : 1), [0.55, 0.85, 1.4, 2.2][tier] ?? 1);
+    vehicleDetail(vObj, cam.position.distanceTo(vObj.position) * (me?.ads && me.kit & 28 ? 0.4 : 1), [0.55, 0.85, 1.4, 2.2][tier] ?? 1, s.hp > 0 && !(vObj.userData.dentKey && !/^[0,]*$/.test(vObj.userData.dentKey)));
     // Restos: piezas sueltas, torreta despedida y munición que se cocina.
     wrecks.vehicle(s, vObj, dt);
     // Motor dañado: humo y, al final, fuego.

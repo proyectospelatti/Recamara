@@ -5,6 +5,8 @@ import * as T from 'three';
 const NOTHING = new T.BufferGeometry();
 NOTHING.setAttribute('position', new T.Float32BufferAttribute([], 3));
 const cache = new WeakMap();
+// Celda de cada punto como un solo número (hasta ±1024 celdas por eje).
+const spotOf = (p, i, cell) => ((Math.round(p.getX(i) / cell) + 1024) * 2048 + Math.round(p.getY(i) / cell) + 1024) * 2048 + Math.round(p.getZ(i) / cell) + 1024;
 function simplify(geo, cell) {
   const src = geo.attributes,
     pos = src.position,
@@ -16,13 +18,13 @@ function simplify(geo, cell) {
   // Junta por posición y también por cara (hacia dónde mira), así las aristas no se redondean.
   for (let i = 0; i < n; i++) {
     const f = nor ? (Math.round(nor.getX(i)) + 1) * 9 + (Math.round(nor.getY(i)) + 1) * 3 + Math.round(nor.getZ(i)) + 1 : 0,
-      key = Math.round(pos.getX(i) / cell) + ',' + Math.round(pos.getY(i) / cell) + ',' + Math.round(pos.getZ(i) / cell) + ',' + f;
+      key = spotOf(pos, i, cell) * 27 + f;
     let at = cells.get(key);
     if (at === undefined) cells.set(key, (at = keep.push(i) - 1));
     remap[i] = at;
   }
   // Misma celda sin importar la cara: sirve para descartar los triángulos que quedaron en nada.
-  const spot = keep.map((i) => Math.round(pos.getX(i) / cell) + ',' + Math.round(pos.getY(i) / cell) + ',' + Math.round(pos.getZ(i) / cell)),
+  const spot = keep.map((i) => spotOf(pos, i, cell)),
     count = geo.index ? geo.index.count : n,
     at = (k) => remap[geo.index ? geo.index.getX(k) : k],
     index = [],
@@ -52,35 +54,144 @@ function simplify(geo, cell) {
   out.setIndex(index);
   return out;
 }
-const levels = (geo) => {
+// Cada nivel se arma recién cuando hace falta (o al cargar, con prepare).
+const levels = (geo, n) => {
+  if (!n) return geo;
   let l = cache.get(geo);
-  if (!l) {
-    const tris = (geo.index ? geo.index.count : geo.attributes.position.count) / 3,
-      // Las piezas chicas (una caja, un tornillo) ya son livianas.
-      make = (cell) => (tris < 60 ? geo : simplify(geo, cell));
-    cache.set(geo, (l = [geo, make(0.022), make(0.08)]));
-    for (const g of l) if (g !== geo) cache.set(g, l);
+  if (!l) cache.set(geo, (l = [geo]));
+  if (!l[n]) {
+    const tris = (geo.index ? geo.index.count : geo.attributes.position.count) / 3;
+    // Las piezas chicas (una caja, un tornillo) ya son livianas.
+    l[n] = tris < 60 ? geo : simplify(geo, n === 1 ? 0.022 : 0.08);
   }
-  return l;
+  return l[n];
 };
 // La pieza cambió de forma (abolladuras): se vuelve a simplificar.
 export function reshaped(o) {
   cache.delete(o.geometry);
   o.userData.fullGeo = o.geometry;
 }
-// Elige el nivel de cada pieza. far: distancia a la cámara; k: cuánto detalle pide la calidad.
-export function vehicleDetail(root, far, k) {
-  const level = far < 26 * k ? 0 : far < 85 * k ? 1 : 2,
-    faint = far > 26 ? Math.floor(Math.log2(far)) : 0,
-    now = level * 100 + faint;
-  if (root.userData.detailNow === now) return;
-  root.userData.detailNow = now;
+// Muchas piezas chicas de materiales distintos (una rueda son siete, el interior quince) hechas una sola malla,
+// con el color de cada una en los vértices. De lejos no se distingue y es un solo dibujo.
+const slims = new WeakMap(),
+  plain = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0.12 }),
+  tone = new T.Color();
+const means = new WeakMap(),
+  white = new T.Color(1, 1, 1);
+function average(map) {
+  if (!map) return white;
+  if (means.has(map)) return means.get(map);
+  const out = new T.Color(0.3, 0.3, 0.3);
+  try {
+    const img = map.image,
+      c = document.createElement('canvas'),
+      g = c.getContext('2d');
+    c.width = c.height = 16;
+    let data = img.data,
+      step = 4;
+    if (data) step = 4 * Math.max(1, Math.floor(data.length / 4 / 256));
+    else g.drawImage(img, 0, 0, 16, 16), (data = g.getImageData(0, 0, 16, 16).data);
+    let r = 0, gr = 0, b = 0, n = 0;
+    for (let i = 0; i + 3 < data.length; i += step, n++) (r += data[i]), (gr += data[i + 1]), (b += data[i + 2]);
+    out.setRGB(r / n / 255, gr / n / 255, b / n / 255, map.colorSpace || T.NoColorSpace);
+  } catch {}
+  means.set(map, out);
+  return out;
+}
+function slim(list) {
+  const key = list[0].userData.fullGeo ?? list[0].geometry;
+  let out = slims.get(key);
+  if (out) return out;
+  const P = [], N = [], C = [];
+  const at = new T.Vector3(), turn = new T.Matrix3();
+  for (const m of list) {
+    const geo = levels(m.userData.fullGeo ?? m.geometry, 1),
+      { position: p, normal: n, color: c } = geo.attributes,
+      mats = [].concat(m.material),
+      count = geo.index ? geo.index.count : p.count;
+    if (!p || !n) continue;
+    m.updateMatrix();
+    turn.getNormalMatrix(m.matrix);
+    // Con textura, el color del material suele ser blanco: se usa el color medio de la imagen.
+    const spans = geo.groups.length ? geo.groups : [{ start: 0, count, materialIndex: 0 }];
+    for (const g of spans) {
+      const mat = mats[g.materialIndex] ?? mats[0];
+      if (mat.transparent) continue;
+      tone.copy(mat.color ?? tone.set(0x555555));
+      tone.multiply(average(mat.map));
+      for (let k = g.start; k < Math.min(count, g.start + g.count); k++) {
+        const i = geo.index ? geo.index.getX(k) : k;
+        at.fromBufferAttribute(p, i).applyMatrix4(m.matrix);
+        P.push(at.x, at.y, at.z);
+        at.fromBufferAttribute(n, i).applyMatrix3(turn).normalize();
+        N.push(at.x, at.y, at.z);
+        const own = c && mat.vertexColors;
+        C.push(tone.r * (own ? c.getX(i) : 1), tone.g * (own ? c.getY(i) : 1), tone.b * (own ? c.getZ(i) : 1));
+      }
+    }
+  }
+  out = new T.BufferGeometry();
+  out.setAttribute('position', new T.Float32BufferAttribute(P, 3));
+  out.setAttribute('normal', new T.Float32BufferAttribute(N, 3));
+  out.setAttribute('color', new T.Float32BufferAttribute(C, 3));
+  slims.set(key, out);
+  return out;
+}
+// Conjuntos que se pueden juntar: cada rueda y el interior.
+function bunches(root) {
+  const out = [],
+    add = (parent, list) => {
+      if (list.length < 3) return;
+      const m = new T.Mesh(slim(list), plain);
+      m.name = 'slim';
+      m.castShadow = m.receiveShadow = true;
+      m.layers.mask = 0;
+      // Fuera de las cuentas de vehicleDetail y de los restos quemados.
+      m.userData.slim = true;
+      parent.add(m);
+      out.push({ m, list });
+    };
+  const solid = (o) => o.isMesh && !o.isInstancedMesh && !o.isSkinnedMesh && !o.children.length && !o.material.transparent && o.geometry.attributes.normal;
+  root.traverse((o) => o.name === 'wheel' && o.children.length && wheels.push(o));
+  for (const w of wheels.splice(0)) add(w, w.children.filter(solid));
+  add(root, root.children.filter((o) => o.name === 'inside' && solid(o)));
+  return out;
+}
+const wheels = [];
+// Deja listo al cargar lo que si no se armaría en plena partida, con un tirón.
+export function prepare(root) {
   root.traverse((o) => {
     if (!o.isMesh || o.isSkinnedMesh || !o.geometry?.attributes.position) return;
+    const full = (o.userData.fullGeo ??= o.geometry);
+    levels(full, 1);
+    levels(full, 2);
+  });
+  root.userData.bunches ??= bunches(root);
+}
+// Elige el nivel de cada pieza. far: distancia a la cámara; k: cuánto detalle pide la calidad.
+export function vehicleDetail(root, far, k, intact = true) {
+  // Un margen para volver al detalle: sin él, justo en el límite cambiaría a cada paso.
+  const was = root.userData.detailLevel ?? 0,
+    m1 = 26 * k * (was > 0 ? 0.92 : 1),
+    m2 = 85 * k * (was > 1 ? 0.92 : 1),
+    level = far < m1 ? 0 : far < m2 ? 1 : 2,
+    faint = far > 26 ? Math.floor(Math.log2(far)) : 0,
+    now = level * 100 + faint + (intact ? 0 : 50);
+  if (root.userData.detailNow === now) return;
+  root.userData.detailNow = now;
+  root.userData.detailLevel = level;
+  root.traverse((o) => {
+    if (!o.isMesh || o.isSkinnedMesh || o.userData.slim || !o.geometry?.attributes.position) return;
     const full = (o.userData.fullGeo ??= o.geometry);
     if (full.boundingSphere === null) full.computeBoundingSphere();
     // Menos de un par de píxeles en pantalla: no se dibuja.
     const tiny = level && full.boundingSphere.radius * 2 < far * 0.0016 && !o.isInstancedMesh;
-    o.geometry = tiny ? NOTHING : level ? levels(full)[level] : full;
+    o.geometry = tiny ? NOTHING : levels(full, level);
   });
+  // Abollado o quemado cada pieza tiene lo suyo: ahí no se juntan.
+  const join = level > 0 && intact;
+  for (const { m, list } of (root.userData.bunches ??= bunches(root))) {
+    m.layers.mask = join ? 1 : 0;
+    for (const o of list) o.layers.mask = join ? 0 : 1;
+  }
 }

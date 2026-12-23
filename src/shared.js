@@ -523,7 +523,9 @@ for (const b of solids) {
     }
   }
 }
-const nearby = (x, z) => cells.get(cell(x) * 1024 + cell(z)) || [];
+// Obstáculos a menos de 4 m de un punto (y alguno más). El istmo tiene casi 28.000: recorrerlos todos en
+// cada cuadro, por cada casquillo o cada motor, se comía varios milisegundos.
+export const nearby = (x, z) => cells.get(cell(x) * 1024 + cell(z)) || [];
 const overlaps = (x, z, w, d) => max(0, abs(x) - w) ** 2 + max(0, abs(z) - d) ** 2 < RADIUS * RADIUS;
 
 function pushOut(p, cx, cz, w, d, c = 1, s = 0) {

@@ -1,8 +1,8 @@
 // Efectos de combate: fogonazos, trazadoras, impactos por material, humo, chispas,
 // casquillos, marcas de bala y la explosión del 4×4. Todo en pocas llamadas de dibujo.
 import * as T from 'three';
-import { height, ground as field, rooms, solids, roadDistance, roofOf, roofTopAt, chimneyOf } from './map.js';
-import { kindOf } from './shared.js';
+import { height, ground as field, rooms, roadDistance, roofOf, roofTopAt, chimneyOf } from './map.js';
+import { kindOf, nearby } from './shared.js';
 import { surfaceAt, rockTop } from './collision.js';
 import { touch } from './controls.js';
 import * as audio from './sound.js';
@@ -352,7 +352,7 @@ class Shells {
         // ¿Cae sobre el techo o el piso de una construcción? Desde ahí ese es su suelo, y el
         // material dice cómo suena.
         if (c.floor === undefined)
-          for (const b of solids) {
+          for (const b of nearby(c.p.x, c.p.z)) {
             if (b.fallen || b.kind === 'tree' || b.kind === 'fence' || b.kind === 'lona') continue;
             if (abs(c.p.x - b.x) > b.w / 2 || abs(c.p.z - b.z) > b.d / 2 || c.p.y >= b.y + b.h + 0.5) continue;
             // Sobre una roca cae en su superficie real, no en la tapa de la caja.
@@ -1152,11 +1152,11 @@ export function makeFx(scene) {
       impact(p,dir,{kind:'flesh',n:dir.clone().negate()},cam.position);
       if(p.distanceTo(cam.position)>75)return;
       const reach=m.head?2.2:1.45;
-      const nearby=solids.filter(b=>abs(p.x-b.x)<b.w/2+reach && abs(p.z-b.z)<b.d/2+reach);
+      const close=nearby(p.x,p.z).filter(b=>abs(p.x-b.x)<b.w/2+reach && abs(p.z-b.z)<b.d/2+reach);
       for(let i=0;i<(m.head?14:9);i++){
         const ray=new T.Ray(p,cone(dir,i<4?.2:.84).normalize());
         let dist=reach,mark,n,wall;
-        for(const b of nearby){
+        for(const b of close){
           const box=new T.Box3(V(b.x-b.w/2,b.y,b.z-b.d/2),V(b.x+b.w/2,b.y+b.h,b.z+b.d/2));
           const q=ray.intersectBox(box,V(0,0,0));
           if(!q || p.distanceTo(q)>=dist)continue;

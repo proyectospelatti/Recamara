@@ -35,6 +35,25 @@ for (let i = 0; i < points.length; i++) {
   tags[i].innerHTML = flag(i) + '<span></span>';
   $('tags').append(tags[i]);
 }
+const letters = new Map();
+function letterOf(s, size, color) {
+  const key = s + size + color;
+  let c = letters.get(key);
+  if (c) return c;
+  c = document.createElement('canvas');
+  const g = c.getContext('2d'),
+    font = '800 ' + size * 3 + 'px Narrow';
+  g.font = font;
+  c.width = Math.ceil(g.measureText(s).width) + 6;
+  c.height = Math.ceil(size * 4);
+  g.font = font;
+  g.textAlign = 'center';
+  g.fillStyle = color;
+  g.fillText(s, c.width / 2, size * 3);
+  if (letters.size > 160) letters.clear();
+  letters.set(key, c);
+  return c;
+}
 function drawMap(state, p, big) {
   let c = big ? $('map') : $('mini'),
     x = c.getContext('2d'),
@@ -60,6 +79,16 @@ function drawMap(state, p, big) {
     x.fill();
   }
   function text(pt, s, size, color, dy = 0) {
+    if (!big) {
+      // El radar repite siempre las mismas letras: se dibujan una vez y se pegan.
+      const g = letterOf(s, size, color);
+      x.save();
+      x.translate(pt.x, pt.z);
+      x.rotate(-p.yaw);
+      x.scale(u, u);
+      x.drawImage(g, -g.width / 6, dy - size, g.width / 3, g.height / 3);
+      return void x.restore();
+    }
     x.save();
     x.translate(pt.x, pt.z);
     if (!big) x.rotate(-p.yaw);
@@ -998,7 +1027,7 @@ export function hud(state, p, cam, ping, ads) {
           v.kind === 1 ? 3.4 : isQuad(v) ? 1.85 : isTruck(v) ? 2.95 : isCargo(v) ? 3.15 : 2.48,
         );
   for (let i = n; i < labels.length; i++) labels[i].hidden = true;
-  if (t - lastMap > 90) {
+  if (t - lastMap > (touch ? 130 : 90)) {
     drawMap(state, p, false);
     if (!$('mapPanel').hidden) {
       drawMap(state, p, true);

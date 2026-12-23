@@ -18,7 +18,8 @@
 // Nada de esto toca la física: solo lee posición, velocidad, volante y torreta.
 import CONFIG from './sonidos/vehiculos/vehiculos.json';
 import FILES from 'sonidos-vehiculos';
-import { height, solids } from './map.js';
+import { height } from './map.js';
+import { nearby } from './shared.js';
 
 const { abs, min, max, hypot, exp, log, sin, cos, sqrt, atan2, random, PI } = Math;
 const sat = (x) => max(0, min(1, x));
@@ -288,7 +289,8 @@ function blocked(x, y, z) {
       pz = L.z + dz * f;
     if (height(px, pz) > L.y + dy * f + 0.4) hit = max(hit, 0.75);
   }
-  for (const b of solids) {
+  const steps = Math.ceil(hypot(dx, dz) / 7);
+  for (let i = 0; i <= steps && hit < 1; i++) for (const b of nearby(L.x + (dx * i) / steps, L.z + (dz * i) / steps)) {
     // Cruce del segmento con la caja (método de las placas), solo las cercanas a la línea.
     const minX = b.x - b.w / 2,
       maxX = b.x + b.w / 2,
@@ -522,9 +524,10 @@ class Voice {
     let occTarget = 0,
       dop = 1;
     if (!inside) {
-      if (t - this.occAt > (CONFIG.optimizacion.ocultacionCadaSegundos || 0.15)) {
+      if (t - this.occAt > (CONFIG.optimizacion.ocultacionCadaSegundos || 0.15) * (d > 60 ? 3 : 1)) {
         this.occAt = t;
-        this.occHit = d > 4 ? blocked(s.x, s.y + 1, s.z) : 0;
+        // De muy lejos casi no se oye: se da por tapado sin buscar.
+        this.occHit = d > 4 ? (d > 420 ? 0.75 : blocked(s.x, s.y + 1, s.z)) : 0;
       }
       occTarget = this.occHit || 0;
       if (!jumped && d > 1) {
