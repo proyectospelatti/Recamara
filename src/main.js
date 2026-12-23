@@ -1443,7 +1443,7 @@ function sync(s) {
   const snap =
     first || expected !== id || p.team !== old.team || (!old.hp && p.hp) || waiting || dist(old, p) > 8;
   // Cuenta como subido recién cuando termina de sentarse; hasta entonces mira y camina como a pie.
-  const aboard = p.vehicle >= 0 && (!(p.trip > 0) || p.tripOut) ? p.vehicle * 8 + p.seat : -1;
+  const aboard = p.vehicle >= 0 && (!(p.trip > 0) || (p.tripOut && lastAboard >= 0)) ? p.vehicle * 8 + p.seat : -1;
   let switchSeat = snap || aboard !== lastAboard;
   lastAboard = aboard;
   if (!first && p.trip > 0 && (!(old.trip > 0) || !old.tripOut !== !p.tripOut) && tripSound !== +p.tripOut + p.vehicle * 2) {

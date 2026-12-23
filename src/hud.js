@@ -875,11 +875,12 @@ export function hud(state, p, cam, ping, ads) {
       cls(rb, 'busy', fallenMate.revive > 0);
     }
   }
-  show($('use'), live && (vehicle || near) && !fallenMate);
+  const boardingNow = p.trip > 0 && !p.tripOut;
+  show($('use'), live && (vehicle || near) && !fallenMate && !p.tripOut);
   txt(
     $('use'),
     (touch ? '' : 'E  ·  ') +
-      (vehicle ? 'BAJAR' : near?.seats[0] ? (gunSeat(near) > 0 && near.seats[gunSeat(near)] === null ? 'SUBIR · AMETRALLADORA' : 'SUBIR · PASAJERO') : near?.kind === 1 ? (heavyArmor(near) ? 'TOMAR EL TANQUE' : 'TOMAR EL BLINDADO') : isQuad(near) ? 'SUBIR AL CUATRICICLO' : isTruck(near) ? 'CONDUCIR LA CAMIONETA' : 'CONDUCIR 4×4'),
+      (boardingNow ? 'CANCELAR' : vehicle ? 'BAJAR' : near?.seats[0] ? (gunSeat(near) > 0 && near.seats[gunSeat(near)] === null ? 'SUBIR · AMETRALLADORA' : 'SUBIR · PASAJERO') : near?.kind === 1 ? (heavyArmor(near) ? 'TOMAR EL TANQUE' : 'TOMAR EL BLINDADO') : isQuad(near) ? 'SUBIR AL CUATRICICLO' : isTruck(near) ? 'CONDUCIR LA CAMIONETA' : 'CONDUCIR 4×4'),
   );
   cls($('touch'), 'driving', driver);
   cls($('touch'), 'armor', armored && driver);

@@ -1060,6 +1060,8 @@ export function knockTrees(v, applyResistance = false) {
 // rumbo y el vehículo cruza de costado. slip es el ángulo entre hacia dónde apunta y hacia dónde
 // va; al soltar el freno las ruedas recuperan agarre y el derrape se endereza solo.
 export const HAND = { jeep: { drag: 6.8, grip: 3, turn: 1.35, lag: 0.72 }, quad: { drag: 8, grip: 3.6, turn: 1.2, lag: 0.75 }, armor: 9 };
+// Del centro al eje trasero (en el camión, al medio de sus dos ejes de atrás).
+const REAR = { quad: 0.71, jeep: 1.4, truck: 1.575, cargo: 2.1 };
 export function stepVehicle(v, input, dt, vehicles = []) {
   if (v.hp <= 0 || dt <= 0) return v;
   if (v.kind === 1) return stepArmor(v, input, dt, vehicles);
@@ -1105,9 +1107,15 @@ export function stepVehicle(v, input, dt, vehicles = []) {
       : (v.steer * (qd ? 0.68 : 0.6)) / (1 + 0.06 * s + 0.006 * s * s);
     const turn = ((v.speed * Math.tan(angle)) / (qd ? 1.65 : tk ? 3.15 : cg ? 3.7 : 2.8)) * slice * (hand ? hb.turn : 1);
     let moved = 0;
-    if (turn && clearVehicle(v, v.x, v.z, v.yaw - turn, vehicles)) {
-      v.yaw -= turn;
-      moved = turn;
+    if (turn) {
+      // Gira sobre el eje de atrás, que es el que no dobla: la trompa barre para el costado y la cola sigue
+      // la huella. Con las ruedas de atrás trabadas pivotea casi sobre el medio.
+      const yaw = v.yaw - turn,
+        back = REAR[qd ? 'quad' : tk ? 'truck' : cg ? 'cargo' : 'jeep'] * (hand ? 0.25 : 1),
+        px = v.x - back * (sin(yaw) - sin(v.yaw)),
+        pz = v.z - back * (cos(yaw) - cos(v.yaw));
+      if (clearVehicle(v, px, pz, yaw, vehicles)) (v.x = px), (v.z = pz), (v.yaw = yaw), (moved = turn);
+      else if (clearVehicle(v, v.x, v.z, yaw, vehicles)) (v.yaw = yaw), (moved = turn);
     }
     // Derrape: el rumbo se queda atrás del casco mientras las ruedas traseras no agarran.
     let sl = v.slip || 0;

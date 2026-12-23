@@ -184,6 +184,46 @@ test('Pegado a una pared, de costado, de frente y en un pasillo: sube y baja sin
   assert.ok(kept < ups * 0.03, `encerrados sin salida: ${kept} de ${ups}`);
 });
 
+test('Arrepentirse mientras sube: en cualquier vehículo y momento queda parado afuera, sin saltos y con el lugar libre', () => {
+  const { m, men } = stage(1),
+    [c] = men,
+    spot = { x: field[0], z: field[1] };
+  let tried = 0;
+  for (const id of [0, 4, 6, 8, 10])
+    for (const part of [0.1, 0.3, 0.55, 0.8, 0.95])
+      for (const a of [0.4, 2.1, 4]) {
+        const v = m.vehicles[id],
+          label = `${kindName(v)} al ${part * 100} % desde ${a}`;
+        m.vehicles.forEach((o, i) => o !== v && away(o, i));
+        put(v, spot.x, spot.z, 0.7), (v.seats = Array(seatCount(v)).fill(null)), (v.team = 0);
+        const r = Math.min(kindOf(v).use - 0.2, kindOf(v).d + 0.6);
+        stand(c, v.x + Math.sin(a) * r, v.z + Math.cos(a) * r);
+        press(m, c);
+        if (!(c.p.trip > 0)) continue;
+        tried++;
+        const seat = c.p.seat,
+          T = c.p.tripT;
+        while (c.p.trip > T * (1 - part)) m.input(c, { seq: c.serial + 1, yaw: 0, pitch: 0 }), m.tick();
+        const at = { x: c.p.x, z: c.p.z };
+        press(m, c);
+        assert.ok(Math.hypot(c.p.x - at.x, c.p.z - at.z) < 0.45, label + ': no salta');
+        let n = 0,
+          last = { x: c.p.x, z: c.p.z };
+        while (c.p.vehicle >= 0 && n++ < 200) {
+          m.input(c, { seq: c.serial + 1, yaw: 0, pitch: 0 }), m.tick();
+          assert.ok(Math.hypot(c.p.x - last.x, c.p.z - last.z) < 0.5, label + ': recorrido parejo');
+          last = { x: c.p.x, z: c.p.z };
+        }
+        assert.equal(c.p.vehicle, -1, label + ': queda afuera');
+        assert.equal(v.seats[seat], null, label + ': deja el lugar');
+        assert.ok(n < 30 * T * part + 12, label + ': no tarda más que lo que ya había subido');
+        assert.ok(stuck(m, c.p) < 0.05 && c.p.trip === 0 && !c.p.tripOut, label + ': parado y libre');
+        // Y puede volver a subir enseguida.
+        press(m, c);
+        assert.ok(c.p.trip > 0 && !c.p.tripOut, label + ': vuelve a subir');
+      }
+  assert.ok(tried > 50);
+});
 test('Encerrado entre otros vehículos: sale por donde haya lugar, y si no hay, sigue sentado', () => {
   const { m, men } = stage(1),
     [c] = men,

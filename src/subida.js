@@ -13,6 +13,8 @@ const smooth = (u) => ((u = max(0, min(1, u))), u * u * (3 - 2 * u));
 export const WALK = 4.4; // trote hasta la puerta, m/s
 // ¿Todavía va a pie hacia la puerta? (nadie lo sostiene: si el vehículo arranca, se queda ahí)
 export const walkingUp = (p, v) => p.trip > 0 && !p.tripOut && !scales(p.tripWay || 0) && p.tripT - p.trip < p.tripT - min(p.tripT, plan(v, p.seat, p.tripSide).time);
+// Bajando, ¿ya puso los pies en el piso junto a la puerta? Lo que sigue es alejarse caminando.
+export const atDoor = (p, v) => p.tripOut && !scales(p.tripWay || 0) && p.trip <= p.tripT - min(p.tripT, plan(v, p.seat, p.tripSide).time);
 export const tripping = (p) => p.trip > 0 && p.vehicle >= 0;
 export const kindName = (v) => (v.id > 11 && fleet[v.id] ? kindName({ ...fleet[v.id], id: -1 }) : v.cargo ? 'cargo' : v.kind === 1 ? (v.id === 6 || v.id === 7 || v.light ? 'ifv' : 'tank') : v.id === 8 || v.id === 9 || v.quad ? 'quad' : v.id === 10 || v.id === 11 || v.truck ? 'truck' : 'jeep');
 

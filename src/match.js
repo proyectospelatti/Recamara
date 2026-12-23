@@ -59,7 +59,7 @@ import {
   seatSpot,
   FALL, fallDamage,
 } from './shared.js';
-import { LEAP, WAYS, doorstep, inner, corners, tripTime, toWorld, toLocal, kindName, walkingUp } from './subida.js';
+import { LEAP, WAYS, doorstep, inner, corners, tripTime, toWorld, toLocal, kindName, walkingUp, atDoor } from './subida.js';
 import { encodeState, encodeShot } from './codec.js';
 import { Bots } from './bots.js';
 import { supplies, SUPPLY } from './liberation/suministros.js';
@@ -751,9 +751,22 @@ export class Match {
     c.pending = false;
     this.event('ragdoll', { id: p.id, dur: p.ragdoll, speed });
   }
+  // Se arrepintió mientras subía. Si todavía iba a pie, se queda donde está; si ya estaba trepando, desanda la
+  // misma subida (cierra la puerta incluida) y queda parado afuera, junto a la puerta.
+  backOut(c) {
+    const p = c.p,
+      v = this.vehicles[p.vehicle];
+    if (!v || p.tripOut || p.tripWay === 5) return;
+    c.use = 0.35;
+    if (walkingUp(p, v)) return this.stepOff(c);
+    p.trip = max(DT, p.tripT - p.trip);
+    p.tripOut = true;
+    c.backing = true;
+  }
   useJeep(c) {
     const p = c.p;
-    if (c.use > 0 || p.trip > 0) return;
+    if (c.use > 0) return;
+    if (p.trip > 0) return this.backOut(c);
     c.use = 0.35;
     const v = this.vehicles[p.vehicle];
     if (v) {
@@ -2122,6 +2135,8 @@ export class Match {
       // Subiendo o bajando de un vehículo: tiene las manos en la puerta.
       if (p.trip > 0) {
         Object.assign(c.input, { f: 0, s: 0 });
+        // Volver a tocar "usar" mientras sube es arrepentirse.
+        if (c.input.use && !p.tripOut) this.useJeep(c);
         for (const k of ['fire', 'ads', 'coax', 'jump', 'toss', 'reload', 'use', 'swap', 'drag', 'bandage', 'revive', 'sprint', 'hand']) c.input[k] = false;
         c.pending = false;
       }
@@ -2145,7 +2160,8 @@ export class Match {
       // Médico reanimando: agachado y quieto mientras mantiene apretado.
       if (input.revive && c.role === 1 && (c.helping || this.downNear(c))) Object.assign(input, { f: 0, s: 0, sprint: false, fire: false, ads: false, crouch: true, jump: false });
       stepPlayer(p, input, DT, this.vehicles);
-      if (p.vehicle >= 0 && p.tripOut && !p.trip) this.stepOff(c);
+      if (p.vehicle >= 0 && p.tripOut && (!p.trip || (c.backing && atDoor(p, this.vehicles[p.vehicle])))) this.stepOff(c), (c.backing = false);
+      else if (!p.tripOut) c.backing = false;
       if (p.fell) this.landed(c);
       p.protect = countdown(p.protect);
       const WEAPON=weaponOf(p.gun,p.kit); const home = inBase(p, p.team);
