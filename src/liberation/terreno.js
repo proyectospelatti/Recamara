@@ -124,15 +124,25 @@ export function build() {
     if (k > 0 && shore(x, z) > 4) g[j * N + i] = mix(g[j * N + i], y / w + 0.12 * (g[j * N + i] - y / w), k * ease((shore(x, z) - 4) / 26));
   }
   // Caminos: perfil suavizado hasta que la pendiente sea transitable, y el terreno se acomoda a él.
-  roadLines = roads.map((r) => {
-    const line = curve(r.pts), prof = line.map(([x, z]) => max(2.2, read(x, z)));
+  // Dentro de un sector el camino va a la altura de su explanada, y un ramal arranca a la del camino del que sale.
+  const done = [];
+  for (const r of roads) {
+    const line = curve(r.pts), prof = line.map(([x, z]) => max(2.2, read(x, z))), held = line.map(([x, z]) => {
+      const s = sectors.find((q) => hypot(q.x - x, q.z - z) < q.flat * 0.5);
+      return s ? s.y : null;
+    });
+    for (const i of [0, line.length - 1])
+      if (held[i] === null)
+        for (const o of done) for (const [x, z, y] of o.line) if (hypot(x - line[i][0], z - line[i][1]) < 6) held[i] = y;
+    held.forEach((y, i) => y !== null && (prof[i] = y));
     const top = r.w < 5 ? 0.16 : 0.1;
     for (let it = 0; it < 4000; it++) {
-      for (let i = 1; i < prof.length - 1; i++) prof[i] = mix(prof[i], (prof[i - 1] + prof[i + 1]) / 2, 0.5);
+      for (let i = 1; i < prof.length - 1; i++) if (held[i] === null) prof[i] = mix(prof[i], (prof[i - 1] + prof[i + 1]) / 2, 0.5);
       if (it > 30 && prof.every((y, i) => !i || abs(y - prof[i - 1]) <= top * hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]))) break;
     }
-    return { ...r, line: line.map(([x, z], i) => [x, z, prof[i]]) };
-  });
+    done.push({ ...r, line: line.map(([x, z], i) => [x, z, prof[i]]) });
+  }
+  roadLines = done;
   const near = new Float32Array(N * N).fill(1e9), want = new Float32Array(N * N), wide = new Float32Array(N * N);
   for (const r of roadLines) for (let q = 1; q < r.line.length; q++) {
     const [ax, az, ay] = r.line[q - 1], [bx, bz, by] = r.line[q], R = 34, l2 = (bx - ax) ** 2 + (bz - az) ** 2 || 1;
