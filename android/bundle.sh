@@ -53,7 +53,8 @@ if [[ -n "${PLAY_KEYSTORE_B64:-}" && -n "${PLAY_KEYSTORE_PASS:-}" ]]; then
   jarsigner -verify "$stage/app.aab" | tail -1
   cp "$stage/app.aab" "$target"
 else
-  target="${target%.aab}-sin-firmar.aab"
+  # Sin la firma Google lo rechaza: sale como .zip para que nadie lo suba por error.
+  target="$(dirname "$target")/NO-SUBIR-falta-firmar.zip"
   cp "$stage/app.aab" "$target"
 fi
 sha256sum "$target"

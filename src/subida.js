@@ -7,9 +7,12 @@
 //            puerta, 2 da la vuelta por adelante, 3 por atrás, 4 trepa por el medio del vehículo,
 //            5 salta en marcha: abre de un golpe y se tira para afuera.
 import { vehicles as fleet } from './map.js';
+import TAKES from './tomas.js';
 const { hypot, abs, sin, cos, max, min, sign, atan2 } = Math;
 const smooth = (u) => ((u = max(0, min(1, u))), u * u * (3 - 2 * u));
 export const WALK = 4.4; // trote hasta la puerta, m/s
+// ¿Todavía va a pie hacia la puerta? (nadie lo sostiene: si el vehículo arranca, se queda ahí)
+export const walkingUp = (p, v) => p.trip > 0 && !p.tripOut && !scales(p.tripWay || 0) && p.tripT - p.trip < p.tripT - min(p.tripT, plan(v, p.seat, p.tripSide).time);
 export const tripping = (p) => p.trip > 0 && p.vehicle >= 0;
 export const kindName = (v) => (v.id > 11 && fleet[v.id] ? kindName({ ...fleet[v.id], id: -1 }) : v.cargo ? 'cargo' : v.kind === 1 ? (v.id === 6 || v.id === 7 || v.light ? 'ifv' : 'tank') : v.id === 8 || v.id === 9 || v.quad ? 'quad' : v.id === 10 || v.id === 11 || v.truck ? 'truck' : 'jeep');
 
@@ -24,74 +27,12 @@ export const kindName = (v) => (v.id > 11 && fleet[v.id] ? kindName({ ...fleet[v
 const STAND = 0.936, // cadera de pie, sobre el piso
   SEATED = 1.1, // cadera sentada, sobre el piso del vehículo
   ANKLE = 0.1;
-const cabin = (X, Z, D, floor, post, roof = 0) => ({
-  // Puerta con estribo: abre, pisa el estribo, se cuelga del parante, mete la pierna de adentro, se
-  // sienta, recoge la otra y cierra.
-  time: 1.75,
-  door: ['door', 0.05, 0.22, 0.79, 0.94],
-  hip: [
-    [0, 1.46, STAND, D, 1.25, -0.12, 0], [0.12, 1.45, STAND - 0.03, D + 0.02, 1.2, -0.16, 0.03], [0.24, 1.36, STAND - 0.05, Z + 0.24, 0.85, -0.24, 0.05],
-    [0.34, 1.2, 1.02, Z + 0.18, 0.64, -0.42, 0.1], [0.46, 0.96, 1.33 - 0.17 * roof, Z + 0.12, 0.42, -0.52 - 0.42 * roof, 0.16 + 0.12 * roof], [0.56, X + 0.17, 1.3 - 0.19 * roof, Z + 0.08, 0.26, -0.46 - 0.42 * roof, 0.14 + 0.14 * roof],
-    [0.66, X + 0.02, 1.1 - 0.03 * roof, Z + 0.03, 0.12, -0.3 - 0.2 * roof, 0.02 + 0.06 * roof], [0.72, X, 1.055, Z + 0.02, 0.05, -0.2, -0.05], [0.82, X, SEATED, Z, 0, -0.16, -0.07], [1, X, SEATED, Z, 0, -0.16, 0],
-  ],
-  steps: [['o', 0.14, 0.27, 0.98, 0.49, Z + 0.16, 0.12], ['n', 0.31, 0.5, X - 0.12, floor, Z - 0.4, 0.16], ['o', 0.61, 0.79, X + 0.159, floor, Z - 0.481, 0.2]],
-  hands: [['n', 'out', -0.12, 0.02, 0.25, 0.33], ['o', post, 0.24, 0.35, 0.6, 0.7], ['n', [X - 0.22, 1.22, Z - 0.42], 0.44, 0.54, 0.66, 0.78], ['o', 'in', 0.72, 0.8, 0.93, 1]],
-});
 const MOVES = {
-  jeep: (seat) => (seat < 2 ? cabin(0.46, 0.1, 0.42, 0.764, [0.9, 1.5, -0.66]) : {
-    // Atrás no hay puerta: estribo, guardabarros, y la pierna por arriba del costado.
-    time: 1.95,
-    hip: [
-      [0, 1.46, STAND, 0.98, 1.4, -0.12, 0], [0.12, 1.4, STAND - 0.06, 0.96, 1.35, -0.24, 0], [0.24, 1.26, 1.08, 0.94, 1.15, -0.4, 0.04], [0.38, 1.12, 1.5, 1.04, 0.95, -0.66, 0.06],
-      [0.5, 1.0, 1.66, 1.18, 0.8, -0.98, 0.12], [0.62, 0.8, 1.5, 1.3, 0.55, -0.92, 0.12], [0.75, 0.62, 1.18, 1.36, 0.2, -0.45, 0.02], [0.82, 0.6, 1.05, 1.36, 0.08, -0.2, -0.04], [0.91, 0.6, SEATED, 1.35, 0, -0.18, 0], [1, 0.6, SEATED, 1.35, 0, -0.18, 0],
-    ],
-    steps: [['n', 0.07, 0.2, 0.98, 0.49, 0.72, 0.1], ['o', 0.21, 0.36, 1.0, 0.94, 1.36, 0.12], ['n', 0.4, 0.6, 0.44, 0.78, 0.92, 0.42], ['o', 0.6, 0.84, 0.759, 0.764, 0.869, 0.38]],
-    hands: [['o', [0.86, 1.5, 0.78], 0, 0.12, 0.52, 0.66], ['n', [0.88, 1.24, 1.55], 0.04, 0.16, 0.6, 0.72], ['o', [0.86, 1.3, 1.0], 0.66, 0.76, 0.86, 0.96]],
-  }),
-  truck: (seat) => (seat !== 1 ? cabin(0.41, -0.16, 0.12, 0.764, [0.9, 1.5, -0.8], 1) : {
-    // A la caja: pie en la masa de la rueda, pie en la cubierta y salta el costado.
-    time: 1.95,
-    hip: [
-      [0, 1.46, STAND, 1.78, 1.45, -0.12, 0], [0.12, 1.42, STAND - 0.06, 1.76, 1.45, -0.26, 0], [0.25, 1.3, 1.12, 1.74, 1.4, -0.4, 0], [0.39, 1.16, 1.62, 1.72, 1.35, -0.55, 0], [0.52, 0.98, 1.98, 1.78, 1.25, -0.62, 0.05],
-      [0.66, 0.66, 1.98, 1.9, 0.95, -0.46, 0.03], [0.8, 0.3, 1.8, 1.98, 0.5, -0.34, 0], [0.9, 0.08, 1.87, 2, 0.15, -0.2, 0], 'end',
-    ],
-    steps: [['n', 0.07, 0.2, 1.05, 0.5, 1.92, 0.06], ['o', 0.22, 0.38, 1.0, 0.95, 1.55, 0.1], ['n', 0.43, 0.62, 0.52, 0.95, 1.98, 0.42], ['o', 0.62, 0.8, 0.3, 0.95, 1.82, 0.4], ['n', 0.8, 0.9, 'n'], ['o', 0.88, 0.97, 'o']],
-    hands: [['n', [0.89, 1.3, 2.1], 0, 0.1, 0.56, 0.68], ['o', [0.89, 1.3, 1.45], 0.03, 0.13, 0.66, 0.78]],
-  }),
-  cargo: () => cabin(0.41, -0.16, 0.12, 0.764, [0.9, 1.5, -0.8], 1),
-  quad: (seat) => {
-    // Como a una moto: toma el manubrio, pisa el apoyapiés y revolea la pierna por atrás.
-    const Z = seat ? 0.56 : 0.08, F = Z - (seat ? 0.24 : 0.11), S = seat ? 1.015 : 0.985;
-    return {
-      time: 1.2,
-      hip: [
-        [0, 1.12, STAND, Z + 0.12, 0.8, -0.14, 0], [0.15, 1.0, STAND - 0.05, Z + 0.1, 0.6, -0.28, 0], [0.31, 0.7, 0.98, Z + 0.05, 0.3, -0.36, 0.05], [0.46, 0.42, 1.22, Z + 0.02, 0.1, -0.5, 0.14],
-        [0.6, 0.18, 1.26, Z, 0, -0.48, 0.12], [0.75, 0.02, 1.08, Z, 0, -0.36, 0.02], [0.84, 0, S - 0.035, Z, 0, -0.32, 0], [1, 0, S, Z, 0, -0.32, 0],
-      ],
-      steps: [['o', 0.1, 0.27, 0.33, 0.42, F, 0.08], ['n', 0.31, 0.78, -0.33, 0.42, F, seat ? 1.02 : 0.86, 0.34]],
-      hands: [['o', [seat ? 0.2 : 0.38, seat ? 1.35 : 1.09, seat ? 0.1 : -0.37], -0.05, 0.12, 0.7, 0.85], ['n', seat ? [-0.16, 1.35, 0.12] : [-0.36, 1.09, -0.37], 0.22, 0.38, 0.8, 0.95]],
-    };
-  },
-  tank: (seat) => (seat === 2 ? {
-    // A la torreta: faldón, guardabarros, techo, y se deja caer en la escotilla hasta quedar parado.
-    time: 2.75,
-    hip: [
-      [0, 2.0, STAND, 0.95, 1.57, -0.12, 0], [0.07, 1.96, STAND - 0.09, 0.95, 1.57, -0.3, 0], [0.18, 1.84, 1.34, 0.96, 1.57, -0.42, 0], [0.29, 1.66, 1.86, 0.98, 1.57, -0.72, 0], [0.38, 1.42, 2.34, 1.0, 1.5, -0.62, 0], [0.48, 1.16, 2.62, 0.98, 1.45, -0.72, 0],
-      [0.59, 0.86, 3.0, 0.9, 1.35, -0.6, 0], [0.68, 0.4, 3.14, 0.75, 1.1, -0.36, 0], [0.77, -0.1, 3.08, 'z', 0.6, -0.36, 0], [0.87, 'x', 2.78, 'z', 0.15, -0.26, 0], 'end',
-    ],
-    steps: [['o', 0.05, 0.15, 1.64, 0.72, 1.12, 0.1], ['n', 0.19, 0.3, 1.45, 1.57, 0.72, 0.12], ['o', 0.31, 0.41, 1.36, 1.58, 1.24, 0.1], ['n', 0.42, 0.55, 0.95, 2.22, 0.78, 0.14], ['o', 0.55, 0.66, 0.55, 2.3, 1.02, 0.1], ['n', 0.66, 0.75, 0.05, 2.3, 0.72, 0.1], ['o', 0.76, 0.88, 'o', 0.95], ['n', 0.8, 0.92, 'n', 0.95]],
-    hands: [['n', [1.5, 1.58, 1.3], 0, 0.07, 0.34, 0.42], ['o', [1.5, 1.58, 0.66], 0, 0.07, 0.34, 0.42], ['n', [1.05, 2.16, 1.25], 0.42, 0.48, 0.58, 0.65], ['o', [1.05, 2.18, 0.6], 0.42, 0.48, 0.58, 0.65]],
-  } : {
-    // A la escotilla del conductor, en la proa.
-    time: 2.5, inside: 0.965,
-    door: ['driverHatch', 0.5, 0.64, 0.95, 1],
-    hip: [
-      [0, 2.0, STAND, -2.0, 1.57, -0.12, 0], [0.08, 1.96, STAND - 0.09, -2.0, 1.57, -0.3, 0], [0.2, 1.84, 1.32, -2.0, 1.57, -0.42, 0], [0.32, 1.62, 1.8, -2.02, 1.57, -0.74, 0], [0.42, 1.36, 2.2, -2.05, 1.5, -0.62, 0], [0.54, 1.0, 2.16, -2.08, 1.4, -0.8, 0],
-      [0.64, 0.68, 2.3, -2.1, 1.1, -0.5, 0], [0.74, 0.22, 2.26, -2.1, 0.5, -0.36, 0], [0.84, 0, 1.92, -2.1, 0.05, -0.2, 0], [0.92, 0, 1.25, -2.1, 0, -0.12, 0], [1, 0, 0.62, -2.1, 0, -0.1, 0],
-    ],
-    steps: [['o', 0.05, 0.16, 1.64, 0.72, -1.82, 0.1], ['n', 0.2, 0.33, 1.42, 1.4, -2.3, 0.12], ['o', 0.34, 0.45, 1.2, 1.5, -1.8, 0.1], ['n', 0.56, 0.65, 0.6, 1.47, -2.28, 0.08], ['o', 0.65, 0.77, 0.12, 1.02, -2.1, 0.62], ['n', 0.7, 0.83, -0.12, 1.02, -2.12, 0.62], ['o', 0.82, 1, 0.12, -0.2, -2.3, 0], ['n', 0.82, 1, -0.12, -0.2, -2.3, 0]],
-    hands: [['n', [1.48, 1.46, -1.66], 0, 0.08, 0.38, 0.46], ['o', [1.48, 1.46, -2.34], 0, 0.08, 0.38, 0.46], ['o', [0.36, 1.62, -2.34], 0.48, 0.53, 0.6, 0.66], ['o', [0.4, 1.56, -2.1], 0.78, 0.84, 0.93, 0.98], ['n', [-0.4, 1.56, -2.1], 0.78, 0.84, 0.93, 0.98]],
-  }),
+  jeep: (seat) => (seat < 2 ? TAKES.jeep : TAKES.jeepRear), // atrás se sube por la cola
+  truck: (seat) => (seat === 1 ? TAKES.bed : TAKES.cab),
+  cargo: () => TAKES.cab,
+  quad: (seat) => (seat ? TAKES.quadRear : TAKES.quad),
+  tank: (seat) => (seat === 2 ? TAKES.tankTop : TAKES.tank),
   ifv: (seat, s) => (seat ? {
     // Rampa trasera: baja, sube agachado y se pierde adentro.
     time: 1.5, inside: 0.58,
@@ -101,25 +42,44 @@ const MOVES = {
     ],
     steps: [['o', 0.16, 0.3, 0.12, 0.33, 3.12, 0.1], ['n', 0.32, 0.46, -0.12, 0.52, 2.72, 0.1], ['o', 0.46, 0.6, 0.12, 0.62, 2.25, 0.1], ['n', 0.6, 0.75, -0.12, 0.62, 1.9, 0.1], ['o', 0.75, 0.95, 0.12, 0.62, 1.5, 0.1]],
     hands: [['o', [0.7, 1.3, 2.68], 0.3, 0.42, 0.56, 0.66], ['n', [-0.7, 1.3, 2.68], 0.36, 0.48, 0.58, 0.68]],
-  } : (() => {
-    // Escotilla del conductor, siempre a la izquierda del blindado: desde ese lado queda a un paso.
+  } : s < 0 ? TAKES.ifv : (() => {
+    // Escotilla del conductor, siempre a la izquierda del blindado: desde la derecha hay que cruzar.
     const X = -0.56 * s;
     return {
       time: 2.35, inside: 0.965,
       door: ['driverHatch', 0.48, 0.62, 0.95, 1],
       hip: [
-        [0, 1.82, STAND, -1.05, 1.57, -0.12, 0], [0.09, 1.76, STAND - 0.09, -1.05, 1.57, -0.3, 0], [0.22, 1.6, 1.36, -1.05, 1.57, -0.44, 0], [0.35, 1.4, 1.84, -1.05, 1.57, -0.74, 0], [0.46, 1.14, 2.14, -1.05, 1.5, -0.7, 0], [0.58, (0.98 + X) / 2 + 0.16, 2.16, -1.04, 1.2, -0.72, 0],
-        [0.7, X + 0.16, 2.28, -1.02, 0.6, -0.42, 0], [0.8, X, 2.02, -1.02, 0.1, -0.22, 0], [0.9, X, 1.4, -1.02, 0, -0.12, 0], [1, X, 0.64, -1.02, 0, -0.1, 0],
+        [0, 1.82, STAND, -1.05, 1.57, -0.12, 0], [0.09, 1.76, STAND - 0.09, -1.05, 1.57, -0.3, 0], [0.22, 1.62, 1.33, -1.05, 1.57, -0.44, 0], [0.36, 1.42, 1.6, -1.05, 1.57, -0.68, 0], [0.47, 1.18, 2.06, -1.05, 1.5, -0.7, 0], [0.58, (0.98 + X) / 2 + 0.2, 2.12, -1.04, 1.2, -0.72, 0],
+        [0.69, X + 0.3, 1.98, -1.04, 0.6, -0.42, 0], [0.78, X + 0.2, 1.78, -1.04, 0.2, -0.24, -0.1], [0.87, X + 0.03, 1.42, -1.02, 0, -0.12, 0], [1, X, 0.64, -1.02, 0, -0.1, 0],
       ],
-      steps: [['o', 0.05, 0.18, 1.43, 0.76, -0.88, 0.1], ['n', 0.23, 0.36, 1.24, 1.38, -1.3, 0.12], ['o', 0.37, 0.48, 1.0, 1.48, -0.86, 0.1], ['n', 0.49, 0.6, (1.0 + X) / 2 + 0.05, 1.5, -1.3, 0.1], ['o', 0.61, 0.74, X + 0.11, 1.06, -1.02, 0.6], ['n', 0.67, 0.8, X - 0.11, 1.06, -1.04, 0.6], ['o', 0.8, 1, X + 0.11, -0.2, -1.2, 0], ['n', 0.8, 1, X - 0.11, -0.2, -1.2, 0]],
+      steps: [['o', 0.05, 0.18, 1.43, 0.76, -0.88, 0.1], ['n', 0.23, 0.36, 1.24, 1.38, -1.3, 0.12], ['o', 0.37, 0.48, 1.0, 1.48, -0.86, 0.1], ['n', 0.49, 0.6, (1.0 + X) / 2 + 0.05, 1.5, -1.3, 0.1], ['n', 0.61, 0.72, X - 0.1, 1.12, -1.08, 0.5], ['o', 0.71, 0.82, X + 0.1, 1.12, -1.08, 0.5], ['o', 0.83, 1, X + 0.11, -0.2, -1.2, 0], ['n', 0.8, 1, X - 0.11, -0.2, -1.2, 0]],
       hands: [['n', [1.28, 1.44, -0.72], 0, 0.09, 0.4, 0.48], ['o', [1.28, 1.44, -1.38], 0, 0.09, 0.4, 0.48], ['o', [X + 0.36, 1.64, -1.2], 0.46, 0.51, 0.58, 0.64], ['o', [X + 0.36, 1.62, -1.02], 0.76, 0.82, 0.93, 0.98], ['n', [X - 0.36, 1.62, -1.02], 0.76, 0.82, 0.93, 0.98]],
     };
   })()),
 };
+// Entró por la puerta del otro: se corre por adentro hasta su asiento.
+const across = (q, X, Z) => {
+  const T = q.time + 0.65, r = q.time / T, t = (n) => n * r,
+    foot = (f, a, b, x) => [f, r + (1 - r) * a, r + (1 - r) * b, x, 0.764, Z - 0.481, 0.16];
+  return {
+    time: T,
+    door: [q.door[0], ...q.door.slice(1).map(t)],
+    hip: [...q.hip.map((h) => [t(h[0]), ...h.slice(1)]), [(1 + r) / 2, 0, SEATED + 0.09, Z - 0.05, 0, -0.34, 0.06], [1, -X, SEATED, Z, 0, -0.16, 0]],
+    steps: [...q.steps.map((h) => [h[0], t(h[1]), t(h[2]), ...h.slice(3)]), foot('n', 0, 0.5, -X - 0.159), foot('o', 0.45, 0.95, -X + 0.159)],
+    hands: q.hands.map((h) => [h[0], h[1], ...h.slice(2).map(t)]),
+  };
+};
 const memo = new Map();
+export const takes = memo; // para el laboratorio de tomas
+// De qué lado está el asiento de adelante: el volante a la izquierda.
+const cab = (name, seat) => (name === 'jeep' ? seat < 2 : name === 'truck' ? seat !== 1 : name === 'cargo');
 function plan(v, seat, side) {
-  const key = kindName(v) + seat + side;
-  if (!memo.has(key)) memo.set(key, MOVES[kindName(v)](seat, side));
+  const name = kindName(v),
+    key = name + seat + side;
+  if (!memo.has(key)) {
+    const q = MOVES[name](seat, side);
+    memo.set(key, cab(name, seat) && side !== (seat ? 1 : -1) ? across(q, q.hip.at(-1)[1], q.hip.at(-1)[3]) : q);
+  }
   return memo.get(key);
 }
 // Punto final de cuerpo entero (en un blindado, adentro de su escotilla).
@@ -311,7 +271,7 @@ export function tripAt(p, v, k, seat, ground) {
         g = t * t * (3 - 2 * t),
         // Primero se despega y sube; recién arriba avanza, y baja a apoyar.
         rise = smooth(t / 0.6),
-        arc = sin(Math.PI * min(1, t)) ** 0.8 * up;
+        arc = sin(Math.PI * min(1, t)) ** 1.15 * up;
       air = t < 1 ? sin(Math.PI * t) : 0;
       at = plant(from[0] + (to[0] - from[0]) * g, from[1] + (to[1] - from[1]) * (to[1] > from[1] ? rise : g) + arc, from[2] + (to[2] - from[2]) * g + (st[7] || 0) * sin(Math.PI * t), from[3] + (to[3] - from[3]) * g);
       from = to;
@@ -353,8 +313,8 @@ function leapAt(p, v, seat, ground) {
 // ---------- Las manos ----------
 // Bisagra [x, z], manija de afuera [x, y, z], tirador de adentro [x, y, z] y cuánto gira.
 const DOOR = {
-  jeep: { hinge: [0.872, -0.57], out: [0.95, 1.02, 0.4], in: [0.8, 1.02, 0.2], swing: 1.2 },
-  truck: { hinge: [0.872, -0.855], out: [0.95, 1.05, 0.02], in: [0.76, 1.05, -0.2], swing: 1.2 },
+  jeep: { hinge: [0.872, -0.57], out: [0.95, 1.02, 0.4], in: [0.84, 1.02, -0.12], swing: 1.2 },
+  truck: { hinge: [0.872, -0.855], out: [0.95, 1.05, 0.02], in: [0.82, 1.05, -0.42], swing: 1.2 },
 };
 DOOR.cargo = DOOR.truck;
 const window_ = (u, a, b, c, d) => smooth((u - a) / (b - a)) * (1 - smooth((u - c) / (d - c)));
@@ -387,15 +347,26 @@ export function handsAt(p, v, trip) {
       e = p.tripOut ? p.trip : T - p.trip,
       mount = free ? T : min(T, q.time),
       u = (e - (T - mount)) / mount;
+    const reach = 0.21 / mount; // lo menos que tarda la mano en ir o volver
     for (const [h, at, a, b, c, d] of q.hands) {
       const pt = typeof at === 'string' ? onDoor(DOOR[name], DOOR[name][at], trip.open) : at;
-      put((h === 'o') === (s > 0) ? R : L, [s * pt[0], pt[1], pt[2]], window_(u, a, b, c, d));
+      put((h === 'o') === (s > 0) ? R : L, [s * pt[0], pt[1], pt[2]], window_(u, min(a, b - reach), b, c, max(d, c + reach)));
     }
   }
-  const world = (h) => {
+  // Entra y sale sin tirones, y suelta lo que ya no alcanza en vez de estirar el brazo en el aire.
+  const e = p.tripOut ? p.trip : (p.tripT || 1) - p.trip,
+    ease = way === 5 ? 1 : smooth(e / 0.18),
+    q = trip.pose;
+  const world = (h, m) => {
     const [x, z] = toWorld(v, h.at[0], h.at[2]);
-    return { x, y: v.y + h.at[1], z, w: h.w };
+    let w = h.w * ease;
+    if (q && w > 0) {
+      const c = cos(q.yaw), s = sin(q.yaw), up = 0.5 * cos(q.lean), fore = 0.5 * sin(-q.lean), sx = 0.203 * m * cos(q.bank) - up * sin(q.bank),
+        d = hypot(q.hip[0] + sx * c - fore * s - h.at[0], q.hip[1] + 0.02 + up + 0.203 * m * sin(q.bank) - h.at[1], q.hip[2] - sx * s - fore * c - h.at[2]);
+      w *= 1 - smooth((d - 0.62) / 0.26);
+    }
+    return { x, y: v.y + h.at[1], z, w };
   };
-  return { L: world(L), R: world(R) };
+  return { L: world(L, -1), R: world(R, 1) };
 }
 const kindHalf = { jeep: [0.92, 2.1], truck: [0.92, 2.3], cargo: [0.98, 2.6], quad: [0.5, 0.9], tank: [1.5, 3.2], ifv: [1.3, 2.6] };

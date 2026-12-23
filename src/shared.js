@@ -612,6 +612,8 @@ export function seatSpot(p, v) {
   const [x, z] = seatAt(p.seat, v);
   return [x, 0, z];
 }
+// Más rápido que esto (m/s; 11 km/h) un vehículo que pasa no se puede abordar.
+export const BOARD_SPEED = 3;
 export const boarding = (p, v) => tripAt(p, v, kindOf(v), seatSpot(p, v), height);
 export function seatPlayer(p, v) {
   if (p.trip > 0) {

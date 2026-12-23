@@ -37,6 +37,7 @@ import {
   gunSeat,
   seatOrder,
   freeSeat,
+  BOARD_SPEED,
   onHatch,
   mans,
   heavyArmor,
@@ -58,7 +59,7 @@ import {
   seatSpot,
   FALL, fallDamage,
 } from './shared.js';
-import { LEAP, WAYS, doorstep, inner, corners, tripTime, toWorld, toLocal } from './subida.js';
+import { LEAP, WAYS, doorstep, inner, corners, tripTime, toWorld, toLocal, kindName, walkingUp } from './subida.js';
 import { encodeState, encodeShot } from './codec.js';
 import { Bots } from './bots.js';
 import { supplies, SUPPLY } from './liberation/suministros.js';
@@ -648,7 +649,9 @@ export class Match {
       near = abs(a[0]) < 0.3 ? own : a[0] < 0 ? -1 : 1,
       // Por la otra puerta delantera solo si ese asiento está vacío: se corre por adentro.
       mate = v.kind || isQuad(v) || own === near ? null : p.seat === 0 ? (isTruck(v) ? 2 : 1) : (isTruck(v) ? p.seat === 2 : p.seat === 1) ? 0 : null,
-      sides = own !== near ? (mate !== null && v.seats[mate] !== null ? [own] : [own, near]) : [near, -near],
+      // Atrás del 4×4 se sube por la cola, del lado de su asiento.
+      tail = kindName(v) === 'jeep' && p.seat > 1,
+      sides = tail ? [own] : own !== near ? (mate !== null && v.seats[mate] !== null ? [own] : [own, near]) : [near, -near],
       [ax, az] = toWorld(v, a[0], a[2]);
     let best = null;
     // Parado arriba de una piedra o de un piso, no hay vuelta que dar: sube desde ahí.
@@ -766,6 +769,7 @@ export class Match {
           j.hp > 0 &&
           j.team === p.team &&
           j.seats.includes(null) &&
+          abs(j.speed || 0) <= BOARD_SPEED &&
           dist(p, j) <= kindOf(j).use &&
           abs(p.y - j.y) < kindOf(j).h + 0.8,
       )
@@ -1988,8 +1992,8 @@ export class Match {
         if (pt.owner !== -1 && pt.owner !== team && pt.progress * sign >= -1e-8) pt.owner = -1;
         if (pt.progress * sign > 1 - 1e-8 && pt.owner !== team) {
           pt.owner = team;
-          // Lo que quedó en el depósito se salva a medias.
-          if (coast) pt.supply = Math.floor(pt.supply * SUPPLY.loot);
+          // Lo que quedó en el depósito se salva a medias; y siempre hay algo para reaparecer ahí enseguida.
+          if (coast) pt.supply = max(SUPPLY.stash, Math.floor(pt.supply * SUPPLY.loot));
           pt.progress = sign;
           this.event('capture', { point: i, team });
         }
@@ -2102,6 +2106,12 @@ export class Match {
         Object.assign(c.input, { f: 0, s: 0, prone: true });
         for (const k of ['fire', 'ads', 'coax', 'jump', 'toss', 'reload', 'use', 'swap', 'drag', 'bandage', 'revive', 'sprint']) c.input[k] = false;
         c.pending = false;
+      }
+      // El vehículo arrancó antes de que llegara a la puerta: se queda donde está.
+      const ride = p.trip > 0 ? this.vehicles[p.vehicle] : null;
+      if (ride && abs(ride.speed || 0) > BOARD_SPEED + 0.5 && walkingUp(p, ride)) {
+        const out = this.roomAt(p, ride, ...toLocal(ride, p.x, p.z), null);
+        if (out) this.unseat(p), Object.assign(p, out);
       }
       // Subiendo o bajando de un vehículo: tiene las manos en la puerta.
       if (p.trip > 0) {

@@ -28,7 +28,7 @@ import { jeep, drivingHands, hideHands, handsShown, wheelArms, updateJeep, defor
 import { quad, updateQuad } from './quad.js';
 import { armor, updateArmor, fireArmor } from './armor.js';
 import { devPanel, acts, online } from './dev.js';
-import { cancelNade, $, ctl, touch, bind, controlPacket, rest, lock, handHeld } from './controls.js';
+import { cancelNade, $, ctl, SIGHTS, touch, bind, controlPacket, rest, lock, handHeld } from './controls.js';
 import { wireSpawn, matchCard, hud, events, wipe, note, dist, spotted } from './hud.js';
 import { buildDeploy } from './deploy.js';
 import { openPracticeSetup } from './practice-setup.js';
@@ -1225,6 +1225,7 @@ function fpToWorld(g, out = V()) {
 }
 let lastAboard = -1,
   tripSound = -1,
+  sightX = 4, // aumento del visor que se está viendo
   boardEye = null, // cuánto se corre la vista mientras trepa (subida.js)
   stow = 0; // cuánto está guardada el arma mientras abre la puerta
 function predict(m) {
@@ -1597,10 +1598,12 @@ function swing(id, trip) {
     was = swings.get(key);
   if (!was || was.open < trip.open) swings.set(key, { id, part: trip.part, open: trip.open });
 }
+const sightFov = (x) => (360 / Math.PI) * Math.atan(Math.tan((75 * Math.PI) / 360) / x);
 function turnDoors() {
   for (const [key, q] of swings) {
     const door = vehicles[q.id]?.getObjectByName(q.part);
     if (door) door.rotation[SWING[q.part][0]] = SWING[q.part][1] * q.open;
+    if (q.part === 'ramp') { const dark = vehicles[q.id]?.getObjectByName('rampDark'); if (dark) dark.visible = q.open > 0.03; }
     // Cada cuadro se vuelve a pedir; si nadie lo hace, queda cerrada.
     if (q.open > 0) q.open = 0;
     else swings.delete(key);
@@ -2090,6 +2093,10 @@ function matchFrame(t, dt) {
   zoom = mix(zoom, +(ctl.ads && !tied && !ctl.nade && ((mg && me.hp > 0) || (shoot && shownGun !== 5 && !me.reload && swapT >= 0.85))), 1 - Math.exp(-dt * (scoped ? 10.5 : 16)));
   const optic=armored && me.seat===0 && ctl.gunner;
   const jeepThird = car && !armored && ctl.gunner;
+  // Visor del cañón: el aumento pasa de uno a otro sin saltar.
+  sightX = optic ? mix(sightX, SIGHTS[ctl.sight], 1 - Math.exp(-dt * 13)) : SIGHTS[ctl.sight];
+  $('sight').hidden = !optic;
+  if (optic) $('sight').textContent = '×' + SIGHTS[ctl.sight];
   const vt = $('viewTank');
   vt.hidden = !car || (armored && me.seat !== 0) || mg;
   // Cambiar de asiento: a uno libre o al de un bot.
@@ -2271,7 +2278,7 @@ function matchFrame(t, dt) {
     const d=carState[car.id]||car;
     cam.rotation.set(d.tp||0,d.yaw+(d.ty||0),0,'YXZ');
     cam.position.set(d.x,d.y+CANNON.pivot,d.z);
-    cam.fov=24;cam.updateProjectionMatrix();
+    cam.fov=sightFov(sightX);cam.updateProjectionMatrix();
   }
   // El propio tanque no se dibuja desde el visor (los que esta partida no usa siguen ocultos).
   if(optic)vehicles[car.id].visible=false;
@@ -2304,7 +2311,7 @@ function matchFrame(t, dt) {
     tip.addScaledVector(ray,distance);
     tip.y-=drop*distance*distance;
     reach = distance + CANNON.barrel;
-    $('rangeTank').textContent=Math.round(distance)+' m';
+    $('rangeTank').textContent=Math.round(distance)+' m'+(optic?'  ·  ×'+SIGHTS[ctl.sight]:'');
     cam.updateMatrixWorld();
     tip.project(cam);
     mark.style.left = ((tip.x + 1) / 2) * 100 + '%';
@@ -2325,13 +2332,13 @@ function matchFrame(t, dt) {
   // Pantalla del tanque: casco, torreta, munición y tripulación.
   tankScreen(
     car?.kind === 1 && me.hp > 0 && state.phase !== 'ended'
-      ? { v: state.vehicles[car.id], d: carState[car.id] || car, me, state, mg, optic, reach, look: ctl.yaw, pitch: carObj?.rotation.x || 0, roll: carObj?.rotation.z || 0, hand: me.seat === 0 ? handHeld() : !!car.hand, fov: settings.fov }
+      ? { v: state.vehicles[car.id], d: carState[car.id] || car, me, state, mg, optic, reach, sight: SIGHTS[ctl.sight], look: ctl.yaw, pitch: carObj?.rotation.x || 0, roll: carObj?.rotation.z || 0, hand: me.seat === 0 ? handHeld() : !!car.hand, fov: settings.fov }
       : null,
     dt,
   );
   const adsFov = settings.fov;
   // Con la mira 2× la vista de alrededor acerca poco: el aumento está dentro de la lente.
-  cam.fov = optic?24:mg?mix(settings.fov, settings.fov * 0.55, zoom):mix(settings.fov + 3 * dash, scoped ? settings.fov * 0.66 : adsFov, zoom) - recoil.zoom;
+  cam.fov = optic?sightFov(sightX):mg?mix(settings.fov, settings.fov * 0.55, zoom):mix(settings.fov + 3 * dash, scoped ? settings.fov * 0.66 : adsFov, zoom) - recoil.zoom;
   cam.updateProjectionMatrix();
   world.update(
     t,

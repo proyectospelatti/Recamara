@@ -176,7 +176,7 @@ export function tankScreen(o) {
     set(q.status, 'bad', !stock[v.shell]);
     // El telémetro: en el visor ya está escrito bajo la mira, acá va el aumento.
     set(q.rngL, 'text', o.optic ? 'VISOR' : 'TELÉM.');
-    set(q.rng, 'text', me.seat ? '—' : o.optic ? (Math.tan(o.fov / DEG / 2) / Math.tan(12 / DEG)).toFixed(1).replace('.', ',') + '×' : o.reach > 690 || !o.reach ? '—' : Math.round(o.reach) + ' m');
+    set(q.rng, 'text', me.seat ? '—' : o.optic ? '×' + o.sight : o.reach > 690 || !o.reach ? '—' : Math.round(o.reach) + ' m');
   }
   if (touch) {
     const b = $('shellBtn');

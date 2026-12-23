@@ -45,7 +45,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Cota17-PlayStore
-          path: salida/*.aab
+          path: |
+            salida/*.aab
+            salida/NO-SUBIR-*.zip
       - name: Guardar el APK
         uses: actions/upload-artifact@v4
         with:
@@ -76,9 +78,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete ultima --yes --cleanup-tag || true
-          gh release create ultima salida/Cota17.apk salida/Cota17-PC.zip salida/*.aab \
+          gh release create ultima salida/Cota17.apk salida/Cota17-PC.zip $(ls salida/*.aab salida/NO-SUBIR-*.zip 2>/dev/null) \
             --title "Cota 17 · última versión (0.1.${{ github.run_number }})" \
-            --notes "Compilado automáticamente desde el commit ${GITHUB_SHA::7}. Android: instalá Cota17.apk encima del anterior, se actualiza sin perder nada. PC (Windows): extraé Cota17-PC.zip y abrí Iniciar-servidor.cmd; no hace falta instalar nada. El .aab es para subir a Google Play, no se instala." \
+            --notes "Compilado automáticamente desde el commit ${GITHUB_SHA::7}. Android: instalá Cota17.apk encima del anterior, se actualiza sin perder nada. PC (Windows): extraé Cota17-PC.zip y abrí Iniciar-servidor.cmd; no hace falta instalar nada. NO-SUBIR-falta-firmar.zip es interno: no se instala ni se sube a Google Play." \
             --prerelease --target "$GITHUB_SHA"
           # Que no quede como borrador.
           gh release edit ultima --draft=false

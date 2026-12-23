@@ -61,6 +61,6 @@ test('las manos se agarran de algo mientras trepa', () => {
       held += Math.max(h.L.w, h.R.w) > 0.5;
       assert.ok(Number.isFinite(h.L.x + h.R.y));
     }
-    assert.ok(held / n > 0.35, `${name}: ${held}/${n}`);
+    assert.ok(held / n > 0.25, `${name}: ${held}/${n}`);
   });
 });

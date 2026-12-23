@@ -6,7 +6,7 @@ import { SUPPLY } from './liberation/suministros.js';
 import { docks, piers, coast, LETTERS, bounds, desert, pointLabels, points, bases, height } from './map.js';
 import { plate, SHEET } from './carto.js';
 import { doorNear } from './openings.js';
-import { zoneRadius, MATCH_TIME, USE_RADIUS, JEEP_HP, kindOf, isQuad, isTruck, isCargo, GUNNER, ROLES, MEDIC, DRAG, gunSeat, heavyArmor } from './shared.js';
+import { BOARD_SPEED, zoneRadius, MATCH_TIME, USE_RADIUS, JEEP_HP, kindOf, isQuad, isTruck, isCargo, GUNNER, ROLES, MEDIC, DRAG, gunSeat, heavyArmor } from './shared.js';
 // Rivales marcados por un tirador del equipo: id -> hasta cuándo (ms).
 const marks = new Map();
 let tipSaid = '',
@@ -381,7 +381,7 @@ let spawnAt = -1,
   tellSpawn = () => {};
 const choose = (n) => {
   const o = spawnList[n];
-  if (!o) return;
+  if (!o || o.off) return;
   spawnAt = o.i;
   spawnKey = '';
   tellSpawn(spawnAt);
@@ -391,13 +391,17 @@ function spawnPanel(state, p, open) {
   const box = $('spawnPick');
   show(box, open);
   if (!open) return void (spawnKey = '');
-  const can = state.points.map((pt, i) => ({ i, pt })).filter(({ pt }) => pt.owner === p.team && !pt.contested && pt.supply >= SUPPLY.spawn);
+  // Los propios que ahora no sirven (vacíos o en disputa) se muestran apagados, con el motivo.
+  const mine = state.points.map((pt, i) => ({ i, pt, off: pt.contested ? 'EN DISPUTA' : pt.supply < SUPPLY.spawn ? 'SIN SUMINISTROS' : '' })).filter(({ pt }) => pt.owner === p.team),
+    can = mine.filter((o) => !o.off);
   can.sort((a, b) => dist(points[a.i], p) - dist(points[b.i], p));
-  spawnList = [{ i: -1 }, ...can.slice(0, touch ? 4 : 6)];
+  const room = touch ? 4 : 6;
+  spawnList = [{ i: -1 }, ...can.slice(0, room)];
   // El elegido se perdió: vuelve a la base.
   if (spawnAt >= 0 && !can.some((o) => o.i === spawnAt)) (spawnAt = -1), tellSpawn(-1);
   if (spawnAt >= 0 && !spawnList.some((o) => o.i === spawnAt)) spawnList[spawnList.length - 1] = can.find((o) => o.i === spawnAt);
-  const key = spawnAt + '|' + spawnList.map((o) => o.i + ':' + (o.pt ? Math.floor(o.pt.supply / 10) : '')).join();
+  spawnList.push(...mine.filter((o) => o.off).slice(0, Math.max(0, room + 1 - spawnList.length)));
+  const key = spawnAt + '|' + spawnList.map((o) => o.i + ':' + (o.off || (o.pt ? Math.floor(o.pt.supply / 10) : ''))).join();
   if (key === spawnKey) return;
   spawnKey = key;
   const row = box.lastElementChild;
@@ -406,8 +410,9 @@ function spawnPanel(state, p, open) {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = o.i === spawnAt ? 'on' : '';
+      b.disabled = !!o.off;
       const far = Math.round(dist(o.i < 0 ? bases[p.team] : points[o.i], p));
-      b.innerHTML = (touch ? '' : '<kbd>' + (n + 1) + '</kbd>') + '<b>' + (o.i < 0 ? 'BASE' : points[o.i].name.toUpperCase()) + '</b><small>' + (o.pt ? '■ ' + Math.floor(o.pt.supply) + '  ·  ' : '') + far + ' m</small>';
+      b.innerHTML = (touch ? '' : '<kbd>' + (n + 1) + '</kbd>') + '<b>' + (o.i < 0 ? 'BASE' : points[o.i].name.toUpperCase()) + '</b><small>' + (o.off || (o.pt ? '■ ' + Math.floor(o.pt.supply) + '  ·  ' : '') + far + ' m') + '</small>';
       b.onclick = () => choose(n);
       return b;
     }),
@@ -790,7 +795,7 @@ export function hud(state, p, cam, ping, ads) {
     if (p.reload > 0) prop($('reloadBar'), '--r', clamp(1 - p.reload / w.reload).toFixed(3));
   }
   let near = state.vehicles.find(
-    (v) => v.team === p.team && v.hp > 0 && v.seats.includes(null) && dist(v, p) < kindOf(v).use,
+    (v) => v.team === p.team && v.hp > 0 && v.seats.includes(null) && Math.abs(v.speed || 0) <= BOARD_SPEED && dist(v, p) < kindOf(v).use,
   );
   // Médico al lado de un compañero caído: REANIMAR se mantiene apretado (E en la PC).
   let fallenMate = null;
@@ -856,7 +861,7 @@ export function hud(state, p, cam, ping, ads) {
   let tip = '';
   if (!touch && !document.pointerLockElement) tip = 'CLIC PARA TOMAR EL CONTROL';
   else if (armored && driver)
-    tip = touch ? 'JOYSTICK CONDUCE  ·  CAÑÓN, COAXIAL Y MUNICIÓN A LA DERECHA' : 'V VISOR  ·  CLIC CAÑÓN  ·  DERECHO COAXIAL  ·  1 / 2 MUNICIÓN  ·  ESPACIO FRENO';
+    tip = touch ? 'JOYSTICK CONDUCE  ·  CAÑÓN, COAXIAL Y MUNICIÓN A LA DERECHA' : (ctl.gunner ? 'V SALIR DEL VISOR  ·  RUEDA AUMENTO' : 'V VISOR') + '  ·  CLIC CAÑÓN  ·  DERECHO COAXIAL  ·  1 / 2 MUNICIÓN  ·  ESPACIO FRENO';
   else if (armored) tip = 'PASAJERO PROTEGIDO';
   else if (mg) tip = touch ? 'DISPARÁ EN RÁFAGAS CORTAS PARA NO RECALENTARLA' : 'CLIC DISPARA  ·  DERECHO APUNTA  ·  F CAMBIA DE ASIENTO  ·  E BAJA';
   else if (driver && isTruck(vehicle) && !touch) tip = 'WASD PARA CONDUCIR  ·  ESPACIO FRENO  ·  F PASAR A LA AMETRALLADORA';

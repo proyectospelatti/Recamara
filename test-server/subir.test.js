@@ -236,13 +236,15 @@ test('Vehículo en marcha: el que sube viaja con él, y al bajar en movimiento q
       v.speed = speed;
       let n = 0;
       while (c.p.trip > 0 && n++ < 150) {
-        m.input(driver, { seq: driver.serial + 1, yaw: 0, pitch: 0, f: speed ? 1 : 0 });
+        m.input(driver, { seq: driver.serial + 1, yaw: 0, pitch: 0, f: speed > 3 ? 1 : 0 });
         m.tick();
         const [lx, lz] = toLocal(v, c.p.x, c.p.z);
         if (c.p.vehicle >= 0) assert.ok(Math.hypot(lx, lz) < 6, label + ': va con el vehículo');
       }
       assert.ok(n < 150);
-      if (!out) seated(m, c, v, label);
+      // Si arranca fuerte antes de que llegue a la puerta, se queda a pie.
+      if (!out && speed > 3.5) assert.ok(c.p.vehicle === -1 && c.p.hp > 0 && !c.p.trip, label);
+      else if (!out) seated(m, c, v, label);
       else if (c.p.vehicle < 0) assert.ok(stuck(m, c.p) < 0.4 || c.p.ragdoll > 0, label);
       for (const q of [driver, c]) q.p.vehicle >= 0 && m.unseat(q.p);
     }
@@ -381,4 +383,22 @@ test('Mientras sube no dispara ni maneja, le pueden pegar, y el recorrido viaja 
     m.tick();
   }
   assert.ok(c.p.hp < 100, 'le pegan mientras sube');
+});
+
+test('A un vehículo que pasa rápido no se le puede subir; despacio sí', () => {
+  const { m, men } = stage(1),
+    [c] = men,
+    v = m.vehicles[0],
+    [gx, gz] = garage;
+  for (const [speed, can] of [[0, true], [2, true], [5, false], [-6, false], [16, false]]) {
+    put(v, gx, gz, 0.4);
+    v.seats.fill(null);
+    v.speed = speed;
+    const [x, z] = toWorld(v, -1.6, 0.4);
+    stand(c, x, z);
+    c.use = 0;
+    m.useJeep(c);
+    assert.equal(c.p.vehicle >= 0, can, speed + ' m/s');
+    if (c.p.vehicle >= 0) m.unseat(c.p);
+  }
 });

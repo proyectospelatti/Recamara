@@ -6,11 +6,11 @@ const $ = (id) => document.getElementById(id);
 const NAMES = {
   joystick: 'Joystick', shoot: 'Disparar', ads: 'Apuntar', reload: 'Recargar', jump: 'Saltar', crouch: 'Agacharse', prone: 'Cuerpo a tierra',
   toss: 'Granada', laser: 'Láser', cycleGun: 'Cambiar arma', launcher: 'Lanzacohetes', use: 'Subir, bajar y reanimar', wrapBtn: 'Vendar',
-  coax: 'Ametralladora', shellBtn: 'Munición del cañón', hand: 'Freno de mano', viewTank: 'Visor', swap: 'Cambiar de asiento',
+  coax: 'Ametralladora', shellBtn: 'Munición del cañón', hand: 'Freno de mano', viewTank: 'Visor', sight: 'Aumento del visor', swap: 'Cambiar de asiento',
 };
 const SETS = {
   foot: ['joystick', 'shoot', 'ads', 'reload', 'jump', 'crouch', 'prone', 'toss', 'laser', 'cycleGun', 'launcher', 'use', 'wrapBtn'],
-  car: ['joystick', 'shoot', 'coax', 'shellBtn', 'hand', 'viewTank', 'swap', 'use'],
+  car: ['joystick', 'shoot', 'coax', 'shellBtn', 'hand', 'viewTank', 'sight', 'swap', 'use'],
 };
 const LOW = 0.6,
   HIGH = 1.7;
@@ -172,7 +172,7 @@ export function editLayout() {
       el.style.setProperty('--d', i * 0.022 + 's');
       if (id === 'joystick') el.innerHTML = '<div></div>';
       else if (icon) el.append(icon.cloneNode(true));
-      else el.textContent = { use: mode === 'car' ? 'BAJAR' : 'SUBIR', cycleGun: 'ARMA', viewTank: 'VISOR' }[id];
+      else el.textContent = { use: mode === 'car' ? 'BAJAR' : 'SUBIR', cycleGun: 'ARMA', viewTank: 'VISOR', sight: '×4' }[id];
       pad.append(el);
       ghosts[id] = el;
     });

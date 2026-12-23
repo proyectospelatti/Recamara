@@ -4,6 +4,20 @@ export const $ = (id) => document.getElementById(id),
 // canRevive: el médico tiene un caído al lado (E o el botón REANIMAR se mantienen apretados).
 // downed: el propio jugador está caído (R o el botón REAPARECER lo hacen rendirse).
 export const ctl = { yaw: 0, pitch: 0, ads: false, fire: false, coax: false, tank: false, crouch: false, look: 0, lift: 0, beam: true, zoomSens: 1, onLaser: null, hand: false, revive: false, canRevive: false, downed: false };
+// Aumentos del visor del cañón. Se recuerda el último.
+export const SIGHTS = [2, 4, 6, 8];
+ctl.sight = 1;
+try {
+  const n = +(localStorage.getItem('cota17.visor') ?? 1);
+  if (SIGHTS[n]) ctl.sight = n;
+} catch {}
+function pickSight(n) {
+  ctl.sight = (n + SIGHTS.length) % SIGHTS.length;
+  ctl.onSight?.();
+  try {
+    localStorage.setItem('cota17.visor', String(ctl.sight));
+  } catch {}
+}
 let keys = {},
   stick = null,
   drag = new Map(),
@@ -15,7 +29,7 @@ let keys = {},
   dash = false;
 const allow = () => !document.body.classList.contains('devOpen') && !$('game').hidden && $('dialog').hidden && $('mapPanel').hidden && $('settings').hidden && $('deploy')?.hidden !== false;
 function look(dx, dy) {
-  let sensitivity = (touch ? 3.35 / innerWidth : 0.00235) * settings.sens * (ctl.tank && ctl.gunner ? .32 : ctl.ads && !ctl.tank ? settings.adsSens * ctl.zoomSens : 1);
+  let sensitivity = (touch ? 3.35 / innerWidth : 0.00235) * settings.sens * (ctl.tank && ctl.gunner ? 1.15 / SIGHTS[ctl.sight] : ctl.ads && !ctl.tank ? settings.adsSens * ctl.zoomSens : 1);
   ctl.yaw -= dx * sensitivity;
   ctl.look -= dx * sensitivity;
   const pitch = Math.max(-1.38, Math.min(1.38, ctl.pitch - dy * sensitivity * (settings.invert ? -1 : 1)));
@@ -23,6 +37,7 @@ function look(dx, dy) {
   ctl.pitch = pitch;
 }
 function action(k) {
+  if(k==='sight'){pickSight(ctl.sight+1);return}
   if(k==='viewTank'){ctl.gunner=!ctl.gunner;return}
   if(k==='shellBtn'){ctl.pickShell?.();return}
   if(k==='cycleGun'){ctl.changeGun?.();return}
@@ -197,7 +212,7 @@ export function bind(pause) {
       else if(ctl.tank && /^Digit[12]$/.test(e.code))ctl.pickShell?.(+e.code.slice(-1)-1);
       else if(ctl.tank && e.code==='KeyQ')ctl.pickShell?.();
       else if(/^Digit[1-4]$/.test(e.code))ctl.changeGun?.(+e.code.slice(-1)-1);
-      let k = { KeyZ:'prone',KeyV:'viewTank',KeyC: 'crouch', Space: 'jump', KeyR: 'reload', KeyE: 'use', KeyL: 'laser', KeyF: 'swap', KeyX: 'drag', KeyB: 'bandage' }[e.code];
+      let k = { KeyZ:'prone',KeyV:'viewTank',KeyT:ctl.tank&&ctl.gunner?'sight':null,KeyC: 'crouch', Space: 'jump', KeyR: 'reload', KeyE: 'use', KeyL: 'laser', KeyF: 'swap', KeyX: 'drag', KeyB: 'bandage' }[e.code];
       // Caído: R es rendirse. Médico con un caído al lado: E se mantiene para reanimar.
       if (ctl.downed) k = e.code === 'KeyR' ? 'giveup' : null;
       else if (k === 'use' && ctl.canRevive) k = null;
@@ -218,6 +233,12 @@ export function bind(pause) {
       e.preventDefault();
       wheelAcc += e.deltaMode ? e.deltaY * 40 : e.deltaY;
       if (Math.abs(wheelAcc) < 40) return;
+      if (ctl.tank && ctl.gunner) {
+        const n = ctl.sight + (wheelAcc < 0 ? 1 : -1);
+        wheelAcc = 0;
+        if (SIGHTS[n]) pickSight(n);
+        return;
+      }
       const next = Math.max(0, Math.min(PACES.length - 1, gait + (wheelAcc < 0 ? 1 : -1)));
       wheelAcc = 0;
       if (next === gait) return showPace();

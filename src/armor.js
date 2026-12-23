@@ -157,7 +157,15 @@ function build(team, kind) {
     };
   v.add(shadow(kind === 'tank' ? 4.2 : 3.6, kind === 'tank' ? 8.2 : 6.8), ...take('casco', 0));
   hinge('driverHatch', 'escotilla', HATCH[kind]);
-  if (kind === 'ifv') hinge('ramp', 'rampa', RAMP);
+  if (kind === 'ifv') {
+    hinge('ramp', 'rampa', RAMP);
+    // Con la rampa baja se ve el hueco entero, a oscuras: quien entra se pierde adentro.
+    const dark = new T.Mesh(new T.PlaneGeometry(1.36, 0.8), new T.MeshBasicMaterial({ color: 0x07080a }));
+    dark.name = 'rampDark';
+    dark.position.set(0, 1.02, 2.625);
+    dark.visible = false;
+    v.add(dark);
+  }
   for (const s of [-1, 1])
     for (const [z, y, r, node] of RUN[kind].wheels) {
       const w = group();

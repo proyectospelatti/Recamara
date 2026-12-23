@@ -10,6 +10,7 @@ export const SUPPLY = {
   rate: 14, // unidades por segundo al cargar o descargar
   sector: 400, // lo más que guarda un sector
   spawn: 10, // cuánto cuesta reaparecer en un sector
+  stash: 60, // reserva que queda al capturar: alcanza para seis reapariciones
   loot: 0.5, // parte que se salva cuando cambia de manos
   reach: 18, // a qué distancia del muelle de carga se llena un camión
   points: 5, // puntos por llevar un camión lleno
