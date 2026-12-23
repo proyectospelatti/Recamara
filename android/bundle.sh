@@ -10,7 +10,7 @@ html=$(realpath "$1"); target=$(realpath -m "$2")
 here=$(cd "$(dirname "$0")" && pwd)
 sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}}
 tools=$(ls -d "$sdk"/build-tools/*/ | sort -V | tail -1)
-api=$(ls -d "$sdk"/platforms/android-*/ | sort -V | tail -1)android.jar
+api="$sdk/platforms/android-36/android.jar"
 version=${VERSION_CODE:-1}
 package=com.winglaygames.cota17
 stage=$(mktemp -d)
@@ -41,6 +41,7 @@ unzip -q "$stage/app.apks" universal.apk -d "$stage"
 grep -E "^package|targetSdk|launchable|uses-permission" "$stage/badging.txt" || true
 grep -q "package: name='$package' versionCode='$version'" "$stage/badging.txt"
 grep -q "targetSdkVersion:'36'" "$stage/badging.txt"
+grep -q "application-label:'Cota 17'" "$stage/badging.txt"
 grep -q "launchable-activity: name='com.valle.cota17.GameActivity'" "$stage/badging.txt"
 ! grep -q "uses-permission" "$stage/badging.txt"
 unzip -p "$stage/universal.apk" assets/index.html | cmp - "$html"

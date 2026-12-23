@@ -8,7 +8,7 @@ html=$(realpath "$1"); target=$(realpath -m "$2")
 here=$(cd "$(dirname "$0")" && pwd)
 sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}}
 tools=$(ls -d "$sdk"/build-tools/*/ | sort -V | tail -1)
-platform=$(ls -d "$sdk"/platforms/android-*/ | sort -V | tail -1)
+platform="$sdk/platforms/android-36/"; [[ -d "$platform" ]] || platform=$(ls -d "$sdk"/platforms/android-*/ | sort -V | tail -1)
 api="$platform/android.jar"
 version=${VERSION_CODE:-1}
 echo "SDK: $tools | $platform | versión $version"
