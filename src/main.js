@@ -2160,7 +2160,8 @@ const camDir = V(),
   camUp = V(),
   camProbe = V(),
   camLift = V(0, 1, 0),
-  camEdges = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]];
+  camEdges = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]],
+  camFan = [[0.45, 0.3], [-0.45, 0.3], [0.9, 0.65], [-0.9, 0.65]];
 let camReach = null;
 function guardCam(pivot, pos, dt, own) {
   camDir.subVectors(pos, pivot);
@@ -2179,8 +2180,17 @@ function guardCam(pivot, pos, dt, own) {
       if (v.id !== own) d = min(d, vehicleHit(v, camProbe.x, camProbe.y, camProbe.z, camDir.x, camDir.y, camDir.z).t);
     hit = min(hit, d);
   }
+  // Lo que está al costado del camino todavía no tapa, pero está por tapar: la cámara ya se va arrimando y
+  // no pega un salto cuando un tronco o una esquina se cruza.
+  let soft = len;
+  for (const [a, k] of camFan) {
+    camProbe.copy(pos).addScaledVector(camSide, a * min(1, len * 0.45)).sub(pivot);
+    const L = camProbe.length(),
+      d = (obstacleDistance(pivot.x, pivot.y, pivot.z, camProbe.x / L, camProbe.y / L, camProbe.z / L, L) * len) / L;
+    soft = min(soft, d - 0.3 + max(0, len - d + 0.3) * k);
+  }
   // Lo más cerca que se acerca: casi encima del soldado, nunca adentro del pivote.
-  const want = max(0.45, min(len, hit - 0.3)),
+  const want = max(0.45, min(len, soft, hit - 0.3)),
     limit = max(0.35, hit - 0.12);
   if (camReach === null) camReach = want;
   else if (want < camReach) camReach = min(limit, mix(camReach, want, 1 - Math.exp(-dt * 20)));
