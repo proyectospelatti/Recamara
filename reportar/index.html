@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0a1112">
+<title>Reportar un error · Cota 17</title><link rel="icon" href="/arte/icono.png"><link rel="stylesheet" href="/arte/sitio.css"></head>
+<body><main class="hoja">
+<a class="marca" href="/"><b>COTA</b> 17</a>
+<h1>¿Qué pasó?</h1>
+<p>Si el juego abre, conviene reportar desde la pausa: ahí se manda también una captura y el lugar del mapa. Si no abre o se cierra solo, contalo acá.</p>
+<form id="f" class="aviso">
+<label>Tipo de problema<select name="tipo"><option value="traba">No abre o se cierra</option><option value="control">Algo no responde</option><option value="grafico">Se ve mal</option><option value="juego">Juega raro</option><option value="idea">Tengo una idea</option></select></label>
+<label>Contá qué hiciste y qué pasó<textarea name="texto" rows="5" maxlength="800" required minlength="4"></textarea></label>
+<p class="fecha">Se manda lo que escribas y el modelo de tu equipo. No escribas datos personales. <a href="/privacidad/">Política de privacidad</a></p>
+<button>ENVIAR</button><p class="eco" id="eco" role="status" hidden></p></form>
+</main>
+<script>
+const f=document.getElementById('f'),e=document.getElementById('eco'),b=f.querySelector('button');
+f.onsubmit=async v=>{v.preventDefault();b.disabled=true;b.textContent='ENVIANDO…';e.hidden=true;let t='No se pudo enviar. Fijate la conexión y probá de nuevo.',mal=true;
+try{const r=await(await fetch('/reportes/enviar.php',{method:'POST',body:JSON.stringify({cota17:1,tipo:f.tipo.value,texto:f.texto.value.trim(),modo:'Desde la web',equipo:navigator.userAgent,pantalla:screen.width+'×'+screen.height+' · '+devicePixelRatio})})).json();
+if(r.ok){t='¡Gracias! Recibimos tu reporte. Su código es '+r.codigo+'. Con él lo podés borrar desde la política de privacidad.';mal=false;f.texto.value=''}else if(r.error==='muchos')t='Mandaste varios seguidos. Probá de nuevo en un rato.'}catch{}
+e.textContent=t;e.classList.toggle('mal',mal);e.hidden=false;b.disabled=false;b.textContent='ENVIAR'}
+</script>
+</body></html>

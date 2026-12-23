@@ -71,3 +71,5 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.85rem;background:#060
 .portada h1{margin:0;font-size:clamp(5rem,24vw,13rem);line-height:.8;letter-spacing:-.01em;animation:sube .8s backwards}.portada h1 span{color:var(--oro)}
 .portada p{max-width:34rem;margin:1.1rem 0 0;font-size:1.2rem;animation:sube .8s .15s backwards}
 .portada .pie{color:var(--gris);font-size:1rem}
+.hoja form.aviso{display:grid;gap:1.1rem;margin-top:1.6rem}.aviso button{justify-self:start}.aviso p{margin:0}
+select,textarea{min-height:3rem;padding:.6rem .9rem;font:500 1.0625rem/1.45 Barlow,sans-serif;color:var(--tinta);background:#060b0c;border:1px solid #ffffff30;width:100%;border-radius:0}
