@@ -4410,3 +4410,10 @@ body.offline :is(#enter, #withBots, #join label:has(#server)) { display: none; }
 body.offline #join label:has(#name) { grid-column: 1 / -1; }
 body.offline #join #practice { grid-column: 1 / -1; min-height: 3.9rem; font: 800 1.35rem Narrow; letter-spacing: 0.14em; color: #14100a; background: linear-gradient(100deg, #ffd98a, var(--gold)); border: 0; clip-path: polygon(0 0, 100% 0, 100% calc(100% - 0.9rem), calc(100% - 0.9rem) 100%, 0 100%); }
 body.offline #join #practice:hover { filter: brightness(1.08); }
+/* De pasajero no se salta, ni se agacha, ni se tira al piso; adentro del blindado tampoco se tira. */
+#game.riding :is(#jump, #crouch, #prone), #game.enclosed :is(#ads, #shoot, #reload, #toss, #cycleGun) { display: none; }
+/* Herido en el celular: los avisos y el botón de rendirse ocupan el lugar de la vida y las balas. */
+@media (max-height: 520px), (pointer: coarse) {
+  #game:has(#death:not([hidden])) :is(#vitals, #tip) { opacity: 0; pointer-events: none; }
+}
+body.offline #lobbyInfo { display: none; }

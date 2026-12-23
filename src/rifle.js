@@ -570,7 +570,7 @@ export function firstPerson() {
     const dt = clock < 0 ? 0.016 : Math.min(0.05, Math.max(0.001, t - clock));
     clock = t;
     const kick0 = KICK[gun.userData.slot] || KICK[0];
-    for (let i = 0; i < 2; i++) spring(kick0.k, kick0.d, dt / 2);
+    for (let i = 0, n = Math.ceil(dt / 0.01); i < n; i++) spring(kick0.k, kick0.d, dt / n);
     [runBlend, runVel] = ease(runBlend, runVel, run, 13, dt);
     run = Math.min(1, Math.max(0, runBlend));
     [moveBlend, moveVel] = ease(moveBlend, moveVel, moving, 12, dt);

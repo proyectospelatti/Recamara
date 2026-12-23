@@ -56,3 +56,17 @@ test('Si el jugador ya compensó, la mira no se le baja de más', () => {
   for (let i = 0; i < 90; i++) r.update(ctl, 1 / 60, 0.1);
   assert.ok(at - ctl.pitch < 0.012, 'bajó ' + (at - ctl.pitch).toFixed(4));
 });
+test('con pocos cuadros por segundo la vista no queda torcida por el retroceso', async () => {
+  const { makeRecoil } = await import('../src/recoil.js');
+  for (const dt of [1 / 60, 1 / 20, 1 / 10, 0.115]) {
+    const r = makeRecoil(), ctl = { pitch: 0, yaw: 0 };
+    let worst = 0;
+    for (let i = 0; i < 80; i++) {
+      if (i < 40) r.shot(7, 1, {});
+      r.update(ctl, dt);
+      worst = Math.max(worst, Math.abs(r.roll));
+    }
+    assert.ok(worst < 0.12, `dt ${dt}: ${worst}`);
+    assert.ok(Math.abs(r.roll) < 1e-3);
+  }
+});

@@ -703,6 +703,8 @@ export function hud(state, p, cam, ping, ads) {
               ? 'TE DESANGRASTE'
             : fallen.weapon === 'CHOQUE'
               ? 'CHOCASTE A TODA VELOCIDAD'
+              : fallen.weapon === 'CAÍDA'
+                ? 'CAÍSTE DESDE MUY ALTO'
               : fallen.weapon === 'VEHÍCULO'
                 ? 'TU VEHÍCULO VOLÓ'
                 : 'TE ALCANZÓ TU PROPIA EXPLOSIÓN'
@@ -848,6 +850,8 @@ export function hud(state, p, cam, ping, ads) {
   cls($('touch'), 'driving', driver);
   cls($('touch'), 'armor', armored && driver);
   cls(game, 'driver', driver || mg);
+  cls(game, 'riding', !!vehicle && live);
+  cls(game, 'enclosed', armored && live && p.seat === 1);
   cls(game, 'mounted', !!inCar);
   let tip = '';
   if (!touch && !document.pointerLockElement) tip = 'CLIC PARA TOMAR EL CONTROL';

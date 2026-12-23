@@ -4,7 +4,7 @@
 //   up: subida por tiro (rad); first: multiplica al primero; settle: a los cuántos tiros deja de
 //   subir tanto; hold: cuánto sigue subiendo después; side: desvío lateral del dibujo; rand: azar;
 //   back: parte que vuelve sola; roll y zoom: golpe de cámara, solo visual (giro en rad, grados).
-const { sin, cos, min, max, exp, abs } = Math;
+const { sin, cos, min, max, exp, abs, ceil } = Math;
 export const RECOIL = {
   0: { up: 0.0068, first: 1.35, settle: 7, hold: 0.42, side: 0.0026, rand: 0.0011, back: 0.6, roll: 0.006, zoom: 0.35, lean: 0.25 },
   1: { up: 0.0135, first: 1.25, settle: 4, hold: 0.62, side: 0.0036, rand: 0.0022, back: 0.62, roll: 0.011, zoom: 0.7, lean: 0.4 },
@@ -92,9 +92,12 @@ export function makeRecoil() {
       ctl.pitch = max(-1.38, min(1.38, pitch));
       ctl.yaw = yaw;
       seen = [ctl.pitch, ctl.yaw];
-      for (let i = 0; i < 2; i++) {
-        rollV += (-420 * roll - 30 * rollV) * (dt / 2);
-        roll += rollV * (dt / 2);
+      // Pasos cortos: con uno largo (el celular a pocos cuadros) el resorte se desbocaba y la vista
+      // quedaba torcida.
+      const steps = ceil(dt / 0.012), h = dt / steps;
+      for (let i = 0; i < steps; i++) {
+        rollV += (-420 * roll - 30 * rollV) * h;
+        roll += rollV * h;
       }
       zoom *= exp(-dt * 13);
     },

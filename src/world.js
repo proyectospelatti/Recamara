@@ -1254,6 +1254,7 @@ function batch(material) {
     index = [],
     uv = [],
     skinA = [],
+    crates = [],
     color = new T.Color();
   let floorY = 0;
   // Tapas y vigas toman el material del cuerpo en vez de quedar lisas.
@@ -1284,6 +1285,7 @@ function batch(material) {
       j = z - d / 2,
       k = z + d / 2,
       b = y + h;
+    crates.push(index.length);
     face([u, y, k], [v, y, k], [v, b, k], [u, b, k], t, tint);
     face([v, y, j], [u, y, j], [u, b, j], [v, b, j], t, tint);
     face([u, y, j], [u, y, k], [u, b, k], [u, b, j], end, tint);
@@ -1327,6 +1329,7 @@ function batch(material) {
     g.computeVertexNormals();
     const m = new T.Mesh(g, material);
     m.userData.fixed = true;
+    m.userData.crates = crates;
     m.castShadow = true;
     m.receiveShadow = true;
     return m;
@@ -1800,11 +1803,26 @@ function buildVillage(scene) {
     const g = m.geometry,
       a = g.attributes.position.array,
       ix = g.index.array,
-      big = [];
-    for (let i = 0; i < ix.length; i += 3) {
-      const [p, q, r] = [ix[i] * 3, ix[i + 1] * 3, ix[i + 2] * 3],
-        ux = a[q] - a[p], uy = a[q + 1] - a[p + 1], uz = a[q + 2] - a[p + 2], vx = a[r] - a[p], vy = a[r + 1] - a[p + 1], vz = a[r + 2] - a[p + 2];
-      if (Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) > 1.5) big.push(ix[i], ix[i + 1], ix[i + 2]);
+      big = [],
+      crates = new Set(m.userData.crates),
+      // Superficie doble del triángulo que arranca en i.
+      area = (i) => {
+        const [p, q, r] = [ix[i] * 3, ix[i + 1] * 3, ix[i + 2] * 3],
+          ux = a[q] - a[p], uy = a[q + 1] - a[p + 1], uz = a[q + 2] - a[p + 2], vx = a[r] - a[p], vy = a[r + 1] - a[p + 1], vz = a[r + 2] - a[p + 2];
+        return Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx);
+      },
+      put = (i) => big.push(ix[i], ix[i + 1], ix[i + 2]);
+    // Una caja (un escalón, una viga, un zócalo) queda entera o se va entera: quitarle caras sueltas
+    // la dejaba hueca y se veía a través.
+    for (let i = 0; i < ix.length; ) {
+      if (crates.has(i)) {
+        const faces = [0, 12, 24].map((k) => area(i + k)).sort((x, y) => y - x);
+        if (faces[0] > 1.5) for (let k = 0; k < 36; k += 3) put(i + k);
+        i += 36;
+      } else {
+        if (area(i) > 1.5) put(i);
+        i += 3;
+      }
     }
     const lite = new T.BufferGeometry();
     for (const n in g.attributes) lite.setAttribute(n, g.attributes[n]);
