@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { LEAF_PHOTO, openPhoto, track } from './fotos.js';
 // Árboles con volumen: ramas que salen del tronco y, en las puntas, ramilletes de hojas que miran
 // para todos lados. Cada copa es una sola malla repetida; las medidas van de 0 a 1 (ancho y alto) y
 // "ratio" es cuánto más angosta que alta queda en el mundo, para que las hojas no salgan estiradas.
@@ -37,6 +38,51 @@ function cutout(w, h, draw) {
   t.generateMipmaps = true;
   t.anisotropy = 4;
   t.needsUpdate = true;
+  return t;
+}
+// Follaje sacado de una foto recortada. Una sola textura por especie, compartida por todos los que la usan.
+// Mientras se abre no se ve nada; si el aparato no puede abrirla, queda la dibujada por código.
+const photos = new Map();
+export function leafPhoto(name, drawn) {
+  if (photos.has(name)) return photos.get(name);
+  const S = 512,
+    t = new T.DataTexture(new Uint8Array(S * S * 4), S, S);
+  t.colorSpace = T.SRGBColorSpace;
+  t.wrapS = t.wrapT = T.ClampToEdgeWrapping;
+  t.magFilter = T.LinearFilter;
+  t.minFilter = T.LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  t.anisotropy = 4;
+  t.needsUpdate = true;
+  photos.set(name, t);
+  track(
+    openPhoto(LEAF_PHOTO[name])
+      .then((bmp) => {
+        const c = document.createElement('canvas');
+        (c.width = S), (c.height = S * 2);
+        const x = c.getContext('2d', { willReadFrequently: true });
+        x.drawImage(bmp, 0, 0, S, S * 2);
+        bmp.close?.();
+        const src = x.getImageData(0, 0, S, S * 2).data,
+          out = t.image.data;
+        for (let j = 0; j < S; j++) {
+          const to = (S - 1 - j) * S * 4;
+          for (let i = 0, a = j * S * 4, m = (j + S) * S * 4; i < S * 4; i += 4) {
+            out[to + i] = src[a + i];
+            out[to + i + 1] = src[a + i + 1];
+            out[to + i + 2] = src[a + i + 2];
+            out[to + i + 3] = src[m + i];
+          }
+        }
+        t.needsUpdate = true;
+      })
+      .catch((e) => {
+        const d = drawn?.();
+        if (!d?.image?.data) throw e;
+        t.image = d.image;
+        t.needsUpdate = true;
+      }),
+  );
   return t;
 }
 const hsl = (h, s, l) => `hsl(${h},${s}%,${l}%)`;
@@ -243,7 +289,8 @@ function builder(ratio) {
   };
 }
 // Árbol de copa ancha: ramas principales que se abren, cada una con su masa de follaje.
-export function broadCrown(seed, dense = 1, ratio = 1.05) {
+// fine: tamaño de los ramilletes; con hojas grandes van más chicos y más.
+export function broadCrown(seed, dense = 1, ratio = 1.05, fine = 1) {
   const B = builder(ratio),
     r = seeded(seed),
     { V } = B,
@@ -265,8 +312,8 @@ export function broadCrown(seed, dense = 1, ratio = 1.05) {
   }
   lumps.push([V(lean.x * 1.5, 0.78, lean.z * 1.5), 0.225], [V(0, 0.52, 0), 0.22]);
   for (const [c, s] of lumps) {
-    const m = Math.round(22 * dense),
-      size = s * 1.06 * (dense < 0.8 ? 1.2 : 1);
+    const m = Math.round((22 * dense) / fine ** 1.3),
+      size = s * 1.06 * fine * (dense < 0.8 ? 1.2 : 1);
     for (let i = 0; i < m; i++) {
       // Puntos parejos sobre la masa de follaje, con las hojas saliendo hacia afuera.
       const y = 1 - (2 * (i + 0.5)) / m,
@@ -297,7 +344,7 @@ export function pineCrown(seed, dense = 1, ratio = 0.46) {
   for (let i = 0; i < floors; i++) {
     const t = i / floors,
       y = 0.05 + 0.89 * t ** 0.92,
-      reach = ratio * 0.5 * (1 - t) ** 0.82 * (0.86 + 0.24 * r()) + 0.022,
+      reach = ratio * 0.5 * (1 - t) ** 0.82 * (0.66 + 0.5 * r()) + 0.022,
       n = max(4, Math.round((8 - 4 * t) * (0.7 + 0.3 * dense)));
     for (let k = 0; k < n; k++) {
       const a = (k / n) * tau + i * 0.9 + (r() - 0.5) * 0.35,
@@ -305,7 +352,7 @@ export function pineCrown(seed, dense = 1, ratio = 0.46) {
         up = V(cos(a), drop, sin(a)).normalize(),
         side = V(-sin(a), (r() - 0.5) * 0.35, cos(a)).normalize(),
         at = V(0, y + (r() - 0.5) * 0.02, 0),
-        len = reach * (0.9 + r() * 0.2),
+        len = reach * (0.72 + r() * 0.46),
         normal = V(cos(a) * 0.62, 0.72, sin(a) * 0.62).normalize(),
         light = (0.62 + 0.4 * t) * (0.85 + 0.25 * r());
       // side × up mira hacia abajo: la rama cuelga en la punta.
@@ -358,6 +405,33 @@ export function shrub(seed, dense = 1, ratio = 1.4) {
       up = d.clone().add(V((r() - 0.5) * 0.7, 0.45, (r() - 0.5) * 0.7)).normalize(),
       side = V(r() - 0.5, r() - 0.5, r() - 0.5).cross(up).normalize();
     B.card(at, up, side, s, s, d.clone().add(V(0, 0.4, 0)).normalize(), 0.6 + 0.5 * y, r() < 0.5);
+  }
+  return B.done();
+}
+// Matorral para esconderse: planos cruzados con la mata entera y otros volcados hacia afuera, para que
+// tape igual desde cualquier lado y también desde arriba. Pocas caras, porque hay miles.
+export function thicket(seed, dense = 1) {
+  const B = builder(1),
+    r = seeded(seed),
+    { V } = B,
+    core = dense < 0.8 ? 3 : 4,
+    rim = dense < 0.8 ? 5 : 8;
+  for (let i = 0; i < core; i++) {
+    const a = (i / core) * PI + 0.2,
+      side = V(cos(a), 0, sin(a)),
+      at = V(-sin(a) * 0.05, -0.05, cos(a) * 0.05);
+    B.card(at, V(0, 1, 0), side, 0.98, 1.0 - 0.06 * (i % 2), V(0, 1, 0), 0.92, i % 2 > 0);
+  }
+  for (let i = 0; i < rim; i++) {
+    const a = (i / rim) * tau + r() * 0.5,
+      d = V(cos(a), 0, sin(a)),
+      lean = 0.42 + r() * 0.35,
+      up = V(d.x * lean, 1, d.z * lean).normalize(),
+      side = V(-d.z, (r() - 0.5) * 0.24, d.x).normalize(),
+      s = 0.62 + r() * 0.2,
+      at = d.clone().multiplyScalar(0.13 + r() * 0.08);
+    at.y = -0.04 + (i % 2) * 0.1;
+    B.card(at, up, side, s, s * 0.98, V(d.x * 0.7, 0.75, d.z * 0.7).normalize(), 0.94 + r() * 0.16, r() < 0.5);
   }
   return B.done();
 }
@@ -435,8 +509,8 @@ export function trunk(palmy, sides = 12) {
   return g;
 }
 // Follaje: recibe luz como un volumen (normales de la copa), deja pasar el sol y no se raliza de lejos.
-export function foliage(tex, time, sway) {
-  const m = new T.MeshLambertMaterial({ map: tex, alphaTest: 0.42, side: T.DoubleSide, vertexColors: true }),
+export function foliage(tex, time, sway, color = 0xffffff) {
+  const m = new T.MeshLambertMaterial({ map: tex, color, alphaTest: 0.42, side: T.DoubleSide, vertexColors: true }),
     size = tex.image.width;
   m.onBeforeCompile = (s) => {
     s.uniforms.tuftTime = time;
@@ -469,7 +543,9 @@ export function foliage(tex, time, sway) {
           float lod=max(0.,.5*log2(max(dot(dFdx(tx),dFdx(tx)),dot(dFdy(tx),dFdy(tx)))));
           diffuseColor.a*=1.+lod*.13;
           vec3 geo=normalize(cross(dFdx(vViewPosition),dFdy(vViewPosition)));
-          diffuseColor.a*=smoothstep(.04,.24,abs(dot(geo,normalize(vViewPosition))));
+          diffuseColor.a*=smoothstep(.1,.4,abs(dot(geo,normalize(vViewPosition))));
+          // Pegadas a los ojos se abren: el que se esconde en una mata puede mirar para afuera.
+          diffuseColor.a*=smoothstep(.3,1.45,length(vViewPosition));
         }
         #include <alphatest_fragment>`,
       )

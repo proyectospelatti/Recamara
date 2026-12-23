@@ -15,6 +15,7 @@
 //    va cerrando y se abre al moverse, al recibir un tiro y con el retroceso de cada ráfaga.
 import { DT, WEAPONS, weaponOf, ROLES, CAPTURE_RADIUS, GRENADE, ROCKET, LAUNCHER, SNIPER, LMG, CANNON, eyeHeight, inBase, stepGrenade, kindOf, cleanKit, KIT, SUPP_STYLE, styleOf, isQuad, isTruck, isCargo, mans, onHatch, heavyArmor, freeSeat, HATCH, lightArmor, WOUND, MEDIC, seatAt, inArc } from './shared.js';
 import { points, bases, height, crops, vehicles as garages } from './map.js';
+import { leavesBetween } from './matorrales.js';
 import { obstacleDistance } from './collision.js';
 import { vehicleHit } from './targets.js';
 import { crewBrain } from './crew.js';
@@ -373,7 +374,7 @@ export class Bots {
     for (const { o } of cands) {
       if (tests >= 2) break;
       tests++;
-      part = this.sees(p, eye, o.p);
+      part = this.sees(p, eye, o.p, time - (o.lastFire ?? -9) < 0.9);
       if (part) {
         seen = o;
         break;
@@ -453,8 +454,11 @@ export class Bots {
     }
   }
   // Qué parte del rival ve: el pecho ('c'), solo la cabeza ('h') o nada.
-  sees(p, eye, q) {
+  // flash: acaba de disparar, el fogonazo delata aunque esté entre las hojas.
+  sees(p, eye, q, flash = false) {
     const d = dist(p, q);
+    // Metido o tapado por un matorral: no lo ve, salvo muy de cerca, corriendo al lado o por el fogonazo.
+    if (d > (q.sprint ? 9 : 4.5) && !(flash && d < 60) && leavesBetween(p.x, eye, p.z, q.x, q.y + eyeHeight(q) - 0.12, q.z) > 0.7) return null;
     // Agachado o parado entre el maíz, a más de unos metros no se lo ve.
     if (crops.length && this.hiddenBy(p.x, eye, p.z, q.x, q.y + eyeHeight(q) - 0.1, q.z) > 3.5) return null;
     // Detrás de un blindado, de quien sea, tampoco.

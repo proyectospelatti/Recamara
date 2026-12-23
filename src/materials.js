@@ -8,9 +8,9 @@ import { LAYER_PHOTO, openPhoto, track } from './fotos.js';
 export const LAYERS = {
   metal: [0, 2.2], plaster: [1, 3.4], tiles: [2, 3.6], stone: [3, 2.6], corrugated: [4, 1.8], planks: [5, 1.6], adobe: [6, 3.2], concrete: [7, 3.4],
   slate: [8, 3.8], bark: [9, 1.4], sand: [10, 2.8], paving: [11, 2.8], hay: [12, 1.7], shutter: [13, 1.8], bags: [14, 2.2], grass: [15, 1.5], dirt: [16, 2.4], rock: [17, 3.4],
-  cloth: [18, 1.6], mosaic: [19, 1.8], rust: [20, 1.9], worn: [21, 1.6], canvas: [22, 0.55], ash: [23, 2.6],
+  cloth: [18, 1.6], mosaic: [19, 1.8], rust: [20, 1.9], worn: [21, 1.6], canvas: [22, 0.55], ash: [23, 2.6], meadow: [24, 3.3], litter: [25, 2.3],
 };
-export const COUNT = 24;
+export const COUNT = 26;
 export const SIZES = Object.values(LAYERS).map((l) => l[1]);
 
 const HEAD = `

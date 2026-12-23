@@ -6,7 +6,8 @@ import { barco } from '../barco.js';
 import { shipAt } from './suministros.js';
 import { SUPPLY } from './suministros.js';
 import { SIZE, HALF, CELL, lakes, LAKE_Y, roadLines, roadNear, paved, waterAt, wild, forest, sectors, shore } from './terreno.js';
-import { broadleaf, needles, scales, broadCrown, pineCrown, cypressCrown, shrub, foliage, trunk } from '../trees.js';
+import { broadleaf, needles, scales, broadCrown, pineCrown, cypressCrown, shrub, thicket, foliage, leafPhoto, trunk } from '../trees.js';
+import { bushes } from '../matorrales.js';
 import { abrirGrupo, abrirCalcos, LoteLib, moldeLib, materialLib } from '../props-liberation-mallas.js';
 import { PROPS } from '../props-liberation.js';
 import base from './base.bin';
@@ -366,11 +367,12 @@ export function landscape(scene, H, mobile) {
     E = new T.Euler(),
     tint = new T.Color(),
     kinds = [
-      [broadCrown(31, dense), broadleaf(92, 5), 0.035, 1.055, 0.185],
-      [pineCrown(12, dense), needles(), 0.022, 0.51, 0.055],
-      [cypressCrown(44, dense), scales(), 0.035, 0.266, 0.098],
-      [shrub(7, mobile ? 0.55 : 0.9), broadleaf(84, 18), 0.05, 1.53, 0],
-      [broadCrown(87, dense), broadleaf(78, 61), 0.035, 1.18, 0.12],
+      [broadCrown(31, dense), leafPhoto('copa', () => broadleaf(92, 5)), 0.035, 1.055, 0.185],
+      [pineCrown(12, dense), leafPhoto('pino', needles), 0.022, 0.51, 0.055],
+      [cypressCrown(44, dense), leafPhoto('cipres', scales), 0.035, 0.266, 0.098],
+      [shrub(7, mobile ? 0.55 : 0.9), leafPhoto('matorral', () => broadleaf(84, 18)), 0.05, 1.53, 0],
+      [broadCrown(87, dense, 1.05, 0.85), leafPhoto('copa', () => broadleaf(92, 5)), 0.035, 1.18, 0.12, 0xf6ecc4],
+      [thicket(5, mobile ? 0.6 : 1), leafPhoto('matorral', () => broadleaf(84, 18)), 0.045, 1, 0],
     ],
     span = { value: 100 },
     CAP = mobile ? [110, 420] : [260, 1100],
@@ -386,8 +388,8 @@ export function landscape(scene, H, mobile) {
     scene.add(m);
     return m;
   };
-  const sets = kinds.map(([shape, tex, sway], k) => {
-    const mat = skin(foliage(tex, time, sway), 'copa'),
+  const sets = kinds.map(([shape, tex, sway, , , color], k) => {
+    const mat = skin(foliage(tex, time, sway, color), 'copa'),
       sparse = new T.BufferGeometry();
     for (const n in shape.leaves.attributes) sparse.setAttribute(n, shape.leaves.attributes[n]);
     sparse.setIndex(shape.leaves.index);
@@ -397,24 +399,25 @@ export function landscape(scene, H, mobile) {
     hi.instanceColor.setUsage(T.DynamicDrawUsage), lo.instanceColor.setUsage(T.DynamicDrawUsage);
     const limbs = shape.wood ? dyn(shape.wood, bark, CAP[0], true) : null;
     if (limbs) limbs.instanceMatrix = hi.instanceMatrix;
-    return { full: shape.leaves, sparse, hi, lo, limbs, trunks: k === 3 ? null : [dyn(stem[0], bark, CAP[0], true), dyn(stem[1], bark, CAP[1], false)] };
+    return { full: shape.leaves, sparse, hi, lo, limbs, trunks: k === 3 || k === 5 ? null : [dyn(stem[0], bark, CAP[0], true), dyn(stem[1], bark, CAP[1], false)] };
   });
   const GRID = 32,
     cells = new Map(),
     list = [];
   const plant = (t) => {
     const [, , , ww, st] = kinds[t.k];
-    t.cw = ww * t.h * (0.83 + 0.14 * sin(t.z * 0.85));
+    t.cw = t.r ? t.r * 2.3 : ww * t.h * (0.83 + 0.14 * sin(t.z * 0.85));
     t.stem = st * t.h;
     t.cry = rnd() * 6.283;
     const shade = rnd() * 0.24 + 0.79;
-    t.c = [shade * (0.88 + rnd() * 0.41), shade, shade * (0.69 + rnd() * 0.4)];
+    t.c = [shade * (0.86 + rnd() * 0.24), shade, shade * (0.78 + rnd() * 0.24)];
     const key = floor((t.x + HALF) / GRID) * 100 + floor((t.z + HALF) / GRID);
     if (!cells.has(key)) cells.set(key, []);
     cells.get(key).push(t);
     list.push(t);
   };
   for (const o of solids) if (o.kind === 'tree') plant({ x: o.x, z: o.z, y: o.y, h: o.h, w: o.w, k: o.variant === 0 && o.phase > 0.5 ? 4 : o.variant, solid: o, ry: o.phase * 3, fall: 0 });
+  for (const b of bushes) plant({ x: b.x, z: b.z, y: b.y - 0.12, h: b.h * 1.12, r: b.r, w: 0, k: 5 });
   const trees = list.length;
   // Arbustos: orillas del bosque, banquinas y campo.
   for (let i = 0; i < (mobile ? 6000 : 12000); i++) {
@@ -427,8 +430,8 @@ export function landscape(scene, H, mobile) {
     plant({ x, z, y: y - 0.15, h: 0.54 + rnd() ** 2 * 1.37, w: 0, k: 3 });
   }
   // Tarjetas de lejos, en manchones de 256 m.
-  const cardMat = (kind, seed) => {
-    const m = plants(leaves(kind, seed)),
+  const cardMat = (name, kind) => {
+    const m = plants(leafPhoto(name, () => leaves(kind, 0))),
       was = m.onBeforeCompile;
     m.onBeforeCompile = (s, r) => {
       was.call(m, s, r);
@@ -438,19 +441,19 @@ export function landscape(scene, H, mobile) {
     m.customProgramCacheKey = () => 'lejos' + H.tier();
     return m;
   };
-  const farMat = [cardMat(0, 0), cardMat(1, 0)],
+  const farMat = [cardMat('roble_lejos', 0), cardMat('pino_lejos', 1), cardMat('matorral', 3)],
     low = H.cards(2),
     groves = [];
   {
     const by = new Map();
     for (let i = 0; i < trees; i++) {
       const t = list[i],
-        k = (t.k === 1 || t.k === 2 ? 1 : 0) + 2 * (floor((t.x + HALF) / 256) + 8 * floor((t.z + HALF) / 256));
+        k = (t.k === 5 ? 2 : t.k === 1 || t.k === 2 ? 1 : 0) + 3 * (floor((t.x + HALF) / 256) + 8 * floor((t.z + HALF) / 256));
       if (!by.has(k)) by.set(k, []);
       by.get(k).push(t);
     }
     for (const [k, l] of by) {
-      const m = new T.InstancedMesh(low, farMat[k & 1], l.length);
+      const m = new T.InstancedMesh(low, farMat[k % 3], l.length);
       l.forEach((t, i) => {
         const w = t.k === 1 ? t.h * 0.62 : t.k === 2 ? t.h * 0.3 : t.cw * 1.12;
         m.setMatrixAt(i, M.compose(P.set(t.x, t.y - 0.3, t.z), Q.setFromEuler(E.set(0, t.cry, 0)), S.set(w, t.h * 1.03, w)));

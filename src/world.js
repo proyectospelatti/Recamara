@@ -1,6 +1,8 @@
 import {stoneVertices} from './stone.js';
 import * as T from 'three';
-import { trunk, palm, broadCrown, pineCrown, cypressCrown, shrub, foliage, broadleaf, needles, scales } from './trees.js';
+import { trunk, palm, broadCrown, pineCrown, cypressCrown, shrub, thicket, foliage, leafPhoto, broadleaf, needles, scales } from './trees.js';
+import { photosReady } from './fotos.js';
+import { bushes } from './matorrales.js';
 import { life } from './vida.js';
 import { height, smoothHeight, objects, solids, points, bases, vehicles, road, flank, outer, roadDistance, laneDistance, seeded, desert, coast, LETTERS, bounds, inside, soil, MILL, millHole, millOpen } from './map.js';
 import { furnish } from './props.js';
@@ -386,10 +388,14 @@ const groundMaterial = (map) => {
           `
       vec4 biome=texture2D(map,vMapUv,-1.1);
       vec2 gp=vWp.xz;float far=distance(vWp,cameraPosition);
-      const float LA=${desert ? '10.' : '15.'};
-      vec2 qa=gp/SURF_SIZE[${desert ? 10 : 15}],qb=gp.yx/SURF_SIZE[16]+.31,qc=gp/SURF_SIZE[17];
+      const float LA=${desert ? '10.' : '24.'};
+      vec2 qa=gp/SURF_SIZE[${desert ? 10 : 24}],qb=gp.yx/SURF_SIZE[16]+.31,qc=gp/SURF_SIZE[17];
       vec4 A=lay(qa,LA),B=lay(qb,16.);
       ${desert ? 'float plaza=1.-smoothstep(13.5,17.,length(gp)+1.6*(biome.r-.4));if(plaza>0.){vec4 P=lay(gp/SURF_SIZE[11],11.);P.rgb*=1.12;B=mix(B,P,smoothstep(.2,.6,plaza*.9+.5*(P.a-.5)));}' : ''}
+      ${desert ? '' : `// Hojarasca y ramitas en manchones, sobre todo donde el pasto ya es oscuro.
+      float lit=texture(surf,vec3(gp*.021+.13,16.)).a+.35*(texture(surf,vec3(gp.yx*.11,16.)).a-.466);
+      lit=smoothstep(.50,.62,lit)*.8*smoothstep(130.,50.,far);
+      if(lit>0.){vec4 L=lay(gp/SURF_SIZE[25],25.);A=mix(A,vec4(L.rgb*vec3(1.18,.92,.86),L.a),smoothstep(.35,.65,lit*.9+.4*(L.a-A.a)));}`}
       float slope=smoothstep(.80,.62,vWn.y);
       float kb=clamp((biome.a-.5)*2.4+.5+(B.a-A.a)*1.1,0.,1.);
       vec3 det=mix(A.rgb,B.rgb,kb);
@@ -397,7 +403,8 @@ const groundMaterial = (map) => {
       vec3 wide=vec3(mix(.72,1.3,clamp(.533+.66*(texture(surf,vec3(gp*.043+.4,16.)).a-.466),0.,1.)))*mix(vec3(.9),vec3(1.1),clamp(.86+.66*(texture(surf,vec3(gp.yx*.017,10.)).a-.517),0.,1.));
       det*=wide;
       // Lejos el grano fino se promedia solo: queda el dibujo grande.
-      det=mix(det,wide,smoothstep(55.,130.,far));
+      ${desert ? '' : 'float mid=smoothstep(10.,42.,far);if(mid>0.){vec3 bigM=lay(gp.yx/12.7+.2,LA).rgb;bigM*=mix(vec3(1.),lay(gp/47.+.6,LA).rgb,.55*smoothstep(40.,120.,far));det=mix(det,wide*mix(vec3(1.),bigM,.9),mid*(1.-.6*kb));}'}
+      det=mix(det,wide,smoothstep(${desert ? '55.,130.' : '150.,420.'},far));
       vec3 land=biome.rgb*clamp(det,.18,2.4);
       if(slope>.0){vec4 C=lay(qc,17.);vec4 C2=lay(vec2(vWp.x+vWp.z,vWp.y*1.6)/7.,17.);float ks=smoothstep(.25,.75,slope*1.3+(C.a-A.a)*.6);land=mix(land,${desert ? 'vec3(.40,.235,.13)' : 'vec3(.235,.215,.175)'}*mix(C.rgb,C2.rgb,.6),ks);}
       diffuseColor.rgb*=land;
@@ -608,8 +615,8 @@ export function makeWorld(scene, renderer, quality = 2) {
   tier = quality;
   scene.background = new T.Color(skyFog);
   scene.fog = new T.FogExp2(desert ? 0xd8bf9b : 0xc5c8be, desert ? 0.00235 : coast ? 0.00092 : 0.00216);
-  const ambient = desert ? new T.HemisphereLight(0xcfe0f5, 0xc79a68, 1.55) : new T.HemisphereLight(0xe1edff, 0xb5a07f, 1.77);
-  const sun = new T.DirectionalLight(desert ? 0xffd9a0 : 0xffe2b1, desert ? 3.35 : 3.05);
+  const ambient = desert ? new T.HemisphereLight(0xcfe0f5, 0xc79a68, 1.55) : new T.HemisphereLight(0xd3e4ff, 0x9c8f6c, 1.5);
+  const sun = new T.DirectionalLight(desert ? 0xffd9a0 : 0xffdca4, desert ? 3.45 : 3.6);
   const mobile = matchMedia('(pointer: coarse)').matches;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = T.PCFSoftShadowMap;
@@ -651,7 +658,13 @@ export function makeWorld(scene, renderer, quality = 2) {
     for (const m of skinned) m.needsUpdate = true;
   };
   farU.value = farShadow(scene, renderer, mobile ? 2048 : 4096);
-  shoreline?.baked();
+  // Las hojas son fotos que se abren de fondo: cuando están, se vuelve a calcular la sombra con su silueta.
+  photosReady().then(() => {
+    const old = farU.value;
+    farU.value = farShadow(scene, renderer, mobile ? 2048 : 4096);
+    old?.dispose();
+    shoreline?.baked();
+  });
   setTier(quality);
   let smashed = null;
   const follow = (camera) => {
@@ -2218,7 +2231,7 @@ function vegetation(scene, mobile) {
   const rnd = seeded(1948),
     dummy = new T.Object3D(),
     tint = new T.Color(),
-    groups = [[], [], [], [], [], []];
+    groups = [[], [], [], [], [], [], []];
   const forest = groups[4];
   function instance(inst, i, x, y, z, w, h, d, a = 0) {
     dummy.position.set(x, y, z);
@@ -2294,6 +2307,7 @@ function vegetation(scene, mobile) {
       }
     }
   }
+  if (!coast) for (const b of bushes) groups[6].push({ x: b.x, z: b.z, h: b.h * 1.12, r: b.r, y: b.y - 0.12 });
   const time = { value: 0 };
   const low = cards(2),
     dense = mobile ? 0.6 : 1,
@@ -2302,20 +2316,21 @@ function vegetation(scene, mobile) {
   // de bosque sigue siendo dos tarjetas cruzadas.
   const crowns = [];
   const kinds = {
-    0: () => (desert ? [palm(4127, dense), frondTexture()] : [broadCrown(31, dense), broadleaf(92, 5)]),
-    1: () => [pineCrown(12, dense), needles()],
-    2: () => [cypressCrown(44, dense), scales()],
-    3: () => [shrub(7, mobile ? 0.55 : 0.9), broadleaf(desert ? 66 : 84, 18)],
-    5: () => [broadCrown(87, dense), broadleaf(78, 61)],
+    0: () => (desert ? [palm(4127, dense), frondTexture()] : [broadCrown(31, dense), leafPhoto('copa', () => broadleaf(92, 5))]),
+    1: () => [pineCrown(12, dense), leafPhoto('pino', needles)],
+    2: () => [cypressCrown(44, dense), leafPhoto('cipres', scales)],
+    3: () => [shrub(7, mobile ? 0.55 : 0.9), leafPhoto(desert ? 'seco' : 'matorral', () => broadleaf(desert ? 66 : 84, 18))],
+    6: () => [thicket(5, mobile ? 0.6 : 1), leafPhoto(desert ? 'seco' : 'matorral', () => broadleaf(desert ? 66 : 84, 18))],
+    5: () => [broadCrown(87, dense, 1.05, 0.85), leafPhoto('copa', () => broadleaf(92, 5)), 0xf6ecc4],
   };
   // Se reparten en sectores: lo que queda fuera de cuadro no se dibuja y lo lejano lleva menos hojas.
   for (const [k, whole] of groups.entries()) {
     if (!whole.length) continue;
     const palms = desert && k === 0;
-    const [shape, tex] = kinds[k]?.() || [{ leaves: low }, leaves(1)];
+    const [shape, tex, color] = kinds[k]?.() || [{ leaves: low }, leafPhoto('pino_lejos', () => leaves(1))];
     // Árboles y arbustos cercanos se mecen; el cinturón lejano de bosque queda quieto (más barato).
-    const mat = k === 4 ? plants(tex, time) : skin(foliage(tex, time, palms ? 0.02 : [0.035, 0.022, 0.035, 0.05, 0, 0.035][k]), 'copa');
-    const thinned = shape.wood || k === 3,
+    const mat = k === 4 ? plants(tex, time) : skin(foliage(tex, time, palms ? 0.02 : [0.035, 0.022, 0.035, 0.05, 0, 0.035, 0.045][k], color), 'copa');
+    const thinned = shape.wood || k === 3 || k === 6,
       sparse = thinned ? new T.BufferGeometry() : null;
     if (thinned) {
       for (const n in shape.leaves.attributes) sparse.setAttribute(n, shape.leaves.attributes[n]);
@@ -2341,9 +2356,9 @@ function vegetation(scene, mobile) {
       }
       group.forEach((tree, i) => {
         const { x, z, y, h } = tree;
-        const w =
+        const w = tree.r ? tree.r * 2.3 :
           (palms ? 0.72 : [1.055, 0.51, 0.266, 1.53, 0.62, 1.18][k]) * h * (0.83 + tree.x * 0.00017 + 0.14 * sin(z * 0.85));
-        const stem = (palms ? 0.86 : [0.185, 0.055, 0.098, 0, 0, 0.12][k]) * h;
+        const stem = (palms ? 0.86 : [0.185, 0.055, 0.098, 0, 0, 0.12, 0][k]) * h;
         const cry = rnd() * tau;
         instance(stand, i, x, y + stem, z, w, h - stem, w, cry);
         if (tree.solid !== undefined) {
@@ -2354,17 +2369,17 @@ function vegetation(scene, mobile) {
           tree.cry = cry;
         }
         const shade = rnd() * 0.24 + 0.79;
-        tint.setRGB(shade * (0.88 + rnd() * 0.41), shade, shade * (0.69 + rnd() * 0.4));
+        tint.setRGB(shade * (0.86 + rnd() * 0.24), shade, shade * (0.78 + rnd() * 0.24));
         if (desert && k === 3) tint.setRGB(shade * 1.5, shade * 1.22, shade * 0.86);
         stand.setColorAt(i, tint);
       });
-      stand.userData.fixed = k < 3 || k === 5;
-      stand.castShadow = k < 3 || k === 5;
+      stand.userData.fixed = k < 3 || k > 4;
+      stand.castShadow = k < 3 || k > 4;
       stand.receiveShadow = k !== 4;
       stand.computeBoundingSphere();
       if (limbs) limbs.boundingSphere = stand.boundingSphere;
       scene.add(stand);
-      if (thinned) sectors.push({ stand, limbs, full: shape.leaves, sparse, small: k === 3, far: null });
+      if (thinned) sectors.push({ stand, limbs, full: shape.leaves, sparse, small: k === 3 ? 210 : k === 6 ? 460 : 0, far: null });
     }
   }
   const stones = objects.filter((o) => o.kind === 'rock'),
@@ -2389,7 +2404,7 @@ function vegetation(scene, mobile) {
   let N = 29,
     reach = 22;
   const span = { value: 19 };
-  const tufts = new T.InstancedMesh(low, plants(tuftTexture(), time, 0, span), 4 * MAXN * MAXN);
+  const tufts = new T.InstancedMesh(low, plants(desert ? tuftTexture() : leafPhoto('pasto', tuftTexture), time, 0, span), 4 * MAXN * MAXN);
   tufts.receiveShadow = true;
   tufts.frustumCulled = false;
   tufts.instanceMatrix.setUsage(T.DynamicDrawUsage);
@@ -2483,7 +2498,7 @@ function vegetation(scene, mobile) {
         q.far = far;
         q.stand.geometry = far ? q.sparse : q.full;
       }
-      if (q.small) q.stand.visible = d < 210;
+      if (q.small) q.stand.visible = d < q.small;
     }
     const u = 4 * floor(p.x / (4 * step)),
       v = 4 * floor(p.z / (4 * step));
