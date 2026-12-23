@@ -12,7 +12,8 @@ sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}}
 tools=$(ls -d "$sdk"/build-tools/*/ | sort -V | tail -1)
 api="$sdk/platforms/android-36/android.jar"
 version=${VERSION_CODE:-1}
-package=com.winglaygames.cota17
+# El que figura en Play Console: una vez subida la primera versión no se puede cambiar.
+package=com.cota17.app
 stage=$(mktemp -d)
 mkdir -p "$stage"/{classes,assets,dex,base/manifest,base/dex} "$(dirname "$target")"
 cp "$html" "$stage/assets/index.html"
