@@ -18,6 +18,9 @@ const LEVEL = ['RECLUTA', 'SOLDADO', 'VETERANO'],
 const LOCK = '<svg class="lk" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3M12 14.500v2.500"/></svg>';
 const CSS = `
 #srv{position:absolute;inset:0;z-index:31;display:flex;align-items:center;justify-content:center;background:radial-gradient(ellipse 75% 70% at 38% 45%,#0b1a1cd6,#05090af7);animation:srvVeil .3s ease-out}
+#srv .room .rules{display:block;margin-top:.15rem;font:700 .74rem/1.2 Narrow;letter-spacing:.06em;color:var(--gold);white-space:normal}
+#srv .room .rules:empty{display:none}
+#srv .room:has(.rules:not(:empty)){height:5.9rem}
 #srv[hidden],#srv [hidden]{display:none!important}
 #srv .card{position:relative;width:min(74rem,96vw);height:min(35.8rem,96dvh);display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:.8rem;padding:1.1rem 1.4rem 1rem;color:#e9ebe1;
  background:linear-gradient(180deg,#132023f5,#0a1213fa);border:1px solid #ffffff1c;clip-path:polygon(0 0,calc(100% - 1.6rem) 0,100% 1.6rem,100% 100%,1.6rem 100%,0 calc(100% - 1.6rem));animation:srvIn .42s cubic-bezier(.2,.9,.25,1.1)}
@@ -339,7 +342,7 @@ function read(list, official) {
     if (!s || !(official ? /^of-[a-z0-9-]{1,20}$/ : /^[a-z2-9]{12}$/).test(s.id) || (official && !SAFE.test(s.url)) || !Object.hasOwn(MAPS, s.mapa)) return [];
     const max = Math.min(official ? 32 : 16, Math.max(2, s.tope | 0)),
       n = Math.min(max, Math.max(official ? 0 : 1, s.gente | 0));
-    return [{ id: s.id, ...(official ? { url: s.url } : {}), name: word(s.nombre, 24) || 'Partida', map: s.mapa, mode: MODES[s.modo] ? s.modo : 'juntos', n: s.tropas | 0, level: Math.min(2, Math.max(0, s.nivel | 0)), people: n, max, full: n >= max, key: !!s.clave, zone: zoneName(s.zona), phone: s.equipo === 'cel', ms: guessPing(s.zona), side: zoneSide(s.zona, s.id), rules: (Array.isArray(s.reglas) ? s.reglas : []).slice(0, 6).map((q) => word(q, 28)) }];
+    return [{ id: s.id, ...(official ? { url: s.url } : {}), name: word(s.nombre, 32) || 'Partida', map: s.mapa, mode: MODES[s.modo] ? s.modo : 'juntos', n: s.tropas | 0, level: Math.min(2, Math.max(0, s.nivel | 0)), people: n, max, full: n >= max, key: !!s.clave, zone: zoneName(s.zona), phone: s.equipo === 'cel', ms: guessPing(s.zona), side: zoneSide(s.zona, s.id), rules: (Array.isArray(s.reglas) ? s.reglas : []).slice(0, 6).map((q) => word(q, 28)) }];
   });
   // Primero donde se puede entrar; después lo más cercano, y a igual distancia, donde ya hay gente.
   const rank = (r) => (r.full ? 1e4 : 0) + (r.ms ?? 180) - r.people * 9;
@@ -354,7 +357,8 @@ function dress(b, r) {
   b.classList.toggle('house', !!r.url);
   b.style.setProperty('--q', HUE[tint(r.ms)]);
   b.querySelector('b').textContent = r.name;
-  b.querySelector('.info').textContent = [MAPS[r.map].title, SHORT[r.mode], ...(r.mode === 'personas' || !r.n ? [] : [r.n + ' VS ' + r.n, LEVEL[r.level]]), ...r.rules].join('  ·  ');
+  b.querySelector('.info').textContent = [MAPS[r.map].title, SHORT[r.mode], ...(r.mode === 'personas' || !r.n ? [] : [r.n + ' VS ' + r.n, LEVEL[r.level]])].join('  ·  ');
+  b.querySelector('.rules').textContent = r.rules.join('  ·  ');
   b.querySelector('.crowd').innerHTML = r.max ? '<span>' + Array.from({ length: Math.min(16, r.max) }, (_, i) => '<s' + (i < r.people * Math.min(16, r.max) / r.max ? ' class="f"' : '') + '></s>').join('') + '</span><strong>' + (r.full ? 'LLENA' : r.people + ' / ' + r.max) + '</strong>' : '<strong>ABIERTO</strong>';
   const sig = b.querySelector('.sig');
   sig.innerHTML = bars(r.ms) + '<strong>' + (r.ms === null ? '¿?' : '≈' + r.ms + ' ms') + '</strong><small></small>';
@@ -367,7 +371,7 @@ function row(r) {
   b.type = 'button';
   // Los degradados de cada viñeta llevan su propio nombre: repetidos, se apagan al esconder el primero.
   const tag = 'r' + r.id.replace(/\W/g, '') + '-';
-  b.innerHTML = '<div class="pic">' + ART[r.map].replace(/id="a/g, 'id="' + tag).replace(/url\(#a/g, 'url(#' + tag) + '</div><div><div class="who"><i class="seal"><svg viewBox="0 0 16 16"><path d="M8 1l5.500 2.200v4.300c0 3.600-2.300 6-5.500 7.500-3.200-1.500-5.500-3.900-5.500-7.500V3.200zM5.300 8l2 2 3.600-4"/></svg>OFICIAL</i><b></b></div><small class="info"></small></div><div class="crowd"></div><div class="sig"></div><div class="end" style="display:grid"></div>';
+  b.innerHTML = '<div class="pic">' + ART[r.map].replace(/id="a/g, 'id="' + tag).replace(/url\(#a/g, 'url(#' + tag) + '</div><div><div class="who"><i class="seal"><svg viewBox="0 0 16 16"><path d="M8 1l5.500 2.200v4.300c0 3.600-2.300 6-5.500 7.500-3.200-1.500-5.500-3.900-5.500-7.500V3.200zM5.300 8l2 2 3.600-4"/></svg>OFICIAL</i><b></b></div><small class="info"></small><small class="rules"></small></div><div class="crowd"></div><div class="sig"></div><div class="end" style="display:grid"></div>';
   b.onclick = () => choose(b.room);
   b.onmouseenter = b.onfocus = () => blips.get(b.room.id)?.classList.add('on');
   b.onmouseleave = b.onblur = () => blips.get(b.room.id)?.classList.remove('on');

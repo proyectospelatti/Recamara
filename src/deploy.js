@@ -392,7 +392,7 @@ export function buildDeploy(deps) {
         .join('') +
       '</div>' +
       '<div class="dpGear anim" style="animation-delay:.12s"><span><b>' + WEAPONS[l.secondary].name + '</b>' + (SIDEARM[l.secondary] || 'Pistola') + '</span>' +
-      d.gear.map(([a, b]) => '<span><b>' + a + '</b>' + b + '</span>').join('') +
+      d.gear.filter(([a]) => !(/granada/i.test(a) && deps.sinGranadas?.())).map(([a, b]) => '<span><b>' + a + '</b>' + b + '</span>').join('') +
       '</div>' +
       '<div class="dpSkill anim" style="animation-delay:.16s"><svg viewBox="0 0 64 64">' + EMBLEM[role] + '</svg><b>' + d.skill[0] + '</b><span>' + d.skill[1] + '</span></div>';
     for (const b of info.querySelectorAll('[data-edit]')) b.onclick = () => editWeapon(b.dataset.edit);

@@ -8,7 +8,6 @@ const $ = (s) => document.getElementById(s),
   trail = {}; // últimos minutos de cada medida, para las líneas
 let last = null,
   graph = 'horas',
-  shown = 0,
   fails = 0;
 const el = (tag, cls, text) => {
   const e = document.createElement(tag);
@@ -236,15 +235,16 @@ function split(id, counts, empty) {
       : [none(empty)],
   );
 }
-function roll(to) {
-  const from = shown,
+const shownBy = {};
+function roll(id, to) {
+  const from = shownBy[id] || 0,
     t0 = performance.now();
-  shown = to;
-  if (from === to) return void ($('n').textContent = to);
+  shownBy[id] = to;
+  if (from === to) return void ($(id).textContent = to);
   const step = (t) => {
     const k = Math.min(1, (t - t0) / 600);
-    $('n').textContent = Math.round(from + (to - from) * (1 - (1 - k) ** 3));
-    if (k < 1 && shown === to) requestAnimationFrame(step);
+    $(id).textContent = Math.round(from + (to - from) * (1 - (1 - k) ** 3));
+    if (k < 1 && shownBy[id] === to) requestAnimationFrame(step);
   };
   requestAnimationFrame(step);
 }
@@ -266,7 +266,8 @@ function draw(d) {
     main = live.find((o) => !o.saliendo) || live[0],
     own = live.flatMap((o) => o.salas),
     all = [...own, ...d.salas];
-  roll(d.conectados[0] + d.conectados[1]);
+  roll('n', d.abiertos);
+  roll('j', d.conectados[0] + d.conectados[1]);
   $('reparto').textContent = d.conectados[0] + ' en oficiales, ' + d.conectados[1] + ' en salas de jugadores';
   if (main) machine(main);
   else $('equipo').replaceChildren(), Object.keys(trail).forEach((k) => delete trail[k]);

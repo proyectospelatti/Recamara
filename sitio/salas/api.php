@@ -69,6 +69,15 @@ try {
             }
             muestrear();
             fin(200, ['ok' => true, 'oficiales' => $of, 'salas' => $q, 'otras' => $otras, 'hielo' => hielo()]);
+        case 'presente':
+        case 'chau':
+            $cupo('presente', 400, 60);
+            $yo = $cod('yo', '/\A[0-9a-v]{12}\z/');
+            if ($yo === '') fin(400, ['error' => 'formato']);
+            if ($m['a'] === 'chau') pedir('DELETE FROM c17_presentes WHERE yo = ?', [$yo]);
+            elseif (pedir('UPDATE c17_presentes SET visto = ? WHERE yo = ?', [time(), $yo])->rowCount() < 1)
+                try { pedir('INSERT INTO c17_presentes (yo, visto) VALUES (?, ?)', [$yo, time()]); } catch (PDOException) { /* dos avisos en el mismo segundo */ }
+            fin(200, ['ok' => true, 'abiertos' => abiertos()]);
         case 'oficial':
             // El servidor oficial cuenta cómo está. Va firmado con una clave que solo tienen él y este sitio.
             $clave = (string) (ajustes()['oficial'] ?? '');
@@ -85,7 +94,7 @@ try {
             foreach (array_slice(is_array($c['salas'] ?? null) ? $c['salas'] : [], 0, 12) as $x) {
                 if (!is_array($x) || !is_string($x['id'] ?? null) || !preg_match('/\Aof-[a-z0-9-]{1,20}\z/', $x['id']) || !isset(MAPAS[$x['mapa'] ?? '']) || !preg_match('#\Awss?://[\w.:/-]{4,120}\z#', (string) ($x['url'] ?? ''))) continue;
                 $tope = entero($x['tope'] ?? 16, 2, 32);
-                $salas[] = ['id' => $x['id'], 'nombre' => nombreLimpio($x['nombre'] ?? '') ?: MAPAS[$x['mapa']], 'mapa' => $x['mapa'], 'modo' => in_array($x['modo'] ?? '', MODOS, true) ? $x['modo'] : 'bandos', 'tropas' => entero($x['tropas'] ?? 0, 0, 16), 'nivel' => entero($x['nivel'] ?? 1, 0, 2), 'gente' => entero($x['gente'] ?? 0, 0, $tope), 'tope' => $tope, 'zona' => preg_match('/\A[A-Z]{2}(-[A-Z]{1,3})?\z/', (string) ($x['zona'] ?? '')) ? $x['zona'] : '', 'url' => $x['url'], 'abierta' => entero($x['abierta'] ?? 1, 0, 1), 'paso' => round((float) ($x['paso'] ?? 0), 2), 'reglas' => array_slice(array_values(array_filter(is_array($x['reglas'] ?? null) ? $x['reglas'] : [], fn($q) => is_string($q) && preg_match('/\A[\p{Lu}0-9ª ]{3,28}\z/u', $q))), 0, 6), 'ahora' => resumen($x['ahora'] ?? null)];
+                $salas[] = ['id' => $x['id'], 'nombre' => nombreLimpio($x['nombre'] ?? '', 32) ?: MAPAS[$x['mapa']], 'mapa' => $x['mapa'], 'modo' => in_array($x['modo'] ?? '', MODOS, true) ? $x['modo'] : 'bandos', 'tropas' => entero($x['tropas'] ?? 0, 0, 16), 'nivel' => entero($x['nivel'] ?? 1, 0, 2), 'gente' => entero($x['gente'] ?? 0, 0, $tope), 'tope' => $tope, 'zona' => preg_match('/\A[A-Z]{2}(-[A-Z]{1,3})?\z/', (string) ($x['zona'] ?? '')) ? $x['zona'] : '', 'url' => $x['url'], 'abierta' => entero($x['abierta'] ?? 1, 0, 1), 'paso' => round((float) ($x['paso'] ?? 0), 2), 'reglas' => array_slice(array_values(array_filter(is_array($x['reglas'] ?? null) ? $x['reglas'] : [], fn($q) => is_string($q) && preg_match('/\A[\p{Lu}0-9ª ]{3,28}\z/u', $q))), 0, 6), 'ahora' => resumen($x['ahora'] ?? null)];
             }
             $eq = is_array($c['equipo'] ?? null) ? $c['equipo'] : [];
             $equipo = [];

@@ -129,3 +129,4 @@ dialog h2{margin:0;font-size:1.5rem;line-height:1.1}dialog p{color:var(--gris);m
 .base{display:flex!important;align-items:center;gap:.6rem!important;padding:.8rem 1.3rem;background:#0d1819;border-top:1px solid var(--borde)}
 .base p{flex:1;margin:0!important}
 @media(max-width:44rem){.tramo{grid-template-columns:minmax(0,1fr)}.base{flex-wrap:wrap}.base p{flex:1 0 100%}.base .suave{padding:.6rem}.base button:last-child{flex:1}#taller{height:100dvh;border-left:0;border-right:0;margin:0}.frente,.hoja2,.base{padding-left:1rem;padding-right:1rem}}
+.dos2 b{font-size:clamp(3rem,10vw,4.6rem);color:var(--azul)}.dos2 span{font-size:1.05rem;color:var(--tinta)}

@@ -162,6 +162,14 @@ test('Salas por internet', { skip: !hayPhp && 'no hay PHP en esta máquina' }, a
     assert.equal((await pedir('entrar', { id: r.id, sello: SELLO, dato: 'x', marca })).ok, true);
     await pedir('cerrar', { id: r.id, ficha: r.ficha });
   });
+  await t.test('contador: cuenta a cada juego abierto una vez y lo descuenta al cerrar', async () => {
+    const [a1, b1] = ['a'.repeat(12), 'b'.repeat(12)];
+    assert.equal((await pedir('presente', { yo: a1 })).abiertos, 1);
+    assert.equal((await pedir('presente', { yo: a1 })).abiertos, 1);
+    assert.equal((await pedir('presente', { yo: b1 })).abiertos, 2);
+    assert.equal((await pedir('chau', { yo: a1 })).abiertos, 1);
+    assert.equal((await pedir('presente', { yo: "x' OR 1" })).error, 'formato');
+  });
   await t.test('cerrar la saca de la lista; sin latidos se va sola', { timeout: 40000 }, async () => {
     const muda = await pedir('crear', { ...sala, nombre: 'Muda' });
     assert.equal((await pedir('cerrar', { id: a.id, ficha: a.ficha })).ok, true);

@@ -24,7 +24,7 @@ function estado(): array {
     $archivos = glob(datos('/reportes/*.json')) ?: [];
     usort($archivos, fn($a, $b) => filemtime($b) <=> filemtime($a));
     foreach (array_slice($archivos, 0, 6) as $f) if (is_array($r = json_decode((string) file_get_contents($f), true))) $rep[] = ['codigo' => basename($f, '.json'), 'texto' => mb_substr((string) ($r['texto'] ?? ''), 0, 160), 'tipo' => $r['tipo'] ?? '', 'estado' => $r['estado'] ?? 'nuevo', 'fecha' => (int) ($r['fecha'] ?? 0), 'version' => $r['version'] ?? ''];
-    return ['ahora' => $t, 'vinculado' => strlen((string) (ajustes()['oficial'] ?? '')) >= 32, 'conectados' => conectados(), 'oficiales' => $of, 'servidores' => servidores()['salas'], 'maximo' => SERVIDORES, 'salas' => $salas, 'horas' => $horas, 'dias' => array_values(array_map(fn($d) => ['t' => $d['t'], 'v' => $d['v'], 'p' => $d['p']], $dias)), 'reportes' => $rep, 'nuevos' => count(array_filter($rep, fn($r) => $r['estado'] === 'nuevo')),
+    return ['ahora' => $t, 'vinculado' => strlen((string) (ajustes()['oficial'] ?? '')) >= 32, 'conectados' => $con = conectados(), 'abiertos' => max(abiertos(), array_sum($con)), 'oficiales' => $of, 'servidores' => servidores()['salas'], 'maximo' => SERVIDORES, 'salas' => $salas, 'horas' => $horas, 'dias' => array_values(array_map(fn($d) => ['t' => $d['t'], 'v' => $d['v'], 'p' => $d['p']], $dias)), 'reportes' => $rep, 'nuevos' => count(array_filter($rep, fn($r) => $r['estado'] === 'nuevo')),
         'errores' => pedir('SELECT fecha, texto FROM c17_hechos ORDER BY n DESC LIMIT 8')->fetchAll(),
         'registro' => pedir('SELECT creada, hecha, texto FROM c17_ordenes ORDER BY n DESC LIMIT 14')->fetchAll(),
         'bloqueos' => array_map(fn($b) => ['marca' => trim($b['marca']), 'nombre' => $b['nombre'], 'hasta' => (int) $b['hasta']], pedir('SELECT marca, nombre, hasta FROM c17_bloqueos WHERE hasta > ? ORDER BY creada DESC LIMIT 60', [$t])->fetchAll())];
@@ -38,7 +38,7 @@ function servidorLimpio(mixed $s): array {
     if (!is_array($s)) throw new DomainException('No se entendió la configuración.');
     $cat = json_decode((string) file_get_contents(__DIR__ . '/catalogo.json'), true);
     $de = fn(mixed $l, array $hay): array => array_values(array_filter($hay, fn($x) => is_array($l) && in_array($x, $l, true)));
-    $nombre = nombreLimpio($s['nombre'] ?? '');
+    $nombre = nombreLimpio($s['nombre'] ?? '', 32);
     if (mb_strlen($nombre) < 3) throw new DomainException('Poné un nombre de 3 letras o más.');
     if (!is_string($s['mapa'] ?? null) || !isset(MAPAS[$s['mapa']])) throw new DomainException('Elegí un mapa.');
     $n = is_array($s['norma'] ?? null) ? $s['norma'] : [];

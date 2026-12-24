@@ -44,6 +44,7 @@ import { wireSpawn, matchCard, hud, events, wipe, note, dist, spotted } from './
 import { buildDeploy } from './deploy.js';
 import { openPracticeSetup } from './practice-setup.js';
 import { openLan, lanReady, readyMap, hostRoom } from './red.js';
+import { contarme } from './presencia.js';
 import { limpiaNorma, vetada, cumplir, carteles } from './normas.js';
 import { openServers, closeServers, enterRoom, hostOnline, canPlayOnline } from './buscar.js';
 import { deviceMark } from './salas.js';
@@ -668,7 +669,9 @@ function syncLoadout() {
 // Reglas propias del servidor donde estoy (null: ninguna). Lo prohibido se ve con candado; al salir vuelve lo de siempre.
 let norma = null;
 const VEDADO = { locked: 'No va en este servidor' };
-const oferta = (o) => (vetada(norma, o) ? VEDADO : o.type === 'role' ? null : progreso.oferta(o));
+// La que me dieron puesta porque no quedaba otra permitida no lleva candado, aunque pida más rango.
+const dada = (o) => !!norma && o.type === 'gun' && (o.gun === loadout.primary || o.gun === loadout.secondary);
+const oferta = (o) => (vetada(norma, o) ? VEDADO : o.type === 'role' || dada(o) ? null : progreso.oferta(o));
 const elegir = (l) => {
   const r = progreso.permitir(kit, l, reglas).loadout;
   return norma ? cumplir(norma, kit, r).loadout : r;
@@ -827,6 +830,7 @@ const deploy = buildDeploy({
   me: () => me,
   state: () => state,
   offer: oferta,
+  sinGranadas: () => !!norma?.granadas,
   squad: (squad) => ws?.readyState === 1 && ws.send(JSON.stringify({ t: 'squad', squad })),
   click: (on) => audio.attach(on),
   pause: () => {
@@ -1214,6 +1218,8 @@ $('lanOpen').onclick = () => {
 };
 // Por internet: la lista de partidas de otros jugadores, o la propia. Cada uno puede ser anfitrión.
 $('onlineOpen').hidden = !canPlayOnline();
+// Con una sola persona no se muestra: desanima más de lo que informa.
+if (canPlayOnline()) contarme((n) => (($('enLinea').hidden = n < 2), ($('enLinea').lastChild.textContent = n.toLocaleString('es-AR') + ' EN LÍNEA')));
 const roomActs = {
   create: (host) => goOnline(host.map, { host }),
   join: (visit) => goOnline(visit.map, { visit }),
@@ -2619,6 +2625,17 @@ function raycastLaser(origin, dir, playerId, vehicleId, out) {
   }
   return out.copy(origin).addScaledVector(dir, range);
 }
+// Mi láser o mi linterna vistos desde afuera: nacen en el arma del cuerpo y van adonde marca la mira. Deja el origen en
+// ownEye y la dirección en ownDir.
+function aimFrom(gun, name) {
+  const up = ctl.pitch + raise,
+    lens = gun.getObjectByName(name) || gun;
+  raycastLaser(ownEye.set(me.x, me.y + eyeHeight(me), me.z), ownDir.set(-sin(ctl.yaw) * cos(up), sin(up), -cos(ctl.yaw) * cos(up)), me.id, me.vehicle, hitAt);
+  lens.updateWorldMatrix(true, false);
+  lens.getWorldPosition(ownEye);
+  // Con algo pegado a la cara, el punto queda detrás de la lente: ahí manda la dirección de la vista.
+  if (eyeAt.subVectors(hitAt, ownEye).dot(ownDir) > 0.6) ownDir.copy(eyeAt).normalize();
+}
 // Láser de otro soldado: sigue la dirección real del arma en el mundo.
 function beamOf(gun, ip, o, p) {
   const eye = gun.getObjectByName('laserEye'),
@@ -3355,21 +3372,31 @@ function matchFrame(t, dt) {
   // (al correr, recargar, cambiar de arma o lanzar granadas).
   const beam = shoot && !!(worn & (LASER | LIGHT)) && ctl.beam && (swapT < 0.5 || shownGun === me.gun);
   laserOn(drawGun.gun, beam);
+  // Visto desde afuera (a pie o en un vehículo), la luz y el láser salen del arma del cuerpo, no de la cámara.
+  const worldGun = (backK > 0.02 && backBody?.root.visible && !car ? backBody.root : seenBody())?.userData.gun;
+  if (worldGun && car) laserOn(worldGun, beam && me.seat !== 0);
   if (worn & LIGHT) {
-    const lit = beam && drawGun.lamp.z < -0.05;
+    const lit = beam && (worldGun ? !(car && me.seat === 0) : drawGun.lamp.z < -0.05);
     if (lit) {
-      fpToWorld(drawGun.lamp, ownEye);
-      ownDir.copy(drawGun.laserDir).applyQuaternion(cam.quaternion).normalize();
+      if (worldGun) aimFrom(worldGun, 'lampEye');
+      else {
+        fpToWorld(drawGun.lamp, ownEye);
+        ownDir.copy(drawGun.laserDir).applyQuaternion(cam.quaternion).normalize();
+      }
     }
     if (lit) raycastLaser(ownEye, ownDir, me.id, me.vehicle, ownHit);
     torch.own(lit, ownEye, ownDir, dt, lit ? ownEye.distanceTo(ownHit) : 30);
   }
   torch.sweep();
-  if (beam && !fromBack() && worn & LASER && drawGun.laser.z < -0.05) {
-    fpToWorld(drawGun.laser, ownEye);
-    ownDir.copy(drawGun.laserDir).applyQuaternion(cam.quaternion).normalize();
+  // A pie y de atrás, el láser ya lo dibujó beamOf junto con los de los demás.
+  if (beam && !fromBack() && worn & LASER && (worldGun ? !(car && me.seat === 0) : drawGun.laser.z < -0.05)) {
+    if (worldGun) aimFrom(worldGun, 'laserEye');
+    else {
+      fpToWorld(drawGun.laser, ownEye);
+      ownDir.copy(drawGun.laserDir).applyQuaternion(cam.quaternion).normalize();
+    }
     raycastLaser(ownEye, ownDir, me.id, me.vehicle, ownHit);
-    lasers.set('own', ownEye, ownHit, 1, cam, true, (worn & (GREEN | LIGHT)) === GREEN);
+    lasers.set('own', ownEye, ownHit, 1, cam, !worldGun, (worn & (GREEN | LIGHT)) === GREEN);
   }
   lasers.sweep();
   fx.update(dt, cam);

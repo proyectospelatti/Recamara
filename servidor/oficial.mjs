@@ -51,7 +51,7 @@ export function start(env = process.env) {
     const n = o.tropas > 1 ? Math.min(16, o.tropas | 0) : 0,
       off = Array.isArray(o.vehiculos) ? o.vehiculos.filter((k) => Object.hasOwn(GARAGE, k)) : [];
     return {
-      id: o.id, name: word(o.nombre, 24) || TITLES[o.mapa], map: o.mapa, n, level: Math.min(2, Math.max(0, o.nivel | 0)), max: Math.min(32, Math.max(2, o.tope | 0 || 32)),
+      id: o.id, name: word(o.nombre, 32) || TITLES[o.mapa], map: o.mapa, n, level: Math.min(2, Math.max(0, o.nivel | 0)), max: Math.min(32, Math.max(2, o.tope | 0 || 32)),
       ...(n && o.modo === 'juntos' ? { together: true } : {}),
       ...(off.length ? { off } : {}),
       ...(limpiaNorma(o.norma) ? { norma: limpiaNorma(o.norma) } : {}),
@@ -73,7 +73,7 @@ export function start(env = process.env) {
     let i = 1;
     while (extra && rooms.has(spec.id + 'x' + ++i));
     const id = spec.id + (extra ? 'x' + i : ''),
-      r = { id, spec, extra, name: extra ? spec.name.slice(0, 21) + ' ' + i : spec.name, guests: new Map(), info: null, open: true, heard: Date.now(), empty: Date.now(), falls: 0 };
+      r = { id, spec, extra, name: extra ? spec.name.slice(0, 29) + ' ' + i : spec.name, guests: new Map(), info: null, open: true, heard: Date.now(), empty: Date.now(), falls: 0 };
     rooms.set(id, r);
     boot(r);
     return r;

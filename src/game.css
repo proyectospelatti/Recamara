@@ -4544,10 +4544,19 @@ body.offline #lobbyInfo { display: none; }
 #join #onlineOpen .blip { stroke: none; animation: srvBlink 1.6s ease-in-out infinite; }
 #join #onlineOpen em { margin-left: auto; font: 700 0.72rem Narrow; letter-spacing: 0.12em; color: #c9b98f; }
 @keyframes srvBlink { 50% { opacity: 0.15; } }
-/* Con las dos formas de jugar con gente a la vista, comparten la fila: el menú entra completo en pantallas bajas. */
-#join:has(#lanOpen:not([hidden])) #onlineOpen:not([hidden]) { grid-column: 2; grid-row: 2; }
-#join:has(#onlineOpen:not([hidden])) #lanOpen:not([hidden]) { grid-column: 1; grid-row: 2; padding: 0.62rem 0.7rem; }
-#join:has(#lanOpen:not([hidden])) #onlineOpen em, #join:has(#onlineOpen:not([hidden])) #lanOpen em { display: none; }
+/* Con servidores, jugar por internet es lo principal: ocupa la fila entera. Wifi y bots comparten la de abajo. */
+#join #onlineOpen:not([hidden]) { justify-content: center; min-height: 4.3rem; padding: 0.5rem 1rem; gap: 0.6rem; font: 800 1.5rem Narrow; letter-spacing: 0.08em; white-space: nowrap; color: #14100a; border: 0; background: linear-gradient(100deg, #ffd98a, var(--gold)); clip-path: polygon(0 0, 100% 0, 100% calc(100% - 0.9rem), calc(100% - 0.9rem) 100%, 0 100%); position: relative; overflow: hidden; }
+#join #onlineOpen:after { content: ''; position: absolute; inset: 0; background: linear-gradient(105deg, transparent 42%, #fff7 50%, transparent 58%); transform: translateX(-100%); animation: sheen 5.5s ease-in-out infinite; pointer-events: none; }
+#join #onlineOpen:hover { filter: brightness(1.08); }
+#join #onlineOpen svg { width: 2.1rem; height: 2.1rem; stroke: #14100a; color: #14100a; }
+#join #onlineOpen em { margin: 0 0 0 0.1rem; display: flex; align-items: center; gap: 0.4rem; padding: 0.2rem 0.5rem; font: 700 0.82rem Narrow; letter-spacing: 0.05em; color: #14100a; background: #14100a1f; white-space: nowrap; }
+#join #onlineOpen em[hidden] { display: none; }
+#join #onlineOpen em i { width: 0.55rem; height: 0.55rem; border-radius: 50%; background: #1f6b2c; animation: srvBlink 1.8s ease-in-out infinite; }
+body.offline #join:has(#onlineOpen:not([hidden])) #practice { order: 2; min-height: 2.9rem; font: 800 1.05rem Narrow; letter-spacing: 0.1em; color: #e6ddc6; background: #141c18c9; border: 1px solid #d2c49a80; clip-path: none; }
+body.offline #join:has(#onlineOpen:not([hidden]) ~ #lanOpen:not([hidden])) #practice { grid-column: 2; }
+#join:has(#onlineOpen:not([hidden])) #lanOpen:not([hidden]) { order: 2; grid-column: 1; padding: 0.4rem 0.7rem; }
+#join:has(#onlineOpen:not([hidden])) #lanOpen em { display: none; }
+#join:has(#onlineOpen:not([hidden])) :is(#armoryOpen, #controlsOpen) { order: 3; }
 /* Lo que gritan los compañeros, con el nombre de quien habla. */
 #subs{position:absolute;left:50%;bottom:21%;transform:translateX(-50%);display:grid;gap:.2rem;justify-items:center;pointer-events:none;z-index:4;max-width:min(34rem,60vw)}
 #subs p{margin:0;padding:.18rem .8rem .22rem;font:600 .86rem/1.3 Barlow,sans-serif;color:#f1f0e6;text-shadow:0 1px 3px #000c;background:linear-gradient(90deg,#0a111200,#0a1112a8 18% 82%,#0a111200);animation:subsIn .22s cubic-bezier(.2,.9,.25,1.1),subsOut .3s ease-in calc(var(--t) - .3s) forwards}
