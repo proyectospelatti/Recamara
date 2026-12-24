@@ -4,8 +4,10 @@
 // deps: { get, set (kit), getLoadout, setLoadout, note, click, pause } y, opcional, un gancho para
 // modos con progreso:
 //   offer({ type: 'part', gun, zone, option }) o offer({ type: 'gun', gun, slot })
-//     -> null | { locked: 'motivo que se muestra', cost: 120 }
-// Lo que vuelve con locked se ve con candado y no se puede elegir; cost se muestra como etiqueta.
+//     -> null | { locked: 'motivo que se muestra', cost: 120, pide: 'Rango 12', k: 0.4, falta: 1200 }
+// Lo que vuelve con locked se ve con candado y no se puede elegir; cost se muestra como etiqueta. k y falta
+// dibujan la barra de lo que falta; pide avisa el rango sin bloquear (práctica). stamp() cambia cuando hay que
+// volver a preguntar.
 import * as T from 'three';
 import { rifle } from './rifle.js';
 import { SUPP, LASER, SCOPE, COMP, GRIP, EXT, BIPOD, TRACER, LIGHT, fitKit } from './kit.js';
@@ -134,7 +136,7 @@ export function buildArmory(panel, deps) {
     hover = null;
 
   const offer = (o) => deps.offer?.(o) || null;
-  const badge = (o) => (o ? (o.locked ? '<span class="amLock"><svg><use href="#lockIcon"/></svg>' + o.locked + '</span>' : '') + (o.cost ? '<span class="amCost">' + o.cost + '</span>' : '') : '');
+  const badge = (o) => (o ? (o.locked ? '<span class="amLock"' + (o.falta ? ' title="Faltan ' + o.falta.toLocaleString('es-AR') + ' de experiencia"' : '') + '><svg><use href="#lockIcon"/></svg><span>' + o.locked + (o.falta ? '<small>faltan ' + o.falta.toLocaleString('es-AR') + '</small>' : '') + '</span>' + (o.k !== undefined ? '<i style="--k:' + o.k.toFixed(3) + '"></i>' : '') + '</span>' : o.pide ? '<span class="amPide">' + o.pide + '</span>' : '') + (o.cost ? '<span class="amCost">' + o.cost + '</span>' : '') : '');
 
   // ---------- Carteles sobre el arma y pestañas ----------
   const hots = ZONES.map((z, i) => {
@@ -232,9 +234,13 @@ export function buildArmory(panel, deps) {
   }
 
   // ---------- Pintado general ----------
+  let stampWas = '';
   function paint() {
     const kit = deps.get(),
-      l = deps.getLoadout();
+      l = deps.getLoadout(),
+      stamp = deps.stamp?.() ?? '';
+    // Cambió lo que está habilitado: la tira y las opciones se arman de nuevo.
+    if (stamp !== stampWas) (stampWas = stamp), (rackKey = shownList = '');
     if (view !== l.primary && view !== l.secondary) view = l.primary;
     if (chips) {
       const names = mountedNames(kit).map((n) => n.toUpperCase());
@@ -504,6 +510,7 @@ export function buildArmory(panel, deps) {
     gun.position.set(0, 0, 0);
     fitKit(gun, gunKit(view, deps.get()));
     equip(gun, view);
+    deps.paint?.(gun);
     // Tan de cerca, el halo del láser se vería como un disco: queda solo la lente encendida.
     const halo = gun.getObjectByName('laserHalo');
     if (halo) halo.visible = false;

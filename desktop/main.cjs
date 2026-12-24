@@ -52,6 +52,11 @@ async function init(){
  });
  route('c17-stop',()=>closeHost());
  route('c17-copy',index=>{let addr=details?.urls?.[Number.isSafeInteger(index)?index:0];if(!addr)return false;clipboard.writeText(addr);return true});
+ // Progreso en un archivo del programa. archivo.js no carga el mapa, así la sala todavía puede elegirlo.
+ const archivo=()=>import(pathToFileURL(path.join(base,'src','archivo.js')).href);
+ process.env.C17_PERFIL??=app.getPath('userData');
+ route('c17-perfil-leer',async()=>(await archivo()).leerPerfil());
+ route('c17-perfil-guardar',async text=>(await archivo()).guardarPerfil(text));
  game.once('ready-to-show',()=>{if(game){game.maximize();game.show()}});
  await game.loadFile(home);
 }

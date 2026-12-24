@@ -1,4 +1,5 @@
 import {Match} from './match.js';
+import {pase} from './portero.js';
 
 // La misma simulación que en red, un paso por entrada del cliente a 30 Hz.
 // La práctica no abre puertos ni publica la sesión.
@@ -16,7 +17,9 @@ export function practice(devStep){
       const m=JSON.parse(text);
       if(m.t==='join'&&!player){
         match.setGarage(m.bots?.garage);
-        player=match.join(peer,m.name,m.kit,{role:m.role,primary:m.primary,secondary:m.secondary,squad:m.squad});
+        // Todo el equipo a mano, salvo que se pida jugar con los bloqueos puestos.
+        match.bloqueos=m.bots?.bloqueos===true;
+        player=match.join(peer,m.name,m.kit,{role:m.role,primary:m.primary,secondary:m.secondary,squad:m.squad,...pase(m)});
         // Bots: n soldados por bando (el jugador cuenta en el suyo) y nivel 0 a 2.
         const n=Math.min(16,Math.max(0,m.bots?.n|0));
         if(player&&n>1)match.addBots({allies:n-1,enemies:n,level:m.bots.level|0},player);
@@ -31,6 +34,7 @@ export function practice(devStep){
           cost+=(performance.now()-t-cost)*.05;
           match.publish();
         }else if(m.t==='kit')match.setKit(player,m.kit,(m.primary!==undefined||m.secondary!==undefined||m.role!==undefined)?{role:m.role,primary:m.primary,secondary:m.secondary}:undefined);
+        else if(m.t==='luce')match.libro.pinta(player,m);
         else if(m.t==='squad')match.setSquad(player,m.squad);
         else if(m.t==='spawn')match.setSpawn(player,m.at);
         else if(m.t==='weapon')match.changeGun(player,m.gun);

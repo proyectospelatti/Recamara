@@ -7,6 +7,7 @@ import { WebSocketServer } from 'ws';
 import { Match, MAX_PLAYERS } from './match.js';
 import { attend, card } from './portero.js';
 import { nearby } from './vecinos.js';
+import { atenderPerfil } from './archivo.js';
 import { DT } from './shared.js';
 import { mapId, MAPS } from './map.js';
 export { Match, soldierHit, vehicleHit } from './match.js';
@@ -22,6 +23,8 @@ export function createGameServer({ticket='',servePage=true,remap=null}={}) {
     const path = req.url.split('?')[0];
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    // Progreso guardado en esta PC: solo existe en el programa de casa, no en un servidor.
+    if (path === '/perfil' && !route && remap) return void atenderPerfil(req, res).catch(() => res.destroy());
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       res.writeHead(405, { Allow: 'GET, HEAD' });
       res.end();

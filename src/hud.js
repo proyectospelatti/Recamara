@@ -6,6 +6,8 @@ import { SUPPLY } from './liberation/suministros.js';
 import { docks, piers, coast, LETTERS, bounds, desert, pointLabels, points, bases, height } from './map.js';
 import { plate, SHEET } from './carto.js';
 import { doorNear } from './openings.js';
+import { placas } from './codec.js';
+import { placaDe } from './progreso-ui.js';
 import { overturned, BOARD_SPEED, zoneRadius, MATCH_TIME, USE_RADIUS, JEEP_HP, kindOf, isQuad, isTruck, isCargo, GUNNER, ROLES, MEDIC, DRAG, gunSeat, heavyArmor, mayBoard, ROCKET } from './shared.js';
 // Rivales marcados por un tirador del equipo: id -> hasta cuándo (ms).
 const marks = new Map();
@@ -242,6 +244,11 @@ function project(el, target, cam, h) {
 }
 const namesSQ=['Alfa','Bravo','Charlie','Delta'];
 const squadMate=(p,q)=>p.squad!=null&&p.team===q.team&&p.squad===q.squad;
+// Insignia al lado del nombre: el rango o, en Liberation, el grado de esta partida. Los bots no llevan.
+const insigniaDe = (id) => {
+  const q = placas.get(id);
+  return q ? placaDe(q.rango, coast ? q.grado : 0) : '';
+};
 // Resumen al terminar: puntaje y los tres mejores de la partida.
 let finalFor = '';
 function finalBoard(state, me) {
@@ -250,7 +257,7 @@ function finalBoard(state, me) {
     rank = [...state.players].sort((a, b) => b.kills - a.kills || a.deaths - b.deaths).findIndex((q) => q.id === me.id) + 1;
   $('final').innerHTML =
     '<div class="fs"><b style="color:var(--blue)">' + state.scores[0] + '</b><i></i><b style="color:var(--red)">' + state.scores[1] + '</b></div>' +
-    '<div class="tops">' + top.map((q, i) => '<div class="t' + (q.id === me.id ? ' me' : '') + '" style="--c:' + color(q.team) + ';--i:' + i + '"><em>' + (i + 1) + '</em><b>' + glyph(q) + ' ' + esc(q.name) + '</b><span>' + q.kills + ' bajas · ' + q.deaths + ' muertes</span></div>').join('') + '</div>' +
+    '<div class="tops">' + top.map((q, i) => '<div class="t' + (q.id === me.id ? ' me' : '') + '" style="--c:' + color(q.team) + ';--i:' + i + '"><em>' + (insigniaDe(q.id) || i + 1) + '</em><b>' + glyph(q) + ' ' + esc(q.name) + '</b><span>' + q.kills + ' bajas · ' + q.deaths + ' muertes</span></div>').join('') + '</div>' +
     (rank > 3 ? '<p>Quedaste ' + rank + '.º de ' + state.players.length + ' · ' + me.kills + ' bajas · ' + me.deaths + ' muertes</p>' : '');
 }
 // Estado de la partida para el menú de pausa.
@@ -282,9 +289,17 @@ function scoreboard(state, me) {
     for (let p of state.players.filter((p) => p.team === i).sort((a, b) => a.squad-b.squad || b.kills-a.kills)) {
       const active = me.id === p.id ? '#efb85c' : p.hp === 0 ? '#969f9b' : '';
       add((me.id === p.id ? '▸ ' : '') + (p.squad==null?'':namesSQ[p.squad][0]+' · ') + glyph(p) + ' ' + p.name, 'span', active);
+      const ins = insigniaDe(p.id);
+      if (ins) rows.lastChild.insertAdjacentHTML('afterbegin', ins);
       add(p.kills, 'span', active);
       add(p.deaths, 'span', active);
     }
+  }
+  if (coast && placas.size) {
+    const nota = document.createElement('div');
+    nota.className = 'pgNota';
+    nota.textContent = 'I a XII es el grado de esta partida: arranca de cero en cada una.';
+    list.lastChild.append(nota);
   }
 }
 // ---------------------------------------------------------------------------------------------

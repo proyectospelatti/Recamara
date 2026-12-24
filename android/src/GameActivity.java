@@ -29,6 +29,8 @@ public final class GameActivity extends Activity {
     private static final String REPORTES = "https://romantic-blue-jay-72.hostingersite.com/reportes/enviar.php";
     private WebView game;
     private final Red red = new Red();
+    // Google Play Juegos (android/juegos): solo está en la versión compilada con su identificador. Null: apagado.
+    private Object juegos;
 
     // Lo que ve la página (red.js) para jugar con otros en el mismo wifi.
     private final class Puente {
@@ -105,6 +107,10 @@ public final class GameActivity extends Activity {
         });
         // Solo se carga la página embebida, así que nadie más puede usar este puente.
         game.addJavascriptInterface(new Puente(), "C17Red");
+        try {
+            juegos = Class.forName("com.valle.cota17.Juegos").getConstructor(Activity.class, WebView.class).newInstance(this, game);
+            game.addJavascriptInterface(juegos, "C17Nube");
+        } catch (Exception e) { juegos = null; /* versión sin Play Juegos: el progreso queda en el equipo */ }
         setContentView(game);
         immerse();
         // El joystick está sobre el borde izquierdo: ahí deslizar el dedo no es "atrás" ni salir del juego.
@@ -161,6 +167,7 @@ public final class GameActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         if (game != null) game.onResume();
+        if (juegos != null) try { juegos.getClass().getMethod("comprobar").invoke(juegos); } catch (Exception e) { /* sin sesión se juega igual */ }
         immerse();
     }
 

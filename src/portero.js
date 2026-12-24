@@ -2,6 +2,9 @@
 // usan las mismas reglas. ws: { readyState, bufferedAmount, send, close }.
 import { say, MAX_PLAYERS } from './match.js';
 import { mapId } from './map.js';
+// Datos del jugador que no son de la partida: experiencia guardada, identificador de su equipo (para recuperar lo
+// suyo si se corta) y lo que eligió lucir. exp siempre es un número: sin él, un jugador de red no se bloquearía.
+export const pase = (m) => ({ exp: Number(m.exp) || 0, eq: m.eq, emblema: m.emblema, pintura: m.pintura });
 export function attend(match, ws) {
   let client,
     last = Date.now(),
@@ -31,12 +34,13 @@ export function attend(match, ws) {
         clearTimeout(deadline);
         // La primera persona que entra decide si la sala lleva bots.
         if (m.bots && !match.clients.size) match.setRoom(m.bots), match.setGarage(m.bots.garage);
-        client = match.join(ws, m.name, m.kit, { role: m.role, primary: m.primary, secondary: m.secondary, squad: m.squad });
+        client = match.join(ws, m.name, m.kit, { role: m.role, primary: m.primary, secondary: m.secondary, squad: m.squad, ...pase(m) });
       } else if (!client) return;
       else if (m.t === 'input') match.input(client, m);
       else if (m.t === 'weapon') match.changeGun(client, m.gun);
       else if (m.t === 'spawn') match.setSpawn(client, m.at);
       else if (m.t === 'squad') match.setSquad(client, m.squad);
+      else if (m.t === 'luce') match.libro.pinta(client, m);
       else if (m.t === 'kit')
         match.setKit(
           client,

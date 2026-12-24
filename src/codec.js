@@ -409,13 +409,20 @@ export function decodeShot(buf) {
   return { t: 'event', kind: 'shot', gun:(flags>>2)&31, pellet: !!(flags & 128), weapon: flags & 2 ? 1 : 0, id: d.getUint16(1), x: v(0), y: v(1), z: v(2), tx: v(3), ty: v(4), tz: v(5), quiet, tracer: d.byteLength > 16 };
 }
 
+// Rango, grado de la partida, emblema y pintura de cada jugador (libro.js): viajan con los nombres. Los bots no
+// llevan, y un servidor viejo no los manda.
+export const placas = new Map();
 // Lee cualquier mensaje del servidor (texto o binario). roster se actualiza solo.
 export function readMessage(data, roster) {
   if (typeof data === 'string') {
     const m = JSON.parse(data);
     if (m.t === 'roster') {
       roster.clear();
-      for (const [id, name] of m.players) roster.set(id, name);
+      placas.clear();
+      for (const [id, name, , rango, grado, emblema, pintura] of m.players) {
+        roster.set(id, name);
+        if (rango > 0) placas.set(id, { rango, grado: grado || 0, emblema: String(emblema || ''), pintura: String(pintura || '') });
+      }
     }
     if (m.t === 'state') for (const p of m.players) roster.set(p.id, p.name);
     return m;

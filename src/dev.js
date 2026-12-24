@@ -122,6 +122,12 @@ export const acts = {
   own({ m }, i, team) { for (const [k, q] of m.points.entries()) if (i < 0 || k === i) Object.assign(q, { owner: team, progress: team < 0 ? 0 : team ? 1 : -1 }); },
   stock({ m }) { if (!m.port) return; m.port = [SUPPLY.port, SUPPLY.port]; for (const q of m.points) q.supply = SUPPLY.sector; },
 };
+// Una partida tocada desde acá deja de sumar experiencia: ni al rango ni a las estadísticas.
+for (const [k, f] of Object.entries(acts))
+  acts[k] = (g, ...a) => {
+    if (k !== 'step' || on.god || on.ammo || on.fly || on.freeze) g.m.libro?.anular();
+    return f(g, ...a);
+  };
 
 // ---------- Pantalla ----------
 const css = `
@@ -208,6 +214,11 @@ export function devPanel(ctx) {
       ...group('IR A', '', button('BASE AZUL', run((o) => acts.go(o, bases[0].x, bases[0].z))), button('BASE ÁMBAR', run((o) => acts.go(o, bases[1].x, bases[1].z))), ...points.map((q, i) => button(sector(i).toUpperCase(), run((o) => acts.go(o, q.x, q.z))))),
     );
     else scroll.append(el('p', { textContent: 'Entrá en una práctica para usar las herramientas de partida.' }));
+    // Solo para mirar cómo queda todo con otro rango: no cambia ni guarda nada.
+    if (ctx.progreso) {
+      const ver = (n, q) => () => (ctx.progreso.probar(n, q), say(n || q ? 'VIENDO ' + (n ? 'RANGO ' + n : '') + (q ? ' · GRADO ' + q : '') : 'TU RANGO DE VERDAD'));
+      scroll.append(...group('VER CON OTRO RANGO (NO SE GUARDA)', '', ...[[1, 1], [6, 3], [13, 6], [22, 9], [31, 11], [40, 12]].map(([n, q]) => button(String(n), ver(n, q))), button('EL MÍO', ver(0, 0))));
+    }
     const net = button(online() ? 'ONLINE: PRENDIDO' : 'ONLINE: APAGADO', () => { write('online', online() ? null : '1'); location.reload(); }, online() ? 'on' : '');
     net.disabled = !!g;
     scroll.append(

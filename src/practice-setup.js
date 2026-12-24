@@ -87,9 +87,11 @@ const CSS = `
 .psCar output{font:700 1.05rem Narrow;letter-spacing:.04em;color:var(--gold);text-align:right}
 .psCar .sw{min-width:5.6rem;min-height:2.7rem;border:1px solid #ffffff30;background:#0a1011;color:#b9c0b7;font:700 .95rem Narrow;letter-spacing:.12em;cursor:pointer}
 .psCar.on .sw{border-color:var(--gold);color:var(--gold)}
-.psCarsBtn{height:3rem;padding:0 1rem;border:1px solid #efb85c66;background:#0f1718;color:var(--gold);font:700 1rem Narrow;letter-spacing:.14em;cursor:pointer}
-.psCarsBtn:hover{background:#1c2829}
-#practiceSetup.cars .psCarsBtn,#practiceSetup.cars .psGo{display:none}
+.psCarsBtn,.psArs{height:3rem;padding:0 1rem;border:1px solid #efb85c66;background:#0f1718;color:var(--gold);font:700 1rem Narrow;letter-spacing:.14em;cursor:pointer}
+.psArs{color:#e6ddc6;border-color:#ffffff2e;white-space:nowrap}
+.psArs[aria-pressed=true]{color:var(--gold);border-color:var(--gold)}
+.psCarsBtn:hover,.psArs:hover{background:#1c2829}
+#practiceSetup.cars .psArs,#practiceSetup.cars .psCarsBtn,#practiceSetup.cars .psGo{display:none}
 .psReset{display:none;height:3rem;padding:0 1rem;border:1px solid #ffffff30;background:none;color:#b9c0b7;font:700 .9rem Narrow;letter-spacing:.14em;cursor:pointer}
 #practiceSetup.cars .psReset{display:block}
 .psFoot{display:flex;align-items:center;gap:.8rem;flex-wrap:wrap}
@@ -185,7 +187,8 @@ let root = null,
   map = mapId,
   online = false,
   lan = false, // sala para el mismo wifi: se elige también el mapa
-  together = true;
+  together = true,
+  bloqueos = false;
 function build() {
   const style = document.createElement('style');
   style.textContent = CSS;
@@ -225,7 +228,7 @@ function build() {
         '<div class="t"><input type="range" min="10" max="240" step="5" aria-label="Segundos para reaparecer: ' + c.name + '"><output></output></div></div>' +
         '<button type="button" class="sw"></button></div>',
     ).join('') +
-    '</div><div class="psFoot"><div class="psHint"></div><button type="button" class="psReset">VALORES NORMALES</button><button type="button" class="psCarsBtn">VEHÍCULOS</button><button type="button" class="psBack">VOLVER</button>' +
+    '</div><div class="psFoot"><div class="psHint"></div><button type="button" class="psReset">VALORES NORMALES</button><button type="button" class="psArs"></button><button type="button" class="psCarsBtn">VEHÍCULOS</button><button type="button" class="psBack">VOLVER</button>' +
     '<button type="button" class="psGo"><span>DESPLEGAR</span><svg><use href="#play"/></svg></button></div></div>';
   document.body.append(root);
   root.addEventListener('input', (e) => {
@@ -241,6 +244,7 @@ function build() {
       return refreshCars();
     }
     if (e.target.closest('.psReset')) return (garage = cleanGarage()), saveGarage(), refreshCars();
+    if (e.target.closest('.psArs')) return (bloqueos = !bloqueos), write('botsBloqueos', bloqueos ? 1 : 0), refresh();
     if (e.target.closest('.psCarsBtn')) return root.classList.add('cars'), refresh();
     if (e.target.closest('.psBack') && root.classList.contains('cars')) return root.classList.remove('cars'), refresh();
     const s = e.target.closest('.psSize'),
@@ -289,6 +293,11 @@ function refresh() {
   root.querySelectorAll('.psSide').forEach((b) => b.classList.toggle('on', (b.dataset.t === '1') === together));
   if (online && size < 2) size = 8;
   root.classList.toggle('net', online);
+  // En la práctica está todo a mano para probar; quien quiera, la juega con los desbloqueos de verdad.
+  const ars = root.querySelector('.psArs');
+  ars.style.display = online || root.classList.contains('cars') ? 'none' : '';
+  ars.textContent = bloqueos ? 'ARSENAL: POR RANGO' : 'ARSENAL: TODO LIBRE';
+  ars.setAttribute('aria-pressed', bloqueos);
   root.querySelectorAll('.psMap').forEach((b) => b.classList.toggle('on', b.dataset.map === map));
   root.querySelectorAll('.psSize').forEach((b) => b.classList.toggle('on', Number(b.dataset.n) === size));
   root.querySelectorAll('.psLevel').forEach((b) => {
@@ -314,7 +323,7 @@ function start() {
   write('botsLevel', level);
   close();
   if (online) write('botsJuntos', together ? 1 : 0);
-  onStart?.(online ? { n: size, level, together, garage, ...(lan ? { map } : {}) } : { n: size > 1 ? size : 0, level, map, garage });
+  onStart?.(online ? { n: size, level, together, garage, ...(lan ? { map } : {}) } : { n: size > 1 ? size : 0, level, map, garage, bloqueos });
 }
 function close() {
   if (root) root.hidden = true;
@@ -328,6 +337,7 @@ export function openPracticeSetup(go, net = false) {
   garage = readGarage();
   root.classList.remove('cars');
   together = read('botsJuntos', 1) !== 0;
+  bloqueos = read('botsBloqueos', 0) === 1;
   onStart = go;
   size = SIZES.some((s) => s.n === read('botsN', 8)) ? read('botsN', 8) : 8;
   level = Math.min(2, Math.max(0, read('botsLevel', 1) | 0));

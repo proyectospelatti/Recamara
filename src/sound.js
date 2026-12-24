@@ -2296,3 +2296,22 @@ export function uiOpen() {
   if (clip(kitClips.uiOpen, null, 0.42, 1, 1, 10, 0.03, { priority: true })) return;
   voice({ tone: true, type: 'sine', dur: 0.08, freq: 420, to: 620, vol: 0.07, wet: 0.03, bus: 'ui' });
 }
+
+// ---------- Ascensos y recuento (progreso-ui.js) ----------
+// Tres notas que suben sobre un golpe de sello; en Liberation, más abiertas y con aire de costa.
+export function promote(coast = false) {
+  const notes = coast ? [392, 587.3, 784] : [440, 554.4, 659.3, 880];
+  voice({ dur: 0.09, freq: 240, filter: 'lowpass', vol: 0.5, wet: 0.12, bus: 'ui' });
+  voice({ tone: true, type: 'triangle', dur: 0.16, freq: 150, to: 74, vol: 0.34, wet: 0.1, bus: 'ui' });
+  notes.forEach((f, i) => {
+    const at = 0.09 + i * 0.105,
+      last = i === notes.length - 1;
+    voice({ tone: true, type: 'triangle', at, dur: last ? 0.95 : 0.3, freq: f, to: f, vol: last ? 0.17 : 0.13, wet: 0.3, bus: 'ui', attack: 0.008 });
+    voice({ tone: true, type: 'sine', at: at + 0.004, dur: last ? 1.1 : 0.24, freq: f * 2.003, to: f * 2.003, vol: 0.045, wet: 0.35, bus: 'ui', attack: 0.012 });
+  });
+  voice({ at: 0.4, dur: 0.7, freq: 5200, sweep: 8200, q: 0.8, vol: 0.05, wet: 0.35, bus: 'ui' });
+}
+// Un clic por paso mientras corre el total; k: 0 a 1.
+export function tally(k = 0) {
+  voice({ tone: true, type: 'triangle', dur: 0.035, freq: 900 + 700 * k, to: 820 + 700 * k, vol: 0.05, wet: 0.02, bus: 'ui' });
+}
