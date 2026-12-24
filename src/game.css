@@ -4586,4 +4586,6 @@ body.offline #lobbyInfo { display: none; }
 /* Lugar para el candado de correr: ARMA y 3ª P suben un poco. */
 #touch:not(.driving) #cycleGun{bottom:20.3rem}
 #touch:not(.driving) #viewFoot{bottom:21rem}
+/* Lanzacohetes: a la derecha de 3ª P (arriba de ARMA lo tapaba, y más arriba está el radar). */
+#touch:not(.driving) #launcher{left:calc(var(--pad) + 11.3rem);bottom:20.3rem}
 #runLock{bottom:16.1rem}

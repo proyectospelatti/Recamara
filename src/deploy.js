@@ -142,6 +142,9 @@ const CSS = `
 .dpGuns button.on{border-color:var(--gold);background:linear-gradient(90deg,#efb85c26,#0f1718cc)}
 .dpGuns button.on:after{content:'';position:absolute;right:.45rem;top:.45rem;width:.5rem;height:.5rem;background:var(--gold);transform:rotate(45deg)}
 .dpGuns button:only-child{grid-column:span 2}
+.dpRole.vedada{cursor:not-allowed;border-style:dashed;background:none;transform:none}
+.dpRole.vedada>*{opacity:.38}
+.dpRole.vedada:after{content:'NO VA EN ESTE SERVIDOR';position:absolute;left:.7rem;right:.7rem;bottom:.7rem;font:800 .8rem/1.15 Narrow;letter-spacing:.06em;color:var(--gold)}
 .dpGuns .cerrada{border-style:dashed;background:none;cursor:not-allowed}
 .dpGuns .cerrada b{color:#a9b2a8}
 .dpGuns .cerrada span{display:flex;align-items:center;gap:.3rem;color:var(--gold)}
@@ -329,7 +332,7 @@ export function buildDeploy(deps) {
   }
   function pickRole(i) {
     const l = deps.getLoadout();
-    if (l.role === i) return;
+    if (l.role === i || deps.offer?.({ type: 'role', role: i })?.locked) return;
     const picks = store.get();
     picks[l.role] = l.primary;
     store.set(picks);
@@ -361,7 +364,12 @@ export function buildDeploy(deps) {
       role = l.role || 0,
       r = ROLES[role],
       d = INFO[role];
-    cards.forEach((c, i) => c.classList.toggle('on', i === role));
+    cards.forEach((c, i) => {
+      const shut = !!deps.offer?.({ type: 'role', role: i })?.locked;
+      c.classList.toggle('on', i === role);
+      c.classList.toggle('vedada', shut);
+      c.setAttribute('aria-disabled', shut);
+    });
     if (role === lastRole) {
       info.querySelector('[data-edit="primary"] b').textContent = WEAPONS[l.primary].name;
       for (const b of info.querySelectorAll('.dpGuns button')) b.classList.toggle('on', +b.dataset.g === l.primary);

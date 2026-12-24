@@ -7,7 +7,9 @@ import { readFileSync, statfsSync } from 'node:fs';
 import os from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { WebSocketServer } from 'ws';
-import { seal } from '../sello.mjs';
+import { seal, SIRVE } from '../sello.mjs';
+import { GARAGE } from '../src/shared.js';
+import { limpiaNorma, carteles } from '../src/normas.js';
 const TITLES = { valle: 'Valle Norte', quebrada: 'Quebrada Roja', istmo: 'El Istmo' };
 export function start(env = process.env) {
   const port = Number(env.PUERTO ?? 8801),
@@ -22,6 +24,9 @@ export function start(env = process.env) {
     rooms = new Map(),
     faults = [],
     done = [];
+  // Los servidores que armó el dueño en el panel. Hasta que el sitio conteste no se abre nada: si no contesta, van los de fábrica.
+  let cfg = -1,
+    ready4 = !site || !key;
   let blocked = new Set(),
     leaving = 0,
     next = 1,
@@ -32,16 +37,43 @@ export function start(env = process.env) {
     if (faults.length < 30) faults.push(t);
   };
   // SALAS=mapa:tropas:nivel:personas,…  Tropas 0: solo personas.
-  const wanted = String(env.SALAS || 'valle:16:1:32,quebrada:16:1:32,istmo:16:1:32').split(',').map((s) => {
+  const word = (s, n) => String(s ?? '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, n);
+  let wanted = String(env.SALAS || 'valle:16:1:32,quebrada:16:1:32,istmo:16:1:32').split(',').map((s) => {
     const [map, n, level, max] = s.trim().split(':');
     if (!TITLES[map]) throw Error('Mapa desconocido en SALAS: ' + map);
     return { map, n: Math.min(16, Math.max(0, n | 0)), level: Math.min(2, Math.max(0, level | 0)), max: Math.min(32, Math.max(2, max | 0 || 24)) };
   });
+  const times = {};
+  for (const s of wanted) (times[s.map] = (times[s.map] || 0) + 1), (s.id = s.map + times[s.map]), (s.name = TITLES[s.map] + ' ' + times[s.map]);
+  // Un servidor como lo guarda el panel → como lo usa la sala. Null si no se entiende.
+  function fromPanel(o) {
+    if (!o || !/^[a-z0-9]{2,12}$/.test(o.id) || !TITLES[o.mapa]) return null;
+    const n = o.tropas > 1 ? Math.min(16, o.tropas | 0) : 0,
+      off = Array.isArray(o.vehiculos) ? o.vehiculos.filter((k) => Object.hasOwn(GARAGE, k)) : [];
+    return {
+      id: o.id, name: word(o.nombre, 24) || TITLES[o.mapa], map: o.mapa, n, level: Math.min(2, Math.max(0, o.nivel | 0)), max: Math.min(32, Math.max(2, o.tope | 0 || 32)),
+      ...(n && o.modo === 'juntos' ? { together: true } : {}),
+      ...(off.length ? { off } : {}),
+      ...(limpiaNorma(o.norma) ? { norma: limpiaNorma(o.norma) } : {}),
+    };
+  }
+  // Deja abiertas justo las salas de la lista. La que no cambió ni se entera; la que cambió vuelve a empezar.
+  function adopt(list) {
+    wanted = list.slice(0, most);
+    for (const r of [...rooms.values()]) {
+      const spec = wanted.find((s) => s.id === r.spec.id);
+      if (spec && JSON.stringify(spec) === JSON.stringify(r.spec)) continue;
+      for (const ws of r.guests.values()) part(ws, spec ? 'El dueño cambió la configuración de este servidor. Volvé a entrar desde la lista.' : 'El dueño del juego cerró este servidor.');
+      rooms.delete(r.id);
+      r.worker.terminate();
+    }
+    for (const s of wanted) if (!rooms.has(s.id)) open(s);
+  }
   function open(spec, extra = false) {
     let i = 1;
-    while (rooms.has(spec.map + i)) i++;
-    const id = spec.map + i,
-      r = { id, spec, extra, name: TITLES[spec.map] + ' ' + i, guests: new Map(), info: null, open: true, heard: Date.now(), empty: Date.now(), falls: 0 };
+    while (extra && rooms.has(spec.id + 'x' + ++i));
+    const id = spec.id + (extra ? 'x' + i : ''),
+      r = { id, spec, extra, name: extra ? spec.name.slice(0, 21) + ' ' + i : spec.name, guests: new Map(), info: null, open: true, heard: Date.now(), empty: Date.now(), falls: 0 };
     rooms.set(id, r);
     boot(r);
     return r;
@@ -50,7 +82,7 @@ export function start(env = process.env) {
     const { spec } = r;
     r.heard = Date.now();
     r.info = null;
-    const w = (r.worker = new Worker(new URL('./sala.mjs', import.meta.url), { env: { ...process.env, C17_MAPA: spec.map, CLAVE: '' }, workerData: { tope: spec.max, bots: spec.n > 1 ? { n: spec.n, level: spec.level, together: false } : null }, resourceLimits: { maxOldGenerationSizeMb: 512 } }));
+    const w = (r.worker = new Worker(new URL('./sala.mjs', import.meta.url), { env: { ...process.env, C17_MAPA: spec.map, CLAVE: '' }, workerData: { tope: spec.max, bots: spec.n > 1 ? { n: spec.n, level: spec.level, together: !!spec.together } : null, garage: spec.off ? Object.fromEntries(spec.off.map((k) => [k, 0])) : null, norma: spec.norma || null }, resourceLimits: { maxOldGenerationSizeMb: 512 } }));
     w.on('message', ([what, id, data]) => {
       if (w !== r.worker) return;
       if (what === 'todos') {
@@ -69,10 +101,10 @@ export function start(env = process.env) {
     });
     w.on('error', (e) => fault('Sala ' + r.id + ': ' + (e.stack || e)));
     w.on('exit', () => {
-      if (w !== r.worker || closed || !rooms.has(r.id)) return;
+      if (w !== r.worker || closed || rooms.get(r.id) !== r) return;
       for (const ws of r.guests.values()) part(ws, 'La sala tuvo un problema y se está reiniciando.');
       r.guests.clear();
-      setTimeout(() => !closed && rooms.has(r.id) && boot(r), Math.min(30000, 1000 * 2 ** Math.min(5, r.falls++)));
+      setTimeout(() => !closed && rooms.get(r.id) === r && boot(r), Math.min(30000, 1000 * 2 ** Math.min(5, r.falls++)));
     });
   }
   const part = (ws, why) => {
@@ -87,7 +119,7 @@ export function start(env = process.env) {
   const http = createServer((q, s) => {
     s.setHeader('Cache-Control', 'no-store');
     if (q.url !== '/salud') return s.writeHead(404).end();
-    s.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ ok: [...rooms.values()].every((r) => r.info), version, sello: mark, gente: gente(), saliendo: !!leaving }));
+    s.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ ok: ready4 && [...rooms.values()].every((r) => r.info), version, sello: mark, gente: gente(), saliendo: !!leaving }));
   });
   const wss = new WebSocketServer({ noServer: true, maxPayload: 2048, perMessageDeflate: false }),
     from = new Map(); // conexiones por dirección, solo en memoria
@@ -179,8 +211,8 @@ export function start(env = process.env) {
   function sheet(end) {
     const busy = load() > 0.75;
     return {
-      puesto: post, version, sello: mark, saliendo: leaving ? 1 : 0, fin: end ? 1 : 0, equipo: machine(), hechas: done.splice(0), errores: faults.splice(0, 10),
-      salas: [...rooms.values()].map((r) => ({ id: 'of-' + post + '-' + r.id, nombre: r.name, mapa: r.spec.map, modo: r.spec.n > 1 ? 'bandos' : 'personas', tropas: r.spec.n, nivel: r.spec.level, gente: r.guests.size, tope: r.spec.max, zona: zone, url: base + '/' + r.id, abierta: r.open && r.info && !busy ? 1 : 0, paso: r.info?.paso || 0, ahora: r.info?.ahora })),
+      puesto: post, version, sello: mark, sirve: SIRVE, cfg, saliendo: leaving ? 1 : 0, fin: end ? 1 : 0, equipo: machine(), hechas: done.splice(0), errores: faults.splice(0, 10),
+      salas: [...rooms.values()].map((r) => ({ id: 'of-' + post + '-' + r.id, nombre: r.name, mapa: r.spec.map, modo: r.spec.n > 1 ? (r.spec.together ? 'juntos' : 'bandos') : 'personas', reglas: [...(r.spec.off ? [r.spec.off.length === Object.keys(GARAGE).length ? 'SIN VEHÍCULOS' : 'VEHÍCULOS LIMITADOS'] : []), ...carteles(r.spec.norma)], tropas: r.spec.n, nivel: r.spec.level, gente: r.guests.size, tope: r.spec.max, zona: zone, url: base + '/' + r.id, abierta: r.open && r.info && !busy ? 1 : 0, paso: r.info?.paso || 0, ahora: r.info?.ahora })),
     };
   }
   async function report(end = false) {
@@ -196,9 +228,12 @@ export function start(env = process.env) {
       quiet = 0;
       blocked = new Set(m.bloqueos);
       for (const o of m.ordenes) obey(o);
+      if (!leaving && !closed && Array.isArray(m.config?.salas) && m.config.n !== cfg) (cfg = m.config.n), adopt(m.config.salas.map(fromPanel).filter(Boolean));
+      if (!ready4) (ready4 = true), cfg < 0 && adopt(wanted);
     } catch (e) {
       done.push(...s.hechas);
       faults.unshift(...s.errores);
+      if (!ready4 && quiet >= 4 && !closed) (ready4 = true), adopt(wanted);
       if (quiet++ % 40 === 0) console.error('No se pudo avisar a la lista: ' + e.message);
     }
     talking = false;
@@ -223,7 +258,7 @@ export function start(env = process.env) {
       return;
     }
     for (const spec of wanted) {
-      const same = [...rooms.values()].filter((r) => r.spec.map === spec.map);
+      const same = [...rooms.values()].filter((r) => r.spec.id === spec.id);
       if (rooms.size < most && load() < 0.5 && same.every((r) => r.open && r.guests.size >= r.spec.max * 0.85)) open(spec, true);
     }
     for (const r of rooms.values()) {
@@ -252,9 +287,9 @@ export function start(env = process.env) {
     http.closeAllConnections();
     ended();
   }
-  for (const s of wanted.slice(0, most)) open(s);
+  if (ready4) adopt(wanted);
   const ready = new Promise((ok, bad) => http.on('error', bad).listen(port, '127.0.0.1', () => ok(http.address().port)));
-  setTimeout(report, 1500);
+  setTimeout(report, 50);
   return { ready, stop, drain, over, rooms, load, fault, port: () => http.address().port, info: () => ({ version, mark }) };
 }
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {

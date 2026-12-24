@@ -339,7 +339,7 @@ function read(list, official) {
     if (!s || !(official ? /^of-[a-z0-9-]{1,20}$/ : /^[a-z2-9]{12}$/).test(s.id) || (official && !SAFE.test(s.url)) || !Object.hasOwn(MAPS, s.mapa)) return [];
     const max = Math.min(official ? 32 : 16, Math.max(2, s.tope | 0)),
       n = Math.min(max, Math.max(official ? 0 : 1, s.gente | 0));
-    return [{ id: s.id, ...(official ? { url: s.url } : {}), name: word(s.nombre, 24) || 'Partida', map: s.mapa, mode: MODES[s.modo] ? s.modo : 'juntos', n: s.tropas | 0, level: Math.min(2, Math.max(0, s.nivel | 0)), people: n, max, full: n >= max, key: !!s.clave, zone: zoneName(s.zona), phone: s.equipo === 'cel', ms: guessPing(s.zona), side: zoneSide(s.zona, s.id) }];
+    return [{ id: s.id, ...(official ? { url: s.url } : {}), name: word(s.nombre, 24) || 'Partida', map: s.mapa, mode: MODES[s.modo] ? s.modo : 'juntos', n: s.tropas | 0, level: Math.min(2, Math.max(0, s.nivel | 0)), people: n, max, full: n >= max, key: !!s.clave, zone: zoneName(s.zona), phone: s.equipo === 'cel', ms: guessPing(s.zona), side: zoneSide(s.zona, s.id), rules: (Array.isArray(s.reglas) ? s.reglas : []).slice(0, 6).map((q) => word(q, 28)) }];
   });
   // Primero donde se puede entrar; después lo más cercano, y a igual distancia, donde ya hay gente.
   const rank = (r) => (r.full ? 1e4 : 0) + (r.ms ?? 180) - r.people * 9;
@@ -347,14 +347,14 @@ function read(list, official) {
 }
 const visible = () => rooms.filter((r) => (!filter.map || r.map === filter.map) && (!filter.room || !r.full) && (!filter.open || !r.key));
 function dress(b, r) {
-  const mark = JSON.stringify([r.name, r.people, r.max, r.full, r.key, r.ms, r.mode]);
+  const mark = JSON.stringify([r.name, r.people, r.max, r.full, r.key, r.ms, r.mode, r.n, r.level, r.map, r.rules]);
   if (b.mark === mark) return;
   b.mark = mark;
   b.classList.toggle('shut', r.full);
   b.classList.toggle('house', !!r.url);
   b.style.setProperty('--q', HUE[tint(r.ms)]);
   b.querySelector('b').textContent = r.name;
-  b.querySelector('.info').textContent = [MAPS[r.map].title, SHORT[r.mode], ...(r.mode === 'personas' || !r.n ? [] : [r.n + ' VS ' + r.n, LEVEL[r.level]])].join('  ·  ');
+  b.querySelector('.info').textContent = [MAPS[r.map].title, SHORT[r.mode], ...(r.mode === 'personas' || !r.n ? [] : [r.n + ' VS ' + r.n, LEVEL[r.level]]), ...r.rules].join('  ·  ');
   b.querySelector('.crowd').innerHTML = r.max ? '<span>' + Array.from({ length: Math.min(16, r.max) }, (_, i) => '<s' + (i < r.people * Math.min(16, r.max) / r.max ? ' class="f"' : '') + '></s>').join('') + '</span><strong>' + (r.full ? 'LLENA' : r.people + ' / ' + r.max) + '</strong>' : '<strong>ABIERTO</strong>';
   const sig = b.querySelector('.sig');
   sig.innerHTML = bars(r.ms) + '<strong>' + (r.ms === null ? '¿?' : '≈' + r.ms + ' ms') + '</strong><small></small>';

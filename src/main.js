@@ -44,6 +44,7 @@ import { wireSpawn, matchCard, hud, events, wipe, note, dist, spotted } from './
 import { buildDeploy } from './deploy.js';
 import { openPracticeSetup } from './practice-setup.js';
 import { openLan, lanReady, readyMap, hostRoom } from './red.js';
+import { limpiaNorma, vetada, cumplir, carteles } from './normas.js';
 import { openServers, closeServers, enterRoom, hostOnline, canPlayOnline } from './buscar.js';
 import { deviceMark } from './salas.js';
 import { sane, saneRoster } from './sanear.js';
@@ -664,9 +665,17 @@ function syncLoadout() {
   if (ws?.readyState === 1 && me)
     ws.send(JSON.stringify({ t: 'kit', kit, role: loadout.role, primary: loadout.primary, secondary: loadout.secondary }));
 }
+// Reglas propias del servidor donde estoy (null: ninguna). Lo prohibido se ve con candado; al salir vuelve lo de siempre.
+let norma = null;
+const VEDADO = { locked: 'No va en este servidor' };
+const oferta = (o) => (vetada(norma, o) ? VEDADO : o.type === 'role' ? null : progreso.oferta(o));
+const elegir = (l) => {
+  const r = progreso.permitir(kit, l, reglas).loadout;
+  return norma ? cumplir(norma, kit, r).loadout : r;
+};
 const armory = buildArmory($('armory'), {
-  offer: (o) => progreso.oferta(o),
-  stamp: () => progreso.modo + progreso.tablas + progreso.rango(),
+  offer: oferta,
+  stamp: () => progreso.modo + progreso.tablas + progreso.rango() + JSON.stringify(norma),
   paint: (gun) => pintar(gun, miPintura()),
   onClose: () => deploy.returnFromArmory(),
   get: () => kit,
@@ -679,7 +688,7 @@ const armory = buildArmory($('armory'), {
     syncLoadout();
   },
   setLoadout(l) {
-    loadout = progreso.permitir(kit, l, reglas).loadout;
+    loadout = elegir(l);
     guardarEquipo();
     if (state) warmGuns();
     fitKit(heroGun, gunKit(loadout.primary, kit));
@@ -713,6 +722,7 @@ let reglas = 'permanente',
 const miPintura = () => (progreso.tiene(progreso.perfil.puesto.pintura) ? progreso.perfil.puesto.pintura : '');
 const pinturaDe = (pid) => (pid === id ? miPintura() : placas.get(pid)?.pintura || '');
 function guardarEquipo() {
+  if (norma) return; // con reglas ajenas, lo elegido vale solo ahí
   if (reglas === 'permanente') saveKit(kit), saveLoadout(loadout);
   else if (reglas === 'libre') write('equipo.libre', JSON.stringify({ kit, loadout }));
 }
@@ -728,6 +738,10 @@ function vestir(k, l) {
 }
 // Pasa al equipo que corresponde a estas reglas y devuelve qué hubo que cambiar. dado: el que ya tenía en esta
 // misma partida, si se volvió a conectar.
+function ponerNorma(n) {
+  norma = n;
+  verDeAtras();
+}
 function usarEquipo(modo, dado) {
   reglas = modo;
   let k = loadKit(),
@@ -745,7 +759,8 @@ function usarEquipo(modo, dado) {
     saveKit(r.kit);
     saveLoadout(r.loadout);
   }
-  vestir(r.kit, r.loadout);
+  const van = norma ? cumplir(norma, r.kit, r.loadout) : r;
+  vestir(van.kit, van.loadout);
   return r.cambios;
 }
 // Despliegue: clase y escuadrón. Se abre sola al entrar y al caer.
@@ -800,7 +815,7 @@ const deploy = buildDeploy({
   closed: () => { if (armory.isOpen) armory.close(); },
   getLoadout: () => loadout,
   setLoadout(l) {
-    loadout = progreso.permitir(kit, l, reglas).loadout;
+    loadout = elegir(l);
     guardarEquipo();
     if (state) warmGuns();
     fitKit(heroGun, gunKit(loadout.primary, kit));
@@ -811,7 +826,7 @@ const deploy = buildDeploy({
   mounted: () => mounted,
   me: () => me,
   state: () => state,
-  offer: (o) => progreso.oferta(o),
+  offer: oferta,
   squad: (squad) => ws?.readyState === 1 && ws.send(JSON.stringify({ t: 'squad', squad })),
   click: (on) => audio.attach(on),
   pause: () => {
@@ -896,7 +911,7 @@ function leave(msg = '') {
   zoom = flash = fall = lag = 0;
   progreso.salir();
   tablero?.fuera();
-  if (reglas !== 'permanente') usarEquipo('permanente');
+  if (reglas !== 'permanente' || norma) ponerNorma(null), usarEquipo('permanente');
   bodies.clear();
   others.forEach((o) => ((o.wasDead = false), discard(o)));
   if (backBody) backBody.root.visible = false;
@@ -1339,7 +1354,10 @@ function connect(solo,bots,lan){
       if (lan === 'host') setTimeout(() => deploy.toast('PARTIDA ABIERTA EN TU WIFI  ·  TUS AMIGOS YA LA VEN', 'spot'), 3600);
       const prog = progreso.entrar(m);
       // Las reglas las dice el servidor; si volvió a la misma partida de Liberation, recupera también el equipo.
-      if (prog.modo !== reglas || prog.kit !== undefined) usarEquipo(prog.modo, prog.kit !== undefined ? prog : null);
+      const suya = limpiaNorma(m.norma);
+      ponerNorma(suya);
+      if (suya || prog.modo !== reglas || prog.kit !== undefined) usarEquipo(prog.modo, prog.kit !== undefined ? prog : null);
+      if (suya) setTimeout(() => ws && deploy.toast(carteles(suya).join('  ·  '), 'spot'), 4200);
       room = solo ? null : m.room || null;
       if (room) setTimeout(() => deploy.toast(room.n + ' VS ' + room.n + '  ·  BOTS ' + ['RECLUTA', 'SOLDADO', 'VETERANO'][room.level], 'spot'), 1200);
       else if (bots && !solo) setTimeout(() => deploy.toast('LA SALA YA ESTABA ABIERTA SIN BOTS', 'spot'), 1200);
@@ -1468,12 +1486,18 @@ function coaxShot(m) {
   const seen = state ? state.vehicles.map((w) => (carState[w.id] ? { ...w, ...carState[w.id], hp: w.hp } : w)) : [];
   fx.shot(m, true, muzzle, cam, state ? state.players.filter((p) => p.id !== id) : [], seen, null);
 }
+const llevaTubo = () => ROLES[mounted.role || 0].launcher && !vetada(norma, { type: 'gun', gun: 6 });
 // Lanzacohetes: lo saca o vuelve al arma principal (botón del celu).
 ctl.toggleLauncher = () => {
-  if (!me || !ROLES[mounted.role || 0].launcher) return;
+  if (!me || !llevaTubo()) return;
   ctl.changeGun(me.gun === 6 ? 0 : 3);
 };
+// La vista que manda: la del servidor si la fija, y si no, la guardada.
+function verDeAtras() {
+  onBack = norma?.vista ? norma.vista === 3 : read('tercera') === '1';
+}
 ctl.changeView = () => {
+  if (norma?.vista && !(car?.kind === 1 && !manning() && norma.vista === 3)) return void deploy.toast(norma.vista === 1 ? 'ESTE SERVIDOR ES SOLO EN PRIMERA PERSONA' : 'ESTE SERVIDOR ES SOLO EN TERCERA PERSONA', 'spot');
   // En un 4×4, camioneta o cuatri la vista elegida es la misma que a pie: se conserva al subir y al bajar.
   if (car?.kind === 1 && !manning()) return void (ctl.gunner = !ctl.gunner);
   if (car) ctl.gunner = onBack = !onBack;
@@ -1482,7 +1506,7 @@ ctl.changeView = () => {
 };
 ctl.changeGun = (index) => {
   if (!me || ws?.readyState !== 1) return;
-  const order = loadoutOf(mounted.primary, mounted.secondary, mounted.role);
+  const order = loadoutOf(mounted.primary, mounted.secondary, mounted.role).filter((g) => g !== 6 || llevaTubo());
   const gun = index === undefined ? order[(order.indexOf(me.gun) + 1) % order.length] : order[index];
   if (gun !== undefined) ws.send(JSON.stringify({ t: 'weapon', gun }));
 };
@@ -2897,6 +2921,8 @@ function matchFrame(t, dt) {
   ownProp.last = poseOf(me);
   ownProp.duck = mix(ownProp.duck || 0, dt > 0 && !car && ownProp.prop < 0.2 ? max(-1, min(1, (duckNow / dt) * 0.42)) : 0, 1 - Math.exp(-dt * 11));
   zoom = mix(zoom, +(ctl.ads && !tied && !(ownProp.prop > 0.25) && !ctl.nade && ((mg && me.hp > 0) || (shoot && shownGun !== 5 && !me.reload && swapT >= 0.85))), 1 - Math.exp(-dt * (scoped ? 10.5 : 16) * (1 - 0.65 * daze)));
+  // En un servidor de solo primera persona, el tanque se maneja siempre por el visor.
+  if (norma?.vista === 1 && armored && me.seat === 0) ctl.gunner = true;
   const optic=armored && me.seat===0 && ctl.gunner;
   // Volcado se ve desde afuera: patas para arriba, adentro no se entiende nada.
   const jeepThird = car && car.kind !== 1 && !mg && (onBack || overturned(carState[car.id] || car));
@@ -2905,15 +2931,15 @@ function matchFrame(t, dt) {
   $('sight').hidden = !optic;
   if (optic) $('sight').textContent = '×' + SIGHTS[ctl.sight];
   const vt = $('viewTank');
-  vt.hidden = !car || (armored && me.seat !== 0) || mg;
+  vt.hidden = !car || (armored && me.seat !== 0) || mg || !!(norma?.vista && !(norma.vista === 3 && armored));
   // Cambiar de asiento: a uno libre o al de un bot.
   $('swap').hidden = !car || me.hp <= 0;
   $('touch').classList.toggle('mg', mg);
   vt.textContent = armored ? 'VISOR' : (jeepThird ? '1ª P' : '3ª P');
   $('cycleGun').hidden=!!car;
-  $('viewFoot').hidden = !!car || me.hp <= 0;
+  $('viewFoot').hidden = !!car || me.hp <= 0 || !!norma?.vista;
   if ($('viewFoot').dataset.on !== '' + onBack) ($('viewFoot').dataset.on = '' + onBack), ($('viewFoot').textContent = onBack ? '1ª P' : '3ª P');
-  $('launcher').hidden = !!car || !ROLES[mounted.role || 0].launcher;
+  $('launcher').hidden = !!car || !llevaTubo();
   $('launcher').classList.toggle('on', me.gun === 6);
   ctl.zoomSens = optic ? .32 : mg ? .55 : scoped ? ((me.kit & 8) ? .29 : .55) : 1;
   // Sonido del arma que sube a la cara al empezar a apuntar.

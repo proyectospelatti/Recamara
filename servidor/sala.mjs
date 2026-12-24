@@ -5,11 +5,13 @@ import { deflateSync } from 'node:zlib';
 import { Match } from '../src/match.js';
 import { attend, tally } from '../src/portero.js';
 import { DT } from '../src/shared.js';
-const { bots, tope } = workerData,
+const { bots, tope, garage, norma } = workerData,
   match = new Match(),
   guests = new Map(); // conexión → { ws, seat, mark }
 match.rewind = 0.4;
 if (bots) match.defaultRoom = match.setRoom(bots);
+if (garage) match.setGarage((match.defaultGarage = garage));
+if (norma) match.setNorma(norma);
 let last = { raw: null, zip: null },
   crowd = []; // los que reciben el mismo cuadro
 const post = (...m) => parentPort.postMessage(m);

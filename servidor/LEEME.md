@@ -30,3 +30,11 @@ pasa del 75 % de un núcleo, dejan de recibir gente; no se abren salas nuevas ar
 
 ## Mirar
 `systemctl status 'cota17@*'` · `journalctl -u 'cota17@*' -f` · `/opt/cota17/actualizar.sh`
+
+## Servidores desde el panel
+
+En `/panel/` se crean, configuran y eliminan (mapa, bots, personas, cámara, vehículos, clases, armas y accesorios). El sitio guarda la
+lista y el servidor la toma en unos 3 segundos; solo se reinicia la sala que cambió. `SALAS` es lo que se abre mientras nadie tocó
+nada en el panel, o si el sitio no contesta al arrancar. Si se suma un arma, accesorio o vehículo: `herramientas/catalogo.mjs`.
+
+`SIRVE` en `sello.mjs`: versiones viejas de la app que pueden seguir entrando. Se vacía cuando cambia la red o el movimiento.

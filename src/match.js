@@ -1,5 +1,7 @@
 import { launch, THROW } from './throw.js';
 import {rayBox,obstacleDistance} from './collision.js';
+import { limpiaNorma, cumplir } from './normas.js';
+import { rangoArma } from './rangos.js';
 // Servidor autoritativo. Sólo los clientes conectados crean soldados.
 import { crossed, nearPanes, bumped, smashed, GLASS_DRAG, tickDoors, doorNear, turnDoor, restore, snapshot } from './openings.js';
 import { coast, docks, depots, mapId, bases, points, vehicles as garages, height, depthAt, bounds, solids } from './map.js';
@@ -269,6 +271,7 @@ export class Match {
   }
   changeGun(c,gun,done=false){
     const p=c.p;
+    if(gun===LAUNCHER && c.sinTubo)return;
     // Sacándole el cohete al tubo para guardarlo: puede elegir otra arma, o arrepentirse.
     if(p.bag>0 && !done){
       if(!Number.isInteger(gun)||!allowedGun(gun,c.primary,c.secondary,c.role))return;
@@ -293,7 +296,7 @@ export class Match {
     c.pending=false;c.shot=max(c.shot||0,.33);c.switchAt=this.time+.33;
   }
   spawn(c) {
-    c.tossing=null;c.inventory=[];c.switchAt=0;c.mounted=c.nextKit||0;
+    this.ajusta(c);c.tossing=null;c.inventory=[];c.switchAt=0;c.mounted=c.nextKit||0;
     c.role=cleanRole(c.nextRole);
     c.primary=cleanPrimary(c.nextPrimary,c.role);
     c.secondary=cleanSecondary(c.nextSecondary);
@@ -333,7 +336,7 @@ export class Match {
       beam: false,
       ammo: w.mag,
       reserve: w.reserve,
-      grenades: ROLES[c.role].grenades,
+      grenades: this.dotacion(c.role),
       throwing: 0,
       reload: 0,
       respawn: 0,
@@ -448,6 +451,26 @@ export class Match {
   // ---------- Partida en línea con bots ----------
   // n: tropas por bando contando personas; level: 0 a 2; together: todas las personas en el mismo
   // bando. Los bots completan los dos bandos y le dejan el lugar a cada persona que entra.
+  // Reglas propias del servidor (normas.js): cámara, clases, armas, accesorios y granadas.
+  setNorma(o) {
+    this.norma = limpiaNorma(o);
+    for (const c of this.clients.values()) this.mount(c);
+  }
+  // El equipo pedido, como lo deja la norma. Vale para todos, también para los bots.
+  ajusta(c) {
+    const n = this.norma;
+    c.sinTubo = !!n?.armas.includes(LAUNCHER);
+    if (!n) return;
+    const libre = !c.controla || this.libro.modo === 'libre',
+      r = cumplir(n, c.nextKit || 0, { role: c.nextRole, primary: c.nextPrimary, secondary: c.nextSecondary }, { azar: c.isBot ? Math.random : null, puede: libre ? undefined : (g) => rangoArma(g, this.libro.modo) <= (this.libro.modo === 'partida' ? this.libro.grado(c) : this.libro.rango(c)) });
+    c.nextKit = r.kit;
+    c.nextRole = r.loadout.role;
+    c.nextPrimary = r.loadout.primary;
+    c.nextSecondary = r.loadout.secondary;
+  }
+  dotacion(role) {
+    return this.norma?.granadas ? 0 : ROLES[role].grenades;
+  }
   setRoom(o) {
     const n = Math.floor(Number(o?.n) || 0);
     this.room = n > 1 ? { n: clamp(n, 2, MAX_PLAYERS / 2), level: clamp(Math.floor(Number(o.level) || 0), 0, 2), together: o.together !== false } : null;
@@ -507,7 +530,7 @@ export class Match {
     this.libro.entra(c, loadout);
     if (Number.isInteger(loadout?.squad)) this.setSquad(c, loadout.squad);
     this.spawn(c);
-    say(ws, { t: 'welcome', id, team, map: mapId, room: this.room, ...snapshot(), prog: this.libro.saludo(c) });
+    say(ws, { t: 'welcome', id, team, map: mapId, room: this.room, ...(this.norma ? { norma: this.norma } : {}), ...snapshot(), prog: this.libro.saludo(c) });
     if (!isBot) this.fillBots();
     this.checkPhase();
     this.roster();
@@ -529,6 +552,7 @@ export class Match {
     if (p.hp <= 0 || this.phase !== 'playing' || inBase(p, p.team)) this.mount(c);
   }
   mount(c) {
+    this.ajusta(c);
     const p = c.p;
     const oldPrimary = c.primary, oldSecondary = c.secondary, oldRole = c.role;
     c.role = cleanRole(c.nextRole);
@@ -541,7 +565,7 @@ export class Match {
       if (!ROLES[c.role].launcher) delete c.inventory[LAUNCHER];
     }
     // Clase nueva: llega con las granadas de su dotación.
-    if (oldRole !== c.role) (p.grenades = ROLES[c.role].grenades), (p.bandages = WOUND.kits[c.role]);
+    if (oldRole !== c.role) (p.grenades = this.dotacion(c.role)), (p.bandages = WOUND.kits[c.role]);
     if (!allowedGun(p.gun, c.primary, c.secondary, c.role)) {
       const nextGun = SECONDARIES.includes(p.gun) ? c.secondary : c.primary;
       const w = weaponOf(nextGun, gunKit(nextGun, c.nextKit));

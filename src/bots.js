@@ -54,6 +54,8 @@ const AUTO = new Set([0, 1, 2, 7, 10, 12, 14, 17]);
 const chest = (q) => (onHatch(q) ? 1.42 : q.prone ? 0.24 : q.crouch ? 0.82 : 1.26);
 const stance = (p) => (p.prone ? 2 : p.crouch ? 1 : 0);
 
+// Lleva el lanzacohetes: por su clase, y si las reglas del servidor lo permiten.
+const tubo = (c) => ROLES[c.role].launcher && !c.sinTubo;
 export class Bots {
   constructor(match, { allies = 0, enemies = 0, level = 1, humanTeam = 0 } = {}) {
     this.m = match;
@@ -308,7 +310,7 @@ export class Bots {
         if (gunner) gunner.bot.ride = { id: v.id, seat: 1, at: time };
       } else if (heavyArmor(v) && mine.length >= 5) {
         // Escotilla del tanque: con equipo de sobra, uno que no lleve lanzacohetes.
-        const gunner = near.find((c) => c !== driver && !ROLES[c.role].launcher);
+        const gunner = near.find((c) => c !== driver && !tubo(c));
         if (gunner) gunner.bot.ride = { id: v.id, seat: HATCH, at: time };
       }
     });
@@ -431,7 +433,7 @@ export class Bots {
     }
     // Vehículos rivales con gente: el apoyo los enfrenta con el cohete; el resto se cubre.
     b.vehicle = null;
-    const antiTank = ROLES[c.role].launcher;
+    const antiTank = tubo(c);
     if (!b.target || antiTank || p.vehicle >= 0) {
       let best = null,
         bd = antiTank ? 140 : p.vehicle >= 0 ? 220 : 70;
@@ -586,7 +588,7 @@ export class Bots {
       }
     }
     const t = b.target;
-    const antiTank = ROLES[c.role].launcher;
+    const antiTank = tubo(c);
     const want = this.weapon(c, b, t);
     if (want !== p.gun && c.switchAt <= time && p.reload <= 0 && !p.throwing) m.changeGun(c, want);
     if (!danger && !b.nade) {
@@ -619,7 +621,7 @@ export class Bots {
         else b.lost = null;
         this.maybeGrenade(c, b, l.x, l.y, l.z, false);
         out.crouch = time - b.lost?.t < 1.2 && !!b.cover;
-      } else if (b.vehicle && !ROLES[c.role].launcher) {
+      } else if (b.vehicle && !tubo(c)) {
         // Un blindado o un 4×4 con gente: cubrirse de él.
         const v = b.vehicle;
         if (kindOf(v).hp < 500 && dist(p, v) < 90) aimPoint = { x: v.x, y: v.y + 1, z: v.z };
@@ -736,7 +738,7 @@ export class Bots {
     const p = c.p,
       time = this.m.time;
     const tube = p.gun === LAUNCHER ? p : c.inventory?.[LAUNCHER];
-    const rockets = ROLES[c.role].launcher && (!tube || tube.ammo > 0 || tube.reserve > 0);
+    const rockets = tubo(c) && (!tube || tube.ammo > 0 || tube.reserve > 0);
     if (b.vehicle && rockets && dist(p, b.vehicle) > 16 && (!t || dist(p, t.p) > 25)) return LAUNCHER;
     if (p.gun === LAUNCHER && time < b.rocketBack && p.reload > 0 && b.vehicle) return LAUNCHER;
     if (c.primary === SNIPER) {
