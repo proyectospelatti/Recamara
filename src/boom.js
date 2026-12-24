@@ -86,6 +86,7 @@ function puffs(cell) {
   tex.magFilter = T.LinearFilter;
   tex.minFilter = T.LinearMipmapLinearFilter;
   tex.generateMipmaps = true;
+  tex.wrapS = tex.wrapT = T.MirroredRepeatWrapping; // las películas usan su detalle fino repetido
   tex.needsUpdate = true;
   return tex;
 }
@@ -365,7 +366,7 @@ export function makeBoom(scene, touch) {
     }
     // Chorros de tierra: rayos de bocanadas que salen juntas y se separan por velocidad.
     if (soil > 0) {
-      const J = many((played ? 5 : 7) * soil);
+      const J = many((played ? 5 : 7) * soil * (fuel > 0.9 && played ? 0.4 : 1));
       for (let j = 0; j < J; j++) {
         const a = (j / J) * PI * 2 + rnd(-0.35, 0.35),
           lean = rnd(0.18, 0.75),
@@ -380,7 +381,7 @@ export function makeBoom(scene, touch) {
     }
     // Polvo rasante que corre por el suelo detrás de la onda.
     if (!air)
-      for (let i = 0, R = many((played ? 8 : 15) + 5 * k); i < R; i++) {
+      for (let i = 0, R = many(played ? (fuel > 0.9 ? 6 : 8 + 5 * k) : 15 + 5 * k); i < R; i++) {
         const a = (i / R) * PI * 2 + rnd(-0.12, 0.12);
         puff({ pos: at(cos(a) * 0.5 * k, 0.22 * k, sin(a) * 0.5 * k), vel: V(cos(a), rnd(0.02, 0.12), sin(a)).multiplyScalar(rnd(9, 15) * Math.sqrt(k)), life: rnd(1.1, 2.1), size: [0.35 * k, rnd(1.2, 2.0) * k], color: dust, alpha: 0.62, drag: 3.3, rise: 0.25, grow: 2.2, wear: 0.1 });
       }
