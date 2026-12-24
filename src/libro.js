@@ -272,6 +272,10 @@ export class Libro {
     const c = this.persona(id);
     if (c) c.libro.ficha.o++, this.suma(c, 'construir', 1, { exp: Number.isFinite(exp) ? min(400, max(0, exp)) : undefined });
   }
+  // Obras de Liberation: cobra cada uno de los que la levantaron.
+  alObrar({ what, by }) {
+    if (what === 'lista' && Array.isArray(by)) for (const id of by) this.alConstruir({ id });
+  }
   // Curar y repartir munición llegan de a poco, sin aviso general.
   curo(medico, to, vida) {
     const c = this.persona(medico.p?.id);
@@ -347,4 +351,4 @@ export class Libro {
     if (ws.readyState === 1 && ws.bufferedAmount < 256 * 1024) ws.send(JSON.stringify(msg));
   }
 }
-const OIDOS = { kill: 'alCaer', finish: 'alRematar', ko: 'alNoquear', destroy: 'alDestruir', revive: 'alLevantar', wrapped: 'alVendar', capture: 'alTomar', taken: 'alRobar', delivery: 'alEntregar', built: 'alConstruir', win: 'alTerminar' };
+const OIDOS = { kill: 'alCaer', finish: 'alRematar', ko: 'alNoquear', destroy: 'alDestruir', revive: 'alLevantar', wrapped: 'alVendar', capture: 'alTomar', taken: 'alRobar', delivery: 'alEntregar', built: 'alConstruir', obra: 'alObrar', win: 'alTerminar' };

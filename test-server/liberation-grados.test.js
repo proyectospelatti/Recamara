@@ -102,4 +102,7 @@ test('Llevar suministros y construir pagan', () => {
   m.event('built', { id: c.p.id, exp: 200 });
   assert.equal(c.libro.e, PREMIOS.entrega.exp + PREMIOS.construir.exp + 200);
   assert.deepEqual([c.libro.ficha.k, c.libro.ficha.o], [1, 2]);
+  m.event('obra', { what: 'lista', i: 0, team: 0, by: [c.p.id, 999] });
+  m.event('obra', { what: 'destruida', i: 0, id: c.p.id });
+  assert.equal(c.libro.ficha.o, 3);
 });
