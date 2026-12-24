@@ -4537,3 +4537,11 @@ body.offline #lobbyInfo { display: none; }
 .reportBtn { display: inline-flex; align-items: center; gap: 0.5rem; }
 #dialog header .reportBtn { margin-left: auto; font: 800 0.92rem Narrow, sans-serif; letter-spacing: 0.09em; color: #171108; background: var(--gold); border: 0; min-height: 2.6rem; padding: 0.3rem 0.9rem; cursor: pointer; }
 #dialog header .reportBtn svg { width: 1.2rem; height: 1.2rem; color: inherit; fill: none; margin: 0; }
+
+/* Lo que gritan los compañeros, con el nombre de quien habla. */
+#subs{position:absolute;left:50%;bottom:21%;transform:translateX(-50%);display:grid;gap:.2rem;justify-items:center;pointer-events:none;z-index:4;max-width:min(34rem,60vw)}
+#subs p{margin:0;padding:.18rem .8rem .22rem;font:600 .86rem/1.3 Barlow,sans-serif;color:#f1f0e6;text-shadow:0 1px 3px #000c;background:linear-gradient(90deg,#0a111200,#0a1112a8 18% 82%,#0a111200);animation:subsIn .22s cubic-bezier(.2,.9,.25,1.1),subsOut .3s ease-in calc(var(--t) - .3s) forwards}
+#subs b{margin-right:.5rem;font:800 .86rem Narrow;letter-spacing:.06em;color:#84d5fa}
+@keyframes subsIn{from{opacity:0;transform:translateY(.5rem)}}
+@keyframes subsOut{to{opacity:0}}
+@media(max-height:520px){#subs{bottom:24%}#subs p{font-size:.74rem}#subs b{font-size:.76rem}}

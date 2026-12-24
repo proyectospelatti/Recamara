@@ -11,6 +11,7 @@ import { dentsOf } from './abolladuras.js';
 import {equip} from './variants.js';
 import { bushAt } from './matorrales.js';
 import { rustleUpdate, stir } from './matas.js';
+import { makeVoices } from './voces.js';
 import { feet, FEET } from './pasto.js';
 import { vehicleDetail, prepare } from './lejos.js';
 import { shadowPace, tieShadow, shadowsDrawn } from './ahorro.js';
@@ -23,7 +24,7 @@ import { layDown } from './heridos.js';
 import { rideWrap, turnOf, BEAT } from './vendaje.js';
 import { makeWorld, vehicleSurface } from './world.js';
 import { camion, updateCamion } from './camion.js';
-import { depots, height, bases, vehicles as garages, roadDistance, mapId, MAPS, desert, coast } from './map.js';
+import { depots, height, points, bases, vehicles as garages, roadDistance, mapId, MAPS, desert, coast } from './map.js';
 import { FALL, fallHeight, clampSeat, stepVehicle, overturned, upOf, stepPlayer, braking, eyeHeight, strideOf, poseOf, POSE, DT, gunKit, loadoutOf, cleanLoadout, velocity, WEAPONS, weaponOf, familyOf, ROCKET, RUN, dizzy, aimTurret, CANNON, AUTOCANNON, COAX, knockTrees, felled, isQuad, isCargo, isTruck, GUNNER, looseOf, HMG, HMG_UP, hmgFloor, lightArmor, kindOf, wrapTime, KNIFE, gunSeat, gunYaw, gunPitch, gunPivot, gunFloor, heavyArmor, shellsOf, boarding } from './shared.js';
 import { V, shadow, applyEnv } from './parts.js';
 import { rifle, firstPerson } from './rifle.js';
@@ -39,7 +40,7 @@ import { wireSpawn, matchCard, hud, events, wipe, note, dist, spotted } from './
 import { buildDeploy } from './deploy.js';
 import { openPracticeSetup } from './practice-setup.js';
 import { openLan, lanReady, readyMap, hostRoom } from './red.js';
-import { ROLES, isShort, MEDIC, seatAt } from './shared.js';
+import { ROLES, isShort, MEDIC, seatAt, SNIPER } from './shared.js';
 import * as audio from './sound.js';
 import { makeFx } from './fx.js';
 import { armorEffects } from './armorfx.js';
@@ -404,6 +405,28 @@ function tieNear() {
   for (const v of vehicles) if (v?.visible && v.position.distanceToSquared(cam.position) < 625) tieShadow(v);
 }
 // El pasto se abre al paso de los que están cerca de la cámara: el propio jugador, soldados y vehículos.
+// Voces de los soldados: texto abajo, al medio, con el nombre del que habla.
+const subs = document.createElement('div');
+subs.id = 'subs';
+subs.setAttribute('aria-live', 'polite');
+document.getElementById('game').append(subs);
+const talk = makeVoices({
+  play: (who, line, pos, tone) => audio.speak(who, line, pos, tone),
+  mode: () => (audio.hasVoices() ? settings.voices : 0),
+  sees: (p, v) => obstacleDistance(p.x, p.y + 1.6, p.z, ...((d) => [(v.x - p.x) / d, (v.y + 1.2 - p.y - 1.6) / d, (v.z - p.z) / d])(Math.hypot(v.x - p.x, v.y - p.y - 0.4, v.z - p.z) || 1), Math.hypot(v.x - p.x, v.z - p.z) - 4) >= Math.hypot(v.x - p.x, v.z - p.z) - 4.1,
+  show(name, text, secs) {
+    if (!settings.subs) return;
+    const e = document.createElement('p'),
+      b = document.createElement('b');
+    b.textContent = name;
+    e.append(b, text);
+    e.style.setProperty('--t', secs + 's');
+    subs.append(e);
+    while (subs.children.length > 2) subs.firstChild.remove();
+    setTimeout(() => e.remove(), secs * 1000);
+  },
+});
+talk.places = points;
 const steps = [],
   walkers = [];
 function treadGrass() {
@@ -1427,6 +1450,8 @@ function onEvent(m) {
     return;
   }
   events(m, state, id);
+  if (m.kind === 'reset' || m.kind === 'start') talk.reset();
+  talk.event(m.kind === 'shot' ? { ...m, sniper: m.gun === SNIPER } : m, state);
   if (m.kind === 'aid' || m.kind === 'revive' || m.kind === 'reviving' || m.kind === 'spot') aid(m);
   if(m.kind==='shot' && m.gun===5){
     audio.slash(m.id===id?null:m);
@@ -3017,6 +3042,7 @@ function matchFrame(t, dt) {
   cam.updateProjectionMatrix();
   wearBody(dt);
   treadGrass();
+  talk.update(dt, state, me, cam.position);
   world.update(
     t,
     dt,

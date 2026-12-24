@@ -5,7 +5,7 @@ const { abs, min, max, floor } = Math;
 const clamp = (x) => max(0, min(1, x)),
   smooth = (x) => ((x = clamp(x)), x * x * (3 - 2 * x)),
   mix = (a, b, t) => a + (b - a) * t;
-const field = Float32Array.from({ length: 65536 }, seeded(841252));
+export const field = Float32Array.from({ length: 65536 }, seeded(841252));
 export function noise(x, z) {
   const u = floor(x),
     v = floor(z),

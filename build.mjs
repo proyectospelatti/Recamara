@@ -11,15 +11,17 @@ const listar = (dir) =>
 const sonidosVehiculos = {
   name: 'sonidos-vehiculos',
   setup(b) {
-    b.onResolve({ filter: /^sonidos-vehiculos$/ }, () => ({ path: 'sonidos-vehiculos', namespace: 'sonidos-vehiculos' }));
-    b.onLoad({ filter: /.*/, namespace: 'sonidos-vehiculos' }, () => {
-      const files = listar(carpetaVehiculos).sort();
-      const nombres = files.map((f) => relative(carpetaVehiculos, f).split('\\').join('/'));
+    // sonidos-vehiculos y sonidos-voces: cada uno, su carpeta de src/sonidos.
+    b.onResolve({ filter: /^sonidos-(vehiculos|voces)$/ }, (q) => ({ path: q.path, namespace: 'sonidos-carpeta' }));
+    b.onLoad({ filter: /.*/, namespace: 'sonidos-carpeta' }, (q) => {
+      const carpeta = q.path === 'sonidos-voces' ? resolve('src/sonidos/voces') : carpetaVehiculos;
+      const files = listar(carpeta).sort();
+      const nombres = files.map((f) => relative(carpeta, f).split('\\').join('/'));
       return {
         contents:
           files.map((f, i) => 'import f' + i + ' from ' + JSON.stringify('./' + nombres[i]) + ';').join('\n') +
           '\nexport default {' + nombres.map((n, i) => JSON.stringify(n) + ': f' + i).join(', ') + '};',
-        resolveDir: carpetaVehiculos,
+        resolveDir: carpeta,
         watchFiles: files,
       };
     });

@@ -4,7 +4,7 @@ import { trunk, palm, broadCrown, pineCrown, cypressCrown, shrub, thicket, folia
 import { photosReady } from './fotos.js';
 import { bushes } from './matorrales.js';
 import { closeBushes, rustling } from './matas.js';
-import { noise, hillPoint, AROUND, RINGS } from './cerros.js';
+import { noise, field, hillPoint, AROUND, RINGS } from './cerros.js';
 import { life } from './vida.js';
 import { height, smoothHeight, objects, solids, points, bases, vehicles, road, flank, outer, roadDistance, laneDistance, seeded, desert, coast, LETTERS, bounds, inside, soil, MILL, millHole, millOpen, library } from './map.js';
 import { flags } from './banderas.js';
