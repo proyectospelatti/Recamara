@@ -2,7 +2,7 @@
 // Lo llama map.js una sola vez, en el servidor y en cada jugador, y siempre arma lo mismo (azar con semilla).
 // Todo se pone de a pares, girado media vuelta: los dos bandos encuentran los mismos reparos a la misma distancia.
 import { PROPS } from '../props-liberation.js';
-import { sectors, roadLines, build, shore, lakeAt, slope, forest, urbano, waterAt, lakes, fbm } from './terreno.js';
+import { sectors, roadLines, build, shore, lakeAt, slope, forest, urbano, waterAt, lakes, fbm, lotes, enLote } from './terreno.js';
 const { abs, min, max, hypot, sin, cos, atan2, round, floor, ceil, PI } = Math;
 const TURN = PI / 2;
 // Material de la pieza -> qué es para las balas, los pasos y los choques.
@@ -18,6 +18,8 @@ export function poblar(map) {
   const at = (id) => sectors.find((s) => s.id === id);
   const calzada = (x, z) => roadDistance(x, z) - 2.6; // al borde del camino; negativo encima
   const both = (f) => (f(1), f(-1));
+  // Los lotes de las obras quedan libres: nada de lo que se pone después puede caer adentro (se miran las puntas y el centro).
+  const pisaLote = (x, z, w, d) => [[0, 0], [-1, -1], [1, -1], [-1, 1], [1, 1], [0, 1], [0, -1], [1, 0], [-1, 0]].some(([a, b]) => enLote(x + (a * w) / 2, z + (b * d) / 2, 0.4));
   // Pone un objeto de la biblioteca. free: no mira si el lugar está ocupado; way: metros que deja libres al camino.
   function poner(k, x, z, giro = 0, { y, free = false, way = 0.6, color } = {}) {
     const p = PROPS[k],
@@ -27,6 +29,7 @@ export function poblar(map) {
       w = abs(c) * a + abs(s) * b,
       d = abs(s) * a + abs(c) * b;
     if (!free) {
+      if (pisaLote(x, z, w, d)) return null;
       if (y === undefined && (height(x, z) < waterAt(x, z) + 0.4 || calzada(x, z) < min(6, min(w, d) / 2) + way)) return null;
       if (CHAIN.has(k) ? !clear(x, z, w * 0.8, d * 0.8, 0) : !clear(x, z, w, d, 0.2)) return null;
     }
@@ -74,8 +77,8 @@ export function poblar(map) {
     return it;
   }
   // Una construcción chica de las que ya había (galpón, contenedor, bolsas), con lugar para el camino.
-  const obra = (kind, x, z, w, d, h, v = 0, pad = 0.4) => calzada(x, z) > min(w, d) / 2 + 1 && height(x, z) > waterAt(x, z) + 0.5 && add(kind, x, z, w, d, h, v, pad);
-  const casa = (x, z, w, d, floors, style) => calzada(x, z) > max(w, d) / 2 + 1.6 && calzada(x - w / 2, z - d / 2) > 1.4 && calzada(x + w / 2, z + d / 2) > 1.4 && calzada(x - w / 2, z + d / 2) > 1.4 && calzada(x + w / 2, z - d / 2) > 1.4 && height(x, z) > waterAt(x, z) + 1 && house(x, z, w, d, floors, style);
+  const obra = (kind, x, z, w, d, h, v = 0, pad = 0.4) => !pisaLote(x, z, w, d) && calzada(x, z) > min(w, d) / 2 + 1 && height(x, z) > waterAt(x, z) + 0.5 && add(kind, x, z, w, d, h, v, pad);
+  const casa = (x, z, w, d, floors, style) => !pisaLote(x, z, w, d) && calzada(x, z) > max(w, d) / 2 + 1.6 && calzada(x - w / 2, z - d / 2) > 1.4 && calzada(x + w / 2, z + d / 2) > 1.4 && calzada(x - w / 2, z + d / 2) > 1.4 && calzada(x + w / 2, z - d / 2) > 1.4 && height(x, z) > waterAt(x, z) + 1 && house(x, z, w, d, floors, style);
 
   // ---------- Bases en la costa ----------
   both((f) => {
@@ -230,7 +233,9 @@ export function poblar(map) {
         w = 1.6 + rnd() * 3.6,
         x = S.x + cos(a) * r,
         z = S.z + sin(a) * r;
-      if (calzada(x, z) > w) add('rock', x, z, w, w * 0.8, 0.8 + rnd() * w * 0.6, 0, 0.6);
+      if (!(calzada(x, z) > w)) continue;
+      const h = 0.8 + rnd() * w * 0.6;
+      if (!pisaLote(x, z, w * 1.6, w * 1.6)) add('rock', x, z, w, w * 0.8, h, 0, 0.6);
     }
     soil.push({ x: S.x, z: S.z, w: 110, d: 110, tone: 'burnt', round: true });
   }
@@ -240,7 +245,7 @@ export function poblar(map) {
       p = (k, a, b, g = 0, o) => poner(k, S.x + a * f, S.z + b * f, g + (f < 0 ? PI : 0), o);
     if (f > 0) add('radio', S.x + 8, S.z - 10, 4.1, 4.1, 33), casa(S.x - 14, S.z - 14, 11, 8, 1, 2);
     else casa(S.x + 14, S.z + 14, 12, 9, 2, 2);
-    p('torre_vigilancia', 22, 14, 0), p('nido_ametralladora', -20, 18, PI), p('nido_ametralladora', 24, -8, -TURN), p('antena', -4, -22), p('generador', 2, -18), p('red_camuflaje', 14, 24), p('carpa_chica', 10, 20, 0.4), p('carpa_chica', 16, 27, 1.2);
+    p('torre_vigilancia', 22, 14, 0), p('nido_ametralladora', -20, 18, PI), p('nido_ametralladora', 24, -8, -TURN), p('antena', -4, -22), p('generador', 2, -18), p('red_camuflaje', -9.5, 21), p('carpa_chica', -12, 18, 0.4), p('carpa_chica', -7, 24, 1.2);
     for (let i = 0; i < 20; i++) {
       const a = (i / 20) * 6.283;
       p('hesco_recto', cos(a) * 31, sin(a) * 31, -a + TURN, { way: 1.4 });
@@ -322,6 +327,7 @@ export function poblar(map) {
         const x = s.x + cos(a) * r,
           z = s.z + sin(a) * r,
           c = calzada(x, z);
+        if (enLote(x, z, 5)) continue;
         if (c > 3.6 && c < 24 && slope(x, z) < 0.16 && height(x, z) > waterAt(x, z) + 0.8 && clear(x, z, 7.5, 5, 0.3)) best = { x, z };
       }
     best ??= { x: s.x + 6, z: s.z + 6 };
@@ -342,7 +348,7 @@ export function poblar(map) {
       h = 0.5 + w * rnd() * 0.6,
       s = shore(x, z),
       steep = slope(x, z);
-    if (s < -14 || calzada(x, z) < 3 + w) continue;
+    if (s < -14 || calzada(x, z) < 3 + w || enLote(x, z, w)) continue;
     if (!(s < 14 || steep > 0.3 || rnd() < 0.16)) continue;
     if (sectors.some((q) => hypot(q.x - x, q.z - z) < q.flat * 0.9)) continue;
     add('rock', x, z, w, d, h, 0, 0.8);
@@ -362,7 +368,7 @@ export function poblar(map) {
       const lone = F < 0.05 && c < 0.012 && shore(x, z) > 45 && lakeAt(x, z) > 1.12 && slope(x, z) < 0.5 && !sectors.some((q) => q.kind !== 'ciudad' && q.kind !== 'pueblo' && hypot(q.x - x, q.z - z) < 70);
       if (!lone && c > F * 0.86) continue;
       if (height(x, z) < waterAt(x, z) + 0.45) continue;
-      if (calzada(x, z) < 4.5) continue;
+      if (calzada(x, z) < 4.5 || enLote(x, z, 2.5)) continue;
       const y = height(x, z),
         // Pinos en lo alto y en las sierras; robles abajo.
         pines = 0.12 + 0.75 * min(1, max(0, (y - 26) / 26)) + 0.35 * (fbm(x / 120, z / 120, 501, 2) - 0.5),

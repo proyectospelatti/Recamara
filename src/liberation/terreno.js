@@ -1,5 +1,6 @@
 // Liberation: istmo de 2 × 2 km con mar a los dos lados. Todo sale de una semilla, así el servidor y los
 // jugadores arman el mismo terreno sin mandarlo por la red. Metros; x al este, z al sur, y arriba; mar en y = 0.
+import { OBRAS, hacerLotes, alLote } from './lotes.js';
 export const SIZE = 2048,
   HALF = SIZE / 2,
   CELL = 4,
@@ -36,6 +37,9 @@ const at = (id) => { const s = sectors.find((q) => q.id === id); return [s.x, s.
 // La ciudad está girada con la ruta que la cruza: u va a lo largo y v de costado.
 export const GIRO = Math.atan2(-35, 135);
 export const urbano = (u, v) => [u * cos(GIRO) - v * sin(GIRO), u * sin(GIRO) + v * cos(GIRO)];
+// Dónde se puede construir (lotes.js), y si un punto cae en uno o a menos de r metros.
+export const lotes = hacerLotes(sectors, GIRO);
+export const enLote = (x, z, r = 0) => lotes.some((l) => abs(l.x - x) < 24 + r && abs(l.z - z) < 24 + r && alLote(l, x, z) <= r);
 function grilla(a, b) {
   return [0, 0.25, 0.5, 0.75, 1].map((t) => urbano(mix(a[0], b[0], t), mix(a[1], b[1], t)));
 }
@@ -165,6 +169,20 @@ export function build() {
       }
   }
   for (let c = 0; c < g.length; c++) if (near[c] < 34) g[c] = mix(want[c], g[c], ease((near[c] - wide[c] / 2 - 2.5) / (30 - wide[c] / 2)));
+  // Los lotes de las obras van nivelados, a la altura media del lugar.
+  for (const l of lotes) {
+    const { w, atras, frente, playa } = OBRAS[l.kind].lote;
+    let sum = 0, n = 0;
+    for (let a = -w; a <= w; a += w / 3) for (let b = -frente; b <= atras; b += (frente + atras) / 8) (sum += read(l.x + a * l.c + b * l.s, l.z - a * l.s + b * l.c)), n++;
+    l.y = sum / n;
+    const R = playa + frente + 16;
+    for (let j = max(0, floor((l.z - R + HALF) / CELL)); j <= min(N - 1, (l.z + R + HALF) / CELL); j++)
+      for (let i = max(0, floor((l.x - R + HALF) / CELL)); i <= min(N - 1, (l.x + R + HALF) / CELL); i++) {
+        const c = j * N + i, x = i * CELL - HALF, z = j * CELL - HALF, k = 1 - ease((alLote(l, x, z) - 3) / 9);
+        // Cerca de la calzada manda el camino.
+        if (k > 0) g[c] = mix(g[c], l.y, k * ease((near[c] - wide[c] / 2) / 5));
+      }
+  }
   // Distancia al borde de la calzada, cada 2 m: la consultan el pasto, los árboles, el sonido y el dibujo.
   for (const r of roadLines) for (let q = 1; q < r.line.length; q++) {
     const [ax, az] = r.line[q - 1], [bx, bz] = r.line[q], R = LEJOS, l2 = (bx - ax) ** 2 + (bz - az) ** 2 || 1;
