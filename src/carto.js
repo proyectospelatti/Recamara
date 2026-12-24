@@ -51,7 +51,7 @@ function chart() {
     }
   const box = (b, c) => ((ctx.fillStyle = c), ctx.fillRect(b.x - b.w / 2, b.z - b.d / 2, b.w, b.d));
   for (const b of objects) if (b.kind !== 'rock' && b.kind !== 'pole') box(b, '#1d1a14'), box({ ...b, w: b.w - 1.6, d: b.d - 1.6 }, b.kind === 'villa' ? '#e6dcc0' : '#b9b3a2');
-  for (const o of library) if (o.k !== 'alambrado' && o.k !== 'cerco_tablas') for (const s of o.solids) if (s.w * s.d > 1.2) box(s, o.k.startsWith('muelle') ? '#b08d5e' : '#40443c');
+  for (const o of library) if (o.obra === undefined && o.k !== 'alambrado' && o.k !== 'cerco_tablas') for (const s of o.solids) if (s.w * s.d > 1.2) box(s, o.k.startsWith('muelle') ? '#b08d5e' : '#40443c');
   ctx.strokeStyle = '#f7eed124';
   ctx.lineWidth = 1;
   ctx.beginPath();

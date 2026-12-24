@@ -360,7 +360,7 @@ export class Match {
       lastFire: -Infinity,
       serial: p.seq,
     });
-    say(c.ws, { t: 'loadout', role: c.role, primary: c.primary, secondary: c.secondary });
+    say(c.ws, { t: 'loadout', role: c.role, primary: c.primary, secondary: c.secondary, kit: c.mounted });
   }
   // ---------- Reaparición adelantada (istmo) ----------
   // Elige dónde volver: -1 la base, o el número de un sector propio con suministros.
@@ -548,8 +548,8 @@ export class Match {
     const full = weaponOf(p.gun, p.kit).mag;
     if (p.ammo > full) (p.reserve = min(255, p.reserve + p.ammo - full)), (p.ammo = full);
     if (!(p.kit & (KIT.LASER | KIT.LIGHT))) p.beam = false;
-    if (oldPrimary !== c.primary || oldSecondary !== c.secondary || oldRole !== c.role) {
-      say(c.ws, { t: 'loadout', role: c.role, primary: c.primary, secondary: c.secondary });
+    if (coast || oldPrimary !== c.primary || oldSecondary !== c.secondary || oldRole !== c.role) {
+      say(c.ws, { t: 'loadout', role: c.role, primary: c.primary, secondary: c.secondary, kit: c.mounted });
     }
   }
   leave(c) {

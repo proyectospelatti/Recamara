@@ -259,7 +259,7 @@ export const crewBrain = {
         const pt = m.points[i];
         if (pt.owner !== v.team || pt.supply > SUPPLY.sector - 40) return;
         // Primero los más vacíos, los de adelante y los que no están peleando.
-        const s = (SUPPLY.sector - pt.supply) / 100 - dist(at, foe) / 420 - dist(at, v) / 900 - (pt.contested ? 1.5 : 0) + random() * 0.4;
+        const s = (SUPPLY.sector - pt.supply) / 100 - dist(at, foe) / 420 - dist(at, v) / 900 - (pt.contested ? 1.5 : 0) + (this.wantsLoad?.(i) || 0) + random() * 0.4;
         if (s > top) (top = s), (best = i);
       });
       b.drop = best;
@@ -555,6 +555,7 @@ export const crewBrain = {
       at = { x: b.lost.x, y: b.lost.y + 0.6, z: b.lost.z };
       infantry = blind = true;
     }
+    else if (!man && !car && this.m.obras?.length && (at = this.siteTarget(v))) infantry = blind = true;
     if (at) this.pickRound(b, v, out, infantry || car?.kind !== 1 ? HE : AP, dist(v, at));
     if (!at) {
       // Sin blanco: vigila por donde vino el tiro, el aviso o por donde debería venir el rival.

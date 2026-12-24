@@ -1124,6 +1124,10 @@ export function makeFx(scene) {
         });
     },
     // Polvareda que dejan las ruedas y las orugas en la tierra: crece con la velocidad y queda flotando.
+    // Polvareda baja al asentar una pieza de obra.
+    polvo(p) {
+      for (let i = 0; i < many(5); i++) dust.add({ pos: V(p.x + rnd(-0.8, 0.8), p.y, p.z + rnd(-0.8, 0.8)), vel: V(rnd(-0.6, 0.6), rnd(0.25, 0.7), rnd(-0.6, 0.6)), life: rnd(1, 1.8), size: [0.15, rnd(0.8, 1.4)], color: 0xa08a68, alpha: 0.34, frame: SMOKE, drag: 1.6, spin: rnd(-0.8, 0.8), fadeIn: 0.08 });
+    },
     trail(wheels, speed, surface, along, dt, big = 1) {
       const soil = surface === 'tierra' ? 1 : surface === 'barro' ? 0.45 : surface === 'cesped' ? 0.3 : 0.08,
         k = Math.min(1, (speed - 3) / 14) * soil;

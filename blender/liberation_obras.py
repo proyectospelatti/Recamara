@@ -186,7 +186,8 @@ def tl_lona():
     for s in (-1, 1):   # luces de trabajo en el arco del frente
         x, y = en_arco(s * .5, LW - .3, LH0, LH1 - .3); reflector(x, y, LZ[0] + .15, s * .3); punto('luz', x, y, LZ[0])
     if E.niv < 2:
-        caja('wood', 0x8f8468, (0, LH1 + .02, LZ[0] - .36), (1.9, .5, .04), b=.012); letrero('TALLER', 0, LH1 + .02, LZ[0] - .385, .26)
+        for x in (-.7, .7): perfil_barra('wood', MAD2, (x, LH1 - .2, LZ[0] - .33), (x, LH1 + .5, LZ[0] - .33), .06, .04)
+        caja('wood', 0x8f8468, (0, LH1 + .3, LZ[0] - .36), (1.9, .5, .04), b=.012); letrero('TALLER', 0, LH1 + .3, LZ[0] - .385, .26)
     for s in (-1, 1): c_caja((s * (LW + .02), .95, .05), (.09, 1.9, 9.6)); c_caja((s * 3.5, 2.55, .05), (.4, 1.3, 9.6), mat='tela')
     c_caja((0, 1.9, LZ[5] + .1), (7.8, 3.8, .09)); c_caja((-3.02, .55, 2.3), (.86, .95, 2.4), mat='madera'); c_caja((3.05, .55, -.2), (.86, 1.05, .86), mat='goma')
     c_cil((3.25, 0, 1.75), .3, .95, 'metal'); c_cil((3.28, 0, -1.15), .3, .95, 'metal'); c_cil((2.72, 0, -1.45), .3, .95, 'metal'); c_caja((2.75, .8, 3.2), (.6, 1.5, 1.2), mat='metal', pen=False); c_caja((-3.2, .45, -1.75), (.5, .85, .8), mat='madera'); c_caja((-2.75, .5, 4.05), (.72, .95, .5), mat='metal')

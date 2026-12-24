@@ -3,7 +3,9 @@ import { WEAPONS, isShort, weaponOf as built, WOUND, wrapTime } from './shared.j
 import * as T from 'three';
 import { $, touch, ctl, handHeld } from './controls.js';
 import { SUPPLY } from './liberation/suministros.js';
-import { docks, piers, coast, LETTERS, bounds, desert, pointLabels, points, bases, height } from './map.js';
+import { iconoObra } from './liberation/obrador.js';
+import { OBRAS } from './liberation/lotes.js';
+import { lotes, docks, piers, coast, LETTERS, bounds, desert, pointLabels, points, bases, height } from './map.js';
 import { plate, SHEET } from './carto.js';
 import { doorNear } from './openings.js';
 import { overturned, BOARD_SPEED, zoneRadius, MATCH_TIME, USE_RADIUS, JEEP_HP, kindOf, isQuad, isTruck, isCargo, GUNNER, ROLES, MEDIC, DRAG, gunSeat, heavyArmor, mayBoard, ROCKET } from './shared.js';
@@ -137,6 +139,19 @@ function drawMap(state, p, big) {
       if (a.owner === p.team) text(pt, '■ ' + Math.floor(a.supply || 0), 8.5, a.supply >= SUPPLY.spawn ? '#ffd98a' : '#8f978f', big ? (i === 9 ? -25 : i === 10 ? 45 : 39) : 25);
     });
     text({ x: bases[p.team].x, z: bases[p.team].z }, '■ ' + state.port[p.team], 9, '#ffd98a', 15);
+    // Obras: las propias siempre; las del rival, cuando están hechas.
+    if (state.obras)
+      for (const l of lotes) {
+        const ob = state.obras[l.i],
+          own = state.points[l.point].owner;
+        if (!ob.progress || (own !== p.team && ob.progress < 1) || (!big && dist(l, p) > 230)) continue;
+        x.save();
+        x.translate(l.x, l.z);
+        if (!big) x.rotate(-p.yaw);
+        x.scale(u * (big ? 0.95 : 1), u * (big ? 0.95 : 1));
+        iconoObra(x, l.kind, own < 0 ? '#c9cfc3' : color(own), ob);
+        x.restore();
+      }
   }
   bases.forEach((b, i) => {
     x.save();
@@ -416,6 +431,11 @@ const choose = (n) => {
   tellSpawn(spawnAt);
 };
 export const wireSpawn = (send) => ((tellSpawn = send), choose);
+// Qué obras listas tiene un sector, para elegir dónde volver.
+const obrasDe = (state, i) => {
+  const l = state.obras ? lotes.filter((l) => l.point === i && state.obras[l.i].progress >= 1) : [];
+  return l.length ? '<em>' + l.map((q) => OBRAS[q.kind].corto).join(' · ') + '</em>' : '';
+};
 function spawnPanel(state, p, open) {
   const box = $('spawnPick');
   show(box, open);
@@ -430,7 +450,7 @@ function spawnPanel(state, p, open) {
   if (spawnAt >= 0 && !can.some((o) => o.i === spawnAt)) (spawnAt = -1), tellSpawn(-1);
   if (spawnAt >= 0 && !spawnList.some((o) => o.i === spawnAt)) spawnList[spawnList.length - 1] = can.find((o) => o.i === spawnAt);
   spawnList.push(...mine.filter((o) => o.off).slice(0, Math.max(0, room + 1 - spawnList.length)));
-  const key = spawnAt + '|' + spawnList.map((o) => o.i + ':' + (o.off || (o.pt ? Math.floor(o.pt.supply / 10) : ''))).join();
+  const key = spawnAt + '|' + spawnList.map((o) => o.i + ':' + (o.off || (o.pt ? Math.floor(o.pt.supply / 10) + obrasDe(state, o.i) + ctl.spawnCost?.() : ''))).join();
   if (key === spawnKey) return;
   spawnKey = key;
   const row = box.lastElementChild;
@@ -441,7 +461,7 @@ function spawnPanel(state, p, open) {
       b.className = o.i === spawnAt ? 'on' : '';
       b.disabled = !!o.off;
       const far = Math.round(dist(o.i < 0 ? bases[p.team] : points[o.i], p));
-      b.innerHTML = (touch ? '' : '<kbd>' + (n + 1) + '</kbd>') + '<b>' + (o.i < 0 ? 'BASE' : points[o.i].name.toUpperCase()) + '</b><small>' + (o.off || (o.pt ? '■ ' + Math.floor(o.pt.supply) + '  ·  ' : '') + far + ' m') + '</small>';
+      b.innerHTML = (touch ? '' : '<kbd>' + (n + 1) + '</kbd>') + '<b>' + (o.i < 0 ? 'BASE' : points[o.i].name.toUpperCase()) + '</b><small>' + (o.off || (o.pt ? '■ ' + Math.floor(o.pt.supply) + '  ·  cuesta ' + (ctl.spawnCost?.() ?? SUPPLY.spawn) + '  ·  ' : '') + far + ' m') + (o.pt ? obrasDe(state, o.i) : '') + '</small>';
       b.onclick = () => choose(n);
       return b;
     }),

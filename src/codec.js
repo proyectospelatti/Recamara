@@ -419,7 +419,7 @@ export function decodeState(buf, roster) {
   if (coast && vehicles.length < fleet.length) {
     const came = new Map(vehicles.map((v) => [v.id, v]));
     vehicles.length = 0;
-    fleet.forEach((g, id) => vehicles.push(came.get(id) || { ...g, id, y: -60, absent: true, hp: 0, speed: 0, steer: 0, respawn: 255, seats: Array(seatCount({ ...g, id })).fill(null), ty: 0, tp: 0, cool: 0, dents: [0, 0, 0, 0], lost: 0, load: 0 }));
+    fleet.forEach((g, id) => vehicles.push(came.get(id) || { ...g, id, y: -60, absent: true, hp: 0, speed: 0, steer: 0, respawn: 255, seats: Array(seatCount({ ...g, id })).fill(null), ty: 0, tp: 0, pitch: 0, roll: 0, cool: 0, dents: [0, 0, 0, 0], lost: 0, load: 0 }));
   }
   return {
     t: 'state',
