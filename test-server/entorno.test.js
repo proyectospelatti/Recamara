@@ -1,5 +1,7 @@
 // Entorno: lo que frena, lo que tapa la vista y lo que se tumba.
 import test from 'node:test';
+import { PerspectiveCamera, DirectionalLight, Group } from 'three';
+import { battleView, shadowInterval, poseTime } from '../src/render-budget.js';
 import assert from 'node:assert/strict';
 import { solids, props, crops, bases, points, roadDistance, height } from '../src/map.js';
 import { obstacleDistance } from '../src/collision.js';
@@ -76,4 +78,56 @@ test('El tanque aplasta lo chico, sube piedras bajas y no se clava; las casas lo
   console.log('# tanque quieto: ' + ((still / n) * 100).toFixed(1) + '%');
   assert.ok(still / n < 0.35);
   for (const s of solids) s.fallen = false;
+});
+
+test('la cámara conserva objetos en el borde y sombras desde fuera de cuadro', () => {
+  const view = battleView(), cam = new PerspectiveCamera(60, 1, 0.1, 500);
+  const sun = new DirectionalLight(), obj = new Group(), hidden = new Group();
+  sun.castShadow = true;
+  sun.position.set(0, 0, 30);
+  hidden.visible = false;
+  view.begin(cam, sun, true);
+  obj.position.z = 12;
+  view.check(obj, 2);
+  assert.ok(obj.visible);
+  view.begin(cam, sun, false);
+  view.check(obj, 2);
+  view.check(hidden, 2);
+  assert.ok(!obj.visible);
+  view.restore();
+  assert.ok(obj.visible && !hidden.visible);
+  obj.position.set(7, 0, -10);
+  view.check(obj, 3);
+  assert.ok(obj.visible);
+  obj.position.x = 50;
+  view.check(obj, 3);
+  assert.ok(!obj.visible);
+  view.restore();
+  cam.lookAt(obj.position);
+  view.begin(cam, sun, false);
+  view.check(obj, 3);
+  assert.ok(obj.visible);
+});
+
+test('sombras en alta se actualizan al girar, al moverse rápido o si baja el rendimiento', () => {
+  const cam = new PerspectiveCamera(), step = shadowInterval();
+  assert.deepEqual([0, 16, 32, 48, 64].map(t => step(t, cam, true)), [1, 0, 1, 0, 1]);
+  cam.rotation.y = 1;
+  assert.equal(step(75, cam, true), 1);
+  cam.position.x = 4;
+  assert.equal(step(86, cam, true), 1);
+  assert.equal(step(112, cam, true), 1);
+  assert.equal(step(119, cam, false), 1);
+});
+
+test('las poses lejanas conservan el tiempo y vuelven al instante al apuntar', () => {
+  for (const [meters, count] of [[10, 60], [100, 30], [200, 20]]) {
+    const o = {};
+    poseTime(o, 1 / 60, meters, false);
+    const poses = Array.from({ length: 60 }, () => poseTime(o, 1 / 60, meters, false));
+    assert.equal(poses.filter(Boolean).length, count);
+    assert.ok(Math.abs(poses.reduce((a, b) => a + b) - 1) < 1e-6);
+    assert.ok(poseTime(o, 1 / 60, meters, true) > 0);
+    assert.ok(poseTime(o, 1 / 30, meters, false) > 0);
+  }
 });

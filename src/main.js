@@ -13,6 +13,7 @@ import {equip} from './variants.js';
 import { bushAt } from './matorrales.js';
 import { feet, FEET } from './pasto.js';
 import { vehicleDetail, prepare } from './lejos.js';
+import { battleView, shadowInterval, poseTime } from './render-budget.js';
 import { shadowPace, tieShadow, shadowsDrawn } from './ahorro.js';
 import * as T from 'three';
 import { blenderModel } from './modelos.js';
@@ -378,21 +379,36 @@ function setTier(q) {
   world.setTier(q);
   resize();
 }
-const pace = shadowPace(renderer);
+const pace = shadowPace(renderer), shadowStep = shadowInterval(), visibleSet = battleView();
+function renderBattle() {
+  if (!state) return renderer.render(scene, cam);
+  const map = renderer.shadowMap;
+  visibleSet.begin(cam, world.sun, map.enabled && (map.autoUpdate || map.needsUpdate));
+  // Radios conservadores en metros, incluyendo armas largas, torretas y brazos.
+  for (const o of others.values()) visibleSet.check(o.root, 4);
+  for (const vehicle of vehicles) visibleSet.check(vehicle, 10);
+  try {
+    renderer.render(scene, cam);
+  } finally {
+    visibleSet.restore();
+  }
+}
 $('game').classList.toggle('coast', coast);
 const canvasSize = new T.Vector2();
 // La escena, con postproceso en PC desde ALTA.
 function drawScene() {
   if (armory.isOpen) return; // la armería tapa todo: no se gasta la placa dos veces
-  pace(state ? (touch ? (tier > 0 ? 2 : 3) : tier < 2 ? 2 : 1) : 1);
+  const high = state && !touch && tier >= 2;
+  const step = high ? shadowStep(performance.now(), cam, renderer.shadowMap.enabled && world.sun.shadow.map && !me?.trip) : 1;
+  pace(!state ? 1 : high ? step : touch && tier === 0 ? 3 : 2);
   if (state) tieNear();
-  if (touch || tier < 2) return renderer.render(scene, cam), shadowsDrawn(renderer);
+  if (touch || tier < 2) return renderBattle(), shadowsDrawn(renderer);
   post ??= makePost(renderer);
   post.setTier(tier);
   renderer.getDrawingBufferSize(canvasSize);
   post.begin(canvasSize.x, canvasSize.y);
   renderer.clear();
-  renderer.render(scene, cam);
+  renderBattle();
   shadowsDrawn(renderer);
   post.end(cam, world.lightDir);
 }
@@ -2254,9 +2270,14 @@ function animatePlayers(t, dt) {
       o.role = p.role || 0;
       root.userData.setRole?.(o.role);
     }
-    root.animate({
+    const urgent = own || trip || v || me.ads || scopeView > 0 || cam.fov < 50 ||
+      p.hp <= 0 || p.ko || p.drag || p.hauled || p.wrap || p.throwing || filling ||
+      o.jolt || o.fire > 0 || o.swap < 1 || tumble || !p.ground || o.lastPoseGun !== p.gun;
+    const poseDt = poseTime(o, dt, Math.min(near, cam.position.distanceTo(root.position)), urgent, p.id);
+    o.lastPoseGun = p.gun;
+    if (poseDt) root.animate({
       t,
-      dt,
+      dt: poseDt,
       // Frenando con envión sigue con las piernas a la velocidad que de verdad lleva.
       speed: trip ? (o.gait = mix(o.gait ?? 0, trip.walk, 1 - Math.exp(-dt * 9))) : (o.gait = p.moving || p.brake > 0 ? min(p.sprint || p.brake > 0 ? RUN : p.prone?.92:p.crouch ? 2.15 : p.ads ? 2.4 : 4.4, (o.spd ?? 9) * 1.05) : 0),
       pitch: v && p.seat === gunSeat(v) ? gunPitch(v) : v && p.seat ? riderPitch : own && !(backK > 0.02) ? ip.pitch * 0.15 : ip.pitch,
@@ -2280,10 +2301,10 @@ function animatePlayers(t, dt) {
       sway: v ? 0 : push.s,
       air: !v && !trip && !p.ground && p.hp > 0 && (o.airT = (o.airT || 0) + dt) > 0.07,
       vy: p.vy || 0,
-      turn: v || !(dt > 0) ? 0 : turnRate(o, ip.yaw, dt),
+      turn: v || !(dt > 0) ? 0 : turnRate(o, ip.yaw, poseDt),
       jolt: o.jolt || null,
-      haul: (o.haul = mix(o.haul || 0, p.drag ? 1 : 0, 1 - Math.exp(-dt * 7))) > 0.01 ? o.haul : 0,
-      wrap: (o.tying = mix(o.tying || 0, p.wrap > 0 ? 1 : 0, 1 - Math.exp(-dt * 9))) > 0.01 ? o.tying : 0,
+      haul: (o.haul = mix(o.haul || 0, p.drag ? 1 : 0, 1 - Math.exp(-poseDt * 7))) > 0.01 ? o.haul : 0,
+      wrap: (o.tying = mix(o.tying || 0, p.wrap > 0 ? 1 : 0, 1 - Math.exp(-poseDt * 9))) > 0.01 ? o.tying : 0,
       wrapMate: !!p.wrapMate,
       wrapU: p.wrap > 0 ? progress('w' + p.id, wrapTime(p.role || 0, p.wrapMate), serverNow()) : 0,
       down: o.lie > 0 ? o.lie : 0,
