@@ -1859,7 +1859,7 @@ export function makeSoldier(team, rifle, role = 0) {
       jolted[k] += jolted['v' + k] * h;
     }
     const gait = move * (1 - dead) * (1 - hop),
-      sprint = sat((speed - 5) * 0.45) * gait * (1 - crouch);
+      sprint = sat((speed - 4.7) * 0.68) * gait * (1 - crouch);
     // Ciclo de marcha en vueltas (0 a 1). Más cadencia y menos apoyo cuanto más rápido.
     // Agachado y cuerpo a tierra, pasos cortos y seguidos: la pierna doblada no llega más lejos.
     const freq = 0.95 + 0.17 * speed + 0.75 * crouch - 0.28 * prone,

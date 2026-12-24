@@ -22,7 +22,7 @@ import { rideWrap } from './vendaje.js';
 import { makeWorld, vehicleSurface } from './world.js';
 import { camion, updateCamion } from './camion.js';
 import { depots, height, bases, vehicles as garages, roadDistance, mapId, MAPS, desert, coast } from './map.js';
-import { FALL, fallHeight, clampSeat, stepVehicle, stepPlayer, braking, eyeHeight, strideOf, poseOf, POSE, DT, gunKit, loadoutOf, cleanLoadout, velocity, WEAPONS, weaponOf, familyOf, ROCKET, dizzy, aimTurret, CANNON, AUTOCANNON, COAX, knockTrees, felled, isQuad, isCargo, isTruck, GUNNER, looseOf, HMG, HMG_UP, hmgFloor, lightArmor, kindOf, wrapTime, KNIFE, gunSeat, gunYaw, gunPitch, gunPivot, gunFloor, heavyArmor, shellsOf, boarding } from './shared.js';
+import { FALL, fallHeight, clampSeat, stepVehicle, stepPlayer, braking, eyeHeight, strideOf, poseOf, POSE, DT, gunKit, loadoutOf, cleanLoadout, velocity, WEAPONS, weaponOf, familyOf, ROCKET, RUN, dizzy, aimTurret, CANNON, AUTOCANNON, COAX, knockTrees, felled, isQuad, isCargo, isTruck, GUNNER, looseOf, HMG, HMG_UP, hmgFloor, lightArmor, kindOf, wrapTime, KNIFE, gunSeat, gunYaw, gunPitch, gunPivot, gunFloor, heavyArmor, shellsOf, boarding } from './shared.js';
 import { V, shadow, applyEnv } from './parts.js';
 import { rifle, firstPerson } from './rifle.js';
 import { truck, updateTruck, kickTruck, gunnerHands } from './truck.js';
@@ -427,6 +427,7 @@ let car = null,
 let onBack = (() => { try { return localStorage.getItem('c17.tercera') === '1'; } catch { return false; } })(),
   backK = 0, // 0 desde los ojos, 1 cámara al hombro
   tight = false,
+  bodyShut = false,
   backBody = null;
 const brushAt = {},
   sunTurn = new T.Quaternion();
@@ -1485,6 +1486,9 @@ let lastAboard = -1,
   tripSound = -1,
   sightX = 4, // aumento del visor que se está viendo
   seatK = 0, // cuánto pesa ya la vista del asiento
+  leaving = 0, // hace cuánto que empezó a bajar, contado acá: con demora de red el aviso llega tarde
+  bankNow = 0, // cuánto ladea la cabeza al trepar
+  dip = 0, // cuánto baja la mirada en la vista de afuera
   boardEye = null, // cuánto se corre la vista mientras trepa (subida.js)
   stow = 0; // cuánto está guardada el arma mientras abre la puerta
 function predict(m) {
@@ -1564,6 +1568,7 @@ function sync(s) {
     if (p.seat === 0) note('CARGANDO  ·  ' + kinds[car.shell].name);
   }
   if (switchSeat) {
+    const riding = car && aboard >= 0;
     history = [];
     carFrom = null;
     ctl.prone=ctl.ads = ctl.fire = ctl.crouch = false;
@@ -1571,19 +1576,20 @@ function sync(s) {
     $('prone').classList.remove('active');
     $('ads').classList.remove('active');
     $('crouch').classList.remove('active');
-    if (snap || car) {
+    // Al empezar a bajar sigue mirando para donde miraba.
+    if (snap || riding) {
       ctl.yaw = car ? car.yaw : p.yaw;
       ctl.pitch = car ? -0.127 : p.pitch;
       raise = 0;
     }
     hideHands();
     if (!snap) audio.door(null, state.vehicles[p.vehicle >= 0 ? p.vehicle : old.vehicle]?.kind === 1);
-    ctl.pitch = manning() ? 0 : ctl.pitch;
-    if (car && me.seat === 0 && car.kind !== 1 && !isQuad(car)) {
+    if (riding && manning()) ctl.pitch = 0;
+    if (riding && me.seat === 0 && car.kind !== 1 && !isQuad(car)) {
       const helm = vehicles[car.id]?.getObjectByName('helm');
       if (helm) drivingHands(helm);
     }
-    if (car) {
+    if (riding) {
       lastVAngle = carState[car.id]?.yaw ?? car.yaw;
       if (car.kind === 1) {
         ctl.yaw = manning() ? gunYaw(car) : car.yaw + (car.ty || 0);
@@ -1618,6 +1624,9 @@ function sync(s) {
   if (old?.reload > 0.2 && !p.reload) audio.stopReload();
   history = history.filter((m) => m.seq > p.seq).slice(-15);
   for (const m of history) predict(m);
+  // Subiendo o bajando: lo que llega del servidor viene redondeado y con demora. El recorrido nunca vuelve atrás; si no,
+  // al terminar de sentarse la vista iba y venía un cuadro entre el asiento y la puerta.
+  if (old && !snap && me.vehicle === old.vehicle && me.seat === old.seat && !me.tripOut === !old.tripOut && old.vehicle >= 0 && me.trip > (old.trip || 0) && me.trip - (old.trip || 0) < 0.25) me.trip = old.trip || 0;
   for (let [k, other] of others) {
     if (!s.players.some((q) => q.id === k && q.team === other.team)) {
       discard(other);
@@ -2008,6 +2017,7 @@ function animatePlayers(t, dt) {
     let strafe = 0,
       back = null,
       board = null;
+    if (!trip?.pose) o.climb = 0;
     let twist = 0;
     if (v) {
       twist = seatRider(root, v, ip.seat, ip.yaw, ip.pitch);
@@ -2020,11 +2030,21 @@ function animatePlayers(t, dt) {
       }
     } else if (trip?.pose) {
       const motor = vehicles[ride.id];
+      // Viene caminando con otro rumbo: entra en la toma girando, no de golpe.
+      if (!o.climb) (o.climb = 1e-3), (o.climbQ = root.quaternion.clone()), (o.climbP = root.position.clone());
       board = boardRoot(root, motor.position, motor.quaternion, ride.yaw, trip.pose);
+      if (o.climb < 1 && !ip.tripOut) {
+        o.climb = min(1, o.climb + dt / 0.24);
+        const k = 1 - T.MathUtils.smoothstep(o.climb, 0, 1);
+        root.quaternion.slerp(o.climbQ, k);
+        if (o.climbP.distanceTo(root.position) < 0.5) root.position.lerp(o.climbP, k);
+        // La red avisa con la subida ya empezada: la pose entra desde que se la ve, no desde que empezó.
+        board.w *= 1 - k;
+      }
       o.face = trip.yaw;
     } else if (trip) {
       root.position.set(trip.x, trip.y, trip.z);
-      o.face = lerpAngle(o.face ?? trip.yaw, trip.yaw, 1 - Math.exp(-dt * 11));
+      o.face = lerpAngle(o.face ?? root.rotation.y, trip.yaw, 1 - Math.exp(-dt * 11));
       root.rotation.set(0, o.face, 0);
     } else {
       // Posición interpolada: ya es suave, se dibuja tal cual.
@@ -2045,7 +2065,12 @@ function animatePlayers(t, dt) {
       strafe = o.tx;
       back = o.tz;
       root.position.set(ip.x, ip.y, ip.z);
-      root.rotation.set(0, ip.yaw, 0);
+      // Recién bajado termina de girar hacia donde mira; sin esto el cuerpo daba media vuelta en un cuadro.
+      if (o.face !== undefined) {
+        o.face = lerpAngle(o.face, ip.yaw, 1 - Math.exp(-dt * 11));
+        if (Math.abs(Math.atan2(sin(ip.yaw - o.face), cos(ip.yaw - o.face))) < 0.02 || p.hp <= 0) o.face = undefined;
+      }
+      root.rotation.set(0, o.face ?? ip.yaw, 0);
       layDown(root, { x: ip.x, y: ip.y, z: ip.z, yaw: ip.yaw }, max(o.lie || 0, o.dead));
     }
     root.getObjectByName('shade').visible = !v;
@@ -2066,7 +2091,7 @@ function animatePlayers(t, dt) {
     // Arma baja salvo al apuntar, disparar hace poco o ir en el 4×4.
     const aiming = p.ads || t - o.shotAt < 1.8 || !!v;
     o.low = mix(o.low, aiming ? 0 : 1, 1 - Math.exp(-dt * (aiming ? 12 : 3)));
-    if (!trip) o.face = undefined;
+    if (v) o.face = undefined;
     const push = trip ? { f: 0, s: 0 } : braking(ip);
     let tumble = 0;
     if (o.ragdoll > 0) {
@@ -2082,7 +2107,7 @@ function animatePlayers(t, dt) {
       t,
       dt,
       // Frenando con envión sigue con las piernas a la velocidad que de verdad lleva.
-      speed: trip ? trip.walk : p.moving || p.brake > 0 ? min(p.sprint || p.brake > 0 ? 7.4 : p.prone?.92:p.crouch ? 2.15 : p.ads ? 2.4 : 4.4, (o.spd ?? 9) * 1.05) : 0,
+      speed: trip ? (o.gait = mix(o.gait ?? 0, trip.walk, 1 - Math.exp(-dt * 9))) : (o.gait = p.moving || p.brake > 0 ? min(p.sprint || p.brake > 0 ? RUN : p.prone?.92:p.crouch ? 2.15 : p.ads ? 2.4 : 4.4, (o.spd ?? 9) * 1.05) : 0),
       pitch: v && p.seat === gunSeat(v) ? gunPitch(v) : v && p.seat ? riderPitch : ip.pitch,
       back,
       low: o.low,
@@ -2121,7 +2146,7 @@ function animatePlayers(t, dt) {
     if (root.userData.footfall) {
       if (p.ground && near < 45) {
         const kind = p.sprint ? 2 : p.crouch ? 0 : 1,
-          top = p.sprint ? 7.4 : p.crouch ? 2.15 : p.ads ? 2.4 : 4.4;
+          top = p.sprint ? RUN : p.crouch ? 2.15 : p.ads ? 2.4 : 4.4;
         p.prone ? audio.crawl(ip) : audio.footstep({ x: ip.x, y: ip.y + 0.05, z: ip.z }, surfaceAt(ip.x, ip.y, ip.z), kind, 0.5 + 0.5 * min(1, (o.spd ?? top) / top));
       }
       root.userData.footfall = 0;
@@ -2351,6 +2376,7 @@ function match(t, dt) {
   const ridden = car;
   boardEye = null;
   seatK = 0;
+  if (!me.tripOut) leaving = 0;
   // Terminó de bajar y todavía no lo confirmó el servidor: ya está parado afuera.
   if (car && (me.trip > 0 || me.tripOut)) {
     // El recorrido avanza por pasos de simulación: la vista lo sigue entre paso y paso.
@@ -2360,9 +2386,10 @@ function match(t, dt) {
     boardAt.set(step.x, step.y + eyeHeight(me), step.z);
     // Desde acá se cuenta cuánto gira el vehículo: si no, al sentarse la vista daba un latigazo de un cuadro.
     lastVAngle = carState[car.id]?.yaw ?? car.yaw;
+    leaving = me.tripOut ? leaving + dt : 0;
     // Al final (o al empezar a bajar) la vista se funde con la de su asiento, que está más atrás.
     // En un blindado, al meterse por la escotilla la vista sale para afuera en vez de cortar.
-    seatK = onBack ? 0 : 1 - T.MathUtils.smoothstep(me.tripOut ? me.tripT - left : left, 0, car.kind !== 1 || me.seat === gunSeat(car) ? 0.42 : 0.75);
+    seatK = onBack ? 0 : 1 - T.MathUtils.smoothstep(me.tripOut ? leaving : left, 0, car.kind !== 1 || me.seat === gunSeat(car) ? 0.42 : 0.75);
     if (!me.tripOut && step.near > 0 && step.u < 0.55) {
       // Junto a la puerta, la vista se va sola hacia donde se mete.
       const k = 1 - Math.exp(-dt * 5 * step.near);
@@ -2486,7 +2513,7 @@ function matchFrame(t, dt) {
   // pisada y el sonido sale justo en ese momento.
   // El ritmo sale de la velocidad real (lo que se movió en este cuadro), no de la máxima:
   // con el stick del celu apenas inclinado se camina lento y los pasos van lentos y bajos.
-  const pace = run ? 7.4 : me.prone?.92:me.crouch ? 2.15 : me.ads ? 2.4 : 4.4;
+  const pace = run ? RUN : me.prone?.92:me.crouch ? 2.15 : me.ads ? 2.4 : 4.4;
   if (stepX !== null && dt > 0) {
     const d = Math.hypot(me.x - stepX, me.z - stepZ);
     stepSpd = d < 3 ? mix(stepSpd, d / dt, 1 - Math.exp(-dt * 8)) : 0;
@@ -2599,7 +2626,10 @@ function matchFrame(t, dt) {
       need = me.prone ? 1.55 : 0.8;
     tight = room < need + (tight ? 0.3 : 0) && backK > 0.9;
     if (tight) cam.position.copy(eye);
-    if (backBody) backBody.root.visible &&= !tight && room > (me.prone ? 1.1 : 0.55);
+    // Con margen entre ocultarlo y volver a mostrarlo, para que no aparezca y desaparezca en el límite.
+    const least = (me.prone ? 1.1 : 0.55) + (bodyShut ? 0.3 : 0);
+    bodyShut = tight || room <= least;
+    if (backBody) backBody.root.visible &&= !bodyShut;
   }
   // De una vista de afuera a otra (subir, bajar, cambiar de asiento) la cámara viaja; nunca salta.
   const view = armored && carObj ? 'tank' : jeepThird && carObj ? 'car3' : !car && backK > 0.5 && !tight ? (trip ? 'trip' : 'foot') : 'eyes';
@@ -2620,6 +2650,12 @@ function matchFrame(t, dt) {
   if ((!(armored || jeepThird) || !carObj) && !downFor && !(backK > 0.01)) camReach = null;
   // En tercera persona: el soldado propio entero y sin las manos de primera persona.
   handsShown(!jeepThird && !trip);
+  bankNow = mix(bankNow, boardEye ? 0.45 * boardEye[3] : 0, 1 - Math.exp(-dt * 11));
+  // De la vista a pie a la del vehículo (y al revés) la inclinación también viaja, igual que la cámara.
+  {
+    const to = armored || jeepThird ? -0.11 : 0;
+    dip = !onBack || Math.abs(dip - to) < 0.0005 ? to : mix(dip, to, 1 - Math.exp(-dt * 6));
+  }
   // Interior con instrumentos: el del vehículo propio o, a pie, el del más cercano; así ya está armado al
   // acercarse y no aparece de golpe al sentarse.
   const cab = cabNear();
@@ -2651,9 +2687,9 @@ function matchFrame(t, dt) {
   const ragdollK = me.ragdoll > 0 ? Math.min(1, (me.ragdoll / Math.max(0.01, me.ragdollMax || 1)) * 2.2) : 0;
   const ragdollSpin = me.ragdoll > 0 ? Math.sin(me.ragdoll * 7.5) * ragdollK : 0;
   cam.rotation.set(
-    ctl.pitch + raise + (mg ? 0 : carObj && !armored && !jeepThird ? carObj.rotation.x : armored || jeepThird ? -0.11 : leanIn(0)) - fall * 0.18 - ragdollK * 0.35 - 0.035 * lunge * (1 - zoom * 0.7),
+    ctl.pitch + raise + (mg ? 0 : carObj && !armored && !jeepThird ? carObj.rotation.x : armored || jeepThird || (onBack && !leanIn(0)) ? dip : leanIn(0)) - fall * 0.18 - ragdollK * 0.35 - 0.035 * lunge * (1 - zoom * 0.7),
     ctl.yaw,
-    (mg ? carObj.rotation.z * 0.35 : carObj && !armored && !jeepThird ? carObj.rotation.z : armored || jeepThird ? 0 : sway * 0.35 - 0.025 * lurch + leanIn(1)) + fall * 1.12 + koTilt * 0.95 + ragdollSpin * 0.65 + recoil.roll + (boardEye ? 0.45 * boardEye[3] : 0) +
+    (mg ? carObj.rotation.z * 0.35 : carObj && !armored && !jeepThird ? carObj.rotation.z : armored || jeepThird ? 0 : sway * 0.35 - 0.025 * lurch + leanIn(1)) + fall * 1.12 + koTilt * 0.95 + ragdollSpin * 0.65 + recoil.roll + bankNow +
       // Recién reanimado: la vista se bambolea mientras dura el aturdimiento.
       (me.stun > 0 && me.hp > 0 ? Math.sin(performance.now() / 260) * 0.05 * min(1, me.stun / MEDIC.stun) : 0),
     'YXZ',
@@ -2856,7 +2892,7 @@ function matchFrame(t, dt) {
   // Los brazos van entre paso y paso, igual que la vista; con la cámara ya afuera del blindado no se dibujan.
   const outside = seatK > 0.1 && ridden?.kind === 1 && me.seat !== gunSeat(ridden),
     now_ = ridden && { ...me, trip: max(0, me.trip - min(lag, DT)) };
-  boardArms(scene, cam, ridden && !fromBack() && !outside ? grabOf(now_, ridden, boarding(now_, ridden)) : null, t);
+  boardArms(scene, cam, ridden && viewWas === 'eyes' && !outside ? grabOf(now_, ridden, boarding(now_, ridden)) : null, t);
   haulArms(scene, cam, load0 ? others.get(load0.id)?.root.position ?? load0 : null, dt, t, moving);
   drawScene();
   // Mira 2×: una segunda cámara con el doble de aumento que el punto rojo se dibuja en una

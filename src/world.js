@@ -7,7 +7,8 @@ import { life } from './vida.js';
 import { height, smoothHeight, objects, solids, points, bases, vehicles, road, flank, outer, roadDistance, laneDistance, seeded, desert, coast, LETTERS, bounds, inside, soil, MILL, millHole, millOpen } from './map.js';
 import { furnish } from './props.js';
 import { landscape, surfaceOf } from './liberation/paisaje.js';
-import { waterAt } from './liberation/terreno.js';
+import { grassMaterial, Ring, plant } from './pasto.js';
+import { waterAt, HALF } from './liberation/terreno.js';
 import { surfaceArray, surfU, SURF_PARS, LAYERS } from './materials.js';
 
 // Valle Norte y Quebrada Roja. Superficies, vegetación y cielo se generan acá, sin archivos.
@@ -380,7 +381,9 @@ function landTexture() {
   tex.anisotropy = 4;
   return tex;
 }
+let soilMap = null; // color del suelo, también para el pasto
 const groundMaterial = (map) => {
+  soilMap = map;
   // Tres materiales mezclados por altura: el del lugar (pasto o arena), tierra en caminos y patios
   // y roca en las laderas. Cada uno con su grano, su relieve y dos escalas para que no se repita.
   return skin(new T.MeshLambertMaterial({ map }), 'suelo', (sh) => {
@@ -2411,21 +2414,78 @@ function vegetation(scene, mobile) {
   rock.castShadow = rock.receiveShadow = rock.userData.fixed = true;
   scene.add(rock);
 
-  // Radio del pasto según la calidad; la separación entre matas no cambia.
-  const step = 0.69,
-    MAXN = mobile ? 34 : 50;
-  let N = 29,
-    reach = 22;
-  const span = { value: 19 };
-  const tufts = new T.InstancedMesh(low, plants(leafPhoto('pasto', tuftTexture), time, 0, span), 4 * MAXN * MAXN);
-  tufts.receiveShadow = true;
-  tufts.frustumCulled = false;
-  tufts.instanceMatrix.setUsage(T.DynamicDrawUsage);
-  scene.add(tufts);
-  const flowers = new T.InstancedMesh(low, plants(flowerTexture(), time, 0, span), MAXN * MAXN);
-  flowers.frustumCulled = false;
-  flowers.instanceMatrix.setUsage(T.DynamicDrawUsage);
-  scene.add(flowers);
+  // ---------- Pasto ----------
+  const meadow = { skin },
+    soil = { time, land: soilMap, half: coast ? new T.Vector2(HALF, HALF) : new T.Vector2(X, Z) },
+    blades = leafPhoto('pasto', tuftTexture);
+  // ¿Crece pasto acá? gap: medio ancho de la mata, para no meterla en una casa ni en el camino.
+  const grows = (x, z, seed, gap) => {
+    if (indoors(x, z) || (gap && (indoors(x + gap, z) || indoors(x - gap, z) || indoors(x, z + gap) || indoors(x, z - gap)))) return false;
+    if (coast && height(x, z) < waterAt(x, z) + (waterAt(x, z) ? 0.7 : 2.3) + field[seed ^ 77]) return false;
+    const dist = roadDistance(x, z);
+    if (dist < 2.93 + gap * 0.6) return false;
+    if (coast ? (abs(x) > 700 && bases.some((b) => (b.x - x) ** 2 + (b.z - z) ** 2 < 3000)) || (abs(x) < 215 && dist < 5) : abs(z) < 55 && (abs(x) > bases[1].x - 23 || abs(x) < 149))
+      if (coast || bases.some((b) => (b.x - x) ** 2 + z * z < 152) || vehicles.some((b) => (b.x - x) ** 2 + (b.z - z) ** 2 < 43) || points.some((b) => (b.x - x) ** 2 + (b.z - z) ** 2 < 68)) return false;
+    return true;
+  };
+  // En la quebrada solo hay matas secas, salteadas y en manchones fuera de las calles.
+  const dry = (x, z, seed) => noise(x * 0.09 + 3, z * 0.09) >= 0.6 && field[seed ^ 2731] >= 0.62 && laneDistance(x, z) >= 3.4;
+  const seedOf = (i, j) => (i & 255) + 256 * (j & 255);
+  const TUFT = 0.69;
+  function tuft(i, j, M, o, C, q) {
+    const seed = seedOf(i, j),
+      x = (i + field[seed]) * TUFT,
+      z = (j + field[seed ^ 4111]) * TUFT;
+    if ((desert && !dry(x, z, seed)) || !grows(x, z, seed, 0)) return false;
+    const a = field[seed ^ 14562],
+      b = field[seed ^ 39339],
+      w = (0.67 + b * 0.83) * 1.22;
+    plant(M, o, x, height(x, z) - 0.09, z, w, (0.22 + 0.37 * a + 0.29 * noise(x * 0.26, z * 0.26)) * 1.06, b * 13, height, false);
+    // Matas más verdes donde el prado es húmedo, más secas en las lomas.
+    const wet = smooth((noise(x * 0.011 + 31, z * 0.011 - 7) - 0.45) * 3);
+    if (desert) (C[q] = 1.2 + a * 0.25), (C[q + 1] = 1.02 + a * 0.2), (C[q + 2] = 0.74 + b * 0.16);
+    else (C[q] = (0.68 + a * 0.41) * (1 - 0.22 * wet)), (C[q + 1] = (0.75 + a * 0.37) * (1 + 0.05 * wet)), (C[q + 2] = (0.69 + b * 0.44) * (1 - 0.25 * wet));
+    return true;
+  }
+  // Las de más lejos: anchas, acostadas sobre la pendiente.
+  const clump = (step, wide, tall) => (i, j, M, o, C, q) => {
+    const seed = seedOf(i, j),
+      x = (i + field[seed ^ 911]) * step,
+      z = (j + field[seed ^ 5333]) * step,
+      b = field[seed ^ 39339],
+      a = field[seed ^ 14562],
+      w = wide * (0.78 + 0.5 * b);
+    if (!grows(x, z, seed, w * 0.45)) return false;
+    plant(M, o, x, height(x, z) - 0.07, z, w, tall * (0.62 + 0.5 * a + 0.4 * noise(x * 0.26, z * 0.26)), b * 13, height, true);
+    const k = 0.84 + a * 0.32;
+    C[q] = C[q + 1] = C[q + 2] = k;
+    return true;
+  };
+  const grassRings = [
+    new Ring(scene, low, grassMaterial(meadow, blades, soil), mobile ? 60 : 88, TUFT, tuft),
+    // En la quebrada, las mismas matas de una de cada dos celdas: de cerca no cambia nada.
+    desert
+      ? new Ring(scene, low, grassMaterial(meadow, blades, soil), mobile ? 72 : 112, TUFT * 2, (i, j, ...k) => tuft(i * 2, j * 2, ...k))
+      : new Ring(scene, low, grassMaterial(meadow, blades, { ...soil, wind: 0.05 }), mobile ? 64 : 92, 1.75, clump(1.75, 2.5, 0.5)),
+    desert ? null : new Ring(scene, low, grassMaterial(meadow, blades, { ...soil, wind: 0.04 }), mobile ? 52 : 92, 4.4, clump(4.4, 6.2, 0.56)),
+    // Manchones de flores en algunas zonas del prado.
+    desert
+      ? null
+      : new Ring(scene, low, grassMaterial(meadow, flowerTexture(), { ...soil, wind: 0.055 }), mobile ? 28 : 44, 1.38, (i, j, M, o, C, q) => {
+          const seed = seedOf(i, j),
+            x = (i + field[seed ^ 31]) * 1.38,
+            z = (j + field[seed ^ 8111]) * 1.38;
+          if (noise(x * 0.07 - 5, z * 0.07 + 9) <= 0.66 || roadDistance(x, z) <= 4.5 || !grows(x, z, seed, 0.2)) return false;
+          const f = 0.28 + field[seed ^ 913] * 0.22,
+            b = field[seed ^ 39339];
+          plant(M, o, x, height(x, z) - 0.05, z, f * 1.1, f, b * 9, height, false);
+          C[q] = C[q + 1] = C[q + 2] = 0.9 + b * 0.2;
+          return true;
+        }),
+  ];
+  // Las flores no toman el color del suelo; el pasto seco de la quebrada, casi nada.
+  grassRings[3]?.mesh.material.userData.ring.blend.value.set(90, 900);
+  if (desert) for (const g of grassRings) g?.mesh.material.userData.ring.blend.value.set(60, 400);
   const _tf = new T.Matrix4(),
     _tq = new T.Quaternion(),
     _te = new T.Euler(),
@@ -2433,8 +2493,8 @@ function vegetation(scene, mobile) {
     _ts = new T.Vector3(),
     _tBase = new T.Matrix4(),
     _tTilt = new T.Matrix4();
-  let lastT = 0;
-  let lastX, lastZ;
+  let lastT = 0,
+    started = false;
   const update = (t, p) => {
     const dt = lastT ? min(0.1, max(0, t - lastT)) : 0.016;
     lastT = t;
@@ -2513,56 +2573,10 @@ function vegetation(scene, mobile) {
       }
       if (q.small) q.stand.visible = d < q.small;
     }
-    const u = 4 * floor(p.x / (4 * step)),
-      v = 4 * floor(p.z / (4 * step));
-    if (u === lastX && v === lastZ) return;
-    lastX = u;
-    lastZ = v;
-    let n = 0,
-      m = 0;
-    for (let i = u - N + 2; i < u + N + 2; i++)
-      for (let j = v - N + 2; j < v + N + 2; j++) {
-        const seed = (i & 255) + 256 * (j & 255);
-        const x = (i + field[seed]) * step,
-          z = (j + field[seed ^ 4111]) * step;
-        const dist = roadDistance(x, z);
-        if (indoors(x, z) || (coast && height(x, z) < waterAt(x, z) + (waterAt(x, z) ? 0.7 : 2.3) + field[seed ^ 77])) continue;
-        if (dist < 2.93 || (x - p.x) ** 2 + (z - p.z) ** 2 > reach * reach) continue;
-        // En la quebrada solo hay matas secas, salteadas y en manchones fuera de las calles.
-        if (desert && (noise(x * 0.09 + 3, z * 0.09) < 0.6 || field[seed ^ 2731] < 0.62 || laneDistance(x, z) < 3.4)) continue;
-        if (coast ? (abs(x) > 700 && bases.some((b) => (b.x - x) ** 2 + (b.z - z) ** 2 < 3000)) || (abs(x) < 215 && dist < 5) : abs(z) < 55 && (abs(x) > bases[1].x - 23 || abs(x) < 149)) {
-          if (
-            coast ||
-            bases.some((b) => (b.x - x) ** 2 + z * z < 152) ||
-            vehicles.some((b) => (b.x - x) ** 2 + (b.z - z) ** 2 < 43) ||
-            points.some((b) => (b.x - x) ** 2 + (b.z - z) ** 2 < 68)
-          )
-            continue;
-        }
-        const a = field[seed ^ 14562],
-          b = field[seed ^ 39339],
-          h = 0.22 + 0.37 * a + 0.29 * noise(x * 0.26, z * 0.26);
-        const w = 0.67 + b * 0.83;
-        instance(tufts, n, x, height(x, z) - 0.09, z, w * 1.22, h * 1.06, w * 1.22, b * 13);
-        // Matas más verdes donde el prado es húmedo, más secas en las lomas.
-        const wet = smooth((noise(x * 0.011 + 31, z * 0.011 - 7) - 0.45) * 3);
-        tint.setRGB((0.68 + a * 0.41) * (1 - 0.22 * wet), (0.75 + a * 0.37) * (1 + 0.05 * wet), (0.69 + b * 0.44) * (1 - 0.25 * wet));
-        if (desert) tint.setRGB(1.2 + a * 0.25, 1.02 + a * 0.2, 0.74 + b * 0.16);
-        if (n >= tufts.instanceMatrix.count) continue;
-        tufts.setColorAt(n++, tint);
-        // Manchones de flores en algunas zonas del prado.
-        if (!desert && m < MAXN * MAXN && dist > 4.5 && noise(x * 0.07 - 5, z * 0.07 + 9) > 0.66 && field[seed ^ 2731] > 0.62) {
-          const f = 0.28 + field[seed ^ 913] * 0.22;
-          instance(flowers, m, x + 0.4, height(x, z) - 0.05, z - 0.3, f * 1.1, f, f * 1.1, a * 9);
-          flowers.setColorAt(m++, tint.setScalar(0.9 + b * 0.2));
-        }
-      }
-    tufts.count = n;
-    flowers.count = m;
-    flowers.instanceMatrix.needsUpdate = true;
-    if (flowers.instanceColor) flowers.instanceColor.needsUpdate = true;
-    tufts.instanceMatrix.needsUpdate = true;
-    if (tufts.instanceColor) tufts.instanceColor.needsUpdate = true;
+    // Pocas por cuadro: al correr no se traba, y las que faltan están lejos, todavía sin crecer.
+    let budget = started ? 700 : 1e9;
+    started = true;
+    for (const g of grassRings) if (g && budget > 0) budget -= g.update(p.x, p.z, budget);
   };
   update.setTier = (q) => {
     for (const [g, sparse] of crowns) {
@@ -2570,10 +2584,13 @@ function vegetation(scene, mobile) {
       g.setDrawRange(0, n([0.6, 0.85, 1, 1][q]));
       sparse.setDrawRange(0, n([0.3, 0.45, 0.6, 0.8][q]));
     }
-    N = min(MAXN, [18, 26, 32, 46][q]);
-    reach = N * step + 1.4;
-    span.value = N * step - 1;
-    lastX = undefined;
+    // Alcance de cada anillo según la calidad.
+    const R = mobile ? [[13, 40, 0], [17, 52, 100], [19, 54, 112], [20, 54, 112]][q] : [[15, 46, 90], [20, 62, 150], [25, 78, 190], [30, 80, 200]][q];
+    grassRings[0].size(R[0], -9, 0.42);
+    desert ? grassRings[1].size(R[1], -9, 0.35) : grassRings[1].size(R[1], R[0] * 0.8, 0.5);
+    grassRings[2]?.size(R[2], R[1] * 0.75, 0.4);
+    grassRings[3]?.size(R[0] * 1.2, -9, 0.4);
+    started = false;
   };
   return update;
 }

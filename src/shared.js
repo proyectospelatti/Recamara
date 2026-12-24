@@ -72,6 +72,8 @@ export const familyOf = (g) => WEAPONS[g]?.like ?? g;
 export const PRIMARIES = [0, 1, 2, 3, 7, 8, 10, 11, 12, 13, 14];
 export const SECONDARIES = [4, 15, 16, 17];
 export const KNIFE = 5;
+// Corriendo a fondo, en m/s (22 km/h: un soldado con todo el equipo encima).
+export const RUN = 6.2;
 export const LAUNCHER = 6;
 export const LMG = 7;
 export const SNIPER = 8;
@@ -619,8 +621,8 @@ export function braking(p) {
   const vx = p.vx || 0,
     vz = p.vz || 0;
   return {
-    f: clamp((-vx * sin(p.yaw) - vz * cos(p.yaw)) / 7.4, 0, 1),
-    s: clamp((vx * cos(p.yaw) - vz * sin(p.yaw)) / 7.4, -1, 1),
+    f: clamp((-vx * sin(p.yaw) - vz * cos(p.yaw)) / RUN, 0, 1),
+    s: clamp((vx * cos(p.yaw) - vz * sin(p.yaw)) / RUN, -1, 1),
   };
 }
 
@@ -799,7 +801,7 @@ export function stepPlayer(p, input, dt, vehicles = []) {
   // Al soltar la carrera (por frenar, apuntar, disparar, agacharse o tirarse) se abre la ventana
   // de inercia; volver a correr la cierra.
   p.brake = p.sprint ? 0 : was ? BRAKE.time : tick(p.brake || 0);
-  const speed = (p.drag ? DRAG.speed : (p.prone ? 0.92 : p.crouch ? 2.15 : p.sprint ? 7.4 : p.ads ? 2.4 : 4.4) * (p.wrap > 0 ? WOUND.walk : 1) * (p.stun > 0 ? 0.6 : 1)) / max(1, mag);
+  const speed = (p.drag ? DRAG.speed : (p.prone ? 0.92 : p.crouch ? 2.15 : p.sprint ? RUN : p.ads ? 2.4 : 4.4) * (p.wrap > 0 ? WOUND.walk : 1) * (p.stun > 0 ? 0.6 : 1)) / max(1, mag);
   const inDx = (-sin(p.yaw) * f + cos(p.yaw) * s) * speed;
   const inDz = (-cos(p.yaw) * f - sin(p.yaw) * s) * speed;
   let dx, dz;

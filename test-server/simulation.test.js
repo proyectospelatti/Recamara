@@ -8,7 +8,7 @@ import { WebSocket } from 'ws';
 import { Match, createGameServer, lanAddresses } from '../src/server.js';
 import { readMessage, encodeState, decodeState } from '../src/codec.js';
 import { bases, height, points, vehicles as garages, bounds, solids } from '../src/map.js';
-import { DT, RISE, HOLD, MATCH_TIME, MEDIC, stepPlayer, stepVehicle, clearVehicle, eyeHeight, inBase, seatCount, isQuad } from '../src/shared.js';
+import { DT, RUN, RISE, HOLD, MATCH_TIME, MEDIC, stepPlayer, stepVehicle, clearVehicle, eyeHeight, inBase, seatCount, isQuad } from '../src/shared.js';
 
 const setAt = (p, x, z) => Object.assign(p, { x, z, y: height(x, z), protect: 0, vy: 0, ground: true });
 const mock = () => ({
@@ -1173,7 +1173,7 @@ test('Paso al caminar: con el teclado a media marcha el soldado avanza a esa vel
   assert.ok(Math.abs(slow - 4.4 * 0.22) < 0.15, 'muy lento ' + slow);
   assert.ok(Math.abs(half - 4.4 * 0.48) < 0.2, 'medio ' + half);
   // Correr va siempre a fondo.
-  assert.ok(speedAt(1, { sprint: true }) > 7, 'corriendo');
+  assert.ok(Math.abs(speedAt(1, { sprint: true }) - RUN) < 0.4, 'corriendo');
 });
 
 test('El 4×4 lleva cuatro: chofer, acompañante y dos atrás', () => {

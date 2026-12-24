@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { encodeState, decodeState } from '../src/codec.js';
 import { height } from '../src/map.js';
-import { DT, BRAKE, stepPlayer, braking, seatPlayer } from '../src/shared.js';
+import { DT, RUN, BRAKE, stepPlayer, braking, seatPlayer } from '../src/shared.js';
 
 // Un campo abierto: corriendo derecho 4 m no se choca con nada.
 function soldier(x = -3, z = -30, yaw = 0) {
@@ -28,7 +28,7 @@ test('Al dejar de correr el soldado sigue un tramo con su envión y frena en men
     if (Math.abs(p.z - before) < 1e-6) stopped = i;
   }
   const slide = Math.abs(p.z - z0);
-  assert.ok(slide > 1 && slide < 1.8, 'envión ' + slide.toFixed(2) + ' m');
+  assert.ok(slide > 0.75 && slide < 1.5, 'envión ' + slide.toFixed(2) + ' m');
   assert.ok(stopped * DT > 0.3 && stopped * DT < 0.5, 'frenó en ' + (stopped * DT).toFixed(2) + ' s');
   assert.equal(p.brake, 0, 'la ventana se cierra al quedar quieto');
 });
@@ -47,7 +47,7 @@ test('Caminar sigue frenando en seco y volver a correr no arrastra el freno', ()
   assert.ok(p.sprint && p.brake === 0, 'volvió a correr');
   const z1 = p.z;
   steps(p, run, 1);
-  assert.ok(Math.abs(Math.abs(p.z - z1) - 7.4 * DT) < 1e-6, 'a fondo');
+  assert.ok(Math.abs(Math.abs(p.z - z1) - RUN * DT) < 1e-6, 'a fondo');
 });
 
 test('Frenar para apuntar o agacharse desliza hasta la velocidad nueva, tirarse corta antes', () => {
