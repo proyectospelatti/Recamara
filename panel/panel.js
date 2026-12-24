@@ -102,6 +102,17 @@ function people(s, own) {
   }
   return [ul];
 }
+// El servidor configurado al que pertenece una sala oficial (las de más, que se abren solas, llevan una x y un número).
+const confOf = (s) => last?.servidores.find((c) => s.id.split('-').slice(2).join('-').replace(/x\d+$/, '') === c.id);
+const remove = (c) => confirmThen('¿Eliminar «' + c.nombre + '»?', 'Se cierra ahora, sale quien esté jugando, y se pierde su configuración.', 'ELIMINAR', () => act({ acto: 'eliminar', id: c.id }));
+// Guardado, pero todavía sin sala: está abriendo, o el servidor no reporta.
+function pending(c, live) {
+  const card = el('article', 'sala of abriendo'),
+    face = el('div', 'cara');
+  face.style.setProperty('--m', 'url(/arte/mapa-' + c.mapa + '.jpg)');
+  add(face, el('h3', '', c.nombre), el('p', 'sub', live ? 'Abriendo. Tarda unos 15 segundos.' : 'Va a abrir cuando el servidor vuelva a reportar.'), el('i', 'barra'));
+  return add(card, face, add(el('div', 'pies'), button('Configurar', () => openTaller(c)), button('Eliminar', () => remove(c))));
+}
 function room(s, own, i) {
   const a = s.ahora,
     card = el('article', 'sala' + (own ? ' of' : '') + (own && !s.abierta ? ' cerrada' : '')),
@@ -110,7 +121,7 @@ function room(s, own, i) {
     feet = el('div', 'pies');
   if (!met.has(s.id)) met.add(s.id), card.classList.add('nueva'), (card.style.animationDelay = i * 0.05 + 's');
   face.style.setProperty('--m', 'url(/arte/mapa-' + s.mapa + '.jpg)');
-  add(face, el('h3', '', s.nombre), el('p', 'sub', [MAPA[s.mapa], MODO[s.modo], s.tropas ? s.tropas + ' vs ' + s.tropas : ''].filter(Boolean).join(' · ')));
+  add(face, el('h3', '', s.nombre), el('p', 'sub', [MAPA[s.mapa], MODO[s.modo], s.tropas ? s.tropas + ' vs ' + s.tropas : own ? 'sin bots' : '', ...(s.reglas || []).map((r) => r.toLowerCase())].filter(Boolean).join(' · ')));
   if (a) {
     const t = el('div', 'tanteo'),
       bar = el('i'),
@@ -131,9 +142,12 @@ function room(s, own, i) {
     own ? null : fact('Versión', s.version || '¿?'),
     s.clave ? fact('Con', 'contraseña') : null,
   );
+  const conf = own && confOf(s);
+  if (conf) feet.append(button('Configurar', () => openTaller(conf, s.gente)));
   if (own && !s.abierta) feet.append(button('Volver a abrir', () => act({ acto: 'abrir', sala: s.id })));
   feet.append(button('Reiniciar partida', () => confirmThen('¿Reiniciar «' + s.nombre + '»?', 'El puntaje vuelve a cero y todos reaparecen en su base. Nadie sale de la sala.', 'REINICIAR', () => act({ acto: 'reiniciar', sala: s.id }))));
   if (!own || s.abierta) feet.append(button('Cerrar sala', () => confirmThen('¿Cerrar «' + s.nombre + '»?', (s.gente ? some(s.gente, 'persona sale', 'personas salen') + ' de la partida. ' : '') + (own ? 'Queda cerrada hasta que la vuelvas a abrir.' : 'Quien la creó puede abrir otra.'), 'CERRAR', () => act({ acto: 'cerrar', sala: s.id }))));
+  if (conf) feet.append(button('Eliminar', () => remove(conf)));
   return add(card, face, data, ...people(s, own), feet);
 }
 function gauge(key, name, value, unit, extra, high, top) {
@@ -256,7 +270,10 @@ function draw(d) {
   $('reparto').textContent = d.conectados[0] + ' en oficiales, ' + d.conectados[1] + ' en salas de jugadores';
   if (main) machine(main);
   else $('equipo').replaceChildren(), Object.keys(trail).forEach((k) => delete trail[k]);
-  put('oficiales', own, () => (own.length ? own.map((s, i) => room(s, true, i)) : [none(d.vinculado ? 'Sin datos: el servidor oficial no está reportando.' : 'Van a aparecer cuando el servidor oficial esté instalado y vinculado.')]));
+  const waiting = d.servidores.filter((c) => !own.some((s) => confOf(s) === c));
+  $('nuevo').disabled = d.servidores.length >= d.maximo;
+  $('nuevo').title = $('nuevo').disabled ? 'El VPS aguanta ' + d.maximo + ' a la vez' : '';
+  put('oficiales', [own, d.servidores], () => (own.length || (d.vinculado && waiting.length) ? [...own.map((s, i) => room(s, true, i)), ...waiting.map((c) => pending(c, live.length))] : [none(d.vinculado ? 'Sin datos: el servidor oficial no está reportando.' : 'Van a aparecer cuando el servidor oficial esté instalado y vinculado.')]));
   put('propias', d.salas, () => (d.salas.length ? d.salas.map((s, i) => room(s, false, i)) : [none('Nadie tiene una sala abierta ahora.')]));
   chart(d);
   const dev = { PC: 0, Celular: 0, 'Sin dato': 0 },
@@ -281,6 +298,7 @@ function draw(d) {
   put('registro', [d.registro, d.registro.map((r) => !+r.hecha && d.ahora - r.creada > 60)], () => (d.registro.length ? d.registro.map((r) => line(r.texto, +r.hecha ? when(r.creada) + ' · cumplida' : d.ahora - r.creada > 60 ? when(r.creada) + ' · la sala no contestó' : 'esperando a la sala…', +r.hecha ? '' : d.ahora - r.creada > 60 ? 'falla' : 'espera')) : [none('Todavía no hiciste ninguna acción.')]));
   put('bloqueos', d.bloqueos, () => (d.bloqueos.length ? d.bloqueos.map((b) => { const r = line(b.nombre, 'hasta el ' + new Date(b.hasta * 1000).toLocaleDateString('es-AR')); r.lastChild.after(button('Desbloquear', () => confirmThen('¿Desbloquear a ' + b.nombre + '?', 'Va a poder entrar otra vez.', 'DESBLOQUEAR', () => act({ acto: 'desbloquear', quien: b.marca })))); r.style.gridTemplateColumns = 'minmax(0,1fr) auto auto'; return r; }) : [none('Nadie está bloqueado.')]));
 }
+$('nuevo').onclick = () => openTaller(null);
 let timer = 0;
 async function look() {
   clearTimeout(timer);

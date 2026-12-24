@@ -28,7 +28,7 @@ if (isset($_GET['datos']) || isset($_GET['acto'])) {
     try {
         if (isset($_GET['datos'])) $json(200, estado());
         if (!$post || !hash_equals($ficha, (string) ($_SERVER['HTTP_X_FICHA'] ?? ''))) $json(403, ['error' => 'ficha']);
-        $m = json_decode((string) file_get_contents('php://input', false, null, 0, 4000), true, 4);
+        $m = json_decode((string) file_get_contents('php://input', false, null, 0, 12000), true, 8);
         $json(200, ['ok' => true, 'dice' => actuar(is_array($m) ? $m : [])]);
     } catch (DomainException $e) {
         $json(400, ['error' => $e->getMessage()]);
@@ -62,7 +62,7 @@ if ($post && $dentro && isset($_POST['salir'])) { $_SESSION = []; session_destro
 $ficha = '<input type="hidden" name="ficha" value="' . $h($_SESSION['ficha']) . '">';
 ?><!doctype html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta name="theme-color" content="#0a1112">
-<title>Panel · Cota 17</title><link rel="icon" href="/arte/icono.png"><link rel="stylesheet" href="/arte/sitio.css?v=2"><link rel="stylesheet" href="panel.css?v=1"></head>
+<title>Panel · Cota 17</title><link rel="icon" href="/arte/icono.png"><link rel="stylesheet" href="/arte/sitio.css?v=2"><link rel="stylesheet" href="panel.css?v=2"></head>
 <body class="panel">
 <?php if (!$dentro): ?>
 <main class="puerta">
@@ -80,7 +80,7 @@ $ficha = '<input type="hidden" name="ficha" value="' . $h($_SESSION['ficha']) . 
  <section class="ahora"><div class="cuantos"><b id="n">–</b><span>jugando por internet<small id="reparto"></small></span></div><div id="senal" role="status"></div></section>
  <section class="equipo" id="equipo"></section>
  <section class="aviso"><form id="aviso"><label for="texto">Anuncio para todos los que están jugando</label><div><input id="texto" maxlength="140" required placeholder="En 10 minutos reiniciamos para actualizar"><button>ANUNCIAR</button></div></form></section>
- <section><h2>Salas oficiales</h2><div class="salas" id="oficiales"></div></section>
+ <section><div class="cab"><h2>Servidores oficiales</h2><button type="button" id="nuevo">CREAR SERVIDOR</button></div><div class="salas" id="oficiales"></div></section>
  <section><h2>Salas de jugadores</h2><div class="salas" id="propias"></div></section>
  <section class="grafico"><div class="cab"><h2>Conectados</h2><div class="elige" role="group"><button type="button" data-g="horas" class="on">24 horas</button><button type="button" data-g="dias">30 días</button></div></div><div id="grafico"></div><p class="nota" id="notag"></p></section>
  <div class="dos"><section><h2>Equipos</h2><div id="aparatos"></div></section><section><h2>Versiones</h2><div id="versiones"></div></section></div>
@@ -88,7 +88,8 @@ $ficha = '<input type="hidden" name="ficha" value="' . $h($_SESSION['ficha']) . 
  <div class="dos"><section><h2>Registro de acciones</h2><div id="registro"></div></section><section><h2>Bloqueados</h2><div id="bloqueos"></div></section></div>
 </main>
 <dialog id="pregunta"><form method="dialog"><h2></h2><p></p><label id="plazo" hidden>Durante<select><option value="1">1 día</option><option value="7" selected>7 días</option><option value="30">30 días</option><option value="365">1 año</option></select></label><div><button value="si"></button><button value="no" class="suave">Cancelar</button></div></form></dialog>
+<dialog id="taller" aria-label="Configurar servidor"></dialog>
 <div id="eco" role="alert" hidden></div>
-<script src="panel.js?v=1"></script>
+<script src="taller.js?v=2"></script><script src="panel.js?v=2"></script>
 <?php endif ?>
 </body></html>

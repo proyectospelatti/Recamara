@@ -53,7 +53,7 @@ function base(): PDO {
     if (!is_file($f)) { tablas($db, (bool) $m); @file_put_contents($f, '1'); }
     return $db;
 }
-function marca(): string { return datos('/salas-' . substr(hash('sha256', json_encode(ajustes()['mysql'] ?? '') . '|3'), 0, 12) . '.ok'); }
+function marca(): string { return datos('/salas-' . substr(hash('sha256', json_encode(ajustes()['mysql'] ?? '') . '|4'), 0, 12) . '.ok'); }
 function tablas(PDO $db, bool $mysql): void {
     $fin = $mysql ? ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin' : '';
     $solo = $mysql ? 'BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY' : 'INTEGER PRIMARY KEY AUTOINCREMENT';
@@ -69,6 +69,8 @@ function tablas(PDO $db, bool $mysql): void {
     $db->exec("CREATE TABLE IF NOT EXISTS c17_bloqueos (marca CHAR(24) NOT NULL PRIMARY KEY, nombre VARCHAR(40) NOT NULL, creada INT NOT NULL, hasta INT NOT NULL)$fin");
     $db->exec("CREATE TABLE IF NOT EXISTS c17_minutos (minuto INT NOT NULL PRIMARY KEY)$fin");
     $db->exec("CREATE TABLE IF NOT EXISTS c17_horas (hora INT NOT NULL PRIMARY KEY, suma INT NOT NULL, veces INT NOT NULL, maximo INT NOT NULL)$fin");
+    // Lo que el dueño configuró. A diferencia del resto, esto no vence.
+    $db->exec("CREATE TABLE IF NOT EXISTS c17_ajustes (nombre VARCHAR(20) NOT NULL PRIMARY KEY, n INT NOT NULL, dato TEXT NOT NULL)$fin");
     foreach (['salas_visto ON c17_salas (visto)', 'ordenes_sala ON c17_ordenes (sala, hecha)', 'visitas_sala ON c17_visitas (sala)', 'cartas_para ON c17_cartas (sala, para)', 'limites_hasta ON c17_limites (hasta)'] as $i)
         try { $db->exec("CREATE INDEX c17_$i"); } catch (PDOException) { /* ya estaba */ }
 }
@@ -132,6 +134,19 @@ function ordenes(array $salas, mixed $hechas): array {
     $van = implode(',', array_fill(0, count($salas), '?'));
     foreach (array_slice(is_array($hechas) ? $hechas : [], 0, 20) as $n) if (is_int($n)) pedir("UPDATE c17_ordenes SET hecha = ? WHERE n = ? AND hecha = 0 AND sala IN ($van)", [time(), $n, ...$salas]);
     return array_map(fn($o) => ['n' => (int) $o['n'], 'sala' => $o['sala'], 'tipo' => $o['tipo'], 'dato' => $o['dato']], pedir("SELECT n, sala, tipo, dato FROM c17_ordenes WHERE hecha = 0 AND creada >= ? AND sala IN ($van) ORDER BY n LIMIT 20", [time() - 60, ...$salas])->fetchAll());
+}
+// ---------- Servidores oficiales que arma el dueño ----------
+const SERVIDORES = 5; // los que aguanta el VPS a la vez (MAX_SALAS)
+// n sube con cada cambio: el servidor pide la lista cuando el suyo es otro. -1: nunca se tocó y van los de fábrica.
+function servidores(): array {
+    $r = pedir('SELECT n, dato FROM c17_ajustes WHERE nombre = ?', ['servidores'])->fetch();
+    if ($r) return ['n' => (int) $r['n'], 'salas' => (array) json_decode($r['dato'], true)];
+    return ['n' => -1, 'salas' => array_map(fn($m) => ['id' => $m . '1', 'nombre' => MAPAS[$m] . ' 1', 'mapa' => $m, 'modo' => 'bandos', 'tropas' => 16, 'nivel' => 1, 'tope' => 32, 'vehiculos' => [], 'norma' => ['vista' => 0, 'clases' => [], 'armas' => [], 'piezas' => [], 'granadas' => false]], array_keys(MAPAS))];
+}
+function guardarServidores(array $salas): void {
+    $dato = json_encode(array_values($salas), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    if (pedir('UPDATE c17_ajustes SET n = n + 1, dato = ? WHERE nombre = ?', [$dato, 'servidores'])->rowCount() < 1)
+        pedir('INSERT INTO c17_ajustes (nombre, n, dato) VALUES (?, ?, ?)', ['servidores', 1, $dato]);
 }
 function entero(mixed $v, int $a, int $b, int $si = 0): int { return is_int($v) || is_float($v) ? (int) max($a, min($b, $v)) : $si; }
 // Cómo va una partida, en limpio: puntaje, minutos que quedan y quiénes juegan.

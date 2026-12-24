@@ -63,7 +63,7 @@ try {
                 if (!empty($o['saliendo'])) continue;
                 foreach ($o['salas'] as $x) {
                     if (empty($x['abierta'])) continue;
-                    if ($o['sello'] === $sello) $of[] = array_diff_key($x, ['ahora' => 1, 'paso' => 1]) + ['oficial' => 1, 'clave' => 0, 'equipo' => 'pc', 'version' => $o['version']];
+                    if ($o['sello'] === $sello || in_array($sello, $o['sirve'] ?? [], true)) $of[] = array_diff_key($x, ['ahora' => 1, 'paso' => 1]) + ['oficial' => 1, 'clave' => 0, 'equipo' => 'pc', 'version' => $o['version']];
                     else $otras++;
                 }
             }
@@ -85,18 +85,19 @@ try {
             foreach (array_slice(is_array($c['salas'] ?? null) ? $c['salas'] : [], 0, 12) as $x) {
                 if (!is_array($x) || !is_string($x['id'] ?? null) || !preg_match('/\Aof-[a-z0-9-]{1,20}\z/', $x['id']) || !isset(MAPAS[$x['mapa'] ?? '']) || !preg_match('#\Awss?://[\w.:/-]{4,120}\z#', (string) ($x['url'] ?? ''))) continue;
                 $tope = entero($x['tope'] ?? 16, 2, 32);
-                $salas[] = ['id' => $x['id'], 'nombre' => nombreLimpio($x['nombre'] ?? '') ?: MAPAS[$x['mapa']], 'mapa' => $x['mapa'], 'modo' => in_array($x['modo'] ?? '', MODOS, true) ? $x['modo'] : 'bandos', 'tropas' => entero($x['tropas'] ?? 0, 0, 16), 'nivel' => entero($x['nivel'] ?? 1, 0, 2), 'gente' => entero($x['gente'] ?? 0, 0, $tope), 'tope' => $tope, 'zona' => preg_match('/\A[A-Z]{2}(-[A-Z]{1,3})?\z/', (string) ($x['zona'] ?? '')) ? $x['zona'] : '', 'url' => $x['url'], 'abierta' => entero($x['abierta'] ?? 1, 0, 1), 'paso' => round((float) ($x['paso'] ?? 0), 2), 'ahora' => resumen($x['ahora'] ?? null)];
+                $salas[] = ['id' => $x['id'], 'nombre' => nombreLimpio($x['nombre'] ?? '') ?: MAPAS[$x['mapa']], 'mapa' => $x['mapa'], 'modo' => in_array($x['modo'] ?? '', MODOS, true) ? $x['modo'] : 'bandos', 'tropas' => entero($x['tropas'] ?? 0, 0, 16), 'nivel' => entero($x['nivel'] ?? 1, 0, 2), 'gente' => entero($x['gente'] ?? 0, 0, $tope), 'tope' => $tope, 'zona' => preg_match('/\A[A-Z]{2}(-[A-Z]{1,3})?\z/', (string) ($x['zona'] ?? '')) ? $x['zona'] : '', 'url' => $x['url'], 'abierta' => entero($x['abierta'] ?? 1, 0, 1), 'paso' => round((float) ($x['paso'] ?? 0), 2), 'reglas' => array_slice(array_values(array_filter(is_array($x['reglas'] ?? null) ? $x['reglas'] : [], fn($q) => is_string($q) && preg_match('/\A[\p{Lu}0-9ª ]{3,28}\z/u', $q))), 0, 6), 'ahora' => resumen($x['ahora'] ?? null)];
             }
             $eq = is_array($c['equipo'] ?? null) ? $c['equipo'] : [];
             $equipo = [];
             foreach (['cpu', 'mem', 'memTotal', 'disco', 'discoTotal', 'sube', 'baja', 'carga', 'encendido', 'propia'] as $k) $equipo[$k] = is_int($eq[$k] ?? null) || is_float($eq[$k] ?? null) ? round(max(0, min(1e13, (float) $eq[$k])), 2) : null;
-            $dato = json_encode(['version' => preg_match('/\A[\w.]{1,16}\z/', (string) ($c['version'] ?? '')) ? $c['version'] : '', 'saliendo' => entero($c['saliendo'] ?? 0, 0, 1), 'equipo' => $equipo, 'salas' => $salas], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            $dato = json_encode(['version' => preg_match('/\A[\w.]{1,16}\z/', (string) ($c['version'] ?? '')) ? $c['version'] : '', 'saliendo' => entero($c['saliendo'] ?? 0, 0, 1), 'sirve' => array_slice(array_values(array_filter(is_array($c['sirve'] ?? null) ? $c['sirve'] : [], fn($q) => is_string($q) && preg_match('/\A\w{4,16}\z/', $q))), 0, 8), 'equipo' => $equipo, 'salas' => $salas], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
             if (pedir('UPDATE c17_oficiales SET sello = ?, hora = ?, visto = ?, dato = ? WHERE puesto = ?', [$v = preg_match('/\A\w{4,16}\z/', (string) ($c['sello'] ?? '')) ? $c['sello'] : '', $hora, time(), $dato, $puesto])->rowCount() < 1)
                 pedir('INSERT INTO c17_oficiales (puesto, sello, hora, visto, dato) VALUES (?, ?, ?, ?, ?)', [$puesto, $v, $hora, time(), $dato]);
             foreach (array_slice(is_array($c['errores'] ?? null) ? $c['errores'] : [], 0, 10) as $x) if (is_string($x)) pedir('INSERT INTO c17_hechos (fecha, texto) VALUES (?, ?)', [time(), mb_substr(preg_replace('/[^\P{C}\n]/u', '', $x) ?? '', 0, 400)]);
             if (!empty($c['fin'])) pedir('DELETE FROM c17_oficiales WHERE puesto = ?', [$puesto]);
             muestrear();
-            fin(200, ['ok' => true, 'ordenes' => ordenes(array_column($salas, 'id'), $c['hechas'] ?? null), 'bloqueos' => pedir('SELECT marca FROM c17_bloqueos WHERE hasta > ? LIMIT 500', [time()])->fetchAll(PDO::FETCH_COLUMN)]);
+            $cfg = servidores();
+            fin(200, ['ok' => true, 'config' => $cfg['n'] >= 0 && $cfg['n'] !== ($c['cfg'] ?? null) ? $cfg : null, 'ordenes' => ordenes(array_column($salas, 'id'), $c['hechas'] ?? null), 'bloqueos' => pedir('SELECT marca FROM c17_bloqueos WHERE hasta > ? LIMIT 500', [time()])->fetchAll(PDO::FETCH_COLUMN)]);
         case 'crear':
             $cupo('crear', 40, 600);
             limpiar();
