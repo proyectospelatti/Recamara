@@ -42,7 +42,7 @@ const CSS = `
 .insig{stroke-width:0;filter:none!important;overflow:visible;flex:none}
 .can{width:1em;height:1em}
 /* ---------- Menú ---------- */
-#pgMenu{position:absolute;right:4.6vw;bottom:4.7rem;display:grid;grid-template-columns:auto 1fr;gap:.1rem .95rem;align-items:center;width:min(23rem,34vw);padding:.75rem 1.1rem .8rem .85rem;text-align:left;letter-spacing:.02em;
+#pgMenu{position:absolute;right:4.6vw;bottom:8.8rem;display:grid;grid-template-columns:auto 1fr;gap:.1rem .95rem;align-items:center;width:min(23rem,34vw);padding:.75rem 1.1rem .8rem .85rem;text-align:left;letter-spacing:.02em;
  background:${CURVAS} 60% 40%/34rem,linear-gradient(100deg,#0d1516ee,#0d1516b0);border:1px solid #ffffff24;clip-path:polygon(0 0,calc(100% - 1rem) 0,100% 1rem,100% 100%,1rem 100%,0 calc(100% - 1rem));transition:transform .2s,border-color .2s;animation:pgEntra .6s cubic-bezier(.2,.9,.25,1.05) .25s backwards}
 #pgMenu:before{content:'';position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--gold)}
 #pgMenu:hover{transform:translateX(-.35rem);border-color:#efb85c88}
@@ -69,21 +69,21 @@ const CSS = `
 #pgChip.suma{opacity:1}
 #pgChip.suma .insig{animation:pgLatido .4s ease-out}
 #game.driver #pgChip{right:auto;left:0;bottom:calc(100% + 2.4rem)}
-#pgGana{position:absolute;left:calc(50% + 6.4rem);top:41%;display:grid;justify-items:start;gap:.1rem;pointer-events:none;opacity:0;transform:translateX(-.5rem);transition:opacity .35s,transform .35s;zoom:var(--uiS,1)}
+#pgGana{position:absolute;left:calc(50% + 6.4rem);top:51%;display:grid;justify-items:start;gap:.1rem;pointer-events:none;opacity:0;transform:translateX(-.5rem);transition:opacity .35s,transform .35s;zoom:var(--uiS,1)}
 #pgGana.on{opacity:1;transform:none;transition-duration:.12s}
 #pgGana>b{font:800 1.75rem/1 Narrow;letter-spacing:.03em;color:var(--gold);font-variant-numeric:tabular-nums;text-shadow:0 0 .8rem #efb85c66,0 1px 3px #000c}
 #pgGana.golpe>b{animation:pgGolpe .22s ease-out}
 #pgGana span{font:700 .92rem/1.18 Narrow;letter-spacing:.1em;color:#f2f0e4;text-shadow:0 1px 3px #000d;white-space:nowrap;animation:pgRenglon .25s ease-out}
 #pgGana span i{display:inline;font-style:normal;color:var(--gold);margin-left:.45rem;opacity:.9}
-#pgSube{position:absolute;left:50%;top:15%;width:min(38rem,74vw);transform:translateX(-50%);display:grid;justify-items:center;text-align:center;pointer-events:none;z-index:6}
-#pgSube .aro{position:relative;width:8.6rem;height:8.6rem;display:grid;place-items:center}
-#pgSube .aro .insig{width:7rem;height:7rem;animation:pgSello .55s cubic-bezier(.2,1.5,.35,1) both}
+#pgSube{position:absolute;left:50%;top:11.5%;width:min(38rem,74vw);transform:translateX(-50%);display:grid;justify-items:center;text-align:center;pointer-events:none;z-index:6}
+#pgSube .aro{position:relative;width:6rem;height:6rem;display:grid;place-items:center}
+#pgSube .aro .insig{width:5.4rem;height:5.4rem;animation:pgSello .55s cubic-bezier(.2,1.5,.35,1) both}
 #pgSube .aro>i{position:absolute;inset:.2rem;border:2px solid var(--gold);border-radius:47% 53% 55% 45%/52% 46% 54% 48%;animation:pgOnda 1.5s ease-out var(--d) both}
 #pgSube.lib .aro>i{border-color:#8feaff}
 #pgSube small{font:700 .92rem Narrow;letter-spacing:.3em;color:var(--gold);animation:pgSubeT .4s ease-out .25s backwards}
 #pgSube.lib small{color:#8feaff}
-#pgSube h3{font:800 2.7rem/1 Narrow;letter-spacing:.04em;text-shadow:0 2px 10px #000b;animation:pgSubeT .4s ease-out .32s backwards}
-#pgSube .nuevos{display:flex;flex-wrap:wrap;justify-content:center;gap:.35rem;margin-top:.55rem}
+#pgSube h3{font:800 2.2rem/1 Narrow;letter-spacing:.04em;text-shadow:0 2px 10px #000b;animation:pgSubeT .4s ease-out .32s backwards}
+#pgSube .nuevos{display:flex;flex-wrap:wrap;justify-content:center;gap:.35rem;margin-top:.35rem}
 #pgSube .nuevos span{padding:.28rem .75rem;font:700 .95rem Narrow;letter-spacing:.08em;background:var(--glass2);box-shadow:inset 0 -2px var(--gold);animation:pgSubeT .35s ease-out var(--d) backwards}
 #pgSube.lib .nuevos span{box-shadow:inset 0 -2px #58c4d8}
 #pgSube.fuera{opacity:0;transition:opacity .5s}
@@ -194,7 +194,7 @@ const CSS = `
 .pgSec button.si{color:#14100a;background:var(--gold)}
 .pgSec output{font:700 max(12px,.95rem)/1.3 Barlow;color:#a8ee91}
 .pgSec output.mal{color:#ff9e71}
-.pgLuz{display:inline-block;width:.65rem;height:.65rem;margin-right:.5rem;border-radius:50%;background:#7fe07f;box-shadow:0 0 .6rem #7fe07f}
+.pgLuz{display:inline-block;transform:none;opacity:1;width:.65rem;height:.65rem;margin-right:.5rem;border-radius:50%;background:#7fe07f;box-shadow:0 0 .6rem #7fe07f}
 .pgLuz.no{background:#8f9a92;box-shadow:none}
 /* ---------- Cierre de partida ---------- */
 .pgCierre{display:grid;grid-template-columns:20.5rem 1fr 17.5rem;gap:1.4rem;height:100%}
@@ -258,6 +258,9 @@ const CSS = `
  .pgPaso{flex-basis:13rem}
  .pgDatos{gap:.55rem}
  .pgTabs button{padding:0 .8rem}
+ .pgSec .otro{height:4.4rem}
+ .pgSec{gap:.4rem;padding:.6rem .9rem .7rem}
+ #pgArm{top:6.6rem}
 }
 @media (orientation:portrait){.pgVelo{visibility:hidden}}
 @media (prefers-reduced-motion:reduce){.pgVelo *,#pgSube *,#pgMenu{animation:none!important}}
@@ -612,9 +615,9 @@ export function buildProgreso(deps) {
         : n.tipo === 'archivo'
           ? '<p><i class="pgLuz"></i>También en un archivo del juego en esta PC: sigue ahí aunque cambies de navegador.</p>'
           : '<p><i class="pgLuz no"></i>' + (window.C17Red ? 'El guardado en Google Play Juegos todavía no está activo en esta versión.' : 'Si borrás los datos del navegador se pierde: guardá tu código.') + '</p>') +
-      '<output aria-live="polite"></output></div>' +
-      '<div class="pgSec"><h4>PASAR EL PROGRESO A OTRO EQUIPO</h4><p>Copiá este código y pegalo en el otro. Se juntan los dos progresos: no se pierde nada y repetirlo no suma de más.</p><textarea class="mio" readonly spellcheck="false" aria-label="Tu código"></textarea><div class="fila"><button type="button" class="si" data-a="copiar">COPIAR CÓDIGO</button></div><h4 style="margin-top:.5rem">TRAER DE OTRO EQUIPO</h4><textarea class="otro" spellcheck="false" autocomplete="off" autocapitalize="characters" placeholder="Pegá acá el código" aria-label="Código del otro equipo"></textarea><div class="fila"><button type="button" data-a="traer">TRAER PROGRESO</button></div><output aria-live="polite"></output></div>';
-    const [out1, out2] = box.querySelectorAll('output'),
+      '<output aria-live="polite"></output><h4 style="margin-top:.5rem">TRAER DE OTRO EQUIPO</h4><textarea class="otro" spellcheck="false" autocomplete="off" autocapitalize="characters" placeholder="Pegá acá el código" aria-label="Código del otro equipo"></textarea><div class="fila"><button type="button" data-a="traer">TRAER PROGRESO</button></div><output aria-live="polite"></output></div>' +
+      '<div class="pgSec"><h4>PASAR EL PROGRESO A OTRO EQUIPO</h4><p>Copiá este código y pegalo en el otro. Se juntan los dos progresos: no se pierde nada y repetirlo no suma de más.</p><textarea class="mio" readonly spellcheck="false" aria-label="Tu código"></textarea><div class="fila"><button type="button" class="si" data-a="copiar">COPIAR CÓDIGO</button></div><output aria-live="polite"></output></div>';
+    const [out1, out3, out2] = box.querySelectorAll('output'),
       mio = box.querySelector('.mio'),
       di = (o, t, mal) => ((o.textContent = t), o.classList.toggle('mal', !!mal));
     mio.value = P.codigo();
@@ -638,8 +641,8 @@ export function buildProgreso(deps) {
         di(out2, ok ? 'Copiado. Pegalo en el otro equipo.' : 'Mantené apretado el código para copiarlo.', !ok);
       } else if (a === 'traer') {
         const r = P.importar(box.querySelector('.otro').value);
-        if (r.error) return di(out2, r.error, true);
-        di(out2, r.suma ? 'Listo: sumaste ' + mil(r.suma) + ' de experiencia.' : 'Listo: ya tenías todo lo de ese equipo.');
+        if (r.error) return di(out3, r.error, true);
+        di(out3, r.suma ? 'Listo: sumaste ' + mil(r.suma) + ' de experiencia.' : 'Listo: ya tenías todo lo de ese equipo.');
         mio.value = P.codigo();
       } else if (a === 'entrar') {
         di(out1, 'Conectando…');
