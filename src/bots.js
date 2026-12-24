@@ -57,7 +57,8 @@ const stance = (p) => (p.prone ? 2 : p.crouch ? 1 : 0);
 export class Bots {
   constructor(match, { allies = 0, enemies = 0, level = 1, humanTeam = 0 } = {}) {
     this.m = match;
-    this.lvl = LEVELS[clamp(level | 0, 0, LEVELS.length - 1)];
+    this.level = clamp(level | 0, 0, LEVELS.length - 1);
+    this.lvl = LEVELS[this.level];
     this.list = [];
     this.plans = [new Map(), new Map()];
     this.planAt = 0;

@@ -35,6 +35,16 @@ jobs:
           ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: bash android/build.sh public/index.html salida/Cota17.apk
+      # Google Play Juegos (herramientas/PLAY-JUEGOS.md) está apagado mientras android/juegos/juegos.properties no
+      # tenga app_id. Igual se comprueba que esa parte compile; si falla, avisa acá y el resto sigue.
+      - name: Gradle para Google Play Juegos
+        continue-on-error: true
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.14.3
+      - name: Comprobar que compila Google Play Juegos
+        continue-on-error: true
+        run: bash android/juegos/armar.sh --probar
       - name: Armar el AAB para Google Play
         env:
           VERSION_CODE: ${{ github.run_number }}

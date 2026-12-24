@@ -141,4 +141,5 @@ export function equip(gun, slot = 0) {
         else if (o.name === 'alza') o.visible = !(kit & 28);
   }
   extended(gun, slot, !!(kit & KIT.EXT));
+  gun.userData.repinta?.(); // pinturas.js: la pieza recién puesta lleva la pintura del arma
 }

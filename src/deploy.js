@@ -136,6 +136,10 @@ const CSS = `
 .dpGuns button.on{border-color:var(--gold);background:linear-gradient(90deg,#efb85c26,#0f1718cc)}
 .dpGuns button.on:after{content:'';position:absolute;right:.45rem;top:.45rem;width:.5rem;height:.5rem;background:var(--gold);transform:rotate(45deg)}
 .dpGuns button:only-child{grid-column:span 2}
+.dpGuns .cerrada{border-style:dashed;background:none;cursor:not-allowed}
+.dpGuns .cerrada b{color:#a9b2a8}
+.dpGuns .cerrada span{display:flex;align-items:center;gap:.3rem;color:var(--gold)}
+.dpGuns .cerrada svg{width:.95rem;height:.95rem}
 .dpGear{display:flex;flex-wrap:wrap;gap:.35rem .9rem;font-size:.78rem;color:#b9c0b7;letter-spacing:.06em}
 .dpGear span b{font:700 .85rem Narrow;letter-spacing:.12em;color:#f6f5ec;margin-right:.3rem}
 .dpSkill{margin-top:auto;display:grid;grid-template-columns:auto 1fr;gap:.2rem .7rem;align-items:center;padding:.55rem .75rem;
@@ -311,7 +315,7 @@ export function buildDeploy(deps) {
   }
   function pickGun(g) {
     const l = deps.getLoadout();
-    if (l.primary === g) return;
+    if (l.primary === g || deps.offer?.({ type: 'gun', gun: g, slot: 'primary' })?.locked) return;
     const picks = store.get();
     picks[l.role] = g;
     store.set(picks);
@@ -343,7 +347,12 @@ export function buildDeploy(deps) {
       '<h2 class="anim">' + r.name + '<span>' + d.tag + '</span></h2>' +
       '<p class="anim" style="animation-delay:.04s">' + d.text + '</p>' +
       '<div class="dpGuns anim" style="animation-delay:.08s">' +
-      r.primaries.map((g) => '<button type="button" data-g="' + g + '"' + (g === l.primary ? ' class="on"' : '') + '><b>' + WEAPONS[g].name + '</b><span>' + WEAPON_LINE[g] + '</span></button>').join('') +
+      r.primaries
+        .map((g) => {
+          const o = deps.offer?.({ type: 'gun', gun: g, slot: 'primary' });
+          return '<button type="button" data-g="' + g + '" class="' + (g === l.primary ? 'on' : '') + (o?.locked ? ' cerrada' : '') + '"' + (o?.locked ? ' aria-disabled="true"' : '') + '><b>' + WEAPONS[g].name + '</b><span>' + (o?.locked ? '<svg><use href="#lockIcon"/></svg>' + o.locked : WEAPON_LINE[g]) + '</span></button>';
+        })
+        .join('') +
       '</div>' +
       '<div class="dpGear anim" style="animation-delay:.12s"><span><b>' + WEAPONS[l.secondary].name + '</b>' + (SIDEARM[l.secondary] || 'Pistola') + '</span>' +
       d.gear.map(([a, b]) => '<span><b>' + a + '</b>' + b + '</span>').join('') +

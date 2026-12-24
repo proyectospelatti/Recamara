@@ -50,11 +50,14 @@ import { settings, onChange, buildPanel } from './settings.js';
 import { makePost } from './post.js';
 import { watchLayout } from './layout.js';
 import { openReport, close as closeReport, isReporting, mark, clearTrail, flush as flushReports, noteError, VERSION } from './reporte.js';
-import { readMessage } from './codec.js';
-import { SUPP, LASER, LIGHT, GREEN, SCOPE, GRIP, BIPOD, fitKit, laserOn, makeLasers, makeTorch, loadKit, saveKit, loadLoadout, saveLoadout, scopeFov } from './kit.js';
+import { readMessage, placas } from './codec.js';
+import { SUPP, LASER, LIGHT, GREEN, SCOPE, GRIP, BIPOD, fitKit, laserOn, makeLasers, makeTorch, cleanKit, loadKit, saveKit, loadLoadout, saveLoadout, scopeFov } from './kit.js';
 import { buildArmory } from './armory.js';
 import { launch, preview } from './throw.js';
 import { makeArc } from './arc.js';
+import { progreso } from './progreso.js';
+import { buildProgreso } from './progreso-ui.js';
+import { pintar, calentar, esPintura } from './pinturas.js';
 // Los demás se dibujan un poco en el pasado, entre dos estados reales del servidor.
 const INTERP = 0.1;
 const roster = new Map(),
@@ -611,18 +614,21 @@ function syncLoadout() {
     ws.send(JSON.stringify({ t: 'kit', kit, role: loadout.role, primary: loadout.primary, secondary: loadout.secondary }));
 }
 const armory = buildArmory($('armory'), {
+  offer: (o) => progreso.oferta(o),
+  stamp: () => progreso.modo + progreso.tablas + progreso.rango(),
+  paint: (gun) => pintar(gun, miPintura()),
   get: () => kit,
   getLoadout: () => loadout,
   set(k) {
     kit = k;
-    saveKit(k);
+    guardarEquipo();
     fitKit(heroGun, gunKit(loadout.primary, k));
     equip(heroGun, loadout.primary);
     syncLoadout();
   },
   setLoadout(l) {
-    loadout = cleanLoadout(l);
-    saveLoadout(loadout);
+    loadout = progreso.permitir(kit, l, reglas).loadout;
+    guardarEquipo();
     if (state) warmGuns();
     fitKit(heroGun, gunKit(loadout.primary, kit));
     equip(heroGun, loadout.primary);
@@ -631,7 +637,7 @@ const armory = buildArmory($('armory'), {
   },
   note: () =>
     !state || !me
-      ? 'Los accesorios van en las dos armas'
+      ? 'En la práctica con bots podés probar todo, sin candados'
       : me.kit === gunKit(me.gun, kit) && mounted.primary === loadout.primary && mounted.secondary === loadout.secondary
         ? me.gun === 5
           ? 'El cuchillo no lleva accesorios'
@@ -646,6 +652,50 @@ const armory = buildArmory($('armory'), {
   },
 });
 $('armoryOpen').onclick = $('openArmory').onclick = () => armory.open();
+// ---------- Rangos y equipo de cada situación ----------
+// Hay tres equipos guardados por separado: el de siempre (limitado por el rango permanente), el de la práctica
+// libre (sin candados) y el de una partida de Liberation, que arranca pelado y no se guarda.
+let reglas = 'permanente',
+  tablero = null;
+// Pintura elegida para mis armas (solo se ve: no cambia nada).
+const miPintura = () => (progreso.tiene(progreso.perfil.puesto.pintura) ? progreso.perfil.puesto.pintura : '');
+const pinturaDe = (pid) => (pid === id ? miPintura() : placas.get(pid)?.pintura || '');
+function guardarEquipo() {
+  if (reglas === 'permanente') saveKit(kit), saveLoadout(loadout);
+  else if (reglas === 'libre') write('equipo.libre', JSON.stringify({ kit, loadout }));
+}
+function vestir(k, l) {
+  kit = k;
+  loadout = l;
+  fitKit(heroGun, gunKit(loadout.primary, kit));
+  equip(heroGun, loadout.primary);
+  pintar(heroGun, miPintura());
+  if (state) warmGuns();
+  armory.refresh();
+  deploy.refresh();
+}
+// Pasa al equipo que corresponde a estas reglas y devuelve qué hubo que cambiar. dado: el que ya tenía en esta
+// misma partida, si se volvió a conectar.
+function usarEquipo(modo, dado) {
+  reglas = modo;
+  let k = loadKit(),
+    l = loadLoadout();
+  if (modo === 'libre')
+    try {
+      const o = JSON.parse(read('equipo.libre'));
+      if (o) (k = cleanKit(o.kit)), (l = cleanLoadout(o.loadout));
+    } catch {}
+  if (dado) (k = cleanKit(dado.kit)), (l = cleanLoadout(dado));
+  const r = progreso.permitir(k, l, modo, modo === 'partida' && !dado ? 1 : undefined);
+  // Lo que ya estaba guardado y ahora pide rango: queda para la práctica, y acá pasa a lo más parecido.
+  if (modo === 'permanente' && r.cambios.length) {
+    if (!read('equipo.libre')) write('equipo.libre', JSON.stringify({ kit: k, loadout: l }));
+    saveKit(r.kit);
+    saveLoadout(r.loadout);
+  }
+  vestir(r.kit, r.loadout);
+  return r.cambios;
+}
 // Despliegue: clase y escuadrón. Se abre sola al entrar y al caer.
 let deathSeen = -1;
 // Cuerpo propio cuando una explosión me despide: se ve volar desde atrás antes del despliegue.
@@ -666,7 +716,7 @@ function selfFling(m) {
   }
   selfBody.userData.setRole?.(me.role || 0);
   const gun = selfBody.userData.gun;
-  if (gun) (fitKit(gun, me.kit), equip(gun, me.gun));
+  if (gun) (fitKit(gun, me.kit), equip(gun, me.gun), pintar(gun, miPintura()));
   drop(selfBody);
   selfBody.position.set(me.x, me.y, me.z);
   const wasDown = performance.now() - lastLying.at < 900 && lastLying.k > 0.05;
@@ -696,8 +746,8 @@ function clearSelfBody() {
 const deploy = buildDeploy({
   getLoadout: () => loadout,
   setLoadout(l) {
-    loadout = cleanLoadout(l);
-    saveLoadout(loadout);
+    loadout = progreso.permitir(kit, l, reglas).loadout;
+    guardarEquipo();
     if (state) warmGuns();
     fitKit(heroGun, gunKit(loadout.primary, kit));
     equip(heroGun, loadout.primary);
@@ -707,6 +757,7 @@ const deploy = buildDeploy({
   mounted: () => mounted,
   me: () => me,
   state: () => state,
+  offer: (o) => progreso.oferta(o),
   squad: (squad) => ws?.readyState === 1 && ws.send(JSON.stringify({ t: 'squad', squad })),
   click: (on) => audio.attach(on),
   pause: () => {
@@ -789,6 +840,9 @@ function leave(msg = '') {
   ping = 0;
   carState.length = 0;
   zoom = flash = fall = lag = 0;
+  progreso.salir();
+  tablero?.fuera();
+  if (reglas !== 'permanente') usarEquipo('permanente');
   bodies.clear();
   others.forEach((o) => ((o.wasDead = false), discard(o)));
   if (backBody) backBody.root.visible = false;
@@ -900,6 +954,7 @@ function goBack() {
       return seen(b) && (b.click(), true);
     };
   if (isReporting()) return closeReport(), true;
+  if (tablero.atras()) return true;
   if (press('#layoutEdit [data-do="cancel"]') || press('#practiceSetup .psBack') || press('#lan .back') || press('#settingsDone') || press('#controlsDone')) return true;
   if (armory.isOpen || seen($('deploy')) || document.body.classList.contains('devOpen')) {
     (document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
@@ -1139,12 +1194,13 @@ function connect(solo,bots,lan){
     return;
   }
   audio.bootSound();
+  usarEquipo(solo && !bots?.bloqueos ? 'libre' : coast ? 'partida' : 'permanente');
   $('enter').disabled = true;
   $('status').textContent = 'Conectando al servidor…';
   error = '';
   timer = setTimeout(() => leave('Sin respuesta. Revisá la dirección y la red.'), 20000);
   ws.binaryType = 'arraybuffer';
-  ws.onopen = () => ws.send(JSON.stringify({ t: 'join', name, kit, role: loadout.role, primary: loadout.primary, secondary: loadout.secondary, ...(bots ? { bots } : {}) }));
+  ws.onopen = () => ws.send(JSON.stringify({ t: 'join', name, kit, role: loadout.role, primary: loadout.primary, secondary: loadout.secondary, ...(bots ? { bots } : {}), ...progreso.pase() }));
   ws.onmessage = (e) => {
     let m;
     try {
@@ -1168,6 +1224,9 @@ function connect(solo,bots,lan){
       write('name', name);
       if(!solo && !lan) write('host', addr);
       if (lan === 'host') setTimeout(() => deploy.toast('PARTIDA ABIERTA EN TU WIFI  ·  TUS AMIGOS YA LA VEN', 'spot'), 3600);
+      const prog = progreso.entrar(m);
+      // Las reglas las dice el servidor; si volvió a la misma partida de Liberation, recupera también el equipo.
+      if (prog.modo !== reglas || prog.kit !== undefined) usarEquipo(prog.modo, prog.kit !== undefined ? prog : null);
       room = solo ? null : m.room || null;
       if (room) setTimeout(() => deploy.toast(room.n + ' VS ' + room.n + '  ·  BOTS ' + ['RECLUTA', 'SOLDADO', 'VETERANO'][room.level], 'spot'), 1200);
       else if (bots && !solo) setTimeout(() => deploy.toast('LA SALA YA ESTABA ABIERTA SIN BOTS', 'spot'), 1200);
@@ -1183,6 +1242,9 @@ function connect(solo,bots,lan){
     }
     if (m.t === 'event' && !(solo && m.kind==='start')) onEvent(m);
     if (m.t === 'state' && id >= 0){m.practice=solo;m.room=room;sync(m);}
+    if (m.t === 'exp') progreso.aviso(m);
+    // Alguien trae el arma pintada: los programas se preparan ahora y no cuando aparece.
+    if (m.t === 'roster' && (esPintura(miPintura()) || [...placas.values()].some((q) => esPintura(q.pintura)))) warming.push(() => calentar(renderer, scene, cam));
     if (m.t === 'pong') ping = Math.round(performance.now() - m.n);
   };
   ws.onerror = () => {
@@ -1892,6 +1954,7 @@ function ownRider(t, dt, show, mine = false) {
     selfRig.userData.setRole?.(role);
   }
   selfRig.visible = me.hp > 0;
+  pintar(selfRig.userData.gun, miPintura());
   const twist = seatRider(selfRig, car, me.seat, ctl.yaw, ctl.pitch),
     gun = selfRig.userData.gun;
   fitKit(gun, me.kit);
@@ -1958,6 +2021,7 @@ function ownDown(t, dt) {
   }
   if (downRig.userData.role !== role) (downRig.userData.role = role), downRig.userData.setRole?.(role);
   const { gun, face } = downRig.userData;
+  pintar(gun, miPintura());
   fitKit(gun, me.kit);
   equip(gun, me.gun);
   downFor += dt;
@@ -2327,6 +2391,7 @@ function animatePlayers(t, dt) {
       }
       fitKit(gun, p.kit);
       equip(gun, o.gun);
+      pintar(gun, pinturaDe(p.id));
       if (o.gun === 6) {
         const w = gun.getObjectByName('warhead');
         if (w) w.visible = p.gun !== 6 ? false : p.bag > 0 ? loading(p) > 0.74 : p.ammo > 0 || (p.reload > 0 && p.reload < 0.9);
@@ -2431,6 +2496,7 @@ warmTarget.isXRRenderTarget = true;
 let warming = [];
 const warmed = new Set();
 function warmGuns() {
+  pintar(drawGun.gun, miPintura());
   for (const slot of [me?.gun, loadout.primary, loadout.secondary, 5, 6]) {
     if (!(slot >= 0) || warmed.has(slot)) continue;
     warmed.add(slot);
@@ -3399,8 +3465,31 @@ function frame(now) {
   }
 }
 leave();
+// Lo guardado de antes puede llevar piezas que ahora piden rango: se cambian una sola vez, con aviso.
+const cambiadas = usarEquipo('permanente');
+tablero = buildProgreso({
+  progreso,
+  audio,
+  touch,
+  me: () => me,
+  state: () => state,
+  name: () => $('name').value.trim(),
+  cambiadas,
+  armory: () => armory.open(),
+  rest: () => (rest(), document.exitPointerLock?.()),
+  lock: () => state && me?.hp > 0 && lock(),
+  // Cambió el adorno elegido: lo ven los demás.
+  luce() {
+    for (const g of [heroGun, drawGun.gun]) pintar(g, miPintura());
+    if (ws?.readyState === 1 && state) ws.send(JSON.stringify({ t: 'luce', ...progreso.pase() }));
+  },
+  // Partida nueva de Liberation: el arsenal arranca de cero otra vez.
+  deCero: () => reglas === 'partida' && (usarEquipo('partida'), syncLoadout()),
+  sync: () => armory.refresh(),
+  toast: (t) => deploy.toast(t, 'rev'),
+});
 window.cotaLista = true;
-const dev = devPanel({ scene, renderer, rest, game: () => ws?.dev || null, cost: () => ws?.cost });
+const dev = devPanel({ scene, renderer, rest, game: () => ws?.dev || null, cost: () => ws?.cost, progreso });
 readyCabins();
 resumeAfterMap();
 requestAnimationFrame(frame);

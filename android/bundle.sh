@@ -20,6 +20,12 @@ cp "$html" "$stage/assets/index.html"
 curl -fsSL https://github.com/google/bundletool/releases/download/1.18.1/bundletool-all-1.18.1.jar -o "$stage/bundletool.jar"
 echo "675786493983787ffa11550bdb7c0715679a44e1643f3ff980a529e9c822595c  $stage/bundletool.jar" | sha256sum -c
 
+permisos="INTERNET\|VIBRATE"
+if grep -Eq '^app_id=[[:space:]]*[0-9]' "$here/juegos/juegos.properties"; then
+# Con Google Play Juegos: lo arma Gradle, que junta las bibliotecas de Google. Suman el permiso de mirar si hay red.
+bash "$here/juegos/armar.sh" "$html" "$stage/app.aab" "$package" "$version"
+permisos="$permisos\|ACCESS_NETWORK_STATE"
+else
 cp "$here/AndroidManifest.xml" "$stage/AndroidManifest.xml"
 "$tools/aapt2" compile --dir "$here/res" -o "$stage/res.zip"
 "$tools/aapt2" link --proto-format --auto-add-overlay -I "$api" --manifest "$stage/AndroidManifest.xml" -A "$stage/assets" \
@@ -31,6 +37,7 @@ java -cp "$tools/lib/d8.jar" com.android.tools.r8.D8 --lib "$api" --min-api 24 -
 # Módulo base con el orden de carpetas que pide el formato.
 (cd "$stage/base" && unzip -q ../proto.zip && mv AndroidManifest.xml manifest/ && cp ../dex/classes.dex dex/ && zip -q -r ../base.zip .)
 java -jar "$stage/bundletool.jar" build-bundle --modules="$stage/base.zip" --output="$stage/app.aab"
+fi
 java -jar "$stage/bundletool.jar" validate --bundle="$stage/app.aab" | tail -5
 
 # Prueba: el APK que Play armaría a partir del AAB.
@@ -43,8 +50,8 @@ grep -q "package: name='$package' versionCode='$version'" "$stage/badging.txt"
 grep -q "targetSdkVersion:'36'" "$stage/badging.txt"
 grep -q "application-label:'Cota 17'" "$stage/badging.txt"
 grep -q "launchable-activity: name='com.valle.cota17.GameActivity'" "$stage/badging.txt"
-# Solo Internet, para las partidas en el mismo wifi, y vibrar.
-[[ $(grep "uses-permission:" "$stage/badging.txt" | grep -vc "android.permission.\(INTERNET\|VIBRATE\)'") == 0 ]] && grep -q "uses-permission: name='android.permission.INTERNET'" "$stage/badging.txt"
+# Solo Internet, para las partidas en el mismo wifi, y vibrar (y con Play Juegos, mirar si hay red).
+[[ $(grep "uses-permission:" "$stage/badging.txt" | grep -v "$package.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" | grep -vc "android.permission.\($permisos\)'") == 0 ]] && grep -q "uses-permission: name='android.permission.INTERNET'" "$stage/badging.txt"
 unzip -p "$stage/universal.apk" assets/index.html | cmp - "$html"
 
 if [[ -n "${PLAY_KEYSTORE_B64:-}" && -n "${PLAY_KEYSTORE_PASS:-}" ]]; then
