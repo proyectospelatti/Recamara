@@ -152,6 +152,7 @@ export class Match {
     this.time = 0;
     this.clients = new Map();
     this.history = [];
+    this.rewind = REWIND; // por internet hay más demora: anfitrion.js lo estira
     this.reset();
   }
   reset() {
@@ -218,7 +219,7 @@ export class Match {
   past(when) {
     const h = this.history;
     if (!h.length || !Number.isFinite(when) || when >= this.time - 1e-6) return null;
-    when = max(when, this.time - REWIND);
+    when = max(when, this.time - this.rewind);
     let i = h.length - 1;
     while (i > 0 && h[i].time > when) i--;
     const a = h[i],
@@ -237,7 +238,7 @@ export class Match {
       ),
       vehicles: this.vehicles.map((v) => ({ x: v.x, y: v.y, z: v.z, yaw: v.yaw,ty:v.ty,gy:v.gy })),
     });
-    while (this.history.length && this.history[0].time < this.time - REWIND - 0.1) this.history.shift();
+    while (this.history.length && this.history[0].time < this.time - this.rewind - 0.1) this.history.shift();
   }
   checkPhase() {
     if (this.phase === 'ended') return;

@@ -1,6 +1,7 @@
 <?php
 // Salas por internet. Un solo pedido: POST con JSON {a: acción, …}. Va como texto simple para que el navegador no haga
-// una consulta previa (en la app el origen es un archivo). Acciones: listar, crear, latido, cerrar, entrar, carta, buzon.
+// una consulta previa (en la app el origen es un archivo). Acciones: listar, crear, latido, cerrar, entrar, carta,
+// buzon y heredera.
 declare(strict_types=1);
 require __DIR__ . '/_base.php';
 header('Access-Control-Allow-Origin: *');
@@ -59,7 +60,7 @@ try {
             $otras = (int) pedir('SELECT COUNT(*) FROM c17_salas WHERE sello <> ? AND visto >= ?', [$sello, $hace])->fetchColumn();
             $fijos = [];
             foreach (array_slice((array) (ajustes()['fijos'] ?? []), 0, 10) as $f) if (preg_match('#\Awss://[\w.:/-]+\z#', (string) ($f['url'] ?? ''))) $fijos[] = ['nombre' => nombreLimpio($f['nombre'] ?? 'Servidor'), 'mapa' => isset(MAPAS[$f['mapa'] ?? '']) ? $f['mapa'] : 'valle', 'url' => $f['url']];
-            fin(200, ['ok' => true, 'salas' => $q, 'otras' => $otras, 'fijos' => $fijos]);
+            fin(200, ['ok' => true, 'salas' => $q, 'otras' => $otras, 'fijos' => $fijos, 'hielo' => hielo()]);
         case 'crear':
             $cupo('crear', 40, 600);
             limpiar();
@@ -112,9 +113,6 @@ try {
             pedir('INSERT INTO c17_visitas (id, sala, ficha, creada) VALUES (?, ?, ?, ?)', [$id, $s['id'], hash('sha256', $ficha), time()]);
             $mandar($s['id'], '', $id, 'oferta', $d);
             fin(200, ['ok' => true, 'visita' => $id, 'ficha' => $ficha]);
-        case 'hielo':
-            $cupo('entrar', 240, 60);
-            fin(200, ['ok' => true, 'hielo' => hielo()]);
         case 'carta':
         case 'buzon':
             $cupo('cartas', 2400, 60);

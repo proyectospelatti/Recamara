@@ -7,6 +7,25 @@ export function attend(match, ws) {
     last = Date.now(),
     messages = 0;
   const deadline = setTimeout(() => ws.close(1008, 'Falta nombre'), 10000);
+  const serve = (m) => {
+    if (m.t === 'ping' && Number.isFinite(m.n)) say(ws, { t: 'pong', n: m.n });
+    else if (m.t === 'join' && !client) {
+      clearTimeout(deadline);
+      // La primera persona que entra decide si la sala lleva bots.
+      if (m.bots && !match.clients.size) match.setRoom(m.bots), match.setGarage(m.bots.garage);
+      client = match.join(ws, m.name, m.kit, { role: m.role, primary: m.primary, secondary: m.secondary, squad: m.squad });
+    } else if (!client) return;
+    else if (m.t === 'input') match.input(client, m);
+    else if (m.t === 'weapon') match.changeGun(client, m.gun);
+    else if (m.t === 'spawn') match.setSpawn(client, m.at);
+    else if (m.t === 'squad') match.setSquad(client, m.squad);
+    else if (m.t === 'kit')
+      match.setKit(
+        client,
+        m.kit,
+        m.primary !== undefined || m.secondary !== undefined || m.role !== undefined ? { role: m.role, primary: m.primary, secondary: m.secondary } : undefined,
+      );
+  };
   return {
     bye() {
       clearTimeout(deadline);
@@ -14,35 +33,30 @@ export function attend(match, ws) {
       client = null;
     },
     hear(text) {
-      if (Date.now() - last >= 1000) {
-        last = Date.now();
-        messages = 0;
-      }
-      if (++messages > 135 || text.length > 2048) return void ws.close(1008, 'Mensaje fuera de protocolo');
+      if (text.length > 2048) return void ws.close(1008, 'Mensaje fuera de protocolo');
       let m;
       try {
         m = JSON.parse(text);
       } catch {
         return void ws.close(1007, 'JSON incorrecto');
       }
+      this.take(m);
+    },
+    // Lo mismo, con el mensaje ya leído (por internet los movimientos llegan de a varios).
+    take(m) {
+      if (Date.now() - last >= 1000) {
+        last = Date.now();
+        messages = 0;
+      }
+      if (++messages > 135) return void ws.close(1008, 'Mensaje fuera de protocolo');
       if (!m || typeof m !== 'object') return;
-      if (m.t === 'ping' && Number.isFinite(m.n)) say(ws, { t: 'pong', n: m.n });
-      else if (m.t === 'join' && !client) {
-        clearTimeout(deadline);
-        // La primera persona que entra decide si la sala lleva bots.
-        if (m.bots && !match.clients.size) match.setRoom(m.bots), match.setGarage(m.bots.garage);
-        client = match.join(ws, m.name, m.kit, { role: m.role, primary: m.primary, secondary: m.secondary, squad: m.squad });
-      } else if (!client) return;
-      else if (m.t === 'input') match.input(client, m);
-      else if (m.t === 'weapon') match.changeGun(client, m.gun);
-      else if (m.t === 'spawn') match.setSpawn(client, m.at);
-      else if (m.t === 'squad') match.setSquad(client, m.squad);
-      else if (m.t === 'kit')
-        match.setKit(
-          client,
-          m.kit,
-          m.primary !== undefined || m.secondary !== undefined || m.role !== undefined ? { role: m.role, primary: m.primary, secondary: m.secondary } : undefined,
-        );
+      try {
+        serve(m);
+      } catch (e) {
+        // Un mensaje raro de uno solo nunca frena la partida de los demás.
+        console.warn('Mensaje rechazado: ' + e.message);
+        ws.close(1008, 'Mensaje fuera de protocolo');
+      }
     },
   };
 }
