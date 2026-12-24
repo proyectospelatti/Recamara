@@ -53,7 +53,7 @@ export function shadowInterval() {
 // transcurrido, con un límite de 50 ms entre poses para no frenar la marcha.
 export function poseTime(o, dt, distance, urgent, id = 0) {
   const elapsed = (o.poseWait || 0) + dt;
-  const interval = urgent || distance < 85 ? 0 : distance < 165 ? 1 / 40 : 1 / 25;
+  const interval = urgent || distance < 130 ? 0 : distance < 230 ? 1 / 40 : 1 / 30;
   // Escalonar la primera espera para que un escuadrón no caiga entero en el mismo cuadro.
   if (interval !== o.poseInterval) {
     o.poseInterval = interval;

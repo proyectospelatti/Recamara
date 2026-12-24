@@ -11,6 +11,7 @@ import {soldierHit,vehicleHit} from './targets.js';
 import { dentsOf } from './abolladuras.js';
 import {equip} from './variants.js';
 import { bushAt } from './matorrales.js';
+import { FLAT_PALM } from './gloves.js';
 import { rustleUpdate, stir } from './matas.js';
 import { makeVoices } from './voces.js';
 import { feet, FEET } from './pasto.js';
@@ -3229,10 +3230,10 @@ function matchFrame(t, dt) {
   if (drawGun.prop > 0.01) {
     // Dónde apoya la mano, visto desde los ojos: en el piso, adelante y a la izquierda.
     const lx = -0.24,
-      lz = -0.68,
+      lz = -0.62,
       ground = cam.position.y - me.y;
-    drawGun.palm.set(cos(ctl.yaw) * lx + sin(ctl.yaw) * lz, 0.03 - ground, -sin(ctl.yaw) * lx + cos(ctl.yaw) * lz).applyQuaternion(sunTurn.copy(cam.quaternion).invert());
-    drawGun.palmQ.copy(sunTurn).multiply(palmTurn.setFromEuler(palmAng.set(0, ctl.yaw + 0.25, PI, 'YXZ')));
+    drawGun.palm.set(cos(ctl.yaw) * lx + sin(ctl.yaw) * lz, 0.055 - ground, -sin(ctl.yaw) * lx + cos(ctl.yaw) * lz).applyQuaternion(sunTurn.copy(cam.quaternion).invert());
+    drawGun.palmQ.copy(sunTurn).multiply(palmTurn.setFromEuler(palmAng.set(0, ctl.yaw + 0.18, 0, 'YXZ'))).multiply(FLAT_PALM);
   }
   drawGun.stage = gunStage;
   drawGun.bare = mgTies;

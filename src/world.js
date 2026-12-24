@@ -5,6 +5,7 @@ import { photosReady } from './fotos.js';
 import { bushes } from './matorrales.js';
 import { closeBushes, rustling } from './matas.js';
 import { noise, field, hillPoint, AROUND, RINGS } from './cerros.js';
+import { rankLeaves, thinning } from './fundido.js';
 import { life } from './vida.js';
 import { height, smoothHeight, objects, solids, points, bases, vehicles, road, flank, outer, roadDistance, laneDistance, seeded, desert, coast, LETTERS, bounds, inside, soil, MILL, millHole, millOpen, library } from './map.js';
 import { flags } from './banderas.js';
@@ -2272,11 +2273,14 @@ function vegetation(scene, mobile) {
   // Copas: dos de hoja ancha (roble y uno más claro), pino, ciprés y arbusto; el cinturón lejano
   // de bosque sigue siendo dos tarjetas cruzadas.
   const crowns = [];
+  // Las hojas de más se van de a una entre estas distancias, y los arbustos chicos se achican antes de irse.
+  const ralea = { value: new T.Vector4(22, 50, 1, 0.6) },
+    encoge = { value: new T.Vector2(120, 205) };
   const kinds = {
     0: () => (desert ? [palm(4127, dense), frondTexture()] : [broadCrown(31, dense), leafPhoto('copa', () => broadleaf(92, 5))]),
     1: () => [pineCrown(12, dense), leafPhoto('pino', needles)],
     2: () => [cypressCrown(44, dense), leafPhoto('cipres', scales)],
-    3: () => [shrub(7, mobile ? 0.55 : 0.9), leafPhoto(desert ? 'seco' : 'matorral', () => broadleaf(desert ? 66 : 84, 18)), desert ? 0xffffff : 0xdcd4dc],
+    3: () => [shrub(7, mobile ? 0.8 : 0.9), leafPhoto(desert ? 'seco' : 'matorral', () => broadleaf(desert ? 66 : 84, 18)), desert ? 0xffffff : 0xdcd4dc],
     6: () => [thicket(5, mobile ? 0.6 : 1), leafPhoto(desert ? 'seco' : 'matorral', () => broadleaf(desert ? 66 : 84, 18)), desert ? 0xffffff : 0xdcd4dc],
     5: () => [broadCrown(87, dense, 1.05, 0.85), leafPhoto('copa', () => broadleaf(92, 5)), 0xf6ecc4],
   };
@@ -2288,6 +2292,10 @@ function vegetation(scene, mobile) {
     // Árboles y arbustos cercanos se mecen; el cinturón lejano de bosque queda quieto (más barato).
     const mat = k === 4 ? plants(tex, time) : skin(foliage(tex, time, palms ? 0.02 : [0.035, 0.022, 0.035, 0.05, 0, 0.035, 0.012][k], color), 'copa');
     if (k === 6) rustling(mat, time, false);
+    if (shape.wood || k === 3 || k === 6) {
+      rankLeaves(shape.leaves);
+      thinning(mat, k === 3 ? { ralea, encoge } : { ralea });
+    }
     const thinned = shape.wood || k === 3 || k === 6,
       sparse = thinned ? new T.BufferGeometry() : null;
     if (thinned) {
@@ -2527,7 +2535,7 @@ function vegetation(scene, mobile) {
   let lean = 1,
     near = 1, // distancia del detalle fino
     tierNow = 0;
-  update.reach = (k) => ((near = k), thickets.reach(k));
+  update.reach = (k) => ((near = k), thickets.reach(k), (ralea.value.x = 22 * k), (ralea.value.y = 50 * k), encoge.value.set(120 * k, 205 * k));
   // Cuánto del alcance del pasto se usa: baja cuando el teléfono no llega.
   update.lean = (k) => {
     if (k === lean) return;
@@ -2536,6 +2544,7 @@ function vegetation(scene, mobile) {
   };
   update.setTier = (q) => {
     thickets.setTier(q);
+    (ralea.value.z = [0.6, 0.85, 1, 1][q]), (ralea.value.w = [0.3, 0.45, 0.6, 0.8][q]);
     for (const [g, sparse] of crowns) {
       const n = (k) => 6 * Math.floor((g.index.count * k) / 6);
       g.setDrawRange(0, n([0.6, 0.85, 1, 1][q]));

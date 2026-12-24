@@ -121,7 +121,7 @@ test('sombras en alta se actualizan al girar, al moverse rápido o si baja el re
 });
 
 test('las poses lejanas conservan el tiempo y vuelven al instante al apuntar', () => {
-  for (const [meters, count] of [[10, 60], [100, 30], [200, 20]]) {
+  for (const [meters, count] of [[10, 60], [100, 60], [200, 30], [300, 30]]) {
     const o = {};
     poseTime(o, 1 / 60, meters, false);
     const poses = Array.from({ length: 60 }, () => poseTime(o, 1 / 60, meters, false));

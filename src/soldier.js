@@ -1,4 +1,4 @@
-import { glove, CUFF_L_OUT, CUFF_R_OUT } from './gloves.js';
+import { glove, CUFF_L_OUT, CUFF_R_OUT, FLAT_PALM } from './gloves.js';
 import { stillHand, gripOf, cuffOf } from './manos.js';
 import { bodyGeometry, restInverses } from './cuerpo.js';
 import { textile } from './camuflaje.js';
@@ -2385,9 +2385,9 @@ export function makeSoldier(team, rifle, role = 0) {
       arm.quaternion.copy(rifle.quaternion);
       if (i === 0 && prop > 0 && !seated) {
         // Palma abierta contra el suelo, adelante y al costado del hombro.
-        target.set(-0.27, 0.045, start.z - 0.3);
+        target.set(-0.27, 0.06, start.z - 0.3);
         arm.position.lerp(target, smoothStep(prop));
-        arm.quaternion.slerp(flat.setFromEuler(turned.set(0, 0.25, pi, 'YXZ')), smoothStep(prop));
+        arm.quaternion.slerp(flat.setFromEuler(turned.set(0, 0.18, 0, 'YXZ')).multiply(FLAT_PALM), smoothStep(prop));
       }
       if (i === 0 && tubeLoad) arm.quaternion.multiply(tubeLoad.hq);
       if (ache) {

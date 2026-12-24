@@ -2077,7 +2077,6 @@ export class Match {
       if (p.gun !== 5 && p.gun !== LAUNCHER) fill(p.gun, p);
       // Lo guardado también: el fusil mientras usa la pistola y al revés.
       for (const gun of [c.primary, c.secondary]) if (gun !== p.gun && c.inventory?.[gun]) fill(gun, c.inventory[gun]);
-      if (c.boxes % SUPPORT.grenadeEvery === 0 && p.grenades < ROLES[c.role].grenades) (p.grenades++, (gave = true));
       if (c.boxes % 2 === 0 && p.bandages < WOUND.kits[c.role]) (p.bandages++, (gave = true));
       if (gave) {
         say(c.ws, { t: 'event', kind: 'aid', type: 'ammo', id: box.p.id, to: p.id });
@@ -2288,7 +2287,6 @@ export class Match {
       c.supply = home ? countdown(c.supply) : 1;
       if (!c.supply) {
         p.reserve = min(WEAPON.reserve, p.reserve + WEAPON.mag);
-        p.grenades = min(ROLES[c.role].grenades, p.grenades + 1);
         p.bandages = min(WOUND.kits[c.role], p.bandages + 1);
         // El lanzacohetes guardado también se repone en la base, de a un cohete.
         const tube = c.inventory?.[LAUNCHER];

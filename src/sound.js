@@ -1322,7 +1322,8 @@ const spoken = new Map(),
   VOICE = ['us1', 'us2', 'ru1', 'ru2'];
 export const hasVoices = () => Object.keys(VOICES).length > 0;
 export function speak(who, line, pos, tone = 1) {
-  const key = VOICE[who] + '-' + line + '.mp3',
+  // Si falta esa voz, la otra del mismo bando.
+  const key = [who, who ^ 1].map((w) => VOICE[w] + '-' + line + '.mp3').find((k) => VOICES[k]),
     bytes = VOICES[key];
   if (!a || !active || !dry || !bytes) return 0;
   let s = spoken.get(key);
