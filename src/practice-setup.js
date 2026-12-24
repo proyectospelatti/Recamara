@@ -154,7 +154,7 @@ const write = (k, v) => {
   } catch {}
 };
 // Viñetas de cada mapa, dibujadas a mano: el molino del valle y la torre de la quebrada.
-const ART = {
+export const ART = {
   istmo:
     '<svg viewBox="0 0 320 90" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="ai" x2="0" y2="1"><stop stop-color="#6f9db8"/><stop offset="1" stop-color="#e3dcc4"/></linearGradient><linearGradient id="am" x2="0" y2="1"><stop stop-color="#5d93a3"/><stop offset="1" stop-color="#1f4653"/></linearGradient></defs><rect width="320" height="90" fill="url(#ai)"/><path d="M0 52Q50 30 96 46T190 40T320 50V90H0z" fill="#7d8f88"/><path d="M0 60Q60 44 130 56T250 60L320 64V90H0z" fill="#4d6647"/><path d="M0 72Q90 58 176 68T320 66V90H0z" fill="url(#am)"/><path d="M0 74Q60 64 120 76T210 90H0z" fill="#c9b98c"/><path d="M259 66l4-46h10l4 46z" fill="#efe9d8"/><path d="M260.300 52h15.400l.9 8h-17z" fill="#a8432f"/><path d="M262 20v-7q6-5 12 0v7z" fill="#2c3638"/><path d="M274 15L320 4v19z" fill="#fff3c0" opacity=".45"/><path d="M40 62l12-7 12 7v9H40zM70 60l9-6 9 6v11H70z" fill="#e7d9bb"/><path d="M38 62l14-9 14 9zM68 60l11-8 11 8z" fill="#96482f"/><path d="M176 76h34l-5 7h-24zM190 76V62l10 12z" fill="#22312f"/></svg>',
   valle:

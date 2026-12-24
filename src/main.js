@@ -43,6 +43,9 @@ import { wireSpawn, matchCard, hud, events, wipe, note, dist, spotted } from './
 import { buildDeploy } from './deploy.js';
 import { openPracticeSetup } from './practice-setup.js';
 import { openLan, lanReady, readyMap, hostRoom } from './red.js';
+import { openServers, closeServers, enterRoom, hostOnline, canPlayOnline } from './buscar.js';
+import { deviceMark } from './salas.js';
+import { sane, saneRoster } from './sanear.js';
 import { ROLES, isShort, MEDIC, seatAt, SNIPER } from './shared.js';
 import * as audio from './sound.js';
 import { makeFx } from './fx.js';
@@ -63,7 +66,7 @@ import { progreso } from './progreso.js';
 import { buildProgreso } from './progreso-ui.js';
 import { pintar, calentar, esPintura } from './pinturas.js';
 // Los demás se dibujan un poco en el pasado, entre dos estados reales del servidor.
-const INTERP = 0.1;
+let INTERP = 0.1; // por internet, donde los cuadros llegan menos parejos, un poco más
 const roster = new Map(),
   snaps = [];
 let clock = null;
@@ -942,7 +945,7 @@ function reportInfo() {
   const [mm, ss] = $('clock').textContent.split(':').map(Number);
   return {
     ...out,
-    modo: ws?.practice ? 'Contra bots' : lanAt ? 'Wifi, anfitrión' : 'Wifi, invitado',
+    modo: ws?.practice ? 'Contra bots' : ws?.online ? (ws.hall ? 'Internet, anfitrión' : 'Internet, invitado') : lanAt ? 'Wifi, anfitrión' : 'Wifi, invitado',
     x: me.x,
     y: me.y,
     z: me.z,
@@ -969,8 +972,9 @@ function pause() {
   $('mapPanel').hidden = true;
   $('dialog').hidden = false;
   $('lobbyInfo').hidden = !!state;
-  $('lanInfo').hidden = !(state && lanAt);
-  $('lanInfo').textContent = 'PARTIDA EN TU WIFI  ·  DIRECCIÓN ' + lanAt;
+  const own = state && ws?.hall && ws.room;
+  $('lanInfo').hidden = !(state && (lanAt || own));
+  $('lanInfo').textContent = own ? 'SOS EL ANFITRIÓN  ·  «' + own.name + '»' + (own.key ? '  ·  CON CONTRASEÑA' : '') + '  ·  SI SALÍS, SE CIERRA PARA TODOS' : 'PARTIDA EN TU WIFI  ·  DIRECCIÓN ' + lanAt;
   $('disconnect').hidden = !state;
   $('back').textContent = state ? 'CONTINUAR' : 'VOLVER';
   // En partida: cómo va, en lugar del manual.
@@ -999,7 +1003,7 @@ function goBack() {
     };
   if (isReporting()) return closeReport(), true;
   if (tablero.atras()) return true;
-  if (press('#layoutEdit [data-do="cancel"]') || press('#practiceSetup .psBack') || press('#lan .back') || press('#settingsDone') || press('#controlsDone')) return true;
+  if (press('#layoutEdit [data-do="cancel"]') || press('#practiceSetup .psBack') || press('#lan .back') || press('#srv .back') || press('#settingsDone') || press('#controlsDone')) return true;
   if (armory.isOpen || seen($('deploy')) || document.body.classList.contains('devOpen')) {
     (document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
     return true;
@@ -1169,6 +1173,33 @@ $('lanOpen').onclick = () => {
     join: (url) => connect(false, null, url),
   });
 };
+// Por internet: la lista de partidas de otros jugadores, o la propia. Cada uno puede ser anfitrión.
+$('onlineOpen').hidden = !canPlayOnline();
+const roomActs = {
+  create: (host) => goOnline(host.map, { host }),
+  join: (visit) => goOnline(visit.map, { visit }),
+  cancel: () => (leave(), browse()),
+};
+const browse = (say) => openServers(roomActs, say);
+$('onlineOpen').onclick = () => {
+  if (!$('name').value.trim()) { $('status').textContent = 'Escribí un indicativo.'; return; }
+  browse();
+};
+// Anuncio del dueño del juego: a la vista unos segundos, sin tapar la mira.
+function announce(text) {
+  const box = document.createElement('div');
+  box.id = 'anuncio';
+  box.innerHTML = '<b>ANUNCIO</b><span></span>';
+  box.lastChild.textContent = text;
+  document.getElementById('anuncio')?.remove();
+  $('game').append(box);
+  setTimeout(() => box.remove(), 9000);
+}
+// lan: { host: ajustes de la partida } o { visit: a cuál entrar }. Si es en otro mapa, primero se carga ese.
+function goOnline(map, lan) {
+  const name = $('name').value.trim();
+  map && map !== mapId ? changeMap(map, { name, lan }) : connect(false, null, lan);
+}
 async function hostLan(bots) {
   $('status').textContent = 'Abriendo la partida…';
   try {
@@ -1228,9 +1259,12 @@ function connect(solo,bots,lan){
     $('status').textContent = 'Escribí un indicativo.';
     return;
   }
+  const web = lan && typeof lan === 'object' ? lan : null;
   try {
     lanAt = '';
-    if (lan === 'host') ({ socket: ws, at: lanAt } = hostRoom(name, bots));
+    INTERP = web?.visit ? (web.visit.url ? 0.13 : 0.15) : 0.1;
+    if (web) (ws = web.host ? hostOnline(web.host) : enterRoom(web.visit)), (bots = null);
+    else if (lan === 'host') ({ socket: ws, at: lanAt } = hostRoom(name, bots));
     else ws = solo ? practice(acts.step) : new WebSocket(lan || endpoint(addr));
   } catch (err) {
     if (lan) return void ($('status').textContent = err.message || 'No se pudo abrir la partida.');
@@ -1242,22 +1276,31 @@ function connect(solo,bots,lan){
   $('enter').disabled = true;
   $('status').textContent = 'Conectando al servidor…';
   error = '';
-  timer = setTimeout(() => leave('Sin respuesta. Revisá la dirección y la red.'), 20000);
+  timer = setTimeout(() => (web ? ws?.onclose?.('No hubo respuesta a tiempo.') : leave('Sin respuesta. Revisá la dirección y la red.')), web ? 45000 : 20000);
   ws.binaryType = 'arraybuffer';
-  ws.onopen = () => ws.send(JSON.stringify({ t: 'join', name, kit, role: loadout.role, primary: loadout.primary, secondary: loadout.secondary, ...(bots ? { bots } : {}), ...progreso.pase() }));
-  ws.onmessage = (e) => {
+  ws.onopen = () => ws.send(JSON.stringify({ t: 'join', name, kit, role: loadout.role, primary: loadout.primary, secondary: loadout.secondary, ...(bots ? { bots } : {}), ...progreso.pase(), ...(web ? { e: touch ? 'cel' : 'pc' } : {}), ...(ws.official ? { marca: deviceMark } : {}) }));
+  let faults = 0;
+  const take = (e) => {
     let m;
     try {
       m = readMessage(e.data, roster);
     } catch {
       return;
     }
+    // Lo que viene de otro equipo se revisa antes de usarlo.
+    if (!solo) {
+      const text = typeof e.data === 'string';
+      if (text) saneRoster(roster);
+      m = sane(m, !text);
+    }
     if (!m) return;
     window.__hook?.(m);
     if (m.t === 'welcome' && !solo && m.map && m.map !== mapId && MAPS[m.map]) {
       // La sala usa otro mapa: se carga ese y se vuelve a entrar solo.
       $('status').textContent = 'Cargando ' + MAPS[m.map].title + '…';
-      return changeMap(m.map, lan ? { name, bots, lan } : { name, addr, bots });
+      if (web?.host || web?.visit.again) return ws.onclose('El anfitrión está en otro mapa.');
+      if (web) web.visit.again = true;
+      return changeMap(m.map, lan ? { name, bots: web ? null : bots, lan } : { name, addr, bots });
     }
     if (m.t === 'welcome') {
       load(m);
@@ -1265,8 +1308,10 @@ function connect(solo,bots,lan){
       for (const b of new Set(solids.filter((q) => q.fallen && q.soft).map((q) => q.soft[0]))) world.smash(b);
       world.glass();
       id = m.id;
+      closeServers();
       write('name', name);
       if(!solo && !lan) write('host', addr);
+      if (web?.host) setTimeout(() => deploy.toast('SERVIDOR ABIERTO  ·  «' + ws?.room?.name + '» YA ESTÁ EN LA LISTA', 'spot'), 3600);
       if (lan === 'host') setTimeout(() => deploy.toast('PARTIDA ABIERTA EN TU WIFI  ·  TUS AMIGOS YA LA VEN', 'spot'), 3600);
       const prog = progreso.entrar(m);
       // Las reglas las dice el servidor; si volvió a la misma partida de Liberation, recupera también el equipo.
@@ -1282,8 +1327,10 @@ function connect(solo,bots,lan){
     }
     if (m.t === 'error') {
       error = String(m.message || 'No fue posible entrar.');
+      if (web) return ws.onclose();
       leave(error);
     }
+    if (m.t === 'aviso' && m.text) announce(String(m.text));
     if (m.t === 'event' && !(solo && m.kind==='start')) onEvent(m);
     if (m.t === 'state' && id >= 0){m.practice=solo;m.room=room;sync(m);}
     if (m.t === 'exp') progreso.aviso(m);
@@ -1291,10 +1338,28 @@ function connect(solo,bots,lan){
     if (m.t === 'roster' && (esPintura(miPintura()) || [...placas.values()].some((q) => esPintura(q.pintura)))) warming.push(() => calentar(renderer, scene, cam));
     if (m.t === 'pong') ping = Math.round(performance.now() - m.n);
   };
+  // Un anfitrión con el juego tocado no puede colgarle el juego a nadie: lo que falla se saltea, y si insiste se corta.
+  ws.onmessage = (e) => {
+    if (solo) return take(e);
+    try {
+      take(e);
+    } catch (err) {
+      noteError(err.stack || err);
+      if (++faults > 40) ws?.onclose?.('Los datos de esa partida llegan dañados.');
+    }
+  };
   ws.onerror = () => {
     error = lan ? 'No se pudo entrar. Fijate que estén en el mismo wifi y que la partida siga abierta.' : 'Sin conexión. Comprobá que el servidor esté activo.';
   };
-  ws.onclose = () => leave(error || (lan ? 'El anfitrión cerró la partida o se cortó el wifi.' : 'Terminó la conexión al servidor.'));
+  if (web) {
+    ws.onerror = null;
+    // Se vuelve a la lista con el motivo a la vista.
+    ws.onclose = (why) => {
+      const text = error || (typeof why === 'string' && why) || 'Se cortó la conexión con el anfitrión.';
+      leave();
+      browse(text);
+    };
+  } else ws.onclose = () => leave(error || (lan ? 'El anfitrión cerró la partida o se cortó el wifi.' : 'Terminó la conexión al servidor.'));
 };
 // Ráfaga de la coaxial: fogonazo en la boca real del modelo, trazadora y sonido propio.
 let coaxHeat = { heat: 0, hot: false, at: 0 },
@@ -2682,7 +2747,7 @@ function match(t, dt) {
     return;
   }
   if (t > nextPing && ws.readyState === 1) {
-    ws.send(JSON.stringify({ t: 'ping', n: performance.now() }));
+    ws.send(JSON.stringify({ t: 'ping', n: performance.now(), ...(ping ? { p: ping } : {}) }));
     nextPing = t + 1.6;
   }
   lag += dt;

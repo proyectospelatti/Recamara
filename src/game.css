@@ -2049,8 +2049,7 @@ article p {
 #list>div{padding:.3rem .55rem;row-gap:.06rem}
 #list b{font-size:1rem;padding-bottom:.12rem;margin-bottom:.1rem}
 
-/* ======================================================================================
-   HUD · "Carta de campo"
+/* ===============================================================================   HUD · "Carta de campo"
    Identidad: instrumental topográfico militar. Placas de vidrio oscuro con esquinas cortadas,
    reglas con marcas como una mira de agrimensor, rombos de zona y avisos que se estampan como
    un sello. El color del equipo propio (--team) tiñe lo que es tuyo; el dorado marca acciones.
@@ -4159,8 +4158,7 @@ article p {
   50% { opacity: 0.25; }
 }
 
-/* ======================================================================================
-   PANTALLA DEL TANQUE (tankhud.js)
+/* ===============================================================================   PANTALLA DEL TANQUE (tankhud.js)
    Un solo instrumento abajo al centro: actitud del casco, planta con la torreta y munición. Todo se
    mide en em desde #tankScreen, así escala entero. Mismas placas, tintas y tipografías del HUD.
    ====================================================================================== */
@@ -4364,8 +4362,7 @@ article p {
 /* Con el visor del blindado el centro queda para la retícula y el telémetro: sin la ayuda de teclas. */
 #game.gunner #tip { display: none; }
 
-/* ======================================================================================
-   INTERFAZ MÁS CHICA Y ESCALABLE
+/* ===============================================================================   INTERFAZ MÁS CHICA Y ESCALABLE
    Los datos (no los botones) se achican juntos hacia su esquina; Ajustes > Imagen > Escala.
    ====================================================================================== */
 #scores, #notice, #log, #capture, #net, #radar, #heading, #vitals, #tankScreen, #tip, #pace { zoom: var(--uiS, 1); }
@@ -4538,6 +4535,19 @@ body.offline #lobbyInfo { display: none; }
 #dialog header .reportBtn { margin-left: auto; font: 800 0.92rem Narrow, sans-serif; letter-spacing: 0.09em; color: #171108; background: var(--gold); border: 0; min-height: 2.6rem; padding: 0.3rem 0.9rem; cursor: pointer; }
 #dialog header .reportBtn svg { width: 1.2rem; height: 1.2rem; color: inherit; fill: none; margin: 0; }
 
+/* Partidas por internet */
+#join #onlineOpen { order: 1; grid-column: 1 / -1; display: flex; align-items: center; gap: 0.7rem; padding: 0.62rem 1rem; font: 800 1.05rem Narrow; letter-spacing: 0.1em; color: #ffefc9; border: 1px solid #efb85c80; background: linear-gradient(100deg, #4a3a1ad9, #17181ae0); cursor: pointer; transition: border-color 0.2s, transform 0.15s; }
+#join #onlineOpen[hidden] { display: none; }
+#join #onlineOpen:hover { border-color: var(--gold); }
+#join #onlineOpen:active { transform: scale(0.98); }
+#join #onlineOpen svg { width: 1.6rem; height: 1.6rem; flex: none; fill: none; stroke: var(--gold); color: var(--gold); stroke-width: 1.7; stroke-linecap: round; }
+#join #onlineOpen .blip { stroke: none; animation: srvBlink 1.6s ease-in-out infinite; }
+#join #onlineOpen em { margin-left: auto; font: 700 0.72rem Narrow; letter-spacing: 0.12em; color: #c9b98f; }
+@keyframes srvBlink { 50% { opacity: 0.15; } }
+/* Con las dos formas de jugar con gente a la vista, comparten la fila: el menú entra completo en pantallas bajas. */
+#join:has(#lanOpen:not([hidden])) #onlineOpen:not([hidden]) { grid-column: 2; grid-row: 2; }
+#join:has(#onlineOpen:not([hidden])) #lanOpen:not([hidden]) { grid-column: 1; grid-row: 2; padding: 0.62rem 0.7rem; }
+#join:has(#lanOpen:not([hidden])) #onlineOpen em, #join:has(#onlineOpen:not([hidden])) #lanOpen em { display: none; }
 /* Lo que gritan los compañeros, con el nombre de quien habla. */
 #subs{position:absolute;left:50%;bottom:21%;transform:translateX(-50%);display:grid;gap:.2rem;justify-items:center;pointer-events:none;z-index:4;max-width:min(34rem,60vw)}
 #subs p{margin:0;padding:.18rem .8rem .22rem;font:600 .86rem/1.3 Barlow,sans-serif;color:#f1f0e6;text-shadow:0 1px 3px #000c;background:linear-gradient(90deg,#0a111200,#0a1112a8 18% 82%,#0a111200);animation:subsIn .22s cubic-bezier(.2,.9,.25,1.1),subsOut .3s ease-in calc(var(--t) - .3s) forwards}
@@ -4545,3 +4555,7 @@ body.offline #lobbyInfo { display: none; }
 @keyframes subsIn{from{opacity:0;transform:translateY(.5rem)}}
 @keyframes subsOut{to{opacity:0}}
 @media(max-height:520px){#subs{bottom:24%}#subs p{font-size:.74rem}#subs b{font-size:.76rem}}
+#game #anuncio { left: 50%; top: 17%; max-width: min(44rem, 76vw); transform: translateX(-50%); display: flex; align-items: center; gap: 0.9rem; padding: 0.55rem 1.2rem; pointer-events: none; z-index: 6; background: linear-gradient(90deg, #1a1408e8, #0c1314e0); border-left: 4px solid var(--gold); clip-path: polygon(0 0, 100% 0, calc(100% - 0.8rem) 100%, 0 100%); animation: srvNotice 9s cubic-bezier(0.2, 0.9, 0.25, 1) both; }
+#anuncio b { font: 800 0.9rem Narrow; letter-spacing: 0.2em; color: var(--gold); }
+#anuncio span { font: 600 1.1rem/1.3 Barlow, sans-serif; color: #f6f5ec; overflow-wrap: anywhere; }
+@keyframes srvNotice { 0% { opacity: 0; transform: translate(-50%, -1rem); } 5%, 93% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; transform: translate(-50%, -0.5rem); } }

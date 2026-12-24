@@ -1,0 +1,7 @@
+[Unit]
+Description=Cota 17, busca una versión nueva
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/cota17/actualizar.sh
