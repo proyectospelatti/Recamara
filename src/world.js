@@ -4,6 +4,7 @@ import { trunk, palm, broadCrown, pineCrown, cypressCrown, shrub, thicket, folia
 import { photosReady } from './fotos.js';
 import { bushes } from './matorrales.js';
 import { closeBushes, rustling } from './matas.js';
+import { noise, hillPoint, AROUND, RINGS } from './cerros.js';
 import { life } from './vida.js';
 import { height, smoothHeight, objects, solids, points, bases, vehicles, road, flank, outer, roadDistance, laneDistance, seeded, desert, coast, LETTERS, bounds, inside, soil, MILL, millHole, millOpen, library } from './map.js';
 import { flags } from './banderas.js';
@@ -117,18 +118,6 @@ const clamp = (x) => max(0, min(1, x));
 const smooth = (x) => ((x = clamp(x)), x * x * (3 - 2 * x));
 const mix = (a, b, t) => a + (b - a) * t;
 const vec = (x, y, z) => new T.Vector3(x, y, z);
-const field = Float32Array.from({ length: 65536 }, seeded(841252));
-function noise(x, z) {
-  const u = floor(x),
-    v = floor(z),
-    a = smooth(x - u),
-    b = smooth(z - v);
-  const p = (v & 255) * 256,
-    q = ((v + 1) & 255) * 256,
-    i = u & 255,
-    j = (u + 1) & 255;
-  return mix(mix(field[p + i], field[p + j], a), mix(field[q + i], field[q + j], a), b);
-}
 function paint(w, h = w) {
   const c = document.createElement('canvas');
   c.width = w;
@@ -471,31 +460,12 @@ function hills(scene) {
   const p = [],
     col = [],
     ind = [],
-    N = 256,
-    K = 47;
+    N = AROUND,
+    K = RINGS;
   for (let k = 0; k <= K; k++) {
-    const out = 853 * (k / K) ** 1.46;
     for (let i = 0; i < N; i++) {
-      const a = (4 * i) / N;
-      const u = a < 1 ? -1 + 2 * a : a < 2 ? 1 : a < 3 ? 5 - 2 * a : -1;
-      const v = a < 1 ? -1 : a < 2 ? 2 * a - 3 : a < 3 ? 1 : 7 - 2 * a;
-      const x = (X + out) * u,
-        z = (Z + out) * v;
-      const rolling = height(x, z);
-      const n1 = noise(x * 0.007, z * 0.007),
-        n2 = noise(x * 0.023, z * 0.023),
-        n3 = noise(x * 0.052, z * 0.052);
-      const foothills = smooth(out / 160) * (59 * n1 + 27 * n2 + 12 * n3 - 12);
-      const range = smooth((out - 145) / 435);
-      const ridge = 1 - abs(2 * noise(x * 0.004, z * 0.004) - 1);
-      let y = rolling + foothills + range * (70 + ridge * 107 + 34 * n2 + n3 * 28);
-      if (desert) {
-        // Mesetas de paredes a pique y techo plano, con médanos al pie.
-        const mesa = smooth((noise(x * 0.0052 + 3, z * 0.0052 + 8) - 0.47 + 0.05 * n2) * 9),
-          back = smooth((out - 120) / 380);
-        y = rolling + smooth(out / 150) * (16 * n1 + 9 * n2) + mesa * smooth((out - 40) / 90) * (44 + 34 * n1 + 5 * n3) + back * (26 + 70 * ridge * n1 + 12 * n2);
-      }
-      p.push(x, y - (k === 0 ? 0.26 : 0), z);
+      const { x, y, z, out, n1, n2, n3, range } = hillPoint(k, i);
+      p.push(x, y, z);
       const c = new T.Color(0x707646).lerp(new T.Color(0x223b2f), smooth(out / 85) * (0.34 + n3 * 0.56));
       c.lerp(new T.Color(0x566376), range).multiplyScalar(0.69 + n1 * 0.77);
       if (desert) c.set(0xc08a5c).lerp(new T.Color(0x9a5a3c), n2 * 0.9).multiplyScalar(0.8 + n1 * 0.35);

@@ -50,7 +50,7 @@ const css =
   font('barlow_Barlow-SemiBold.ttf', 'Barlow', 600) +
   read('src/game.css', 'utf8');
 const sello = createHash('sha256');
-for (const f of ['codec', 'shared', 'match', 'map', 'entorno', 'collision', 'matorrales', 'subida', 'tomas', 'kit', 'liberation/costa', 'liberation/terreno', 'liberation/suministros']) sello.update(read('src/' + f + '.js'));
+for (const f of ['codec', 'shared', 'match', 'map', 'entorno', 'collision', 'cerros', 'matorrales', 'subida', 'tomas', 'kit', 'liberation/costa', 'liberation/terreno', 'liberation/suministros']) sello.update(read('src/' + f + '.js'));
 let html = read('src/index.html', 'utf8')
   .replace('<html ', '<html data-v="' + JSON.parse(read('package.json', 'utf8')).version + '" data-red="' + sello.digest('hex').slice(0, 10) + '" ')
   .replace('/*CSS*/', () => css)
