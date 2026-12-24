@@ -102,7 +102,13 @@ export const WOUND = { light: 14, heavy: 46, rate: [0, 0.8, 2.4], floor: 12, clo
 // Tiro en la cabeza: mata, salvo una de cada cinco veces (chance) que el casco lo salva y queda
 // noqueado en el piso entre min y max segundos; ahí lo pueden rematar. Despierta tirado, con poca
 // vida y mareado. life: vida que le queda; again: segundos sin repetir.
-export const KO = { min: 7, max: 10, chance: 0.2, life: [8, 20], stun: 2.6, again: 12 };
+// body: chance de que un golpe mortal que no fue a la cabeza lo voltee sin dejarlo caído: queda en el piso
+// unos segundos (short) y se levanta solo, con algo más de vida (left) y sangrando.
+export const KO = { min: 7, max: 10, chance: 0.2, life: [8, 20], stun: 2.6, again: 12, body: 0.38, short: [3, 5.5], left: [14, 30] };
+// Onda de una explosión en el que está cerca: hasta reach veces el radio del daño lo aturde, entre time[0] y
+// time[1] segundos según lo cerca. Aturdido camina lento, no corre y la puntería se le abre hasta spread veces.
+export const SHOCK = { reach: 2.1, time: [0.7, 4.6], cover: 0.45, spread: 3.2 };
+export const dizzy = (p) => (p.stun > 0 ? min(1, p.stun / 2) : 0);
 // Rematar a un herido en el piso. life: daño que aguanta al cuerpo (en la cabeza o con el cuchillo,
 // uno solo); grace: segundos desde que cae en los que las balas siguen de largo; score: puntos.
 export const FINISH = { life: 60, grace: 0.9, score: 1 };
@@ -124,6 +130,8 @@ export const ROCKET = {
   // La mitad de chance que el cañón de detonar la munición: un soldado con suerte no debería
   // volar un tanque entero de un solo cohete muy seguido.
   ammo: 0.5,
+  // El tubo siempre va descargado: al sacarlo (draw) hay que meterle el cohete, y para guardarlo, sacárselo (stow).
+  draw: 0.9, stow: 1.8,
 };
 export const cleanPrimary = (g, role = 0) => {
   const list = ROLES[cleanRole(role)].primaries;
@@ -989,6 +997,8 @@ function rockBlocks(b, x, z, c, s, k, y, climb = 0.38) {
   }
   return false;
 }
+// ¿Se puede subir a este vehículo? A los propios, y a los del otro bando que quedaron vacíos lejos de su base.
+export const mayBoard = (p, v) => v.team === p.team || (v.seats.every((s) => s === null) && !inBase(v, v.team, BASE_RADIUS + 6));
 export function clearVehicle(v, x, z, yaw, vehicles = []) {
   const c = cos(yaw),
     s = sin(yaw),

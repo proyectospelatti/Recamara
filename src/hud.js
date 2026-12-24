@@ -6,7 +6,7 @@ import { SUPPLY } from './liberation/suministros.js';
 import { docks, piers, coast, LETTERS, bounds, desert, pointLabels, points, bases, height } from './map.js';
 import { plate, SHEET } from './carto.js';
 import { doorNear } from './openings.js';
-import { BOARD_SPEED, zoneRadius, MATCH_TIME, USE_RADIUS, JEEP_HP, kindOf, isQuad, isTruck, isCargo, GUNNER, ROLES, MEDIC, DRAG, gunSeat, heavyArmor } from './shared.js';
+import { BOARD_SPEED, zoneRadius, MATCH_TIME, USE_RADIUS, JEEP_HP, kindOf, isQuad, isTruck, isCargo, GUNNER, ROLES, MEDIC, DRAG, gunSeat, heavyArmor, mayBoard, ROCKET } from './shared.js';
 // Rivales marcados por un tirador del equipo: id -> hasta cuándo (ms).
 const marks = new Map();
 let tipSaid = '',
@@ -820,11 +820,12 @@ export function hud(state, p, cam, ping, ads) {
     const nades = $('nades');
     txt(nades.lastElementChild, p.grenades ?? 0);
     cls(nades, 'none', !p.grenades);
-    cls(box, 'reloading', p.reload > 0);
+    cls(box, 'reloading', p.reload > 0 || p.bag > 0);
+    if (p.bag > 0) prop($('reloadBar'), '--r', clamp(p.bag / ROCKET.stow).toFixed(3));
     if (p.reload > 0) prop($('reloadBar'), '--r', clamp(1 - p.reload / w.reload).toFixed(3));
   }
   let near = state.vehicles.find(
-    (v) => v.team === p.team && v.hp > 0 && v.seats.includes(null) && Math.abs(v.speed || 0) <= BOARD_SPEED && dist(v, p) < kindOf(v).use,
+    (v) => mayBoard(p, v) && v.hp > 0 && v.seats.includes(null) && Math.abs(v.speed || 0) <= BOARD_SPEED && dist(v, p) < kindOf(v).use,
   );
   // Médico al lado de un compañero caído: REANIMAR se mantiene apretado (E en la PC).
   let fallenMate = null;
@@ -880,7 +881,7 @@ export function hud(state, p, cam, ping, ads) {
   txt(
     $('use'),
     (touch ? '' : 'E  ·  ') +
-      (boardingNow ? 'CANCELAR' : vehicle ? 'BAJAR' : near?.seats[0] ? (gunSeat(near) > 0 && near.seats[gunSeat(near)] === null ? 'SUBIR · AMETRALLADORA' : 'SUBIR · PASAJERO') : near?.kind === 1 ? (heavyArmor(near) ? 'TOMAR EL TANQUE' : 'TOMAR EL BLINDADO') : isQuad(near) ? 'SUBIR AL CUATRICICLO' : isTruck(near) ? 'CONDUCIR LA CAMIONETA' : 'CONDUCIR 4×4'),
+      (boardingNow ? 'CANCELAR' : vehicle ? 'BAJAR' : near?.team !== p.team ? 'ROBAR ' + (near?.kind === 1 ? (heavyArmor(near) ? 'TANQUE' : 'BLINDADO') : isQuad(near) ? 'CUATRICICLO' : isTruck(near) ? 'CAMIONETA' : isCargo(near) ? 'CAMIÓN' : '4×4') + ' ENEMIGO' : near?.seats[0] ? (gunSeat(near) > 0 && near.seats[gunSeat(near)] === null ? 'SUBIR · AMETRALLADORA' : 'SUBIR · PASAJERO') : near?.kind === 1 ? (heavyArmor(near) ? 'TOMAR EL TANQUE' : 'TOMAR EL BLINDADO') : isQuad(near) ? 'SUBIR AL CUATRICICLO' : isTruck(near) ? 'CONDUCIR LA CAMIONETA' : 'CONDUCIR 4×4'),
   );
   cls($('touch'), 'driving', driver);
   cls($('touch'), 'armor', armored && driver);
@@ -1021,12 +1022,14 @@ export function hud(state, p, cam, ping, ads) {
   }
   if (!vehicle && ads < 0.4)
     for (let v of state.vehicles)
-      if (v.team === p.team && v.hp > 0 && dist(v, p) < 32 && !v.seats[0])
+      if (v.hp > 0 && !v.absent && !v.seats[0] && dist(v, p) < (v.team === p.team ? 32 : 24) && mayBoard(p, v)) {
         tag(
           v,
-          (v.kind === 1 ? (!heavyArmor(v) ? (v.team ? 'B-2' : 'M-2') : 'BLINDADO') : isQuad(v) ? 'CUATRICICLO' : isTruck(v) ? 'CAMIONETA 12,7' : isCargo(v) ? 'CAMIÓN DE CARGA' + (v.load ? ' · ' + v.load : '') : '4×4') + '  ·  ' + Math.round(dist(v, p)) + ' m',
+          (v.team === p.team ? '' : 'ENEMIGO VACÍO  ·  ') + (v.kind === 1 ? (!heavyArmor(v) ? (v.team ? 'B-2' : 'M-2') : 'BLINDADO') : isQuad(v) ? 'CUATRICICLO' : isTruck(v) ? 'CAMIONETA 12,7' : isCargo(v) ? 'CAMIÓN DE CARGA' + (v.load ? ' · ' + v.load : '') : '4×4') + '  ·  ' + Math.round(dist(v, p)) + ' m',
           v.kind === 1 ? 3.4 : isQuad(v) ? 1.85 : isTruck(v) ? 2.95 : isCargo(v) ? 3.15 : 2.48,
         );
+        if (v.team !== p.team && labels[n - 1]) labels[n - 1].style.color = '#ffb45a';
+      }
   for (let i = n; i < labels.length; i++) labels[i].hidden = true;
   if (t - lastMap > (touch ? 130 : 90)) {
     drawMap(state, p, false);

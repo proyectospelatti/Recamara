@@ -13,7 +13,7 @@
 //    costado de cerca, retrocede herido, recarga a cubierto y tira granadas a quien se esconde.
 //  - Puntería humana: tarda en reaccionar, gira con velocidad limitada, arranca con error que se
 //    va cerrando y se abre al moverse, al recibir un tiro y con el retroceso de cada ráfaga.
-import { DT, WEAPONS, weaponOf, ROLES, CAPTURE_RADIUS, GRENADE, ROCKET, LAUNCHER, SNIPER, LMG, CANNON, eyeHeight, inBase, stepGrenade, kindOf, cleanKit, KIT, SUPP_STYLE, styleOf, isQuad, isTruck, isCargo, mans, onHatch, heavyArmor, freeSeat, HATCH, lightArmor, WOUND, MEDIC, seatAt, inArc } from './shared.js';
+import { DT, WEAPONS, weaponOf, ROLES, CAPTURE_RADIUS, GRENADE, ROCKET, LAUNCHER, SNIPER, LMG, CANNON, eyeHeight, inBase, stepGrenade, kindOf, cleanKit, KIT, SUPP_STYLE, styleOf, isQuad, isTruck, isCargo, mayBoard, mans, onHatch, heavyArmor, freeSeat, HATCH, lightArmor, WOUND, MEDIC, seatAt, inArc } from './shared.js';
 import { points, bases, height, crops, vehicles as garages } from './map.js';
 import { leavesBetween } from './matorrales.js';
 import { obstacleDistance } from './collision.js';
@@ -311,6 +311,13 @@ export class Bots {
         if (gunner) gunner.bot.ride = { id: v.id, seat: HATCH, at: time };
       }
     });
+    // Los del otro bando que quedaron vacíos: el que está cerca y sin pelear se lo lleva.
+    for (const v of m.vehicles) {
+      if (v.team === team || v.absent || v.hp < kindOf(v).hp * 0.4 || isCargo(v) || abs(v.speed) > 1 || mine.length < 3) continue;
+      if (mine.some((c) => c.bot.ride?.id === v.id)) continue;
+      const thief = mine.filter((c) => c.role !== 1 && !c.bot.target && free(c, v, 26) && mayBoard(c.p, v)).sort((a, b) => dist(a.p, v) - dist(b.p, v))[0];
+      if (thief) thief.bot.ride = { id: v.id, seat: 0, at: time };
+    }
   }
 
   // Dónde reaparece un bot (istmo): cerca de su objetivo si hay suministros de sobra, para no dejar sin nada a
@@ -1551,7 +1558,7 @@ export class Bots {
       v = m.vehicles[r.id];
     const taken = v && v.seats[r.seat] !== null && v.seats[r.seat] !== p.id;
     if (!r.limit) r.limit = 12 + dist(p, v) / 4.5;
-    if (!v || v.hp <= 0 || v.team !== p.team || time - r.at > r.limit || (taken && !v.seats.includes(null)) || abs(v.speed) > 4) {
+    if (!v || v.hp <= 0 || !mayBoard(p, v) || time - r.at > r.limit || (taken && !v.seats.includes(null)) || abs(v.speed) > 4) {
       b.ride = null;
       return false;
     }

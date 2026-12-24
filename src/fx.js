@@ -5,6 +5,7 @@ import { desert, height, ground as field, rooms, roadDistance, roofOf, roofTopAt
 import { kindOf, nearby } from './shared.js';
 import { leavesOnRay } from './matorrales.js';
 import { surfaceAt, rockTop } from './collision.js';
+import { makeBlood } from './sangre.js';
 import { touch } from './controls.js';
 import * as audio from './sound.js';
 import { makeBoom } from './boom.js';
@@ -546,7 +547,6 @@ export function makeFx(scene) {
     dust = new System(scene, map, Math.round(900 * budget), false),
     shells = new Shells(scene, touch ? 30 : 60),
     holes = new Holes(scene, touch ? 60 : 120),
-    drops = new Holes(scene, touch ? 24 : 70),
     marks = new Marks(scene, touch ? 180 : 420),
     boom = makeBoom(scene, touch);
   // Última huella de cada rueda que está derrapando (clave: vehículo y rueda).
@@ -569,6 +569,7 @@ export function makeFx(scene) {
   const pending = [],
     fires = [];
   const many = (k) => Math.max(1, Math.round(k * budget));
+  const gore = makeBlood(scene, { dust, pending, many });
 
   function flashLight(pos, power, dur) {
     if (power < light.intensity) return;
@@ -1186,34 +1187,19 @@ export function makeFx(scene) {
     cannon(m, cam) {
       cannon(m, cam.position);
     },
-    blood(m,cam){
-      const p=V(m.x,m.y,m.z),dir=V(m.dx,m.dy,m.dz).normalize();
-      impact(p,dir,{kind:'flesh',n:dir.clone().negate()},cam.position);
-      if(p.distanceTo(cam.position)>75)return;
-      const reach=m.head?2.2:1.45;
-      const close=nearby(p.x,p.z).filter(b=>abs(p.x-b.x)<b.w/2+reach && abs(p.z-b.z)<b.d/2+reach);
-      for(let i=0;i<(m.head?14:9);i++){
-        const ray=new T.Ray(p,cone(dir,i<4?.2:.84).normalize());
-        let dist=reach,mark,n,wall;
-        for(const b of close){
-          const box=new T.Box3(V(b.x-b.w/2,b.y,b.z-b.d/2),V(b.x+b.w/2,b.y+b.h,b.z+b.d/2));
-          const q=ray.intersectBox(box,V(0,0,0));
-          if(!q || p.distanceTo(q)>=dist)continue;
-          dist=p.distanceTo(q);mark=q;wall=b;
-          n=abs(abs(q.x-b.x)-b.w/2)<.001?V(Math.sign(q.x-b.x),0,0):abs(abs(q.z-b.z)-b.d/2)<.001?V(0,0,Math.sign(q.z-b.z)):null;
-        }
-        if(n && n.dot(ray.direction)<0 && ['wall','house','housewall','houseroof','housefloor','housecover','concrete','barn','container','hangar','case','metalbox','slab'].includes(wall.kind)){
-          mark.y-=.065*dist*dist;
-          if(mark.y>wall.y+.06 && mark.y<wall.y+wall.h-.06)holes.add(mark,n,i===0?.31:rnd(.04,.17),-1);
-        }
-      }
+    blood(m, cam) {
+      const p = V(m.x, m.y, m.z),
+        dir = V(m.dx, m.dy, m.dz).normalize(),
+        dist = p.distanceTo(cam.position);
+      audio.impact('flesh', p);
+      if (gore.on) gore.hit(p, dir, { head: m.head, dist });
+      // Sin sangre: un golpe de polvo en la ropa, para saber igual que pegó.
+      else for (let i = 0; i < 3; i++) dust.add({ pos: p.clone(), vel: cone(dir, 0.6).multiplyScalar(rnd(0.5, 1.8)), life: rnd(0.3, 0.55), size: [0.06, 0.34], color: 0x8d8674, alpha: 0.5, frame: SMOKE, drag: 4 });
     },
-    // Gotas que deja en el piso un herido que camina.
-    drip(p, heavy) {
-      const x = p.x + rnd(-0.16, 0.16),
-        z = p.z + rnd(-0.16, 0.16);
-      drops.add(V(x, max(height(x, z), p.y) + 0.004, z), UP, heavy ? rnd(0.09, 0.2) : rnd(0.04, 0.09), -1);
-    },
+    // Gotas que deja en el piso un herido que camina, y charco debajo de un caído.
+    drip: (p, heavy) => gore.drip(p, heavy),
+    pool: (p, s) => gore.pool(p, s),
+    gore,
     blast(m) {
       // El cohete pega más fuerte que una granada: bola de fuego y polvo como el cañón.
       if (m.rocket) shellHit(V(m.x, m.y, m.z), V(m.dx || 0, m.dy ?? -1, m.dz || 0));
@@ -1312,6 +1298,7 @@ export function makeFx(scene) {
       boom.update(dt, cam);
       glow.update(dt);
       dust.update(dt);
+      gore.update(dt);
       shells.update(dt);
       lightLife = max(0, lightLife - dt);
       light.intensity = lightPeak * (lightLife / lightDur) ** 2;
@@ -1328,6 +1315,7 @@ export function makeFx(scene) {
       boom.clear();
       glow.p.length = dust.p.length = shells.list.length = 0;
       marks.clear();
+      gore.clear();
       tracks.clear();
       light.intensity = lightLife = 0;
       this.update(0, { position: V() });

@@ -22,7 +22,7 @@ const PLAYER = 41,
 export function encodeState(s) {
   const grenades = s.grenades || [];
   const buf = new ArrayBuffer(
-      HEAD + s.players.length * (PLAYER+11) + s.vehicles.length * (VEHICLE + 7) + s.vehicles.filter((v) => v.kind === 1).length * TANK + 2 + s.points.length * POINT + grenades.length * GRENADE + s.players.length + s.players.filter((p) => p.trip > 0).length * TRIP + (s.port ? s.points.length * 2 + 6 + s.vehicles.length : 0),
+      HEAD + s.players.length * (PLAYER+12) + s.vehicles.length * (VEHICLE + 7) + s.vehicles.filter((v) => v.kind === 1).length * TANK + 2 + s.points.length * POINT + grenades.length * GRENADE + s.players.length + s.players.filter((p) => p.trip > 0).length * TRIP + (s.port ? s.points.length * 2 + 6 + s.vehicles.length : 0),
     ),
     d = new DataView(buf);
   let o = 0;
@@ -169,6 +169,8 @@ export function encodeState(s) {
       d.setUint8(o + 7, u8(v.scar || 0, 255));
       o += TANK;
     }
+  // Segundos que le faltan para sacarle el cohete al lanzacohetes y guardarlo.
+  for (const p of s.players) d.setUint8(o++, p.bag > 0 ? Math.max(1, u8(p.bag, 60)) : 0);
   // Subiendo o bajando de un vehículo: cuánto falta (0 = no) y, solo entonces, por dónde va.
   for (const p of s.players) {
     d.setUint8(o++, p.trip > 0 ? Math.max(1, u8(p.trip, 50)) : 0);
@@ -311,6 +313,7 @@ export function decodeState(buf, roster) {
       v.scar = d.getUint8(o + 7) / 255;
       o += TANK;
     }
+  if (d.byteLength >= o + np) for (const p of players) p.bag = d.getUint8(o++) / 60;
   for (const p of players) {
     p.trip = d.byteLength > o ? d.getUint8(o++) / 50 : 0;
     if (!p.trip || d.byteLength < o + TRIP) {

@@ -690,6 +690,16 @@ export function slump(root, dx, dy, dz, seed) {
   return launch(root, body);
 }
 
+// El cuerpo ya quedó quieto y nadie lo va a mover más: conserva la postura y deja de calcularse.
+export function freeze(root) {
+  const body = root?.userData?.ragdoll;
+  if (!body) return;
+  if (!body.asleep) body.settle();
+  body.apply();
+  const i = active.indexOf(body);
+  if (i >= 0) active.splice(i, 1);
+}
+
 // Suelta el cuerpo (al reaparecer o al reanimarlo): el soldado vuelve a su animación.
 export function drop(root) {
   const body = root?.userData?.ragdoll;

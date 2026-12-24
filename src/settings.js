@@ -9,6 +9,8 @@ export const defaults = {
   fov: 68,
   scale: 1,
   shadows: true,
+  // Sangre al recibir un tiro, manchas y charcos.
+  blood: true,
   master: 0.85,
   combat: 1,
   ambient: 0.8,
@@ -69,6 +71,7 @@ const groups = [
       { key: 'fov', label: 'Campo de visión', min: 60, max: 95, step: 1, fmt: (v) => v + '°' },
       { key: 'scale', label: 'Resolución', min: 0.5, max: 1, step: 0.05, fmt: (v) => Math.round(v * 100) + '%' },
       { key: 'shadows', label: 'Sombras', type: 'toggle' },
+      { key: 'blood', label: 'Sangre y manchas', type: 'toggle' },
       { key: 'uiSize', label: 'Escala de la interfaz', min: 0.6, max: 1.5, step: 0.05, fmt: (v) => Math.round(v * 100) + '%' },
       { key: 'showNet', label: 'Mostrar jugadores y ping', type: 'toggle' },
     ],

@@ -61,6 +61,46 @@ const tr = {
   rp: new T.Vector3(), rq: new T.Quaternion(), hp: new T.Vector3(), hq: new T.Quaternion(),
 };
 const _a = new T.Vector3(), _b = new T.Vector3(), _c = new T.Vector3(), _qa = new T.Quaternion(), _qb = new T.Quaternion(), _inv = new T.Quaternion();
+// Lo mismo para el soldado visto de afuera. eye: marco de sus ojos { position, quaternion }; gun: su arma, que
+// queda acomodada para la carga. Devuelve dónde va la mano izquierda (en el marco del arma) y muestra el cohete.
+const _eq = new T.Quaternion(),
+  outer = { position: new T.Vector3(), quaternion: new T.Quaternion() },
+  CARRY = new T.Vector3(0, -0.2, 0.06); // la boca, algo más abajo que en primera persona: deja ver la cara
+export function loadOutside(u, gun, eye) {
+  const k = tubePose(u);
+  _eq.copy(eye.quaternion).invert();
+  outer.quaternion.copy(_eq).multiply(gun.quaternion);
+  outer.position.copy(gun.position).sub(eye.position).applyQuaternion(_eq);
+  const from = _a.set(0, TUBE_Y, MOUTH_Z).applyQuaternion(outer.quaternion).add(outer.position).lerp(_b.copy(MOUTH).add(CARRY), k.hold);
+  outer.quaternion.slerp(TILT, k.hold);
+  outer.position.copy(_b.set(0, TUBE_Y, MOUTH_Z).applyQuaternion(outer.quaternion).negate().add(from));
+  outer.position.addScaledVector(_b.set(0, 0, 1).applyQuaternion(outer.quaternion), 0.022 * k.jolt + 0.01 * k.nudge);
+  tubeHands(u, outer);
+  gun.quaternion.copy(eye.quaternion).multiply(outer.quaternion);
+  gun.position.copy(outer.position).applyQuaternion(eye.quaternion).add(eye.position);
+  const shell = spareRocket(gun);
+  shell.visible = k.rocket;
+  shell.position.copy(k.rp);
+  shell.quaternion.copy(k.rq);
+  return k;
+}
+// El cohete que viaja en la mano, colgado del arma.
+export function spareRocket(gun) {
+  let rr = gun.userData.reloadRocket;
+  if (!rr) {
+    rr = rocketModel();
+    rr.name = 'reloadRocket';
+    const flame = rr.getObjectByName('flame');
+    if (flame) flame.visible = false;
+    // Aletas plegadas: así el cohete entra en el tubo sin que asomen por las paredes.
+    rr.traverse((m) => m.isMesh && m.geometry.type === 'BoxGeometry' && (m.scale.y = 0.42));
+    rr.scale.setScalar(ROCKET_SCALE);
+    rr.visible = false;
+    gun.add(rr);
+    gun.userData.reloadRocket = rr;
+  }
+  return rr;
+}
 // Mano pegada al cohete: offset y giro de la mano en el espacio del cohete.
 function handOn(rp, rq, off, hq, outP, outQ) {
   outP.copy(off).applyQuaternion(rq).add(rp);
@@ -673,19 +713,7 @@ export function firstPerson() {
     let tubeHand=null;
     if(tube){
       const w=(gun.userData.warhead??=gun.getObjectByName('warhead'));
-      let rr=gun.userData.reloadRocket;
-      if(!rr){
-        rr=rocketModel();
-        rr.name='reloadRocket';
-        const fl=rr.getObjectByName('flame');
-        if(fl)fl.visible=false;
-        // Aletas plegadas: así el cohete entra en el tubo sin que asomen por las paredes.
-        rr.traverse((m)=>{if(m.isMesh&&m.geometry.type==='BoxGeometry')m.scale.y=0.42;});
-        rr.scale.setScalar(ROCKET_SCALE);
-        rr.visible=false;
-        gun.add(rr);
-        gun.userData.reloadRocket=rr;
-      }
+      const rr=spareRocket(gun);
       if(reload>0){
         const k=tubePose(reload);
         // Del hombro a la pose de carga: se interpola la boca del tubo, que es lo que se mira.

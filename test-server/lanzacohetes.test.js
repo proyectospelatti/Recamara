@@ -100,6 +100,7 @@ test('Lanzacohetes: un cohete destruye el 4×4 y el daño llega cuando llega el 
   const flat = Math.hypot(ex, ez);
   p.yaw = Math.atan2(-ex, -ez);
   p.pitch = Math.atan2(jeep.y + 0.9 - (p.y + eyeHeight(p)) + (ROCKET.gravity / (2 * ROCKET.speed ** 2)) * flat * flat, flat);
+  Object.assign(p, { ammo: 1, reload: 0 });
   a.shot = 0;
   m.fire(a);
   const ev = a.ws.events.find((e) => e.kind === 'rocket');

@@ -6,6 +6,7 @@ import * as T from 'three';
 import { parts, makeTex, photograph } from './parts.js';
 import { isShort, REVOLVER, KIT, hasPost } from './shared.js';
 import { setRest, REST } from './gunplay.js';
+import { loadOutside } from './rifle.js';
 import { fallen, fallPose } from './heridos.js';
 import { setBipod } from './kit.js';
 import { desert } from './map.js';
@@ -1116,7 +1117,8 @@ function roleMold(team, role, far = 0) {
     // De lejos, los mismos volúmenes con bordes rectos.
     c = parts(far ? 0 : 1), // tela, en el pecho
     p = parts(far ? 0 : 1), // piezas duras, en el pecho
-    h = parts(far ? 0 : 1); // casco
+    h = parts(far ? 0 : 1), // casco
+    b = parts(far ? 0 : 1); // lanzacohetes en la espalda: aparte, desaparece cuando lo tiene en las manos
   let seed = 77 + (key % 8) * 131;
   const rnd = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
   // Cruz roja sobre blanco mirando hacia n (0 atrás, 1 adelante) o a un costado.
@@ -1202,12 +1204,12 @@ function roleMold(team, role, far = 0) {
     }
     // LC-90 en diagonal: tubo, abrazaderas, tobera, mira plegada y cohete de repuesto.
     const at = (t, off = 0) => [0.17 - 0.36 * t + off, 0.12 + 0.62 * t, 0.372];
-    p.rod(col.tube, at(-0.12), at(1.02), 0.041, 0.041, 18);
-    for (const t of [0.12, 0.45, 0.8]) p.rod(col.metal, at(t), at(t + 0.035), 0.0455, 0.0455, 18);
-    p.rod(0xc9a33a, at(0.9), at(0.92), 0.0422, 0.0422, 18);
-    p.rod(col.metal, at(-0.12), at(-0.21), 0.043, 0.06, 18);
-    p.rod(col.black, at(1.02), at(1.045), 0.047, 0.046, 18);
-    p.b(col.metal, [at(0.62)[0] + 0.045, at(0.62)[1] + 0.03, 0.385], [0.034, 0.055, 0.04], [0, 0, 0.53], 0.006);
+    b.rod(col.tube, at(-0.12), at(1.02), 0.041, 0.041, 18);
+    for (const t of [0.12, 0.45, 0.8]) b.rod(col.metal, at(t), at(t + 0.035), 0.0455, 0.0455, 18);
+    b.rod(0xc9a33a, at(0.9), at(0.92), 0.0422, 0.0422, 18);
+    b.rod(col.metal, at(-0.12), at(-0.21), 0.043, 0.06, 18);
+    b.rod(col.black, at(1.02), at(1.045), 0.047, 0.046, 18);
+    b.b(col.metal, [at(0.62)[0] + 0.045, at(0.62)[1] + 0.03, 0.385], [0.034, 0.055, 0.04], [0, 0, 0.53], 0.006);
     const mate = (t) => [at(t)[0] + 0.082, at(t)[1] + 0.052, 0.35];
     p.rod(0x5d6256, mate(0.1), mate(0.62), 0.024, 0.024, 12);
     p.rod(col.red, mate(0.62), mate(0.645), 0.0345, 0.0345, 12);
@@ -1263,7 +1265,7 @@ function roleMold(team, role, far = 0) {
       frond(h, Math.sin(a) * (0.127 - 0.05 * up), 0.085 + 0.07 * up, Math.cos(a) * (0.146 - 0.05 * up), front ? 0.035 + rnd() * 0.02 : 0.07 + rnd() * 0.06, 0.02 + rnd() * 0.014, -0.5 - 0.5 * up, a, (rnd() - 0.5) * 0.8, i);
     }
   }
-  const mold = { chest: [c.end('canvas'), p.end('polymer')], head: [h.end('canvas')] };
+  const mold = { chest: [c.end('canvas'), p.end('polymer')], head: [h.end('canvas')], tube: role === 2 ? [b.end('polymer')] : [] };
   for (const list of Object.values(mold)) for (const m of list) m.castShadow = m === mold.chest[0] || role === 2;
   kitMolds.set(key, mold);
   return mold;
@@ -1271,8 +1273,9 @@ function roleMold(team, role, far = 0) {
 const smoothStep = (x) => ((x = Math.max(0, Math.min(1, x))), x * x * (3 - 2 * x));
 function buildRoleKits(team, chest, face) {
   let worn = [],
+    tube = null,
     now = -1;
-  return (role = 0) => {
+  const wear = (role = 0) => {
     const r = Number.isInteger(role) && role >= 0 && role <= 3 ? role : 0;
     if (r === now) return;
     now = r;
@@ -1280,7 +1283,8 @@ function buildRoleKits(team, chest, face) {
     const near = roleMold(team, r, 0),
       far = roleMold(team, r, 1);
     worn = [];
-    for (const [bone, part] of [[chest, 'chest'], [face, 'head']])
+    tube = null;
+    for (const [bone, part] of [[chest, 'chest'], [face, 'head'], [chest, 'tube']])
       near[part].forEach((m, i) => {
         if (!m.isMesh) return;
         const lod = new T.LOD();
@@ -1292,8 +1296,11 @@ function buildRoleKits(team, chest, face) {
         lod.addLevel(new T.Group(), 70, 0.1);
         bone.add(lod);
         worn.push(lod);
+        if (part === 'tube') tube = lod;
       });
   };
+  wear.tube = (on) => tube && (tube.visible = on);
+  return wear;
 }
 // Material del soldado: una sola pasada para todo el cuerpo, pero cada parte se ve de lo que es.
 // Tela con pliegues y desgaste, cordura con costuras, piel con barba o pintura, y vidrio que refleja.
@@ -1303,11 +1310,26 @@ attribute vec4 stuff;attribute vec3 rest;varying vec4 vStuff;varying vec3 vRest;
 `;
 const LOOK = `
 varying vec4 vStuff;varying vec3 vRest;varying float vBone;
+uniform vec4 uStain[5];uniform vec4 uPath[5];uniform int uStains;
 uniform vec4 uLook;uniform vec4 uFace;uniform vec3 uTone;uniform vec3 uDirt;uniform vec3 uKnit;
 float sHash(vec3 p){p=fract(p*.3183099+vec3(.11,.17,.13));p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
 float sNoise(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);
  return mix(mix(mix(sHash(i),sHash(i+vec3(1,0,0)),f.x),mix(sHash(i+vec3(0,1,0)),sHash(i+vec3(1,1,0)),f.x),f.y),
   mix(mix(sHash(i+vec3(0,0,1)),sHash(i+vec3(1,0,1)),f.x),mix(sHash(i+vec3(0,1,1)),sHash(i+vec3(1,1,1)),f.x),f.y),f.z);}
+float sBlood=0.;
+// Manchas de sangre: alrededor del camino que hizo la bala por el cuerpo (chica donde entró, grande donde salió),
+// con el borde irregular y corrida para abajo por la tela.
+float sStain(float big,float mid){
+ float k=0.;
+ for(int i=0;i<5;i++){
+  if(i>=uStains)break;
+  if(abs(vBone-uPath[i].w)>.5)continue;
+  vec3 q=vRest-uStain[i].xyz;float a=dot(q,uPath[i].xyz);q-=uPath[i].xyz*a;
+  q.y*=q.y<0.?.52:1.2;
+  float R=uStain[i].w*(a>0.?1.35:.85),d=length(q)-(mid-.5)*.055-(big-.5)*.05;
+  k=max(k,1.-smoothstep(R*.5,R,d));
+ }
+ return k;}
 float isBone(float a,float b){return step(a-.5,vBone)*step(vBone,b+.5);}
 // Pliegues: arrugas que cruzan el brazo o la pierna, más marcadas cerca de las articulaciones.
 float sFold(vec3 q){
@@ -1364,6 +1386,7 @@ float sWear=0.,sF=0.;
  float dn=smoothstep(.95-d*uLook.y,1.35-d*uLook.y*.9,sBig*.62+sMid*.38+.35*d);
  dn=clamp(dn+.16*d*uLook.y,0.,.88)*(1.-.75*sGlass)*(1.-.55*vStuff.z);
  c=mix(c,uDirt*(.72+.5*sMid),dn*.8);
+ if(uStains>0){sBlood=sStain(sBig,sMid)*(1.-.45*sGlass);c=mix(c,vec3(.105,.0075,.005)*(.7+.75*sMid),sBlood*.93);dn*=1.-sBlood;}
  diffuseColor.rgb=c;
  sWear=max(sWear,dn);
 }
@@ -1383,6 +1406,9 @@ function dress(base, team) {
   const mat = base.clone(),
     u = {
       uLook: { value: new T.Vector4(0, 0.8, 0.4, 0) }, // semilla, suciedad, desgaste, corrimiento del camuflaje
+      uStain: { value: Array.from({ length: 5 }, () => new T.Vector4()) }, // punto en el hueso y radio
+      uPath: { value: Array.from({ length: 5 }, () => new T.Vector4()) }, // hacia dónde iba la bala, y hueso
+      uStains: { value: 0 },
       uFace: { value: new T.Vector4(0.5, 0, 0, 0) },
       uTone: { value: new T.Vector3(1, 1, 1) },
       uDirt: { value: new T.Color(desert ? 0xa3845c : 0x5a4932) },
@@ -1399,7 +1425,8 @@ function dress(base, team) {
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
         roughnessFactor=clamp(roughnessFactor*(sCloth+.9*sWeb+.72*clamp(1.-sCloth-vStuff.y-vStuff.z-sGlass,0.,1.))+(.5+.16*sMid)*sSkin,.05,1.);
-        roughnessFactor=mix(mix(roughnessFactor,.97,.7*sWear),.07+.25*sWear,sGlass);`,
+        roughnessFactor=mix(mix(roughnessFactor,.97,.7*sWear),.07+.25*sWear,sGlass);
+        roughnessFactor=mix(roughnessFactor,.46,sBlood*.85);`,
       )
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor=mix(metalnessFactor*(1.-vStuff.z),.42,sGlass);')
       .replace(
@@ -1425,6 +1452,7 @@ function dress(base, team) {
       );
   };
   mat.customProgramCacheKey = () => 'soldado';
+  mat.userData.blood = u;
   mat.userData.vary = (n) => {
     const r = (k) => ((Math.sin(n * 12.9898 + k * 78.233) * 43758.5453) % 1 + 1) % 1,
       [tone, beard, paint, knit] = looks[Math.floor(r(1) * looks.length)];
@@ -1498,7 +1526,37 @@ export function makeSoldier(team, rifle, role = 0) {
     setRole = (r) => kits((worn = Number.isInteger(r) && r >= 0 && r <= 3 ? r : 0));
   setRole(role);
   root.userData.setRole = setRole;
-  const m = new T.Matrix4(),
+  // Mancha del tiro que entró en p (mundo) yendo hacia dir. Se agranda despacio, como la tela que se empapa.
+  const blood = skin.userData.blood,
+    soak = [];
+  let stained = 0;
+  root.userData.stain = (p, dir, size = 0.075) => {
+    let best = 1e9,
+      bone = torso;
+    root.updateMatrixWorld();
+    for (let b = pelvis; b <= Rsleeve; b++) {
+      if (b === Lboot || b === Rboot) continue;
+      point.copy(p).applyMatrix4(inverseOf.copy(bones[b].matrixWorld).invert());
+      // Distancia al eje del hueso: el tronco va para arriba; brazos y piernas, para abajo.
+      const [lo, hi, r] = b === torso ? [0.05, 0.5, 0.17] : b === pelvis ? [-0.06, 0.06, 0.15] : b === head ? [-0.06, 0.12, 0.1] : [-0.36, 0, b < Larm ? 0.08 : 0.055],
+        d = Math.hypot(point.x, point.y - max(lo, min(hi, point.y)), point.z) - r;
+      if (d < best) (best = d), (bone = b);
+    }
+    const i = stained++ % 5;
+    inverseOf.copy(bones[bone].matrixWorld).invert();
+    point.copy(p).applyMatrix4(inverseOf);
+    blood.uStain.value[i].set(point.x, point.y, point.z, size * 0.45);
+    point.copy(dir).transformDirection(inverseOf);
+    blood.uPath.value[i].set(point.x, point.y, point.z, bone);
+    blood.uStains.value = min(5, stained);
+    soak[i] = size * (bone === head ? 0.7 : bone >= Larm ? 0.75 : 1);
+  };
+  root.userData.wash = () => (stained = blood.uStains.value = soak.length = 0);
+  root.userData.soak = (dt) => {
+    for (let i = 0; i < soak.length; i++) blood.uStain.value[i].w += (soak[i] * 1.5 - blood.uStain.value[i].w) * (1 - Math.exp(-dt * 0.55));
+  };
+  const inverseOf = new T.Matrix4(),
+    m = new T.Matrix4(),
     axisX = V(),
     axisY = V(),
     axisZ = V();
@@ -1550,6 +1608,8 @@ export function makeSoldier(team, rifle, role = 0) {
     inverse = new T.Quaternion(),
     flat = new T.Quaternion(),
     turned = new T.Euler();
+  let tubeLoad = null; // cargando el lanzacohetes: por dónde va la mano
+  const tubeEye = { position: new T.Vector3(), quaternion: new T.Quaternion() };
   let carrying = null,
     heldBy = -1;
   const cuffs = [V(), V(), V()];
@@ -1905,7 +1965,7 @@ export function makeSoldier(team, rifle, role = 0) {
     face.rotation.x -= 0.2 * rise + 0.12 * dig;
     face.rotation.z += 0.08 * rise;
     // Stock remains seated at the shoulder. In +X pitch, forward (-Z) turns upward.
-    const exchange = pow(max(0, sin(reload * pi)), 0.69);
+    const exchange = slot === 6 ? 0 : pow(max(0, sin(reload * pi)), 0.69);
     // Arma baja (patrulla): la culata baja del hombro al pecho y el cañón apunta al suelo.
     const throwDip = toss > 0 ? pow(max(0, sin(pi * sat(toss))), 0.65) : 0;
     const rest = max(low, throwDip * 0.75) * (1 - sprint) * (1 - exchange) * (1 - 0.88 * prone);
@@ -1946,6 +2006,14 @@ export function makeSoldier(team, rifle, role = 0) {
       rifle.quaternion.slerp(inverse.copy(chest.quaternion).multiply(at.q), stow);
       rifle.position.lerp(point.copy(at.p).applyQuaternion(chest.quaternion).add(chest.position), stow);
     }
+    // Lanzacohetes: baja el tubo, trae el cohete y lo mete por la boca, igual que en primera persona.
+    tubeLoad = null;
+    kits.tube(slot !== 6);
+    if (slot === 6 && reload > 0 && !(fall > 0.05) && !(down > 0) && !mount && stow < 0.5) {
+      tubeEye.quaternion.copy(chest.quaternion);
+      tubeEye.position.copy(face.position);
+      tubeLoad = loadOutside(reload, rifle, tubeEye);
+    } else if (rifle.userData.reloadRocket) rifle.userData.reloadRocket.visible = false;
     // Garantía matemática anti-penetración: la boca no entra al suelo y el eje del arma nunca invade la cabeza/casco.
     if (fall < 0.1 && !seated && !ache) {
       if (prone > 0.3) {
@@ -2170,12 +2238,7 @@ export function makeSoldier(team, rifle, role = 0) {
             carrying = load;
             if (reload > 0.6) shed = false;
           }
-        } else if (reload > 0) {
-          const pouch = sat(min((reload - 0.16) * 6, (0.64 - reload) * 6));
-          target.set(-0.097, 0.296, -0.242).applyQuaternion(chest.quaternion).add(chest.position);
-          hint.set(-0.053, -0.103, -0.138).applyQuaternion(rifle.quaternion).add(rifle.position);
-          arm.position.lerp(hint, sat(exchange * 1.7)).lerp(target, pouch);
-        }
+        } else if (tubeLoad) arm.position.copy(tubeLoad.hp).applyQuaternion(rifle.quaternion).add(rifle.position);
       }
       if (i === 0 && stow > 0) {
         // La de apoyo suelta el arma y acompaña la correa; vuelve a tomarla cuando la nueva sube.
@@ -2226,6 +2289,7 @@ export function makeSoldier(team, rifle, role = 0) {
       }
       if (i === 0) arm.position.lerp(hint.set(-0.523, 0.101, 0.302), fall);
       arm.quaternion.copy(rifle.quaternion);
+      if (i === 0 && tubeLoad) arm.quaternion.multiply(tubeLoad.hq);
       if (ache) {
         // Las manos sueltan el arma antes de que el cuerpo llegue al piso.
         const k = smoothStep(down * 1.8);

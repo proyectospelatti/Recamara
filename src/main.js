@@ -15,13 +15,14 @@ import { shadowPace, tieShadow, shadowsDrawn } from './ahorro.js';
 import * as T from 'three';
 import { blenderModel } from './modelos.js';
 import { makeSoldier } from './soldier.js';
+import { makeBodies } from './cadaveres.js';
 import { fling, slump, drop, updateRagdolls, ragdollOf } from './ragdoll.js';
 import { layDown } from './heridos.js';
 import { rideWrap } from './vendaje.js';
 import { makeWorld, vehicleSurface } from './world.js';
 import { camion, updateCamion } from './camion.js';
 import { depots, height, bases, vehicles as garages, roadDistance, mapId, MAPS, desert, coast } from './map.js';
-import { FALL, fallHeight, clampSeat, stepVehicle, stepPlayer, braking, eyeHeight, strideOf, poseOf, POSE, DT, gunKit, loadoutOf, cleanLoadout, velocity, WEAPONS, weaponOf, familyOf, aimTurret, CANNON, AUTOCANNON, COAX, knockTrees, felled, isQuad, isCargo, isTruck, GUNNER, looseOf, HMG, HMG_UP, hmgFloor, lightArmor, kindOf, wrapTime, KNIFE, gunSeat, gunYaw, gunPitch, gunPivot, gunFloor, heavyArmor, shellsOf, boarding } from './shared.js';
+import { FALL, fallHeight, clampSeat, stepVehicle, stepPlayer, braking, eyeHeight, strideOf, poseOf, POSE, DT, gunKit, loadoutOf, cleanLoadout, velocity, WEAPONS, weaponOf, familyOf, ROCKET, dizzy, aimTurret, CANNON, AUTOCANNON, COAX, knockTrees, felled, isQuad, isCargo, isTruck, GUNNER, looseOf, HMG, HMG_UP, hmgFloor, lightArmor, kindOf, wrapTime, KNIFE, gunSeat, gunYaw, gunPitch, gunPivot, gunFloor, heavyArmor, shellsOf, boarding } from './shared.js';
 import { V, shadow, applyEnv } from './parts.js';
 import { rifle, firstPerson } from './rifle.js';
 import { truck, updateTruck, kickTruck, gunnerHands } from './truck.js';
@@ -74,6 +75,13 @@ function track(key, left, time) {
   // animación llega al final por su cuenta.
   else if ((ends.get(key) ?? 0) > time + 0.1) ends.delete(key);
 }
+// El cohete entra después de terminar de sacar el tubo: recién ahí suena la carga.
+const charging = (p) => p?.gun === 6 && p.reload > 0 && p.reload <= WEAPONS[6].reload + 0.05;
+const bagSound = (pos) => {
+  audio.mech('lidUp', 6);
+  setTimeout(() => audio.mech('boltBack', 6), 420);
+  setTimeout(() => audio.mech('lidDown', 6), 1250);
+};
 function progress(key, total, now) {
   const left = (ends.get(key) ?? 0) - now;
   // Apenas empieza, el reloj puede ir unos milésimos atrás: arranca de cero sin cortarse.
@@ -85,6 +93,9 @@ function progress(key, total, now) {
   furthest.set(key, u);
   return u;
 }
+// Avance de la recarga que se dibuja. Guardar el lanzacohetes es la misma carga, para atrás: la mano saca el
+// cohete por la boca y se lo lleva a la cintura.
+const loading = (p) => (p.bag > 0 ? 1 - 0.92 * progress('b' + p.id, ROCKET.stow, serverNow()) : progress('r' + p.id, weaponOf(p.gun, p.kit).reload, serverNow()));
 // Posición interpolada de un jugador o vehículo para el momento rt.
 function sample(kind, key, rt) {
   if (!snaps.length) return null;
@@ -511,8 +522,9 @@ const lastLying = { at: -1e9, k: 0, fall: 0, yaw: 0 };
 function selfFling(m) {
   if (!me) return;
   if (!selfBody || selfBody.userData.team !== me.team) {
-    if (selfBody) (drop(selfBody), selfBody.removeFromParent());
-    selfBody = makeSoldier(me.team, rifle(), me.role || 0);
+    if (selfBody) store(selfBody, selfBody.userData.team);
+    selfBody = fetchSoldier(me.team, me.role || 0);
+    selfBody.getObjectByName('shade').visible = false;
     selfBody.userData.team = me.team;
   }
   selfBody.userData.setRole?.(me.role || 0);
@@ -540,8 +552,8 @@ function selfFling(m) {
 }
 function clearSelfBody() {
   if (!selfBody) return;
-  drop(selfBody);
-  selfBody.removeFromParent();
+  if (selfBody.parent) bodies.leave(selfBody, selfBody.userData.team);
+  selfBody = null;
   deathCam.ready = false;
 }
 const deploy = buildDeploy({
@@ -575,10 +587,45 @@ if (openDeploy)
 ctl.onLaser = () => {
   if (me && me.kit & (LASER | LIGHT) && me.hp > 0) audio.laserToggle();
 };
+// Soldado listo para usar: del depósito, o uno nuevo si no queda.
+function fetchSoldier(team, role) {
+  let root = available[team].pop();
+  if (!root) {
+    const gun = rifle();
+    root = makeSoldier(team, gun, role);
+    root.userData.gun = gun;
+    const shade = shadow(1.36, 1.21);
+    root.add(shade);
+    shade.name = 'shade';
+  }
+  root.userData.setRole?.(role);
+  return root;
+}
+function store(root, team) {
+  drop(root);
+  root.removeFromParent();
+  root.userData.wash?.();
+  root.userData.face?.scale.setScalar(1);
+  available[team].push(root);
+}
+const bodies = makeBodies(store);
 function discard(o) {
-  drop(o.root);
-  o.root.removeFromParent();
-  available[o.team].push(o.root);
+  // Se fue de la partida (o cambió de bando) estando muerto: el cuerpo se queda.
+  if (o.wasDead && o.root.visible && o.root.parent && !o.left) bodies.leave(o.root, o.team);
+  else store(o.root, o.team);
+}
+// El que está por reaparecer deja su cuerpo y toma otro.
+function leaveBody(o, p) {
+  const seen = o.root.visible;
+  o.left = true;
+  if (!seen) return;
+  bodies.leave(o.root, o.team);
+  o.root = fetchSoldier(o.team, p.role || 0);
+  o.root.userData.setQuirk?.(p.id);
+  o.root.visible = false;
+  o.root.position.set(p.x, p.y, p.z);
+  scene.add(o.root);
+  o.beam = o.beamKit = undefined;
 }
 function leave(msg = '') {
   let socket = ws;
@@ -604,7 +651,8 @@ function leave(msg = '') {
   ping = 0;
   carState.length = 0;
   zoom = flash = fall = lag = 0;
-  others.forEach(discard);
+  bodies.clear();
+  others.forEach((o) => ((o.wasDead = false), discard(o)));
   if (backBody) backBody.root.visible = false;
   backK = 0;
   others.clear();
@@ -811,6 +859,10 @@ onChange((s, key) => {
   document.documentElement.style.setProperty('--hitS', s.hitSize);
   $('net').style.visibility = s.showNet ? '' : 'hidden';
   audio.volumes(s);
+  if (!key || key === 'blood') {
+    fx.gore.on = s.blood;
+    if (!s.blood) for (const root of [...[...others.values()].map((o) => o.root), ...bodies.list.map((b) => b.root)]) root.userData.wash?.();
+  }
 });
 $('sound').onclick = () => {
   const on = audio.toggle();
@@ -1185,6 +1237,8 @@ function onEvent(m) {
     // El soldado al que le pegaron acusa el golpe hacia donde iba la bala.
     let who=null,near=1.3;
     for(const o of others.values()){const d=Math.hypot(o.root.position.x-m.x,o.root.position.z-m.z);if(d<near)(near=d),(who=o)}
+    const struck = who?.root || (me && Math.hypot(me.x - m.x, me.z - m.z) < 1.3 ? backBody?.root : null);
+    if (fx.gore.on && struck?.visible) struck.userData.stain?.(V(m.x, m.y, m.z), V(m.dx, m.dy, m.dz).normalize(), m.head ? 0.06 : 0.075);
     if(who){const y=who.root.rotation.y,k=m.head?1.5:1;who.jolt={x:(m.dx*cos(y)-m.dz*sin(y))*k,z:(m.dx*sin(y)+m.dz*cos(y))*k}}
     return fx.blood(m,cam);
   }
@@ -1392,6 +1446,13 @@ function onEvent(m) {
     if (v) audio.helmet(m.id === id ? null : { x: v.x, y: v.y + 1.6, z: v.z });
     if (m.id === id && me) knockout(m.dur);
   }
+  if (m.kind === 'taken' && me) {
+    const thief = m.id === id ? me : state?.players.find((q) => q.id === m.id),
+      v = state?.vehicles[m.vehicle],
+      name = !v ? 'VEHÍCULO' : v.kind === 1 ? (heavyArmor(v) ? 'TANQUE' : 'BLINDADO') : isQuad(v) ? 'CUATRICICLO' : isTruck(v) ? 'CAMIONETA' : isCargo(v) ? 'CAMIÓN' : '4×4';
+    if (m.id === id) deploy.toast('✦  ' + name + ' ENEMIGO TOMADO', 'spot');
+    else if (thief && thief.team !== me.team) deploy.toast('NOS ROBARON: ' + name, 'ko');
+  }
   if (m.kind === 'capture' || m.kind === 'start') audio.beep();
   if (m.kind === 'hurt') audio.hurt();
   if (m.kind === 'ragdoll') {
@@ -1484,6 +1545,7 @@ function sync(s) {
     // Otra arma, otra recarga: la animación nunca sigue por donde iba la anterior.
     if (gunWas.get(q.id) !== q.gun) gunWas.set(q.id, q.gun), ends.delete('r' + q.id), furthest.delete('r' + q.id);
     track('r' + q.id, q.reload, s.time);
+    track('b' + q.id, q.bag || 0, s.time);
     track('t' + q.id, q.throwing, s.time);
     track('w' + q.id, q.wrap || 0, s.time);
   }
@@ -1549,7 +1611,8 @@ function sync(s) {
     history = [];
     rest();
   }
-  if (p.reload > 0 && !old?.reload) p.gun === 6 ? rockets.reload(null) : audio.reload(null, p.gun, !p.ammo, weaponOf(p.gun, p.kit).reload);
+  if (p.bag > 0 && !(old?.bag > 0)) bagSound(null);
+  if (p.gun === 6 ? charging(p) && !charging(old) : p.reload > 0 && !old?.reload) p.gun === 6 ? rockets.reload(null) : audio.reload(null, p.gun, !p.ammo, weaponOf(p.gun, p.kit).reload);
   // Recarga cortada (cambió de arma, subió a un vehículo o cayó): el sonido se corta también.
   if (old?.reload > 0.2 && !p.reload) audio.stopReload();
   history = history.filter((m) => m.seq > p.seq).slice(-15);
@@ -1562,17 +1625,8 @@ function sync(s) {
   }
   for (let q of s.players)
     if (q.id !== id && !others.has(q.id)) {
-      let root = available[q.team].pop();
-      if (!root) {
-        const gun = rifle();
-        root = makeSoldier(q.team, gun, q.role || 0);
-        root.userData.gun = gun;
-        let shade = shadow(1.36, 1.21);
-        root.add(shade);
-        shade.name = 'shade';
-      }
+      const root = fetchSoldier(q.team, q.role || 0);
       root.userData.setQuirk?.(q.id);
-      root.userData.setRole?.(q.role || 0);
       scene.add(root);
       root.position.set(q.x, q.y, q.z);
       root.rotation.y = q.yaw;
@@ -1708,7 +1762,7 @@ function ownRider(t, dt, show) {
     pitch: me.seat ? riderPitch : ctl.pitch,
     low: 0,
     steer: (carState[car.id] || car).steer || 0,
-    reload: progress('r' + id, weaponOf(me.gun, me.kit).reload, serverNow()),
+    reload: loading(me),
     fire: max(0, flash),
     wrap: me.wrap > 0 ? 1 : 0,
     seated: !manning(),
@@ -1730,16 +1784,22 @@ function ownDown(t, dt) {
   const on = me.hp <= 0 && me.down && !me.blown && me.respawn > 0.3 && state.phase === 'playing' && !(selfBody?.parent && ragdollOf(selfBody));
   if (!on) {
     if (me.hp > 0) proneWas = +!!me.prone;
+    // Se rindió o se desangró: el cuerpo se queda donde estaba.
+    if (downRig?.visible && me.hp <= 0 && !me.blown && me.respawn <= 0.3) {
+      downRig.userData.face.scale.setScalar(1);
+      bodies.leave(downRig, downRig.userData.team);
+      downRig = null;
+    }
     if (downRig) downRig.visible = false;
     downFor = downPose = downHaul = 0;
     return null;
   }
   const role = me.role || 0;
   if (!downRig || downRig.userData.team !== me.team) {
-    if (downRig) scene.remove(downRig);
-    const gun = rifle();
-    downRig = makeSoldier(me.team, gun, role);
-    Object.assign(downRig.userData, { gun, team: me.team, role });
+    if (downRig) store(downRig, downRig.userData.team);
+    downRig = fetchSoldier(me.team, role);
+    downRig.getObjectByName('shade').visible = false;
+    Object.assign(downRig.userData, { team: me.team, role });
     scene.add(downRig);
   }
   if (downRig.userData.role !== role) (downRig.userData.role = role), downRig.userData.setRole?.(role);
@@ -1895,6 +1955,8 @@ function animatePlayers(t, dt) {
       }
     }
   }
+  bodies.most = touch ? 3 + 2 * tier : 8 + 4 * tier;
+  bodies.update(dt, cam.position, tier < 1 ? 120 : 260);
   for (let p of state.players) {
     const own = p.id === id,
       o = own ? ownSoldier(dt) : others.get(p.id);
@@ -1915,6 +1977,16 @@ function animatePlayers(t, dt) {
     if (!gone) o.lie = lying ? min(1, (o.lie || 0) + dt * 1.6) : max(0, (o.lie || 0) - dt * (p.hauled ? 3 : 1.7));
     o.dead = p.hauled ? min(1, o.dead + dt * 2.2) : p.hp > 0 ? 0 : lying || gone ? max(0, o.dead - dt * 2) : min(1, o.dead + dt * 1.65);
     o.fire = max(0, o.fire - dt * 10);
+    // Está por reaparecer: el cuerpo se queda y él toma otro.
+    if (own || p.hp > 0) o.left = false;
+    else if (!o.left && p.vehicle < 0 && p.respawn <= (p.down ? 0.3 : 2)) leaveBody(o, p), (root = o.root);
+    // Charco debajo del caído, un momento después de que toca el piso.
+    if (p.hp > 0 || p.vehicle >= 0) o.pool = 0;
+    else if (o.pool >= 0 && (o.pool += dt) > 1.1) {
+      o.pool = -1;
+      if (root.visible && dist(me, p) < 90) fx.pool(root.userData.bones[0].getWorldPosition(V()), 0.7 + 0.5 * Math.random());
+    }
+    if (dist(me, p) < 30) root.userData.soak?.(dt);
     // Cuerpo despedido por una explosión: lo mueve la física (ragdoll.js) hasta que reaparece.
     if (ragdollOf(root)) {
       if (p.hp > 0 || p.vehicle >= 0) drop(root);
@@ -1985,8 +2057,9 @@ function animatePlayers(t, dt) {
       audio.door({ x: ip.x, y: ip.y + 1, z: ip.z }, w?.kind === 1);
     }
     o.vehicle = p.vehicle;
-    if (p.reload > 0 && !o.reloading && (own ? fromBack() : near < 40)) p.gun === 6 ? rockets.reload({ x: p.x, y: p.y + 1.2, z: p.z }) : audio.reload({ x: p.x, y: p.y + 1.2, z: p.z }, p.gun, !p.ammo, weaponOf(p.gun, p.kit).reload);
-    o.reloading = p.reload > 0;
+    const filling = p.gun === 6 ? charging(p) : p.reload > 0;
+    if (filling && !o.reloading && (own ? fromBack() : near < 40)) p.gun === 6 ? rockets.reload({ x: p.x, y: p.y + 1.2, z: p.z }) : audio.reload({ x: p.x, y: p.y + 1.2, z: p.z }, p.gun, !p.ammo, weaponOf(p.gun, p.kit).reload);
+    o.reloading = filling;
     if (p.hp <= 0 && !o.wasDead && near < 42) audio.combatShout('down', { x: p.x, y: p.y + 1.3, z: p.z });
     o.wasDead = p.hp <= 0;
     // Arma baja salvo al apuntar, disparar hace poco o ir en el 4×4.
@@ -2015,7 +2088,7 @@ function animatePlayers(t, dt) {
       toss: progress('t' + p.id, 1.05, serverNow()),
       steer: v ? v.steer || 0 : 0,
       prone:o.prone, crouch: trip ? trip.crouch : o.crouch,
-      reload: progress('r' + p.id, weaponOf(p.gun, p.kit).reload, serverNow()),
+      reload: loading(p),
       swap: o.swap ?? 1,
       fire: o.fire,
       dead: o.dead,
@@ -2069,14 +2142,14 @@ function animatePlayers(t, dt) {
         if (!own && near < 14) audio.gear(p.id, ip, 1);
       }
       if (o.swap < 1) {
-        o.swap = min(1, o.swap + dt / 0.52);
+        o.swap = min(1, o.swap + dt / (p.gun === 6 && o.swap >= 0.5 ? 1.3 : 0.52));
         if (o.swap >= 0.5) o.gun = p.gun;
       }
       fitKit(gun, p.kit);
       equip(gun, o.gun);
       if (p.gun === 6) {
         const w = gun.getObjectByName('warhead');
-        if (w) w.visible = p.ammo > 0 || (p.reload > 0 && p.reload < 1.5);
+        if (w) w.visible = p.bag > 0 ? loading(p) > 0.74 : p.ammo > 0 || (p.reload > 0 && p.reload < 0.9);
       }
       const beam = !!(p.kit & (LASER | LIGHT)) && (own || p.beam) && !o.dead && !(v && p.seat === 0) && (own ? fromBack() && ctl.beam : near < 300);
       if (beam !== o.beam || gun.userData.kit !== o.beamKit) {
@@ -2344,7 +2417,8 @@ function matchFrame(t, dt) {
     }
   }
   if (swapT < 1) {
-    swapT = min(1, swapT + dt / 0.36);
+    // El tubo pesa: tarda más en llegar al hombro.
+    swapT = min(1, swapT + dt / (swapTo === 6 && swapT >= 0.5 ? 1.3 : 0.36));
     if (swapT >= 0.5 && shownGun !== swapTo) {
       shownGun = swapTo;
       // La primera vez con el lanzacohetes, cómo se usa.
@@ -2802,7 +2876,7 @@ function matchFrame(t, dt) {
     drawGun.scope.map = scopeTarget.texture;
   }
   // Lanzacohetes: la punta del cohete asoma en la boca solo si está cargado.
-  drawGun.gun.userData.loaded = me.ammo > 0 || (me.reload > 0 && me.reload < 1.5);
+  drawGun.gun.userData.loaded = me.ammo > 0 || (me.reload > 0 && me.reload < 0.9);
   drawGun.gun.userData.dry = me.ammo === 0;
   drawGun.braced = !!(me.prone || (me.crouch && ctl.ads && !tied));
   drawGun.reloadTime = weaponOf(me.gun, me.kit).reload;
@@ -2826,7 +2900,7 @@ function matchFrame(t, dt) {
       +run,
       +moving,
       flash,
-      shownGun === me.gun && swapT >= 0.5 ? progress('r' + id, weaponOf(me.gun, me.kit).reload, serverNow()) : 0,
+      shownGun === me.gun && swapT >= 0.5 ? loading(me) : 0,
       ctl.look,
       progress('t' + id, 1.05, serverNow()),
       ctl.lift,
