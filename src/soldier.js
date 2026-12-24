@@ -1311,10 +1311,10 @@ function buildRoleKits(team, chest, face) {
 // Tela con pliegues y desgaste, cordura con costuras, piel con barba o pintura, y vidrio que refleja.
 // El barro sube desde las botas y se junta en rodillas, codos y asiento.
 const HEAD = `
-attribute vec4 stuff;attribute vec3 rest;varying vec4 vStuff;varying vec3 vRest;varying float vBone;
+attribute vec4 stuff;attribute vec3 rest;varying vec4 vStuff;varying vec3 vRest;varying float vBone;varying float vMine;
 `;
 const LOOK = `
-varying vec4 vStuff;varying vec3 vRest;varying float vBone;
+varying vec4 vStuff;varying vec3 vRest;varying float vBone;varying float vMine;uniform float uSelf;
 uniform vec4 uStain[5];uniform vec4 uPath[5];uniform int uStains;
 uniform vec4 uLook;uniform vec4 uFace;uniform vec3 uTone;uniform vec3 uDirt;uniform vec3 uKnit;
 float sHash(vec3 p){p=fract(p*.3183099+vec3(.11,.17,.13));p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
@@ -1414,6 +1414,7 @@ function dress(base, team) {
       uStain: { value: Array.from({ length: 5 }, () => new T.Vector4()) }, // punto en el hueso y radio
       uPath: { value: Array.from({ length: 5 }, () => new T.Vector4()) }, // hacia dónde iba la bala, y hueso
       uStains: { value: 0 },
+      uSelf: { value: 0 }, // el cuerpo propio desde los ojos: sin cabeza ni brazos (la sombra los conserva)
       uFace: { value: new T.Vector4(0.5, 0, 0, 0) },
       uTone: { value: new T.Vector3(1, 1, 1) },
       uDirt: { value: new T.Color(desert ? 0xa3845c : 0x5a4932) },
@@ -1421,10 +1422,10 @@ function dress(base, team) {
     };
   mat.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, u);
-    s.vertexShader = HEAD + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvStuff=stuff;vRest=rest;vBone=skinIndex.x;');
+    s.vertexShader = HEAD + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvStuff=stuff;vRest=rest;vBone=skinIndex.x;\nvMine=vBone>8.5||abs(vBone-2.)<.5?1.:.0;');
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', '#include <common>\n' + LOOK)
-      .replace('#include <map_fragment>', 'diffuseColor.rgb*=mix(vec3(.92),texture2D(map,vMapUv+vec2(0.,uLook.w*vStuff.x)).rgb,vStuff.x);')
+      .replace('#include <map_fragment>', 'if(uSelf*vMine>.5||(uSelf>1.5&&abs(vBone-1.)<.1&&vRest.y>.41))discard;\ndiffuseColor.rgb*=mix(vec3(.92),texture2D(map,vMapUv+vec2(0.,uLook.w*vStuff.x)).rgb,vStuff.x);')
       .replace('#include <color_fragment>', SURFACE)
       .replace(
         '#include <roughnessmap_fragment>',
@@ -1567,6 +1568,25 @@ export function makeSoldier(team, rifle, role = 0) {
     swathe?.show(0, 0, 0);
   };
   root.userData.bind = () => (bound = true);
+  // Cuerpo propio visto desde los ojos: la cabeza y los brazos no se dibujan (los brazos y el arma los pone la
+  // primera persona), pero la sombra es la del soldado entero, con un arma simple que solo hace sombra.
+  let stand = null;
+  root.userData.self = (on) => {
+    blood.uSelf.value = +on; // 2: sentado, además sin el cuello de la chaqueta, que queda a la altura de la vista
+    root.userData.mine = !!on;
+    for (const b of [face, bones[Lhand], bones[Rhand], bones[Lsleeve]]) b.visible = !on;
+    if (on && !stand) {
+      const g = new T.BoxGeometry(0.05, 0.09, 0.78).translate(0, 0.03, -0.18);
+      stand = new T.Mesh(g, new T.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
+      stand.castShadow = true;
+      root.add(stand);
+    }
+    if (stand) (stand.visible = !!on && rifle.visible), stand.position.copy(rifle.position), stand.quaternion.copy(rifle.quaternion);
+    if (on) rifle.visible = false;
+  };
+  // Dónde quedan los ojos respecto del soldado, ya animado.
+  root.userData.eyes = (to) => to.set(0, 0.09, -0.1).applyQuaternion(face.quaternion).add(face.position);
+  root.userData.neck = (to) => to.copy(face.position);
   root.userData.soak = (dt) => {
     for (let i = 0; i < soak.length; i++) blood.uStain.value[i].w += (soak[i] * 1.5 - blood.uStain.value[i].w) * (1 - Math.exp(-dt * 0.55));
   };

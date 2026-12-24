@@ -513,8 +513,36 @@ let glideT = 1,
   glideTime = 0.5;
 let viewWas = 'eyes';
 const fromBack = () => backK > 0.5 && !!backBody?.root.visible;
+// Desde los ojos también se ve el cuerpo propio: el tronco, las piernas y los pies.
+const ownEyes = () => settings.ownBody && !(backK > 0.02) && !!me && me.hp > 0 && me.vehicle < 0 && !(me.trip > 0) && !(me.ragdoll > 0) && !(me.ko > 0) && !ctl.downed;
+const bodyGap = V(),
+  bodyEye = V(),
+  bodyTo = V();
+let bodyFresh = true;
+const seatGap = new T.Vector4(0, 0, 0, -1);
+// Con la cámara ya puesta, el cuerpo se acomoda para que sus ojos queden donde está la vista, un poco atrás:
+// así el pecho no tapa los pies al mirar para abajo. Los pies siguen apoyados donde pisan.
+function wearBody(dt) {
+  const root = backBody?.root;
+  if (!root) return;
+  const on = root.visible && !(backK > 0.02);
+  root.userData.self(on);
+  if (!on) return void (bodyFresh = true);
+  root.userData.eyes(bodyEye);
+  const lie = min(1, max(0, poseOf(me) - 1)),
+    yaw = root.rotation.y,
+    gone = 0.05 * lie - 0.05,
+    ex = -0.03, // centrado debajo de la vista, aunque la cabeza se incline sobre la culata
+    ez = bodyEye.z - gone;
+  bodyTo.set(-(ex * cos(yaw) + ez * sin(yaw)), 0, -(-ex * sin(yaw) + ez * cos(yaw)));
+  bodyFresh ? bodyGap.copy(bodyTo) : bodyGap.lerp(bodyTo, 1 - Math.exp(-dt * 9));
+  bodyFresh = false;
+  root.position.x = cam.position.x + bodyGap.x;
+  root.position.z = cam.position.z + bodyGap.z;
+}
 function ownSoldier(dt) {
-  if (!(backK > 0.02) || !me || me.hp <= 0) {
+  const mine = ownEyes();
+  if ((!(backK > 0.02) && !mine) || !me || me.hp <= 0) {
     if (backBody) backBody.root.visible = false;
     return null;
   }
@@ -541,7 +569,7 @@ function ownSoldier(dt) {
 }
 // Boca del arma propia en el mundo: la de primera persona o la del soldado si la cámara está atrás.
 // El cuerpo propio que se está viendo desde afuera: a pie, o sentado en el vehículo.
-const seenBody = () => (fromBack() ? backBody.root : car && selfRig?.visible ? selfRig : null);
+const seenBody = () => (fromBack() ? backBody.root : car && selfRig?.visible && !selfRig.userData.mine ? selfRig : null);
 // De dónde saltan las vainas en esa vista: del cajón del arma que tiene en las manos.
 function ownPort() {
   const gun = seenBody()?.userData.gun;
@@ -1837,9 +1865,9 @@ function seatRider(root, v, seat, yaw, pitch = 0) {
   return twist + (side - twist) * 0.3;
 }
 // Uno mismo en tercera persona (4×4 y cuatri): el soldado entero de su bando y su clase,
-// sentado como lo ven los demás. En primera persona no se dibuja (se ven las manos).
+// sentado como lo ven los demás. Desde los ojos (mine) se ve sin cabeza ni brazos: las manos van aparte.
 let selfRig = null;
-function ownRider(t, dt, show) {
+function ownRider(t, dt, show, mine = false) {
   if (!show || !me || !car) {
     if (selfRig) selfRig.visible = false;
     return;
@@ -1877,6 +1905,19 @@ function ownRider(t, dt, show) {
     quad: isQuad(car),
     twist,
   });
+  selfRig.userData.self(mine ? 2 : 0);
+  if (mine) {
+    // Sentado, el cuerpo se corre para que el cuello quede justo debajo de la vista: se ven el pecho, las
+    // piernas y los pies, y nunca la ropa por adentro.
+    selfRig.updateMatrixWorld();
+    selfRig.worldToLocal(bodyTo.copy(cam.position)).sub(selfRig.userData.neck(bodyEye));
+    bodyTo.y = max(-0.06, min(0.1, bodyTo.y - 0.17));
+    bodyTo.z += 0.13;
+    if (seatGap.w !== car.id * 16 + me.seat) seatGap.set(bodyTo.x, bodyTo.y, bodyTo.z, car.id * 16 + me.seat);
+    const k = 1 - Math.exp(-dt * 7);
+    seatGap.set(mix(seatGap.x, bodyTo.x, k), mix(seatGap.y, bodyTo.y, k), mix(seatGap.z, bodyTo.z, k), seatGap.w);
+    selfRig.position.add(bodyTo.set(seatGap.x, seatGap.y, seatGap.z).clampLength(0, 0.6).applyQuaternion(selfRig.quaternion));
+  }
 }
 // Uno mismo caído y herido, en primera persona: se ve el cuerpo tendido, con las piernas adelante
 // y la mano apretando la herida, desde los ojos. Devuelve dónde quedan los ojos, o nada.
@@ -2209,7 +2250,7 @@ function animatePlayers(t, dt) {
       dt,
       // Frenando con envión sigue con las piernas a la velocidad que de verdad lleva.
       speed: trip ? (o.gait = mix(o.gait ?? 0, trip.walk, 1 - Math.exp(-dt * 9))) : (o.gait = p.moving || p.brake > 0 ? min(p.sprint || p.brake > 0 ? RUN : p.prone?.92:p.crouch ? 2.15 : p.ads ? 2.4 : 4.4, (o.spd ?? 9) * 1.05) : 0),
-      pitch: v && p.seat === gunSeat(v) ? gunPitch(v) : v && p.seat ? riderPitch : ip.pitch,
+      pitch: v && p.seat === gunSeat(v) ? gunPitch(v) : v && p.seat ? riderPitch : own && !(backK > 0.02) ? ip.pitch * 0.15 : ip.pitch,
       back,
       low: o.low,
       toss: progress('t' + p.id, 1.05, serverNow()),
@@ -2847,7 +2888,7 @@ function matchFrame(t, dt) {
   const tying = me.hp > 0 && me.wrap > 0 ? progress('w' + id, wrapTime(me.role || 0, me.wrapMate), serverNow()) : 0,
     helms = car && me.seat === 0 && !armored && !jeepThird ? (isQuad(car) ? barArms : wheelArms) : null;
   rideWrap(helms?.(), (f) => helms?.(f), tying, dt, t);
-  ownRider(t, dt, !!jeepThird && !!carObj);
+  ownRider(t, dt, !!carObj && (!!jeepThird || (settings.ownBody && !armored && !mg && !trip && car.kind !== 1)), !jeepThird);
   const ragdollK = me.ragdoll > 0 ? Math.min(1, (me.ragdoll / Math.max(0.01, me.ragdollMax || 1)) * 2.2) : 0;
   const ragdollSpin = me.ragdoll > 0 ? Math.sin(me.ragdoll * 7.5) * ragdollK : 0;
   cam.rotation.set(
@@ -2963,6 +3004,7 @@ function matchFrame(t, dt) {
   // Con la mira 2× la vista de alrededor acerca poco: el aumento está dentro de la lente.
   cam.fov = optic?sightFov(sightX):mg?mix(settings.fov, settings.fov * 0.55, zoom):mix(settings.fov + 3 * dash, scoped ? settings.fov * 0.66 : adsFov, zoom) - recoil.zoom;
   cam.updateProjectionMatrix();
+  wearBody(dt);
   treadGrass();
   world.update(
     t,

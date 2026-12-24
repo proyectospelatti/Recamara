@@ -16,6 +16,7 @@ export const defaults = {
   reach: 1,
   fpsCap: globalThis.matchMedia?.('(pointer: coarse)').matches ? 60 : 0, // en el celular, 60: más rápido calienta y al rato va peor
   showFps: false,
+  ownBody: true, // el propio cuerpo en primera persona
   autoRes: true,
   // Sangre al recibir un tiro, manchas y charcos.
   blood: true,
@@ -92,6 +93,7 @@ const groups = [
     title: 'IMAGEN',
     items: [
       { key: 'fov', label: 'Campo de visión', min: 60, max: 95, step: 1, fmt: (v) => v + '°' },
+      { key: 'ownBody', label: 'Ver mi cuerpo en primera persona', type: 'toggle' },
       { key: 'blood', label: 'Sangre y manchas', type: 'toggle' },
       { key: 'uiSize', label: 'Escala de la interfaz', min: 0.6, max: 1.5, step: 0.05, fmt: (v) => Math.round(v * 100) + '%' },
       { key: 'showNet', label: 'Mostrar jugadores y ping', type: 'toggle' },
