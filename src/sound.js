@@ -54,6 +54,7 @@ import vozCargado from './sonidos/voz-cargado.mp3';
 import pararse from './sonidos/pararse.mp3';
 import equipoTrotar from './sonidos/equipo-trotar.mp3';
 import equipoCorrer from './sonidos/equipo-correr.mp3';
+import VOICES from 'sonidos-voces';
 import { initVehicles, vehicle as vehicleVoice, sweepVehicles, silenceVehicles, crashSound, doorSound } from './vehicle-audio.js';
 const SPEED_OF_SOUND = 343;
 const { random, min, max, abs, hypot, exp, sin, cos, PI } = Math;
@@ -1315,7 +1316,30 @@ function formantGrunt(pos, f0, f1, dur, F1, F2, vol, busName = 'combat', at = 0)
     dec();
   }
 }
+// Frases grabadas (voces.js decide cuáles y cuándo): voz-frase.mp3. Se abren la primera vez que hacen falta y se
+// guardan las últimas, para no llenar la memoria del celular. Devuelve cuánto dura, o 0 si todavía no está lista.
+const spoken = new Map(),
+  VOICE = ['us1', 'us2', 'ru1', 'ru2'];
+export const hasVoices = () => Object.keys(VOICES).length > 0;
+export function speak(who, line, pos, tone = 1) {
+  // Si falta esa voz, la otra del mismo bando.
+  const key = [who, who ^ 1].map((w) => VOICE[w] + '-' + line + '.mp3').find((k) => VOICES[k]),
+    bytes = VOICES[key];
+  if (!a || !active || !dry || !bytes) return 0;
+  let s = spoken.get(key);
+  if (!s) {
+    if (spoken.size > (mobile ? 24 : 80)) spoken.delete(spoken.keys().next().value);
+    spoken.set(key, (s = { buf: null }));
+    a.decodeAudioData(bytes.slice().buffer, (buf) => { const t = trim(buf); t ? Object.assign(s, t) : (s.dur = 0); }, () => (s.dur = 0))?.catch?.(() => {});
+  } else spoken.delete(key), spoken.set(key, s); // la más usada, al final
+  if (s.dur === 0) return 0;
+  // Todavía se está abriendo: suena apenas esté.
+  if (!s.buf) return setTimeout(() => s.buf && clip(s, pos, pos ? 1.25 : 0.62, tone, 5, 60, pos ? 0.16 : 0.05), 60), 1.4;
+  clip(s, pos, pos ? 1.25 : 0.62, tone, 5, 60, pos ? 0.16 : 0.05);
+  return s.dur / tone;
+}
 export function combatShout(kind, pos = null) {
+  if (kind !== 'hurt' && hasVoices()) return; // ya lo dice la grabación
   if (!a || !active || !dry) return;
   if (pos && !fin(pos)) return;
   const t = a.currentTime,

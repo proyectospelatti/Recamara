@@ -633,12 +633,16 @@ export class Match {
     p.tripOut = false;
   }
   // ¿Entra parado un soldado en este punto (marco del vehículo) y se llega desde donde está?
+  exitFloor(v) {
+    // Con el techo en el suelo el origen del chasis queda elevado.
+    return overturned(v) ? max(height(v.x, v.z), v.y - chassisOf(v).hi) : v.y;
+  }
   roomAt(p, v, lx, lz, from = p, wide = 0) {
     const [x, z] = toWorld(v, lx, lz),
       out = { ...p, x, z, y: height(x, z), vehicle: -1, seat: -1, vy: 0, trip: 0, tripT: 0, tripOut: false };
     // Sobre un puente o un piso, el suelo está más arriba que el terreno.
     stepPlayer(out, idle(p), DT, this.vehicles);
-    if (hypot(out.x - x, out.z - z) > 0.05 || abs(out.y - v.y) > 1.6) return null;
+    if (hypot(out.x - x, out.z - z) > 0.05 || abs(out.y - this.exitFloor(v)) > 1.6) return null;
     return from && !this.clearWay(from.x, from.y, from.z, x, z, wide) ? null : out;
   }
   // Línea libre entre dos puntos a la altura del pecho; con wide, también a los costados.
@@ -731,7 +735,7 @@ export class Match {
     for (const z of [k.d + 0.45, -k.d - 0.45]) for (const x of [0, 0.7, -0.7]) spots.push([x * k.w, z]);
     const [lx, , lz] = seatSpot(p, v),
       [x, z] = toWorld(v, lx, lz),
-      from = { x, y: v.y, z };
+      from = { x, y: this.exitFloor(v), z };
     // Primero con lugar para todo el cuerpo; si no hay ninguno, por donde pase justo.
     for (const wide of [0.25, 0])
       for (const [a, b] of spots) {
@@ -2084,7 +2088,6 @@ export class Match {
       if (p.gun !== 5 && p.gun !== LAUNCHER) fill(p.gun, p);
       // Lo guardado también: el fusil mientras usa la pistola y al revés.
       for (const gun of [c.primary, c.secondary]) if (gun !== p.gun && c.inventory?.[gun]) fill(gun, c.inventory[gun]);
-      if (c.boxes % SUPPORT.grenadeEvery === 0 && p.grenades < ROLES[c.role].grenades) (p.grenades++, (gave = true));
       if (c.boxes % 2 === 0 && p.bandages < WOUND.kits[c.role]) (p.bandages++, (gave = true));
       if (gave) {
         say(c.ws, { t: 'event', kind: 'aid', type: 'ammo', id: box.p.id, to: p.id });
@@ -2296,7 +2299,6 @@ export class Match {
       c.supply = home ? countdown(c.supply) : 1;
       if (!c.supply) {
         p.reserve = min(WEAPON.reserve, p.reserve + WEAPON.mag);
-        p.grenades = min(ROLES[c.role].grenades, p.grenades + 1);
         p.bandages = min(WOUND.kits[c.role], p.bandages + 1);
         // El lanzacohetes guardado también se repone en la base, de a un cohete.
         const tube = c.inventory?.[LAUNCHER];

@@ -79,7 +79,7 @@ export function rustling(mat, time, near) {
         if(stirred>.004){
           // Toda la mata se hamaca y cada ramita tiembla por su cuenta.
           float a=dot(root.xz,vec2(.7,1.3)),b=dot(floor(position*6.),vec3(3.1,5.7,2.3));
-          bushAt.xyz+=stirred*tall*(vec3(sin(shakeTime*13.+a),0.,cos(shakeTime*10.7+a*1.7))*.05+vec3(sin(shakeTime*29.+b),cos(shakeTime*34.+b*1.3)*.6,sin(shakeTime*25.+b*1.9))*.026);
+          bushAt.xyz+=stirred*tall*(vec3(sin(shakeTime*13.+a),0.,cos(shakeTime*10.7+a*1.7))*.08+vec3(sin(shakeTime*29.+b),cos(shakeTime*34.+b*1.3)*.6,sin(shakeTime*25.+b*1.9))*.042);
         }
         for(int i=0;i<${FEET};i++){
           vec4 f=feet[i];if(f.w<=0.)continue;
@@ -145,7 +145,9 @@ export function bushShape(seed, cards) {
     for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) { const a = b + j * 3 + i; f.push(a, a + 1, a + 4, a, a + 4, a + 3); }
     quads.push(f);
   };
-  const limb = (pts, r0, r1, sides = 5) => {
+  // En el celular, tallos de tres caras y la mitad de las ramas finas.
+  const few = cards < 150;
+  const limb = (pts, r0, r1, sides = few ? 3 : 5) => {
     const b = wood.p.length / 3,
       d = V(0, 0, 0),
       a = V(0, 0, 0),
@@ -190,9 +192,9 @@ export function bushShape(seed, cards) {
       bow = V(c.x * 0.35 + foot.x, c.y * 0.48, c.z * 0.35 + foot.z),
       tip = V(c.x * 1.12, c.y + s * 0.35, c.z * 1.12);
     limb([foot, bow, V(c.x * 0.85, c.y * 0.9, c.z * 0.85), tip], 0.013 + r() * 0.005, 0.0035);
-    for (let k = 0; k < 2; k++) {
+    for (let k = 0; k < (few ? 1 : 2); k++) {
       const a = r() * tau;
-      limb([bow.clone().lerp(c, 0.25 + 0.4 * k), c.clone().add(V(cos(a) * s * 0.35, s * 0.1, sin(a) * s * 0.35)), c.clone().add(V(cos(a) * s * 0.8, s * (0.2 + r() * 0.4), sin(a) * s * 0.8))], 0.0065, 0.002, 4);
+      limb([bow.clone().lerp(c, 0.25 + 0.4 * k), c.clone().add(V(cos(a) * s * 0.35, s * 0.1, sin(a) * s * 0.35)), c.clone().add(V(cos(a) * s * 0.8, s * (0.2 + r() * 0.4), sin(a) * s * 0.8))], 0.0065, 0.002, few ? 3 : 4);
     }
   }
   const total = lobes.reduce((k, [, s]) => k + s * s, 0);
@@ -206,7 +208,7 @@ export function bushShape(seed, cards) {
         at = c.clone().addScaledVector(d, s * (0.12 + r() * 0.42)),
         up = d.clone().multiplyScalar(0.9).add(V((r() - 0.5) * 0.7, 0.42 + r() * 0.35, (r() - 0.5) * 0.7)).normalize(),
         side = V(r() - 0.5, (r() - 0.5) * 0.6, r() - 0.5).cross(up).normalize(),
-        size = (0.33 + r() * 0.12) * (cards < 150 ? 1.22 : 1),
+        size = (0.33 + r() * 0.12) * (few ? 1.22 : 1),
         end = at.clone().addScaledVector(up, size * 0.6),
         far = min(1, hypot(end.x, (end.y - 0.4) * 1.05, end.z) / 0.6),
         normal = end.clone().sub(mid).normalize().multiplyScalar(0.7).addScaledVector(d, 0.4).add(V(0, 0.3, 0)).normalize(),

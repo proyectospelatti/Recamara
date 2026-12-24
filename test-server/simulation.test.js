@@ -599,7 +599,7 @@ test('Granadas: rebotan, explotan a los 3 s, dañan con la distancia y la pared 
   // Reabastecimiento en la base.
   setAt(a.p, bases[0].x, 0);
   advance(m, 70);
-  assert.equal(a.p.grenades, 2);
+  assert.equal(a.p.grenades, 1, "ni en la base se reponen solas");
 });
 
 test('Granadas: la cobertura reduce el daño', () => {

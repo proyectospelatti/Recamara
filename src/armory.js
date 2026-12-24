@@ -966,20 +966,22 @@ export function buildArmory(panel, deps) {
     pointers.clear();
     panel.classList.remove('zoomed');
     panel.hidden = true;
+    deps.onClose?.();
   }
   $('#armoryDone').onclick = close;
   $('#armoryBack').onclick = leaveZone;
   paint();
   const api = {
+    close,
     get isOpen() {
       return open;
     },
-    open() {
+    open(slot = "primary") {
       deps.pause?.();
       document.activeElement?.blur?.();
       panel.hidden = false;
       open = true;
-      view = deps.getLoadout().primary;
+      view = deps.getLoadout()[slot];
       hint.textContent = matchMedia('(pointer: coarse)').matches ? 'Tocá una pieza para cambiarla' : 'Clic en una pieza, o arrastrá para girar';
       if (!renderer) build();
       size();

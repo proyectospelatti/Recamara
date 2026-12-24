@@ -116,7 +116,8 @@ export function equip(gun, slot = 0) {
   for (const obj of gun.children) {
     if (obj.name.startsWith('kit-')) {
       obj.position.z = short(slot) ? (obj.name === 'kit-supp' ? 0.414 : obj.name === 'kit-comp' ? (slot === REVOLVER ? 0.392 : 0.414) : obj.name === 'kit-laser' ? 0.22 : 0) : 0;
-      if (slot === 6) obj.visible = false;
+      // La precarga del RPG usa el mismo modelo que vuelve a las manos.
+      obj.visible = slot !== 6 && slot !== 5 && !!obj.userData.fitted;
     } else if (obj.name === 'flash') {
       // El lanzacohetes tira desde la boca del tubo, más alta que el cañón del fusil.
       obj.position.z = slot === 6 ? -0.62 : tip + (short(slot) ? 0.414 : 0);

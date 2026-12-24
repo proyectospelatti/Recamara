@@ -89,7 +89,7 @@ test('Lanzacohetes: de costado perfora el tanque y con cuatro cohetes lo destruy
   }
 });
 
-test('Lanzacohetes: un cohete destruye el 4×4 y el daño llega cuando llega el cohete', () => {
+test('Lanzacohetes: un cohete destruye el 4×4 y el daño llega cuando llega el cohete', (t) => {
   const { m, a, b } = arena();
   const jeep = m.vehicles.find((v) => v.kind === 0 && !v.quad && v.team === b.p.team);
   shooter(m, a, 86, -60);
@@ -102,7 +102,10 @@ test('Lanzacohetes: un cohete destruye el 4×4 y el daño llega cuando llega el 
   p.pitch = Math.atan2(jeep.y + 0.9 - (p.y + eyeHeight(p)) + (ROCKET.gravity / (2 * ROCKET.speed ** 2)) * flat * flat, flat);
   Object.assign(p, { ammo: 1, reload: 0 });
   a.shot = 0;
+  // Esta prueba mide el tiempo de vuelo de un impacto directo. Sin dispersión aleatoria.
+  const random = t.mock.method(Math, 'random', () => 0, { times: 2 });
   m.fire(a);
+  random.mock.restore();
   const ev = a.ws.events.find((e) => e.kind === 'rocket');
   assert.ok(ev && ev.fly > 0.6, 'vuela unos ' + ev?.fly + ' s');
   m.tick();

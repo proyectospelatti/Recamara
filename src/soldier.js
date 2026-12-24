@@ -1,4 +1,4 @@
-import { glove, CUFF_L_OUT, CUFF_R_OUT } from './gloves.js';
+import { glove, CUFF_L_OUT, CUFF_R_OUT, FLAT_PALM } from './gloves.js';
 import { stillHand, gripOf, cuffOf } from './manos.js';
 import { bodyGeometry, restInverses } from './cuerpo.js';
 import { textile } from './camuflaje.js';
@@ -1306,7 +1306,13 @@ function buildRoleKits(team, chest, face) {
         if (part === 'tube') tube = lod;
       });
   };
-  wear.tube = (on) => tube && (tube.visible = on);
+  wear.tube = (on, tuck) => {
+    if (!tube) return;
+    tube.visible = on;
+    // Ajustar la correa y recoger el tubo contra la mochila al trepar.
+    tube.position.set(-0.08 * tuck, -0.035 * tuck, -0.06 * tuck);
+    tube.rotation.z = -0.29 * tuck;
+  };
   return wear;
 }
 // Material del soldado: una sola pasada para todo el cuerpo, pero cada parte se ve de lo que es.
@@ -2083,7 +2089,7 @@ export function makeSoldier(team, rifle, role = 0) {
     }
     // Lanzacohetes: baja el tubo, trae el cohete y lo mete por la boca, igual que en primera persona.
     tubeLoad = null;
-    kits.tube(slot !== 6);
+    kits.tube(slot !== 6, seated ? 1 : grab?.k || 0);
     if (slot === 6 && reload > 0 && !(fall > 0.05) && !(down > 0) && !mount && stow < 0.5) {
       tubeEye.quaternion.copy(chest.quaternion);
       tubeEye.position.copy(face.position);
@@ -2379,9 +2385,9 @@ export function makeSoldier(team, rifle, role = 0) {
       arm.quaternion.copy(rifle.quaternion);
       if (i === 0 && prop > 0 && !seated) {
         // Palma abierta contra el suelo, adelante y al costado del hombro.
-        target.set(-0.27, 0.045, start.z - 0.3);
+        target.set(-0.27, 0.06, start.z - 0.3);
         arm.position.lerp(target, smoothStep(prop));
-        arm.quaternion.slerp(flat.setFromEuler(turned.set(0, 0.25, pi, 'YXZ')), smoothStep(prop));
+        arm.quaternion.slerp(flat.setFromEuler(turned.set(0, 0.18, 0, 'YXZ')).multiply(FLAT_PALM), smoothStep(prop));
       }
       if (i === 0 && tubeLoad) arm.quaternion.multiply(tubeLoad.hq);
       if (ache) {

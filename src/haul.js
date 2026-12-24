@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { glove, cloth, CUFF_L as CUFF, CUFF_L_OUT as CUFF_OUT } from './gloves.js';
+import { glove, cloth, cuffAt, CUFF_L as CUFF, CUFF_L_OUT as CUFF_OUT } from './gloves.js';
 import { sleeve } from './sleeve.js';
 // Brazos en primera persona al arrastrar a un herido: las dos manos van a las correas del chaleco,
 // del lado de la cabeza, y los brazos se estiran o se doblan según a dónde se mire.
@@ -7,17 +7,18 @@ const V = (...a) => new T.Vector3(...a);
 let rig = null,
   mix = 0;
 const at = V(), wrist = V(), out = V(), shoulder = V(), side = V(), inv = new T.Matrix4();
-function build() {
+const [railCuff, railOut] = cuffAt('vertical', true);
+function build(rail = false) {
   rig = new T.Group();
   rig.arms = [-1, 1].map((s) => {
-    const hand = glove('cargador', true, true),
+    const hand = glove(rail ? 'vertical' : 'cargador', true, true),
       holder = new T.Group(),
       arm = sleeve(cloth(), 60, 22);
     // La mano derecha es la izquierda en espejo.
     hand.scale.x = s < 0 ? 1 : -1;
     holder.add(hand);
     rig.add(holder, arm);
-    return { s, hand, holder, arm };
+    return { s, hand, holder, arm, rail };
   });
   rig.traverse((o) => (o.frustumCulled = false));
 }
@@ -51,21 +52,21 @@ export function haulArms(scene, cam, body, dt, t, moving) {
 }
 
 // Estira un brazo hasta "at" (en el marco de la cámara), sin pasarse de su largo.
-function reachTo({ s, holder, arm }) {
+function reachTo({ s, holder, arm, rail }) {
   at.sub(shoulder);
   if (at.length() > 0.7) at.setLength(0.7);
   at.add(shoulder);
   holder.position.copy(at);
   // La muñeca apunta al hombro: la mano queda estirada en la línea del brazo.
   out.copy(shoulder).sub(at).normalize();
-  wrist.copy(CUFF_OUT);
+  wrist.copy(rail ? railOut : CUFF_OUT);
   if (s > 0) wrist.x *= -1;
   holder.quaternion.setFromUnitVectors(wrist, out);
   holder.updateMatrix();
-  wrist.copy(CUFF);
+  wrist.copy(rail ? railCuff : CUFF);
   if (s > 0) wrist.x *= -1;
   wrist.applyMatrix4(holder.matrix);
-  out.copy(CUFF_OUT);
+  out.copy(rail ? railOut : CUFF_OUT);
   if (s > 0) out.x *= -1;
   out.applyQuaternion(holder.quaternion);
   arm.userData.pose(wrist, out, shoulder, s);
@@ -80,7 +81,7 @@ export function boardArms(scene, cam, hands, t) {
   }
   if (!climb) {
     const kept = rig;
-    build();
+    build(true);
     climb = rig;
     rig = kept;
   }
@@ -98,9 +99,9 @@ export function boardArms(scene, cam, hands, t) {
     at.set(g.x, g.y, g.z).applyMatrix4(inv);
     // Si lo que agarra queda detrás o debajo de la vista, la mano asoma igual por el borde de abajo; y
     // cada brazo se queda de su lado, para que no se crucen delante de los ojos.
-    if (at.z > -0.48) at.z = -0.48;
-    at.y = Math.min(0.12, Math.max(at.y, -0.15));
-    at.x = a.s * Math.min(0.34, Math.max(0.1, at.x * a.s));
+    at.z = Math.min(at.z, -0.29);
+    at.y = Math.min(0.22, Math.max(at.y, -0.36));
+    at.x = a.s * Math.min(0.48, Math.max(0.06, at.x * a.s));
     // Sale desde abajo de la pantalla y vuelve.
     at.lerp(wrist.set(a.s * 0.2, -0.62, -0.2), 1 - g.w);
     reachTo(a);

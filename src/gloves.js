@@ -102,5 +102,7 @@ export const cuffAt = (pose, left) => {
 export const [CUFF, CUFF_OUT] = cuffAt('suelta', true),
   [CUFF_L, CUFF_L_OUT] = cuffAt('cargador', true),
   [CUFF_R, CUFF_R_OUT] = cuffAt('cuchillo', false);
+// Mano izquierda abierta apoyada en el piso: palma para abajo y dedos hacia adelante (-z), con el antebrazo detrás.
+export const FLAT_PALM = new T.Quaternion(-0.3414, -0.2291, 0.8653, -0.2868).normalize();
 // Tela de las mangas y los guantes, para las piezas que se arman en otros módulos.
 export const cloth=()=>textile();
