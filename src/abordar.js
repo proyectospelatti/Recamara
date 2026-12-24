@@ -36,7 +36,8 @@ export function swingPart(obj, part, open) {
       a = side * GATE.swing * open,
       x = home.x - side * GATE.x,
       z = home.z - GATE.z;
-    o.rotation.y = a;
+    // La rueda va de costado contra la cola: gira desde ahí y ahí vuelve (antes quedaba cruzada al cerrarse).
+    o.rotation.y = (o.userData.rest ??= o.rotation.y) + a;
     o.position.set(side * GATE.x + x * cos(a) + z * sin(a), home.y, GATE.z - x * sin(a) + z * cos(a));
     return;
   }

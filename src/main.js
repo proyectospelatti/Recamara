@@ -23,7 +23,7 @@ import { rideWrap } from './vendaje.js';
 import { makeWorld, vehicleSurface } from './world.js';
 import { camion, updateCamion } from './camion.js';
 import { depots, height, bases, vehicles as garages, roadDistance, mapId, MAPS, desert, coast } from './map.js';
-import { FALL, fallHeight, clampSeat, stepVehicle, stepPlayer, braking, eyeHeight, strideOf, poseOf, POSE, DT, gunKit, loadoutOf, cleanLoadout, velocity, WEAPONS, weaponOf, familyOf, ROCKET, RUN, dizzy, aimTurret, CANNON, AUTOCANNON, COAX, knockTrees, felled, isQuad, isCargo, isTruck, GUNNER, looseOf, HMG, HMG_UP, hmgFloor, lightArmor, kindOf, wrapTime, KNIFE, gunSeat, gunYaw, gunPitch, gunPivot, gunFloor, heavyArmor, shellsOf, boarding } from './shared.js';
+import { FALL, fallHeight, clampSeat, stepVehicle, overturned, upOf, stepPlayer, braking, eyeHeight, strideOf, poseOf, POSE, DT, gunKit, loadoutOf, cleanLoadout, velocity, WEAPONS, weaponOf, familyOf, ROCKET, RUN, dizzy, aimTurret, CANNON, AUTOCANNON, COAX, knockTrees, felled, isQuad, isCargo, isTruck, GUNNER, looseOf, HMG, HMG_UP, hmgFloor, lightArmor, kindOf, wrapTime, KNIFE, gunSeat, gunYaw, gunPitch, gunPivot, gunFloor, heavyArmor, shellsOf, boarding } from './shared.js';
 import { V, shadow, applyEnv } from './parts.js';
 import { rifle, firstPerson } from './rifle.js';
 import { truck, updateTruck, kickTruck, gunnerHands } from './truck.js';
@@ -123,6 +123,7 @@ function sample(kind, key, rt) {
     z: mix(p.z, q.z, k),
     yaw: lerpAngle(p.yaw, q.yaw, k),
     pitch: mix(p.pitch ?? 0, q.pitch ?? 0, k),
+    roll: lerpAngle(p.roll ?? 0, q.roll ?? 0, k),
     ty: lerpAngle(p.ty ?? 0, q.ty ?? 0, k),
     tp: mix(p.tp ?? 0, q.tp ?? 0, k),
     gy: lerpAngle(p.gy ?? 0, q.gy ?? 0, k),
@@ -201,6 +202,7 @@ ctl.canToss = () => {
   return ok;
 };
 const crashSpeed = [],
+  fallWas = [], // altura y velocidad de caída de cada vehículo
   crashPos = [],
   smokeAt = [];
 // Superficie bajo los pies: sobre una estructura es piso duro; si no, camino o pasto.
@@ -326,6 +328,7 @@ function setTier(q) {
   resize();
 }
 const pace = shadowPace(renderer);
+$('game').classList.toggle('coast', coast);
 const canvasSize = new T.Vector2();
 // La escena, con postproceso en PC desde ALTA.
 function drawScene() {
@@ -486,8 +489,17 @@ function ownSoldier(dt) {
   return backBody;
 }
 // Boca del arma propia en el mundo: la de primera persona o la del soldado si la cámara está atrás.
+// El cuerpo propio que se está viendo desde afuera: a pie, o sentado en el vehículo.
+const seenBody = () => (fromBack() ? backBody.root : car && selfRig?.visible ? selfRig : null);
+// De dónde saltan las vainas en esa vista: del cajón del arma que tiene en las manos.
+function ownPort() {
+  const gun = seenBody()?.userData.gun;
+  if (!gun) return null;
+  gun.updateWorldMatrix(true, false);
+  return gun.localToWorld(V(0.04, 0.05, -0.08));
+}
 function ownMuzzle() {
-  const f = fromBack() && backBody.root.getObjectByName('flash');
+  const f = seenBody()?.getObjectByName('flash');
   if (!f) return fpToWorld(drawGun.muzzle);
   f.updateWorldMatrix(true, false);
   return f.getWorldPosition(V());
@@ -1364,7 +1376,7 @@ function onEvent(m) {
       const right = V(1, 0, 0).applyQuaternion(cam.quaternion),
         up = V(0, 1, 0).applyQuaternion(cam.quaternion);
       eject = {
-        pos: fromBack() ? muzzle.clone().addScaledVector(V(0, 0, 1).applyQuaternion(cam.quaternion), 0.45) : V(0.1 * (1 - zoom), -0.1, -0.42).applyQuaternion(cam.quaternion).add(cam.position),
+        pos: ownPort() || V(0.1 * (1 - zoom), -0.1, -0.42).applyQuaternion(cam.quaternion).add(cam.position),
         vel: right.multiplyScalar(2 + Math.random()).addScaledVector(up, 1.4 + Math.random() * 0.8),
       };
     }
@@ -1514,7 +1526,7 @@ function predict(m) {
   if (!me || (me.hp <= 0 && !me.down) || state.phase === 'ended') return;
   // Subiendo o bajando todavía no maneja.
   if (car && me.seat === 0) {
-    stepVehicle(car, me.trip > 0 ? { ...m, f: 0, s: 0, hand: false } : m, DT, state.vehicles);
+    stepVehicle(car, me.trip > 0 ? {} : m, DT, state.vehicles, false);
     if (car.kind === 1 && !(me.trip > 0)) aimTurret(car, m.yaw, m.pitch, DT);
   }
   stepPlayer(me, m, DT, car ? [car] : state.vehicles);
@@ -1694,6 +1706,8 @@ function ride() {
   for (let k of ['x', 'y', 'z', 'speed', 'steer', 'tp', 'slip']) r[k] = mix(carFrom[k] || 0, car[k] || 0, a);
   r.yaw = lerpAngle(carFrom.yaw, car.yaw, a);
   r.ty = lerpAngle(carFrom.ty || 0, car.ty || 0, a);
+  r.pitch = mix(carFrom.pitch || 0, car.pitch || 0, a);
+  r.roll = lerpAngle(carFrom.roll || 0, car.roll || 0, a);
   return r;
 }
 // Dónde va sentado cada ocupante, en el sistema del vehículo (frente hacia -Z). En el
@@ -1913,7 +1927,7 @@ function animatePlayers(t, dt) {
     if (!driving && s.hp > 0) {
       // Interpolado entre dos estados reales; si voy de acompañante, apenas atrasado.
       const v = sample('v', s.id, car?.id === s.id ? serverNow() - 0.03 : renderTime());
-      if (v) Object.assign(target, { x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, steer: v.steer, ty: v.ty, tp: v.tp, gy: v.gy, gp: v.gp, slip: v.slip, hand: v.hand });
+      if (v) Object.assign(target, { x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, steer: v.steer, ty: v.ty, tp: v.tp, gy: v.gy, gp: v.gp, slip: v.slip, hand: v.hand, pitch: v.pitch, roll: v.roll });
     }
     let d = carState[s.id];
     if (!d || dist(d, target) > 6 || (d.hp <= 0 && s.hp > 0)) d = carState[s.id] = { ...target };
@@ -1923,6 +1937,8 @@ function animatePlayers(t, dt) {
       for (let key of ['x', 'y', 'z', 'speed', 'steer', 'tp', 'gp', 'slip']) d[key] = mix(d[key] || 0, target[key] || 0, k);
       d.hand = !!target.hand;
       d.yaw = lerpAngle(d.yaw, target.yaw, k);
+      d.pitch = mix(d.pitch || 0, target.pitch || 0, k);
+      d.roll = lerpAngle(d.roll || 0, target.roll || 0, k);
       d.ty = lerpAngle(d.ty || 0, target.ty || 0, k);
       d.gy = lerpAngle(d.gy || 0, target.gy || 0, k);
       if (car?.id === s.id && manning() && s.hp > 0) {
@@ -2507,7 +2523,8 @@ function matchFrame(t, dt) {
   }
   zoom = mix(zoom, +(ctl.ads && !tied && !ctl.nade && ((mg && me.hp > 0) || (shoot && shownGun !== 5 && !me.reload && swapT >= 0.85))), 1 - Math.exp(-dt * (scoped ? 10.5 : 16) * (1 - 0.65 * daze)));
   const optic=armored && me.seat===0 && ctl.gunner;
-  const jeepThird = car && car.kind !== 1 && !mg && onBack;
+  // Volcado se ve desde afuera: patas para arriba, adentro no se entiende nada.
+  const jeepThird = car && car.kind !== 1 && !mg && (onBack || overturned(carState[car.id] || car));
   // Visor del cañón: el aumento pasa de uno a otro sin saltar.
   sightX = optic ? mix(sightX, SIGHTS[ctl.sight], 1 - Math.exp(-dt * 13)) : SIGHTS[ctl.sight];
   $('sight').hidden = !optic;
@@ -2598,7 +2615,7 @@ function matchFrame(t, dt) {
   } else if (car && carObj) {
     const qd = isQuad(car);
     if (jeepThird) {
-      const pivot = V(0, qd ? 1.2 : 1.55, 0).applyQuaternion(carObj.quaternion).add(carObj.position),
+      const pivot = V(0, qd ? 1.2 : 1.55, 0).applyQuaternion(carObj.quaternion).lerp(V(0, qd ? 1.2 : 1.55, 0), 0.7).add(carObj.position),
         back = V(-sin(ctl.yaw) * cos(ctl.pitch), sin(ctl.pitch), -cos(ctl.yaw) * cos(ctl.pitch));
       const want = pivot.clone().addScaledVector(back, qd ? -4.6 : -6.4).add(V(0, qd ? 0.9 : 1.15, 0));
       want.y = max(want.y, height(want.x, want.z) + 0.8);
@@ -3005,7 +3022,9 @@ function matchFrame(t, dt) {
       surface: vehicleSurface(d.x, d.y, d.z),
     });
     // Freno de mano o derrape: marcas de las ruedas traseras, polvo y goma.
-    if (s.kind !== 1 && s.hp > 0 && dist(d, me) < 160) {
+    // En el aire o volcado, las ruedas no tocan nada.
+    const down = upOf(d) > 0.4 && d.y - height(d.x, d.z) < 0.35;
+    if (s.kind !== 1 && s.hp > 0 && down && dist(d, me) < 160) {
       const v = Math.abs(d.speed || 0),
         side = Math.abs(Math.sin(d.slip || 0)),
         power = Math.min(1, (d.hand && v > 1.5 ? 0.45 + v / 30 : 0) + (v > 3 ? side * 1.6 : 0));
@@ -3025,13 +3044,28 @@ function matchFrame(t, dt) {
           : [];
       fx.skid(s.id, wheels.length ? wheels : [{}, {}], power > 0.12 ? power : 0, vehicleSurface(d.x, d.y, d.z), { x: -Math.sin(dir) * sg, z: -Math.cos(dir) * sg }, dt);
     }
-    if (s.hp > 0 && Math.abs(d.speed || 0) > 3.2 && dist(d, me) < 190) {
+    if (s.hp > 0 && down && Math.abs(d.speed || 0) > 3.2 && dist(d, me) < 190) {
       const back = s.kind === 1 ? 2.7 : qd ? 0.7 : isCargo(s) ? 2.8 : 1.6,
         wide = s.kind === 1 ? 1.35 : qd ? 0.5 : 0.88,
         sg = d.speed < 0 ? -1 : 1,
         sy = sin(d.yaw),
         cy = cos(d.yaw);
       fx.trail([-1, 1].map((k) => ({ x: d.x + cy * wide * k + sy * back * sg, y: d.y, z: d.z - sy * wide * k + cy * back * sg })), Math.abs(d.speed), vehicleSurface(d.x, d.y, d.z), { x: -sy * sg, z: -cy * sg }, dt, s.kind === 1 ? 1.5 : qd ? 0.7 : 1);
+    }
+    // Caída: venía bajando rápido y el piso lo frena.
+    const fall = (fallWas[s.id] ??= { y: d.y, vy: 0 });
+    if (dt > 0) {
+      const vy = Math.abs(d.y - fall.y) > 5 ? 0 : (d.y - fall.y) / dt,
+        slam = fall.vy < -2.6 && vy > fall.vy * 0.45 ? -fall.vy : 0;
+      if (slam && dist(d, me) < 150) {
+        const power = min(1, (slam - 1.8) / 9),
+          at = { x: d.x, y: height(d.x, d.z) + 0.3, z: d.z };
+        audio.crash(at, power * 0.8, s.kind === 1);
+        for (const k of [-1, 1]) fx.crash({ x: at.x + cos(d.yaw) * 0.8 * k, y: at.y - 0.15, z: at.z - sin(d.yaw) * 0.8 * k }, power * 0.7);
+        if (car?.id === s.id) shake = max(shake, 0.25 + power);
+      }
+      fall.vy = slam ? 0 : mix(fall.vy, vy, 1 - Math.exp(-dt * 30));
+      fall.y = d.y;
     }
     // Choque: la velocidad cae de golpe.
     const prev = crashSpeed[s.id] ?? d.speed,
@@ -3110,7 +3144,22 @@ function matchFrame(t, dt) {
 }
 let frames = 0,
   slow = 0,
-  since = 0;
+  fast = 0,
+  since = 0,
+  matchAt = 0, // cuándo empezó a dibujarse esta partida
+  relief = 0, // cuánto se alivió el dibujo: 0 nada, 6 lo máximo
+  ceiling = 0; // hasta cuándo no volver a pedir más: recién se probó y no llegó
+// En el celular, si no llega a 27 cuadros se alivia de a un paso: primero el pasto lejano, después la definición y
+// recién ahí la calidad. Cuando sobra, se desanda el camino: un tirón al cargar no deja borrosa toda la partida.
+const RELIEF = [[1, 1, 0], [1, 0.7, 0], [0.86, 0.7, 0], [0.86, 0.6, 1], [0.74, 0.55, 1], [0.64, 0.5, 1], [0.56, 0.45, 1]];
+function setRelief(n) {
+  relief = max(0, min(RELIEF.length - 1, n));
+  const [sharp, grass, down] = RELIEF[relief];
+  detail = sharp;
+  world.lean(grass);
+  if (settings.quality < 0) setTier(max(0, autoTier - down));
+  resize();
+}
 function frame(now) {
   requestAnimationFrame(frame);
   if (renderer.getContext().isContextLost()) return;
@@ -3125,13 +3174,24 @@ function frame(now) {
   $('boot').hidden = true;
   if (touch && state) {
     if (!since) since = t;
+    matchAt ||= t;
     frames++;
     if (t - since > 3) {
-      let fps = frames / (t - since);
-      if (fps < 27 && detail > 0.63) {
-        detail *= 0.83;
-        resize();
-      } else if (fps < 27 && settings.quality < 0 && autoTier > 0) setTier(--autoTier);
+      const fps = frames / (t - since);
+      // Al empezar todavía se están armando las texturas: esos cuadros no cuentan.
+      if (t - matchAt > 9) {
+        slow = fps < 27 ? slow + 1 : 0;
+        fast = fps > 41 ? fast + 1 : 0;
+        if (slow >= 2 && relief < RELIEF.length - 1) {
+          if (fast === 0 && t < ceiling) ceiling = t + 90;
+          setRelief(relief + 1);
+          slow = 0;
+        } else if (fast >= 4 && relief > 0 && t > ceiling) {
+          setRelief(relief - 1);
+          ceiling = t + 14;
+          fast = 0;
+        }
+      }
       frames = 0;
       since = t;
     }
@@ -3149,7 +3209,7 @@ function frame(now) {
       since = t;
     }
   } else {
-    since = frames = 0;
+    since = frames = matchAt = slow = fast = 0;
   }
 }
 leave();

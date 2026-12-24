@@ -2,7 +2,7 @@ import * as T from 'three';
 import { shadow, camoFor, materialFor } from './parts.js';
 import { height } from './map.js';
 import { LOOSE } from './shared.js';
-import { loose, footing, char, weather, jerry } from './jeep.js';
+import { stand, loose, footing, char, weather, jerry } from './jeep.js';
 import { blenderParts } from './modelos.js';
 import { lensFor } from './livianos.js';
 import raw from './modelos/cuatri.bin';
@@ -88,36 +88,9 @@ export function updateQuad(obj, d, dt, steer = 0) {
   obj.visible = true;
   char(obj, d.hp <= 0);
   const speed = d.speed || 0;
-  const accel = u.speed === undefined || dt <= 0 ? 0 : (speed - u.speed) / dt;
-  u.speed = speed;
-  // Inclinación del terreno bajo los ejes del cuatriciclo.
-  const sy = Math.sin(d.yaw),
-    cy = Math.cos(d.yaw),
-    fd = 0.85,
-    wd = 0.52;
-  const hf = height(d.x - sy * fd, d.z - cy * fd),
-    hb = height(d.x + sy * fd, d.z + cy * fd),
-    hl = height(d.x - cy * wd, d.z + sy * wd),
-    hr = height(d.x + cy * wd, d.z - sy * wd);
-  const tPitch = Math.atan2(hf - hb, fd * 2),
-    tRoll = Math.atan2(hr - hl, wd * 2);
-  const lean = T.MathUtils.clamp(steer * speed * speed * 0.00055, -0.09, 0.09);
-  const squat = T.MathUtils.clamp(accel * 0.0055, -0.06, 0.06);
-  // Apoyado en las cuatro ruedas: la altura sale de los ejes, no del punto del medio.
-  const rest = (hf + hb + hl + hr) / 4;
-  if (u.y === undefined || Math.abs(d.y - u.y) > 4) {
-    u.pitch = tPitch;
-    u.roll = tRoll;
-    u.y = rest;
-  }
-  const k = 1 - Math.exp(-dt * 8);
-  u.pitch += (tPitch + squat - u.pitch) * k;
-  u.roll += (tRoll + lean - u.roll) * k;
-  u.y += (rest - u.y) * (1 - Math.exp(-dt * 24));
-  obj.position.set(d.x, u.y + 0.01 - (d.hp <= 0 ? 0.14 : 0), d.z);
-  obj.rotation.set(u.pitch, d.yaw, u.roll + (d.hp <= 0 ? 0.08 : 0), 'YXZ');
+  stand(obj, d, 0.01, 0.14);
   u.spinAngle = (u.spinAngle || 0) - (speed * dt) / 0.31;
-  footing(obj, [...u.frontWheels, ...u.rearWheels], 0.09);
+  footing(obj, [...u.frontWheels, ...u.rearWheels], 0.12);
   const ang = steer * 0.45;
   for (const w of u.frontWheels) {
     w.rotation.y = -ang;

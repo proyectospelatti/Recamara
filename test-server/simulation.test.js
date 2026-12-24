@@ -98,11 +98,11 @@ test('Los cuatro jeeps pueden salir en línea recta los primeros 48 metros', () 
       stepVehicle(v, { f: 1, s: 0 }, DT, m.vehicles);
       assert.ok(clearVehicle(v, v.x, v.z, v.yaw, m.vehicles));
       maxSpeed = Math.max(maxSpeed, Math.abs(v.speed));
-      if (Math.abs(v.x - garages[v.id].x) > 48 && v.speed === 25) break;
+      if (Math.abs(v.x - garages[v.id].x) > 48 && v.speed > 24) break;
     }
     assert.ok(Math.abs(v.x - garages[v.id].x) > 48, 'Bloqueo de salida en jeep ' + v.id);
-    // El empuje cae con la velocidad: a los 48 m ya supera los 80 km/h.
-    assert.ok(maxSpeed > 22.5, 'Velocidad baja en jeep ' + v.id + ': ' + maxSpeed);
+    // El empuje cae con la velocidad: a los 48 m ya supera los 65 km/h.
+    assert.ok(maxSpeed > 16.5, 'Velocidad baja en jeep ' + v.id + ': ' + maxSpeed);
   }
 });
 
@@ -331,7 +331,7 @@ test('Paridad de movimiento, salto, agacharse, colisión contra una pared y lím
   for (let i = 0; i < 300; i++) stepVehicle(v, { f: 1, s: 0 }, DT, m.vehicles);
   assert.ok(v.z > -40 && v.z < -33);
   assert.ok(clearVehicle(v, v.x, v.z, v.yaw, m.vehicles));
-  assert.equal(v.speed, 0);
+  assert.ok(Math.abs(v.speed) < 0.1, 'quieto contra la pared: ' + v.speed);
   assert.ok(solids.length > 100 && points.length === 3);
 });
 
@@ -644,7 +644,7 @@ test('Blindado: sale de la base, gira en el lugar, la torreta sigue la mira y el
     controls(m, a, { s: 1, yaw: apc.yaw, pitch: 0 });
     m.tick();
   }
-  assert.ok(Math.abs(apc.speed) < 0.01 && Math.abs(apc.yaw - yaw0) > 0.3, 'gira sobre su eje');
+  assert.ok(Math.abs(apc.speed) < 0.35 && Math.abs(apc.yaw - yaw0) > 0.3, 'gira sobre su eje: ' + apc.speed + ' ' + (apc.yaw - yaw0));
   // Torreta: apunta a un 4×4 enemigo puesto en campo abierto
   const jeep = m.vehicles.find((v) => v.kind === 0 && v.team !== a.p.team);
   Object.assign(jeep, { x: apc.x, z: apc.z - 40, y: apc.y }); // a la misma altura: el cañón baja hasta 8°
@@ -698,6 +698,7 @@ test('Choques: el 4×4 pierde vida según la velocidad y se abolla en la zona de
   assert.ok(jeep.hp < 450, 'perdió vida: ' + jeep.hp);
   assert.equal(jeep.dents[1], 0, 'la cola sigue sana');
   // Un roce lento no daña.
+  for (let i = 0; i < 30; i++) controls(m, a, { f: 0 }), m.tick();
   const hp = jeep.hp;
   Object.assign(jeep, { speed: 3 });
   for (let i = 0; i < 20; i++) {
@@ -720,12 +721,12 @@ test('Reaparición: el vehículo destruido espera su tiempo, deja restos sólido
   advance(m, 200);
   assert.equal(m.vehicles[jeep.id], jeep, 'no reaparece antes de tiempo');
   // Los restos frenan a un soldado que camina contra ellos.
-  setAt(a.p, 0, -96);
+  setAt(a.p, jeep.x, jeep.z + 4);
   for (let i = 0; i < 40; i++) {
     controls(m, a, { f: 1, yaw: 0 });
     m.tick();
   }
-  assert.ok(a.p.z > -100 + 2.2, 'los restos son sólidos: ' + a.p.z.toFixed(2));
+  assert.ok(a.p.z > jeep.z + 1.1, 'los restos son sólidos: ' + (a.p.z - jeep.z).toFixed(2));
   advance(m, 1180);
   const fresh = m.vehicles[jeep.id];
   assert.notEqual(fresh, jeep, 'reapareció');

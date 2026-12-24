@@ -601,7 +601,8 @@ function bars() {
 }
 const _w = V(0, 0, 0),
   _o = V(0, 0, 0),
-  _s = V(0, 0, 0);
+  _s = V(0, 0, 0),
+  _e = V(0, 0, 0);
 function quadHands(cloth) {
   const g = group(),
     hands = [-1, 1].map((s) => {
@@ -622,6 +623,7 @@ function quadHands(cloth) {
       _w.copy(f.userData.cuff).applyMatrix4(f.matrix).applyMatrix4(bar.matrix);
       _o.copy(f.userData.out).transformDirection(f.matrix).transformDirection(bar.matrix);
       _s.set(s * 0.2, 1.1, 0.24);
+      _o.multiplyScalar(0.25).add(_e.set(s * 1.25, -0.4, 0.15));
       a.userData.pose(_w, _o, _s, s);
     }
   };

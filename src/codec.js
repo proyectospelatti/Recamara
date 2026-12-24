@@ -22,7 +22,7 @@ const PLAYER = 41,
 export function encodeState(s) {
   const grenades = s.grenades || [];
   const buf = new ArrayBuffer(
-      HEAD + s.players.length * (PLAYER+13) + s.vehicles.length * (VEHICLE + 7) + s.vehicles.filter((v) => v.kind === 1).length * TANK + 2 + s.points.length * POINT + grenades.length * GRENADE + s.players.length + s.players.filter((p) => p.trip > 0).length * TRIP + (s.port ? s.points.length * 2 + 6 + s.vehicles.length : 0),
+      HEAD + s.players.length * (PLAYER+13) + s.vehicles.length * (VEHICLE + 7) + s.vehicles.filter((v) => v.kind === 1).length * TANK + s.vehicles.length * 5 + s.vehicles.filter((v) => v.awake).length * 12 + 2 + s.points.length * POINT + grenades.length * GRENADE + s.players.length + s.players.filter((p) => p.trip > 0).length * TRIP + (s.port ? s.points.length * 2 + 6 + s.vehicles.length : 0),
     ),
     d = new DataView(buf);
   let o = 0;
@@ -173,6 +173,16 @@ export function encodeState(s) {
   for (const p of s.players) d.setUint8(o++, p.bag > 0 ? Math.max(1, u8(p.bag, 60)) : 0);
   // Cansancio (0 a 1) y si se quedó sin aire para correr (bit 7).
   for (const p of s.players) d.setUint8(o++, Math.round((p.tired || 0) * 127) | (p.spent ? 128 : 0));
+  // Cómo está cada vehículo en el espacio: cabeceo, rolido y, si se está moviendo, su velocidad y su giro
+  // (el que maneja los necesita para adelantarse con la misma cuenta que el servidor).
+  for (const v of s.vehicles) {
+    d.setInt16(o, q16(v.pitch || 0, 10000));
+    d.setInt16(o + 2, q16(v.roll || 0, 10000));
+    d.setUint8(o + 4, (v.awake ? 128 : 0) | Math.min(127, Math.round((v.raise || 0) * 60)));
+    o += 5;
+    if (!v.awake) continue;
+    for (const [q, k] of [[v.vx, 200], [v.vy, 200], [v.vz, 200], [v.wx, 2000], [v.wy, 2000], [v.wz, 2000]]) d.setInt16(o, q16(q || 0, k)), (o += 2);
+  }
   // Subiendo o bajando de un vehículo: cuánto falta (0 = no) y, solo entonces, por dónde va.
   for (const p of s.players) {
     d.setUint8(o++, p.trip > 0 ? Math.max(1, u8(p.trip, 50)) : 0);
@@ -322,6 +332,19 @@ export function decodeState(buf, roster) {
       p.tired = (b & 127) / 127;
       p.spent = b > 127;
     }
+  for (const v of vehicles) {
+    if (d.byteLength < o + 5) break;
+    v.pitch = d.getInt16(o) / 10000;
+    v.roll = d.getInt16(o + 2) / 10000;
+    const b = d.getUint8(o + 4),
+      q = (i, k) => d.getInt16(o + 2 * i) / k;
+    o += 5;
+    v.awake = b > 127;
+    v.raise = (b & 127) / 60;
+    v.vx = v.vy = v.vz = v.wx = v.wy = v.wz = 0;
+    if (v.awake) Object.assign(v, { vx: q(0, 200), vy: q(1, 200), vz: q(2, 200), wx: q(3, 2000), wy: q(4, 2000), wz: q(5, 2000) }), (o += 12);
+    v.spd = v.speed;
+  }
   for (const p of players) {
     p.trip = d.byteLength > o ? d.getUint8(o++) / 50 : 0;
     if (!p.trip || d.byteLength < o + TRIP) {

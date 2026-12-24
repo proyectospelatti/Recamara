@@ -22,6 +22,10 @@ import {
   seatPlayer,
   stepPlayer,
   stepVehicle,
+  settle,
+  chassisOf,
+  overturned,
+  rightUp,
   clearVehicle,
   GRENADE,
   stepGrenade,
@@ -95,7 +99,7 @@ export const say = (ws, msg) => {
   if (ws.hear) return ws.hear(msg);
   if (ws.readyState === 1 && ws.bufferedAmount < 256 * 1024) ws.send(JSON.stringify(msg));
 };
-export const newVehicle = (g, id) => ({
+export const newVehicle = (g, id) => settle({
   ...g,
   id,
   y: height(g.x, g.z),
@@ -789,6 +793,12 @@ export class Match {
     if (v) {
       const way = this.wayOut(p, v);
       if (!way) return;
+      // Volcado: sale gateando por donde pueda, sin la animación de la puerta.
+      if (overturned(v)) {
+        this.unseat(p);
+        Object.assign(p, way.out);
+        return;
+      }
       // En marcha no se baja caminando: abre y salta para el costado. De un blindado sale igual por la
       // escotilla, y se tira recién desde arriba.
       this.startTrip(c, v, way.at, true, !v.kind && abs(v.speed || 0) >= LEAP.from);
@@ -806,7 +816,12 @@ export class Match {
           abs(p.y - j.y) < kindOf(j).h + 0.8,
       )
       .sort((a, b) => dist(p, a) - dist(p, b))[0];
-    if (!near) return;
+    if (!near) {
+      // Uno volcado al lado: lo empuja hasta dejarlo sobre las ruedas.
+      const flat = this.vehicles.find((j) => j.hp > 0 && overturned(j) && !j.raise && abs(j.speed) < 1.5 && dist(p, j) <= kindOf(j).use + 0.6 && abs(p.y - j.y) < 3);
+      if (flat && rightUp(flat)) this.event('flip', { id: p.id, vehicle: flat.id });
+      return;
+    }
     const d = dist(p, near);
     if (d > 0 && obstacleDistance(p.x, p.y + 1, p.z, (near.x - p.x) / d, 0, (near.z - p.z) / d, d) < d)
       return;
@@ -1250,6 +1265,48 @@ export class Match {
     this.grenades.push({ id: this.nextGrenade++ % 65535 || 1, owner: p.id, team: p.team, ...g, fuse: GRENADE.fuse });
   }
   // Choque contra una pared u otro vehículo: el 4×4 pierde vida y se abolla en la zona del golpe.
+  // Golpes del paso: contra algo firme, contra otro vehículo, o al caer. El otro vehículo también lo siente.
+  bumps(v, driver) {
+    if (v.hit > 4) this.crash(v, v.hit + (v.hitBy >= 0 ? 0 : 0.6), v.hitZone, driver);
+    const o = this.vehicles[v.hitBy];
+    if (v.hit > 2 && o?.hit > 4 && o.hp > 0) this.crash(o, o.hit, o.hitZone, this.clients.get(o.seats[0]) || driver);
+    if (o) o.hit = 0;
+    if (v.bump > 8 && v.hp > 0 && this.time - (v.bumpAt ?? -9) > 0.5) {
+      v.bumpAt = this.time;
+      this.crash(v, v.bump - 3.2, v.pitch < 0 ? 0 : 1, driver);
+    }
+    if (!overturned(v)) return void (v.tipped = 0);
+    v.tipped = (v.tipped || 0) + DT;
+    // Al volcar, los que iban sueltos (cuatriciclo y ametralladora) salen despedidos.
+    if (v.tipped <= DT * 1.5 && !v.kind)
+      v.seats.forEach((id, i) => {
+        const c = this.clients.get(id);
+        if (!c || !(isQuad(v) || i === gunSeat(v))) return;
+        const way = this.wayOut(c.p, v);
+        if (!way) return;
+        this.unseat(c.p);
+        Object.assign(c.p, way.out);
+        this.tumble(c, v, way.at[0]);
+      });
+    // Los bots lo enderezan solos; a una persona le toca bajarse y darlo vuelta.
+    const crew = v.seats.map((id) => this.clients.get(id)).filter(Boolean);
+    if (v.tipped > 3 && abs(v.speed) < 1 && crew.length && crew.every((c) => c.bot)) rightUp(v);
+  }
+  // La onda de una explosión empuja y sacude a los vehículos livianos.
+  shove(v, x, y, z, power) {
+    const dx = v.x - x,
+      dz = v.z - z,
+      l = hypot(dx, dz) || 1,
+      k = power * min(1, (2300 / chassisOf(v).m) ** 0.7);
+    if (k < 0.15) return;
+    v.vx = (v.vx || 0) + (dx / l) * k * 0.9;
+    v.vz = (v.vz || 0) + (dz / l) * k * 0.9;
+    v.vy = (v.vy || 0) + k * 0.85;
+    v.wx = (v.wx || 0) + (dz / l) * k * 0.55;
+    v.wz = (v.wz || 0) - (dx / l) * k * 0.55;
+    v.awake = true;
+    v.spd = v.speed;
+  }
   crash(v, drop, zone, driver) {
     if (v.kind === 1) {
       v.dents[zone] = min(1, v.dents[zone] + drop / 60);
@@ -1376,7 +1433,11 @@ export class Match {
     v.hp -= damage;
     let killed = false;
     if (!v.hp) {
-      v.speed = 0;
+      // Los livianos pegan un salto al explotar; los restos siguen con el envión que traían.
+      if (!v.kind && v.pitch !== undefined) {
+        const a = Math.random() * 6.28;
+        this.shove(v, v.x + sin(a), v.y, v.z + cos(a), 3.2);
+      }
       v.respawn = this.garage[garageKind(v)];
       for (const id of [...v.seats]) {
         if (this.clients.has(id)) {
@@ -1767,6 +1828,7 @@ export class Match {
       const d = hypot(v.x - g.x, v.y + 0.8 - g.y, v.z - g.z);
       if (d >= carRadius) continue;
       const r = this.hurtVehicle(v, carPower * (1 - d / carRadius) * (v.kind === 1 ? 0.5 : 1), attacker);
+      if (v.hp > 0) this.shove(v, g.x, g.y, g.z, (1 - d / carRadius) * min(5, carPower / 110));
       if (v.hp > 0 && !v.kind) this.shake(v, g.x, g.y, g.z, 1 - d / carRadius);
       this.dent(v, g.x, g.z, (1 - d / carRadius) * (v.kind === 1 ? 0.15 : 0.45));
       hits++;
@@ -2125,13 +2187,10 @@ export class Match {
       if (!v.hp) v.respawn = 1;
     }
     if (v.hp > 0) {
-      const before = v.speed;
-      stepVehicle(v, driver?.input ?? {}, DT, this.vehicles);
-      // Choque: la velocidad cae de golpe porque algo frenó al vehículo.
-      const drop = abs(before) - abs(v.speed);
-      if (abs(before) > 5 && drop > 4) this.crash(v, drop, before > 0 ? 0 : 1, driver);
+      stepVehicle(v, driver && !(driver.p.trip > 0) ? driver.input : driver ? {} : { hand: abs(v.speed) < 1.5 }, DT, this.vehicles);
+      if (v.awake) this.bumps(v, driver);
       if (driver && abs(v.speed) > 1.5) this.runOver(v, driver);
-    }
+    } else if (v.awake) stepVehicle(v, {}, DT, this.vehicles); // los restos siguen rodando hasta frenarse
   }
   tick() {
     this.time += DT;

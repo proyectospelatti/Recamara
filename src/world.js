@@ -699,6 +699,7 @@ export function makeWorld(scene, renderer, quality = 2) {
     // Vista del menú: dónde se para la cámara en cada mapa.
     view: coast ? { x: -168, z: 74, up: 7, yaw: -0.95 } : desert ? { x: -31, z: 9.4, up: 3.1, yaw: -1.22 } : { x: -68, z: 37, up: 4.65, yaw: -0.65 },
     setTier,
+    lean: (k) => grass.lean(k),
     pile: (i, n) => shoreline?.pile(i, n),
     sail: (sea, t, dt, p) => shoreline?.sail(sea, t, dt, p),
     sun,
@@ -2471,10 +2472,10 @@ function vegetation(scene, mobile) {
     return true;
   };
   const grassRings = [
-    new Ring(scene, fan, grassMaterial(meadow, blades, soil), mobile ? 60 : 88, TUFT, tuft),
+    new Ring(scene, fan, grassMaterial(meadow, blades, { ...soil, fan: true }), mobile ? 60 : 88, TUFT, tuft),
     // En la quebrada, las mismas matas de una de cada dos celdas: de cerca no cambia nada.
     desert
-      ? new Ring(scene, fan, grassMaterial(meadow, blades, soil), mobile ? 72 : 112, TUFT * 2, (i, j, ...k) => tuft(i * 2, j * 2, ...k))
+      ? new Ring(scene, fan, grassMaterial(meadow, blades, { ...soil, fan: true }), mobile ? 72 : 112, TUFT * 2, (i, j, ...k) => tuft(i * 2, j * 2, ...k))
       : new Ring(scene, low, grassMaterial(meadow, blades, { ...soil, wind: 0.05 }), mobile ? 64 : 92, 1.75, clump(1.75, 2.5, 0.5)),
     desert ? null : new Ring(scene, low, grassMaterial(meadow, blades, { ...soil, wind: 0.04 }), mobile ? 52 : 92, 4.4, clump(4.4, 6.2, 0.56)),
     // Manchones de flores en algunas zonas del prado.
@@ -2587,6 +2588,14 @@ function vegetation(scene, mobile) {
     started = true;
     for (const g of grassRings) if (g && budget > 0) budget -= g.update(p.x, p.z, budget);
   };
+  let lean = 1,
+    tierNow = 0;
+  // Cuánto del alcance del pasto se usa: baja cuando el teléfono no llega.
+  update.lean = (k) => {
+    if (k === lean) return;
+    lean = k;
+    update.setTier(tierNow);
+  };
   update.setTier = (q) => {
     for (const [g, sparse] of crowns) {
       const n = (k) => 6 * Math.floor((g.index.count * k) / 6);
@@ -2594,7 +2603,8 @@ function vegetation(scene, mobile) {
       sparse.setDrawRange(0, n([0.3, 0.45, 0.6, 0.8][q]));
     }
     // Alcance de cada anillo según la calidad.
-    const R = mobile ? [[13, 40, 0], [17, 52, 100], [19, 54, 112], [20, 54, 112]][q] : [[15, 46, 90], [20, 62, 150], [25, 78, 190], [30, 80, 200]][q];
+    const R = (mobile ? [[13, 40, 0], [17, 52, 100], [19, 54, 112], [20, 54, 112]] : [[15, 46, 90], [20, 62, 150], [25, 78, 190], [30, 80, 200]])[q].map((r) => r * lean);
+    tierNow = q;
     grassRings[0].size(R[0], -9, 0.42);
     desert ? grassRings[1].size(R[1], -9, 0.35) : grassRings[1].size(R[1], R[0] * 0.8, 0.5);
     grassRings[2]?.size(R[2], R[1] * 0.75, 0.4);

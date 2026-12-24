@@ -14,7 +14,7 @@ vec3 parting(vec2 at){vec3 o=vec3(0.);for(int i=0;i<${FEET};i++){vec4 f=feet[i];
 const wrap = (i, m) => ((i % m) + m) % m;
 
 // land: textura del color del suelo (alfa: tierra); half: medio ancho y medio largo del mapa.
-export function grassMaterial(H, tex, { time, land, half, wind = 0.061, tall = 1 }) {
+export function grassMaterial(H, tex, { time, land, half, wind = 0.061, fan = false }) {
   const u = { inA: { value: -2 }, inB: { value: -1 }, outA: { value: 10 }, outB: { value: 20 }, blend: { value: new T.Vector2(6, 40) } },
     m = new T.MeshLambertMaterial({ map: tex, alphaTest: 0.405, side: T.DoubleSide, vertexColors: true });
   m.userData.ring = u;
@@ -53,7 +53,9 @@ export function grassMaterial(H, tex, { time, land, half, wind = 0.061, tall = 1
           vec2 tx=dFdx(vMapUv)*512.,ty=dFdy(vMapUv)*512.;
           diffuseColor.a*=1.+.3*max(0.,.5*log2(max(dot(tx,tx),dot(ty,ty))));
           // El pie de la mata termina en hojitas desparejas, no en una línea recta.
-          diffuseColor.a*=smoothstep(0.,.16,vTop+.045*sin(vMapUv.x*71.)+.035*sin(vMapUv.x*173.)+.02*step(8.,vLand.a*40.));
+          diffuseColor.a*=smoothstep(0.,.16,vTop+.045*sin(vMapUv.x*71.)+.035*sin(vMapUv.x*173.));
+${fan ? `          // Las hojas nacen juntas y se abren: sin esto el pie se ve como una tabla.
+          diffuseColor.a*=1.-smoothstep(-.05,.05,abs(vMapUv.x-.5)-(.13+.72*vTop+.05*sin(vTop*37.+vMapUv.x*19.)));` : ''}
           // Una hoja vista de canto sería un palito: se borra.
           vec3 cut=cross(dFdx(vViewPosition),dFdy(vViewPosition));
           diffuseColor.a*=smoothstep(.05,.3,abs(dot(cut,vViewPosition))/max(1e-9,length(cut)*length(vViewPosition)));
@@ -66,7 +68,7 @@ export function grassMaterial(H, tex, { time, land, half, wind = 0.061, tall = 1
         )
         .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal=normalize(normal*.18*(1.-vLand.a)+mat3(viewMatrix)*vec3(0.,1.,0.));');
   };
-  m.customProgramCacheKey = () => 'pradera' + wind + tall;
+  m.customProgramCacheKey = () => 'pradera' + wind + fan;
   return H.skin(m, 'hoja');
 }
 

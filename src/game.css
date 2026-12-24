@@ -2227,6 +2227,10 @@ article p {
   100% { transform: rotate(45deg) scale(0.84); }
 }
 /* ---------- Avisos tipo sello ---------- */
+/* En el istmo, debajo de los suministros. */
+#game.coast #notice {
+  top: 5.5rem !important;
+}
 #game #notice {
   top: 4.6rem;
   font: 800 1.35rem Narrow;

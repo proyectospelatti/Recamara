@@ -67,7 +67,8 @@ export function wheelArms(free = false) {
 }
 const wrist = new T.Vector3(),
   shoulder = new T.Vector3(),
-  bend = new T.Vector3();
+  bend = new T.Vector3(),
+  wide = new T.Vector3();
 // Todo en el sistema de la carrocería. El hombro queda un poco detrás y debajo del ojo del
 // conductor (la cámara va en -0.46, 1.63, 0.1).
 function poseHands(helm, dt = 0) {
@@ -87,8 +88,8 @@ function poseHands(helm, dt = 0) {
     const { cuff, out } = grip.children[i - 1].userData;
     wrist.copy(cuff).applyMatrix4(grip.matrix);
     shoulder.set(helm.position.x + s * 0.205, 1.38, helm.position.z + 0.42);
-    // El antebrazo sale siguiendo la muñeca: hacia atrás, abajo y un poco afuera.
-    bend.copy(out).transformDirection(grip.matrix);
+    // Los codos van afuera y abajo, uno de cada lado: si siguen a la muñeca se juntan los dos en la panza.
+    bend.copy(out).transformDirection(grip.matrix).multiplyScalar(0.25).add(wide.set(s * 1.25, -0.55, 0.15));
     arm.userData.pose(wrist, bend, shoulder, s);
   }
 }
@@ -685,14 +686,12 @@ export function jeep(team) {
   cache[team] = v;
   return v.clone();
 }
-export function tilt(v, half = 1.4) {
-  let { x, z, yaw } = v,
-    c = Math.cos(yaw),
-    s = Math.sin(yaw);
-  return [
-    Math.atan((height(x - s * half, z - c * half) - height(x + s * half, z + c * half)) / (half * 2)),
-    Math.atan((height(x + c, z - s) - height(x - c, z + s)) / 2),
-  ];
+// Pone el modelo donde lo dejó la física (fisica.js): con su cabeceo y su rolido, también en el aire o volcado.
+// sink: cuánto baja en su propio marco (los restos quedan sin gomas); nod: cabeceo de más, por el cañonazo.
+const lift = new T.Vector3();
+export function stand(obj, v, up, sink = 0, nod = 0) {
+  obj.rotation.set((v.pitch || 0) + nod, v.yaw, v.roll || 0, 'YXZ');
+  obj.position.set(v.x, v.y, v.z).add(lift.set(0, up - (v.hp <= 0 ? sink : 0), 0).applyQuaternion(obj.quaternion));
 }
 // Suspensión independiente: cada rueda sube o baja lo que haga falta para tocar el piso que tiene
 // justo abajo, hasta el tope del recorrido.
@@ -701,6 +700,11 @@ export function footing(obj, wheels, travel) {
   obj.updateMatrix();
   for (const w of wheels) {
     const home = (w.userData.home ??= w.position.y);
+    // Patas para arriba cuelgan del todo.
+    if (obj.matrix.elements[5] < 0.3) {
+      w.position.y = home - travel;
+      continue;
+    }
     sole.set(w.position.x, 0, w.position.z).applyMatrix4(obj.matrix);
     w.position.y = home + T.MathUtils.clamp(height(sole.x, sole.z) - sole.y, -travel, travel);
   }
@@ -708,22 +712,9 @@ export function footing(obj, wheels, travel) {
 export function updateJeep(obj, v, dt, steer = 0) {
   obj.visible = true;
   char(obj, v.hp <= 0);
-  let [pitch, roll] = tilt(v),
-    u = obj.userData;
-  // Suspensión: la carrocería sigue al terreno con algo de retardo, se hunde al acelerar o
-  // frenar y se inclina hacia afuera en las curvas.
-  const speed = v.speed || 0,
-    accel = u.speed === undefined || dt <= 0 ? 0 : (speed - u.speed) / dt;
-  u.speed = speed;
-  const lean = T.MathUtils.clamp(steer * speed * speed * 0.00042, -0.07, 0.07);
-  const squat = T.MathUtils.clamp(accel * 0.0045, -0.05, 0.05);
-  if (u.pitch === undefined) Object.assign(u, { pitch, roll, y: v.y });
-  const k = 1 - Math.exp(-dt * 7);
-  u.pitch += (pitch + squat - u.pitch) * k;
-  u.roll += (roll + lean - u.roll) * k;
-  u.y += (v.y - u.y) * (1 - Math.exp(-dt * 16));
-  obj.position.set(v.x, u.y + 0.018 - (v.hp <= 0 ? 0.22 : 0), v.z);
-  obj.rotation.set(u.pitch, v.yaw, u.roll + (v.hp <= 0 ? 0.05 : 0), 'YXZ');
+  const u = obj.userData,
+    speed = v.speed || 0;
+  stand(obj, v, 0.018, 0.22);
   if (v.hp > 0) footing(obj, (u.wheels ??= obj.children.filter((m) => m.name === 'wheel')), 0.13);
   for (let m of obj.children) {
     if (m.name === 'wheel') {

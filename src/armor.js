@@ -1,7 +1,7 @@
 // Blindado de orugas con torreta. Frente hacia -Z, como el 4×4.
 import * as T from 'three';
 import { parts, group, rad, shadow, label, camoFor } from './parts.js';
-import { tilt, weather, char, turn, bent, sheet, cut, rounded, rib, pack, bedroll, lamp, shackle, jerry, ammoBox, solid } from './jeep.js';
+import { stand, weather, char, turn, bent, sheet, cut, rounded, rib, pack, bedroll, lamp, shackle, jerry, ammoBox, solid } from './jeep.js';
 import { plate } from './bodywork.js';
 import { heavyGun } from './truck.js';
 import { CANNON, TOP } from './shared.js';
@@ -370,21 +370,12 @@ export function updateArmor(obj, v, dt) {
   obj.visible = true;
   char(obj, v.hp <= 0);
   const u = obj.userData;
-  let [pitch, roll] = tilt(v, 2.6);
-  const speed = v.speed || 0,
-    accel = u.speed === undefined || dt <= 0 ? 0 : (speed - u.speed) / dt;
-  u.speed = speed;
-  if (u.pitch === undefined) Object.assign(u, { pitch, roll, y: v.y, kick: 0, kv: 0, track: 0 });
-  // Casco pesado: la suspensión responde más lento y cabecea al acelerar, frenar y disparar.
-  const squat = T.MathUtils.clamp(accel * 0.008, -0.06, 0.06);
+  const speed = v.speed || 0;
+  if (u.kick === undefined) Object.assign(u, { kick: 0, kv: 0, track: 0 });
+  // El cañonazo sacude el casco.
   u.kv += (-60 * u.kick - 9 * u.kv) * dt;
   u.kick += u.kv * dt;
-  const k = 1 - Math.exp(-dt * 4.5);
-  u.pitch += (pitch + squat - u.pitch) * k;
-  u.roll += (roll - u.roll) * k;
-  u.y += (v.y - u.y) * (1 - Math.exp(-dt * 10));
-  obj.position.set(v.x, u.y + 0.02 - (v.hp <= 0 ? 0.15 : 0), v.z);
-  obj.rotation.set(u.pitch + u.kick, v.yaw, u.roll, 'YXZ');
+  stand(obj, v, 0.02, 0.15, u.kick);
   const turret = obj.getObjectByName('turret'),
     gun = obj.getObjectByName('gun'),
     tube = obj.getObjectByName('tube');

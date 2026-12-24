@@ -102,7 +102,25 @@ function carGrid(mode) {
   }
   for (let ix = 0; ix < NX; ix++)
     for (let iz = 0; iz < NZ; iz++) if (ix < 4 || iz < 4 || ix >= NX - 4 || iz >= NZ - 4 || (coast && depthAt((ix + 0.5) * CELL - bounds.x, (iz + 0.5) * CELL - bounds.z) > 0.45)) g[iz * NX + ix] = 2;
+  // Laderas donde un vehículo se vuelca o no sube: no son camino.
+  const steep = steepness(),
+    limit = mode === 2 ? 0.7 : 0.62;
+  for (let c = 0; c < N; c++) if (steep[c] > limit) g[c] = 2;
   return (carGrids[mode] = g);
+}
+let steepGrid = null;
+function steepness() {
+  if (steepGrid) return steepGrid;
+  const H = new Float32Array(N),
+    k = max(1, Math.round(2 / CELL));
+  for (let iz = 0, c = 0; iz < NZ; iz++) for (let ix = 0; ix < NX; ix++) H[c++] = height((ix + 0.5) * CELL - bounds.x, (iz + 0.5) * CELL - bounds.z);
+  steepGrid = new Float32Array(N);
+  for (let iz = k; iz < NZ - k; iz++)
+    for (let ix = k; ix < NX - k; ix++) {
+      const c = iz * NX + ix;
+      steepGrid[c] = hypot(H[c + k] - H[c - k], H[c + k * NX] - H[c - k * NX]) / (2 * k * CELL);
+    }
+  return steepGrid;
 }
 // Vehículos quietos en el camino (restos quemados, estacionados sin chofer): no están en el mapa, así que
 // van en una capa aparte. No cierran el paso del todo, encarecen: si no hay otro lugar, se intenta igual.

@@ -399,6 +399,7 @@ export function aimHmg(v, yaw, pitch, dt) {
 }
 // Inclinación del vehículo por el terreno (cabeceo y rolido), la misma que se dibuja.
 export function slope(v, half = 1.4) {
+  if (v.pitch !== undefined) return [v.pitch, v.roll];
   const c = cos(v.yaw),
     s = sin(v.yaw),
     w = isQuad(v) ? 0.52 : 1;
@@ -996,7 +997,7 @@ function boxOverlap(x, z, c, s, w, d, bc = 1, bs = 0, W = JEEP_W, D = JEEP_D) {
   );
 }
 // ¿La roca, con su forma real, queda dentro de la huella del vehículo más alta que el paragolpes?
-function rockBlocks(b, x, z, c, s, k, y, climb = 0.38) {
+export function rockBlocks(b, x, z, c, s, k, y, climb = 0.38) {
   const lim = y + climb;
   for (let i = -2; i <= 2; i++)
     for (let j = -1; j <= 1; j++) {
@@ -1015,7 +1016,7 @@ function rockBlocks(b, x, z, c, s, k, y, climb = 0.38) {
   return false;
 }
 // ¿Se puede subir a este vehículo? A los propios, y a los del otro bando que quedaron vacíos lejos de su base.
-export const mayBoard = (p, v) => v.team === p.team || (v.seats.every((s) => s === null) && !inBase(v, v.team, BASE_RADIUS + 6));
+export const mayBoard = (p, v) => !overturned(v) && !(v.raise > 0) && (v.team === p.team || (v.seats.every((s) => s === null) && !inBase(v, v.team, BASE_RADIUS + 6)));
 export function clearVehicle(v, x, z, yaw, vehicles = []) {
   const c = cos(yaw),
     s = sin(yaw),
@@ -1082,94 +1083,9 @@ export function knockTrees(v, applyResistance = false) {
   return out;
 }
 
-// Freno de mano (input.hand): traba las ruedas traseras. Frena por arrastre, el motor deja de
-// empujar y, si se dobla con velocidad, la cola se suelta: el casco gira más de lo que gira el
-// rumbo y el vehículo cruza de costado. slip es el ángulo entre hacia dónde apunta y hacia dónde
-// va; al soltar el freno las ruedas recuperan agarre y el derrape se endereza solo.
-export const HAND = { jeep: { drag: 6.8, grip: 3, turn: 1.35, lag: 0.72 }, quad: { drag: 8, grip: 3.6, turn: 1.2, lag: 0.75 }, armor: 9 };
-// Del centro al eje trasero (en el camión, al medio de sus dos ejes de atrás).
-const REAR = { quad: 0.71, jeep: 1.4, truck: 1.575, cargo: 2.1 };
-export function stepVehicle(v, input, dt, vehicles = []) {
-  if (v.hp <= 0 || dt <= 0) return v;
-  if (v.kind === 1) return stepArmor(v, input, dt, vehicles);
-  const f = clamp(input.f || 0, -1, 1),
-    want = clamp(input.s || 0, -1, 1),
-    hand = !!input.hand;
-  v.hand = hand;
-  const n = max(1, Math.ceil(dt / DT - 1e-7)),
-    slice = dt / n;
-  for (let i = 0; i < n; ++i) {
-    // El volante gira hacia lo pedido de forma gradual y vuelve solo al centro.
-    const steer = v.steer || 0,
-      rate = (want && want * steer >= 0 ? 3.2 : 5.5) * slice;
-    v.steer = abs(want - steer) <= rate ? want : steer + Math.sign(want - steer) * rate;
-    const qd = isQuad(v),
-      tk = isTruck(v),
-      cg = isCargo(v),
-      heavy = cg ? 1 - 0.0022 * (v.load || 0) : 1, // cargado sale más pesado
-      hb = qd ? HAND.quad : HAND.jeep;
-    const s = abs(v.speed),
-      slip = v.slip || 0,
-      // De costado las cubiertas raspan y comen velocidad.
-      scrub = slip ? 7 * abs(sin(slip)) : 0;
-    if (hand) {
-      // Ruedas traseras trabadas: frena por arrastre (algo menos que el freno de pie, que suma)
-      // y el acelerador no tracciona.
-      const pedal = f && f * v.speed < 0 ? abs(f) * (qd ? 18 : 14) * 0.6 : 0;
-      v.speed = Math.sign(v.speed) * max(0, s - slice * (hb.drag + pedal + scrub));
-    } else if (f && f * v.speed < 0) v.speed += f * slice * (qd ? 18 : 14); // freno
-    else if (f > 0) v.speed = min(qd ? 32 : tk ? 27.5 : cg ? 23 : 25, v.speed + f * slice * ((qd ? 13.5 : tk ? 9.4 : cg ? 7.6 * heavy : 9) - 0.2 * s)); // empuje
-    else if (f < 0) v.speed = max(qd ? -9 : -7.5, v.speed + f * slice * (qd ? 6 : 4.5));
-    else v.speed = Math.sign(v.speed) * max(0, s - slice * ((qd ? 2.2 : 1.6) + 0.05 * s)); // freno motor y rodadura
-    if (scrub && !hand) v.speed = Math.sign(v.speed) * max(0, abs(v.speed) - slice * scrub);
-    if (abs(v.speed) < 0.001) {
-      v.speed = 0;
-      v.slip = 0;
-      break;
-    }
-    // Modelo de bicicleta: distancia entre ejes más corta y ágil en el cuatriciclo. Con la cola
-    // suelta el volante muerde mucho más a alta velocidad.
-    const angle = hand
-      ? (v.steer * (qd ? 0.68 : 0.6)) / (1 + (qd ? 0.07 : 0.04) * s)
-      : (v.steer * (qd ? 0.68 : 0.6)) / (1 + 0.06 * s + 0.006 * s * s);
-    const turn = ((v.speed * Math.tan(angle)) / (qd ? 1.65 : tk ? 3.15 : cg ? 3.7 : 2.8)) * slice * (hand ? hb.turn : 1);
-    let moved = 0;
-    if (turn) {
-      // Gira sobre el eje de atrás, que es el que no dobla: la trompa barre para el costado y la cola sigue
-      // la huella. Con las ruedas de atrás trabadas pivotea casi sobre el medio.
-      const yaw = v.yaw - turn,
-        back = REAR[qd ? 'quad' : tk ? 'truck' : cg ? 'cargo' : 'jeep'] * (hand ? 0.25 : 1),
-        px = v.x - back * (sin(yaw) - sin(v.yaw)),
-        pz = v.z - back * (cos(yaw) - cos(v.yaw));
-      if (clearVehicle(v, px, pz, yaw, vehicles)) (v.x = px), (v.z = pz), (v.yaw = yaw), (moved = turn);
-      else if (clearVehicle(v, v.x, v.z, yaw, vehicles)) (v.yaw = yaw), (moved = turn);
-    }
-    // Derrape: el rumbo se queda atrás del casco mientras las ruedas traseras no agarran.
-    let sl = v.slip || 0;
-    if (hand && s > 2.5) sl += moved * hb.lag;
-    sl *= Math.exp(-slice * (hand ? 0.8 : hb.grip + (s < 4 ? 8 : 0)));
-    if (!hand && abs(sl) < 0.006) sl = 0;
-    // Pasado el costado (más de 90°) el vehículo ya va de culata: se sigue de reversa.
-    if (abs(sl) > Math.PI / 2) {
-      sl -= Math.sign(sl) * Math.PI;
-      v.speed = -v.speed;
-    }
-    v.slip = sl;
-    const dir = v.yaw + v.slip;
-    const x = v.x - sin(dir) * v.speed * slice,
-      z = v.z - cos(dir) * v.speed * slice;
-    if (!clearVehicle(v, x, z, v.yaw, vehicles)) {
-      v.speed = 0;
-      v.slip = 0;
-      break;
-    }
-    v.x = x;
-    v.z = z;
-    v.y = height(x, z);
-    knockTrees(v, true);
-  }
-  return v;
-}
+// El manejo (suspensión, motor, agarre, choques y vuelcos) está en fisica.js.
+import { overturned } from './fisica.js';
+export { stepVehicle, settle, overturned, upOf, rightUp, RIGHT, chassisOf } from './fisica.js';
 
 // ---------- Granadas ----------
 const EXACT = new Set(['rock', 'tree', 'radio', 'mast', 'pole', 'hay', 'silo', 'mill']);
@@ -1372,69 +1288,6 @@ export function stepGrenade(g, dt, vehicles = []) {
   return g;
 }
 
-// Blindado de orugas: pesado, acelera despacio, frena fuerte y gira sobre su eje.
-const NUDGE = [0.06, 0.16].flatMap((r) => [0, 1, 2, 3, 4, 5, 6, 7].map((i) => [cos((i * Math.PI) / 4) * r, sin((i * Math.PI) / 4) * r]));
-function stepArmor(v, input, dt, vehicles) {
-  const f = clamp(input.f || 0, -1, 1),
-    want = clamp(input.s || 0, -1, 1);
-  v.hand = !!input.hand;
-  const n = max(1, Math.ceil(dt / DT - 1e-7)),
-    slice = dt / n;
-  for (let i = 0; i < n; ++i) {
-    const steer = v.steer || 0,
-      rate = (want && want * steer >= 0 ? 2.4 : 4) * slice;
-    v.steer = abs(want - steer) <= rate ? want : steer + Math.sign(want - steer) * rate;
-    const s = abs(v.speed);
-    // Freno de mano: orugas trabadas, se clava sin girar y el motor no empuja.
-    if (input.hand) v.speed = Math.sign(v.speed) * max(0, s - slice * HAND.armor);
-    else if (f && f * v.speed < 0) v.speed += f * slice * 10;
-    else if (f > 0) v.speed = min(lightArmor(v)?18:13, v.speed + f * slice * ((lightArmor(v)?5.4:3.8) - 0.2 * s));
-    else if (f < 0) v.speed = max(-5, v.speed + f * slice * 2.6);
-    else v.speed = Math.sign(v.speed) * max(0, s - slice * (2.4 + 0.12 * s));
-    if (v.treeDrag > 0) {
-      v.treeDrag = max(0, v.treeDrag - slice);
-      const sd = abs(v.speed);
-      if (sd > 0.05) v.speed = Math.sign(v.speed) * max(0, sd - slice * (3.2 + 0.35 * sd));
-    }
-    if (abs(v.speed) < 0.001) v.speed = 0;
-    // Las orugas giran el casco aun quieto; en marcha atrás el giro se invierte.
-    const turn = input.hand ? 0 : v.steer * slice * (0.82 - 0.03 * abs(v.speed)) * (v.speed < -0.2 ? -1 : 1);
-    if (turn) {
-      if (clearVehicle(v, v.x, v.z, v.yaw - turn, vehicles)) v.yaw -= turn;
-      else
-        // Una esquina contra algo firme: se corre un poco al costado y termina de girar.
-        for (const [ox, oz] of NUDGE) {
-          if (!clearVehicle(v, v.x + ox, v.z + oz, v.yaw - turn, vehicles)) continue;
-          (v.x += ox), (v.z += oz), (v.yaw -= turn), (v.y = height(v.x, v.z));
-          break;
-        }
-      knockTrees(v, false);
-    }
-    if (!v.speed) continue;
-    let x = v.x - sin(v.yaw) * v.speed * slice,
-      z = v.z - cos(v.yaw) * v.speed * slice;
-    if (!clearVehicle(v, x, z, v.yaw, vehicles)) {
-      // De refilón contra una casa o una roca: resbala a lo largo en vez de clavarse.
-      const ax = abs(x - v.x),
-        az = abs(z - v.z),
-        alongX = ax >= az;
-      const step = Math.max(ax, az),
-        share = step / (hypot(ax, az) || 1);
-      if (share > 0.45 && share < 0.9999 && clearVehicle(v, alongX ? x : v.x, alongX ? v.z : z, v.yaw, vehicles)) alongX ? (z = v.z) : (x = v.x);
-      else if (share < 0.9999 && clearVehicle(v, alongX ? v.x : x, alongX ? z : v.z, v.yaw, vehicles)) alongX ? (x = v.x) : (z = v.z);
-      else {
-        v.speed = 0;
-        continue;
-      }
-      v.speed *= 1 - 2.2 * slice;
-    }
-    v.x = x;
-    v.z = z;
-    v.y = height(x, z);
-    knockTrees(v, true);
-  }
-  return v;
-}
 // La torreta sigue la mira del conductor con giro pesado. ty es relativo al casco.
 export function aimTurret(v, yaw, pitch, dt) {
   const want = Math.atan2(sin(yaw - v.yaw), cos(yaw - v.yaw)),

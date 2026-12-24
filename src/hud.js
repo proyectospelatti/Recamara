@@ -6,7 +6,7 @@ import { SUPPLY } from './liberation/suministros.js';
 import { docks, piers, coast, LETTERS, bounds, desert, pointLabels, points, bases, height } from './map.js';
 import { plate, SHEET } from './carto.js';
 import { doorNear } from './openings.js';
-import { BOARD_SPEED, zoneRadius, MATCH_TIME, USE_RADIUS, JEEP_HP, kindOf, isQuad, isTruck, isCargo, GUNNER, ROLES, MEDIC, DRAG, gunSeat, heavyArmor, mayBoard, ROCKET } from './shared.js';
+import { overturned, BOARD_SPEED, zoneRadius, MATCH_TIME, USE_RADIUS, JEEP_HP, kindOf, isQuad, isTruck, isCargo, GUNNER, ROLES, MEDIC, DRAG, gunSeat, heavyArmor, mayBoard, ROCKET } from './shared.js';
 // Rivales marcados por un tirador del equipo: id -> hasta cuándo (ms).
 const marks = new Map();
 let tipSaid = '',
@@ -882,11 +882,13 @@ export function hud(state, p, cam, ping, ads) {
     }
   }
   const boardingNow = p.trip > 0 && !p.tripOut;
-  show($('use'), live && (vehicle || near) && !fallenMate && !p.tripOut);
+  // Uno volcado al lado: se lo puede dar vuelta.
+  const flat = !vehicle && !near && state.vehicles.find((v) => v.hp > 0 && overturned(v) && !(v.raise > 0) && Math.abs(v.speed || 0) < 1.5 && dist(v, p) < kindOf(v).use + 0.6);
+  show($('use'), live && (vehicle || near || flat) && !fallenMate && !p.tripOut);
   txt(
     $('use'),
     (touch ? '' : 'E  ·  ') +
-      (boardingNow ? 'CANCELAR' : vehicle ? 'BAJAR' : near?.team !== p.team ? 'ROBAR ' + (near?.kind === 1 ? (heavyArmor(near) ? 'TANQUE' : 'BLINDADO') : isQuad(near) ? 'CUATRICICLO' : isTruck(near) ? 'CAMIONETA' : isCargo(near) ? 'CAMIÓN' : '4×4') + ' ENEMIGO' : near?.seats[0] ? (gunSeat(near) > 0 && near.seats[gunSeat(near)] === null ? 'SUBIR · AMETRALLADORA' : 'SUBIR · PASAJERO') : near?.kind === 1 ? (heavyArmor(near) ? 'TOMAR EL TANQUE' : 'TOMAR EL BLINDADO') : isQuad(near) ? 'SUBIR AL CUATRICICLO' : isTruck(near) ? 'CONDUCIR LA CAMIONETA' : 'CONDUCIR 4×4'),
+      (boardingNow ? 'CANCELAR' : vehicle ? (overturned(vehicle) ? 'SALIR' : 'BAJAR') : flat ? 'DAR VUELTA EL ' + (flat.kind === 1 ? 'BLINDADO' : isQuad(flat) ? 'CUATRICICLO' : isTruck(flat) || isCargo(flat) ? 'CAMIÓN' : '4×4') : near?.team !== p.team ? 'ROBAR ' + (near?.kind === 1 ? (heavyArmor(near) ? 'TANQUE' : 'BLINDADO') : isQuad(near) ? 'CUATRICICLO' : isTruck(near) ? 'CAMIONETA' : isCargo(near) ? 'CAMIÓN' : '4×4') + ' ENEMIGO' : near?.seats[0] ? (gunSeat(near) > 0 && near.seats[gunSeat(near)] === null ? 'SUBIR · AMETRALLADORA' : 'SUBIR · PASAJERO') : near?.kind === 1 ? (heavyArmor(near) ? 'TOMAR EL TANQUE' : 'TOMAR EL BLINDADO') : isQuad(near) ? 'SUBIR AL CUATRICICLO' : isTruck(near) ? 'CONDUCIR LA CAMIONETA' : 'CONDUCIR 4×4'),
   );
   cls($('touch'), 'driving', driver);
   cls($('touch'), 'armor', armored && driver);
