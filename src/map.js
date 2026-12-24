@@ -1,6 +1,7 @@
 import { scenery } from './entorno.js';
 import * as istmo from './liberation/terreno.js';
 import { poblar } from './liberation/costa.js';
+import { flota } from './liberation/lotes.js';
 // Shared, deterministic landscape. Coordinates and dimensions are in metres.
 // Qué mapa se arma: en la página lo elige el jugador (o el servidor al entrar) y queda guardado;
 // en Node, con --mapa=quebrada o la variable C17_MAPA. Cambiar de mapa recarga la página.
@@ -57,7 +58,9 @@ export const vehicles = [
   // Una camioneta con ametralladora pesada por bando, estacionada al costado, con la salida libre.
   ...parked(2, -24.5, { kind: 0, truck: true }),
   // El istmo es veinte veces más grande: el doble de vehículos por bando.
-  ...(coast ? [...parked(-8, 24.5, { kind: 0 }), ...parked(2, 24.5, { kind: 0, truck: true }), ...parked(-8, -24.5, { kind: 0 }), ...parked(12, 24.5, { kind: 1, light: true }), ...parked(12, -24.5, { kind: 0, quad: true }), ...parked(-13, 10, { kind: 0, cargo: true }), ...parked(-13, -10, { kind: 0, cargo: true })] : []),
+  ...(coast ? [...parked(-8, 24.5, { kind: 0 }), ...parked(2, 24.5, { kind: 0, truck: true }), ...parked(-8, -24.5, { kind: 0 }), ...parked(12, 24.5, { kind: 1, light: true }), ...parked(12, -24.5, { kind: 0, quad: true }), ...parked(-13, 10, { kind: 0, cargo: true }), ...parked(-13, -10, { kind: 0, cargo: true }),
+    // Los que se piden en los talleres (liberation/lotes.js): empiezan afuera del campo.
+    ...flota((team) => ({ x: (team ? 1 : -1) * (bounds.x - 2), z: -bounds.z + 2 }))] : []),
 ];
 
 export function seeded(seed) {
@@ -572,6 +575,9 @@ export const library = [];
 export const docks = coast ? bases.map((b, t) => ({ x: b.x + (t ? 24 : -24), z: b.z })) : [];
 export const piers = [],
   depots = [];
+// Lotes donde se construye y las piezas de cada obra: { partes: [piso, armazón, cubierta], ruina, andamio, marca }.
+export const lotes = coast ? istmo.lotes : [];
+export const obras = [];
 // Opposed staging areas, both with a clear exit to the road.
 if (!coast) for (let sign of [-1, 1]) {
   const side = sign === 1 ? 1 : 0;
@@ -590,7 +596,7 @@ if (!coast) for (let sign of [-1, 1]) {
   }
 }
 
-if (coast) poblar({ height, clear, solids, objects, library, add, house, kit, prop, drums, barrier, roadDistance, bases, vehicles, points, inside, soil, seeded, piers, depots });
+if (coast) poblar({ height, clear, solids, objects, library, add, house, kit, prop, drums, barrier, roadDistance, bases, vehicles, points, inside, soil, seeded, piers, depots, obras });
 else if (desert) town();
 else valley();
 

@@ -25,7 +25,8 @@ export function restore() {
 }
 export const snapshot = () => ({ broken: panes.filter((p) => p.broken).map((p) => p.i), open: doors.filter((d) => d.solid.fallen).map((d) => d.i),
   // Árboles y alambrados que ya tumbó un vehículo.
-  down: solids.flatMap((b, i) => (b.fallen && b.kind !== 'door' ? [i] : [])) });
+  // Las piezas de las obras van en el estado (liberation/obras.js).
+  down: solids.flatMap((b, i) => (b.fallen && b.kind !== 'door' && b.obra === undefined ? [i] : [])) });
 export function load({ broken = [], open = [], down = [] } = {}) {
   restore();
   for (const i of broken) if (panes[i]) panes[i].broken = true;

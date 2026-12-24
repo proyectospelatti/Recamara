@@ -13,7 +13,7 @@ const CRUSH = new Set(['pallet_cajones', 'caja_us', 'caja_ru', 'bidon', 'carpa_c
 const CHAIN = new Set(['hesco_recto', 'concertina', 'alambrado', 'cerco_tablas', 'muelle_tramo', 'barrera_hormigon']);
 export function poblar(map) {
   build();
-  const { height, clear, solids, library, add, house, drums, barrier, roadDistance, bases, points, soil, seeded, piers, depots } = map,
+  const { height, clear, solids, library, add, house, drums, barrier, roadDistance, bases, points, soil, seeded, piers, depots, obras } = map,
     rnd = seeded(20482048);
   const at = (id) => sectors.find((s) => s.id === id);
   const calzada = (x, z) => roadDistance(x, z) - 2.6; // al borde del camino; negativo encima
@@ -380,4 +380,23 @@ export function poblar(map) {
       const g = min(y, height(x - w, z - w), height(x + w, z + w)) - 0.09;
       solids.push({ x, z, w, d: w, y: g, h: h + y - g, kind: 'tree', variant: k, phase: (a * 31.7 + b * 17.3) % 1 });
     }
+  // ---------- Obras ----------
+  // Las piezas de cada obra ya están en el mapa, sacadas: obras.js las pone y las saca a medida que se construye.
+  for (const l of lotes) {
+    const nivel = { y: l.y, free: true },
+      pieza = (k, a = 0, b = 0, g = 0) => {
+        const it = poner(k, l.x + a * l.c + b * l.s, l.z - a * l.s + b * l.c, l.giro + g, nivel);
+        it.obra = l.i;
+        for (const s of it.solids) {
+          (s.obra = l.i), (s.fallen = true);
+          // Lo que apoya en el piso se hunde un poco: el terreno de alrededor puede estar unos centímetros más abajo.
+          if (s.y < l.y + 0.35) (s.y -= 0.35), (s.h += 0.35);
+        }
+        return it;
+      },
+      [t, a, b, g] = [['tl', 3.75, -1.9, TURN], ['tp', 3.75, -3.2, TURN], ['ta', -2.1, -3.1, 0]][l.kind],
+      cubierta = { tl: 'tl_lona', tp: 'tp_techo', ta: 'ta_red' }[t];
+    obras.push({ partes: [pieza(t + '_piso'), pieza(t + '_marco'), pieza(cubierta)], ruina: pieza(t + '_ruina'), andamio: pieza('andamio', a, b, g), marca: pieza('lote_' + ['liviano', 'pesado', 'arsenal'][l.kind]) });
+    soil.push({ x: l.x, z: l.z, w: 15, d: 15, tone: 'burnt', round: true });
+  }
 }

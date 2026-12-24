@@ -1,5 +1,5 @@
 # Objetos del modo Liberation, modelados en Blender.
-#   python blender/liberation.py [grupo|objeto…]     grupos: base costa ciudad campo
+#   python blender/liberation.py [grupo|objeto…]     grupos: base costa ciudad campo obras
 # Escribe src/liberation/<grupo>.bin y el catálogo src/props-liberation.js (medidas, choques, costos).
 # Cada objeto sale en tres niveles: de cerca, liviano (T.LITE) y de lejos (NIV == 2: se quedan las
 # piezas más grandes hasta llenar el cupo de triángulos). Origen: el piso, al centro; frente hacia -z.
@@ -15,10 +15,13 @@ pi, cos, sin = math.pi, math.cos, math.sin
 MAT = {n: i for i, n in enumerate('paint wood cloth clay rust steel leaf glow burnt hormigon vidrio goma plastico saco calco calado corteza paja revoque roca teja oxida lona piedra auto'.split())}
 MAT.update(metal=0, polymer=12, rubber=11)
 TINTE = 32                                       # se suma cuando la copia puede pintar la pieza
-class E: niv = 0; clave = False; R = None; cols = None; puntos = None; tinte = False
+class E: niv = 0; paso = 0; clave = False; R = None; cols = None; puntos = None; tinte = False
 def niv(): return E.niv
 def an(r=1.): return float(E.R.uniform(-r, r))
 def az(a, b): return float(E.R.uniform(a, b))
+def paso():
+    """Corta el armado: lo que sigue aparece después (obras que crecen pieza por pieza)."""
+    E.paso += 1
 def uno(l): return l[int(E.R.integers(len(l)))]
 
 # ---------- Cierre rápido de piezas (reemplaza al del taller, que carga la escena entera) ----------
@@ -45,7 +48,7 @@ def cerrar(me, mat, col, bisel=0, cortes=(), vueltas=1, angulo=38, giro=None, de
     if bisel:
         q = objeto(me); w = q.modifiers.new('w', 'WEIGHTED_NORMAL'); w.keep_sharp = True; w.weight = 60
         dg = bpy.context.evaluated_depsgraph_get(); r = bpy.data.meshes.new_from_object(q.evaluated_get(dg), depsgraph=dg); bpy.data.objects.remove(q); me = r
-    T.PIECES.append((E.tinte + 2 * E.clave, mat, col, me, bool(bisel) and desgaste)); return me
+    T.PIECES.append((E.tinte + 2 * E.clave + 4 * E.paso, mat, col, me, bool(bisel) and desgaste)); return me
 T.cerrar = cerrar
 import campo
 campo.cerrar = cerrar
@@ -180,7 +183,7 @@ def aligerar(cupo):
     """Deja las piezas de más superficie hasta llenar el cupo; a la que se pasa, la simplifica."""
     L = []
     for p in T.PIECES:
-        a = sum(q.area for q in p[3].polygons); L.append((a * (1.6 if p[1] in ('calco', 'calado') else 1) + 1e4 * (p[0] > 1), tris(p[3]), p))
+        a = sum(q.area for q in p[3].polygons); L.append((a * (1.6 if p[1] in ('calco', 'calado') else 1) + 1e4 * bool(p[0] & 2), tris(p[3]), p))
     if sum(n for _, n, _ in L) <= cupo: return
     tot = sum(a % 1e4 for a, _, _ in L); L.sort(key=lambda q: -q[0]); out, left = [], cupo
     for a, n, p in L:
@@ -198,13 +201,13 @@ def aligerar_medio(diag):
     """En el nivel liviano se van las piezas que a esa distancia no se ven."""
     def dim(me):
         v = np.empty(len(me.vertices) * 3); me.vertices.foreach_get('co', v); return float(np.sort(np.ptp(v.reshape(-1, 3), 0))[-1])
-    T.PIECES[:] = [p for p in T.PIECES if p[0] > 1 or dim(p[3]) > diag * .035]
+    T.PIECES[:] = [p for p in T.PIECES if p[0] & 2 or dim(p[3]) > diag * .035]
 
 # ---------- Exportar ----------
 def exportar(buf, nombre):
     """Una malla con dos tramos: lo macizo y, al final, lo calado (redes, esténciles). Con sombra propia."""
     VV, TT, NN, CC, KK, GG, DD, off, solid, ct = [], [], [], [], [], [], [], 0, [], []
-    piezas = sorted(T.PIECES, key=lambda p: p[1] == 'calado')
+    piezas = sorted(T.PIECES, key=lambda p: (p[1] == 'calado', p[0] >> 2)); npa = max((p[0] >> 2 for p in piezas), default=0) + 1; corte = [[0] * npa, [0] * npa]
     for tin, mat, col, me, d in piezas:
         kind = MAT[mat[:5] if mat == 'clotht' else mat] + (TINTE if tin & 1 or mat == 'clotht' else 0); me.calc_loop_triangles(); n = len(me.vertices); k = len(me.loop_triangles)
         if not k: continue
@@ -223,7 +226,7 @@ def exportar(buf, nombre):
         VV.append(v); TT.append(t + off); NN.append(nn); CC.append(cc); KK.append(np.full(k * 3, kind)); GG.append(g); off += n
         # Chapas y telas abiertas se ven de los dos lados: vale el lado menos tapado.
         ab = len(me.edges) * 2 > sum(len(q.vertices) for q in me.polygons); DD.append(np.full(k * 3, ab))
-        (ct if mat == 'calado' else solid).append(k)
+        (ct if mat == 'calado' else solid).append(k); corte[mat == 'calado'][tin >> 2] += k * 3
     V, F, Nn = np.concatenate(VV), np.concatenate(TT), np.concatenate(NN); C, K, G, Da = np.concatenate(CC), np.concatenate(KK), np.concatenate(GG), np.concatenate(DD); ns = sum(solid) * 3
     bvh = BVHTree.FromPolygons(V.tolist(), (F[:ns] if ns else F).reshape(-1, 3).tolist()); r = np.random.default_rng(3); D = r.normal(size=((20, 10, 8)[E.niv], 3)); D /= np.linalg.norm(D, axis=1, keepdims=True)
     ALC = min(1.4, .25 * float(np.ptp(V, 0).max())); ao = np.empty(len(F)); cache = {}
@@ -251,7 +254,7 @@ def exportar(buf, nombre):
     buf.extend(U[:, 11:14].astype('<i2').tobytes()); buf.extend(U[:, 3:6].astype('i1').tobytes()); buf.extend(U[:, 6:11].astype('u1').tobytes())
     while len(buf) % 4: buf.append(0)
     b = len(buf); buf.extend(I.astype('<u2').tobytes())
-    return [round(esc * 1e6, 4), a, len(U), b, ns, len(I) - ns], [[round(float(x), 3) for x in lo], [round(float(x), 3) for x in hi]]
+    return [round(esc * 1e6, 4), a, len(U), b, ns, len(I) - ns] + ([[int(v) for v in np.cumsum(c)] for c in corte] if npa > 1 else []), [[round(float(x), 3) for x in lo], [round(float(x), 3) for x in hi]]
 def limpiar():
     T.PIECES.clear()
     for o in list(bpy.data.objects): bpy.data.objects.remove(o)
@@ -259,13 +262,13 @@ def limpiar():
 def armar(n, buf):
     p = PROPS[n]; fila, caja_ = [], None; E.cols = []; E.puntos = {}
     for k in range(3):
-        E.niv = k; T.LITE = k > 0; E.R = campo.R = np.random.default_rng(zlib.crc32(n.encode())); E.tinte = False; E.clave = False; limpiar(); T.NODE = 'm'; p['f']()
+        E.niv = k; T.LITE = k > 0; E.R = campo.R = np.random.default_rng(zlib.crc32(n.encode())); E.tinte = False; E.clave = False; E.paso = 0; limpiar(); T.NODE = 'm'; p['f']()
         if k == 2: aligerar(p['lejos'])
         elif k == 1 and caja_: aligerar_medio(math.dist(*caja_))
         r, bb = exportar(buf, n); fila.append(r); caja_ = caja_ or bb
     limpiar(); return fila, caja_, E.cols
 
-GRUPOS = ('base', 'costa', 'ciudad', 'campo')
+GRUPOS = ('base', 'costa', 'ciudad', 'campo', 'obras')
 SAL = os.path.join(AQUI, '..', 'src', 'liberation')
 def principal():
     import importlib
@@ -282,7 +285,7 @@ def principal():
         buf, tabla, t0 = bytearray(), {}, time.time()
         for n, p in PROPS.items():
             if p['grupo'] != g: continue
-            fila, bb, cols = armar(n, buf); tabla[n] = fila; med[n] = dict(tris=[(r[4] + r[5]) // 3 for r in fila], caja=bb, cols=cols, puntos=E.puntos); print(n, med[n]['tris'], [round(b - a, 2) for a, b in zip(*bb)], flush=True)
+            fila, bb, cols = armar(n, buf); tabla[n] = fila; med[n] = dict(**({'pasos': len(fila[0][6])} if len(fila[0]) > 6 else {}), tris=[(r[4] + r[5]) // 3 for r in fila], caja=bb, cols=cols, puntos=E.puntos); print(n, med[n]['tris'], [round(b - a, 2) for a, b in zip(*bb)], flush=True)
         f = os.path.join(SAL, g + '.bin'); escribir(f, tabla, buf); print(g, os.path.getsize(f) // 1024, 'kB', round(time.time() - t0), 's')
     med = {n: med[n] for n in PROPS if n in med}; json.dump(med, open(datos, 'w'), separators=(',', ':')); catalogo(med)
 def escribir(f, tabla, buf):
@@ -296,12 +299,14 @@ def catalogo(med):
          '//   pen: lo atraviesan las balas. vida: daño que aguanta (0 = no se rompe). base: se puede construir. costo: en suministros.',
          '//   puntos: lugares útiles [x, y, z, giro] (escalera, arma, luz, eje, entrada). colores: tonos posibles de la pieza que se tiñe.',
          '//   lod: hasta cuántos metros se usa el nivel 0, el 1 y el 2; más allá no hace falta dibujarlo. tris: de cada nivel.',
-         "export const GRUPOS = ['base', 'costa', 'ciudad', 'campo'];", 'export const PROPS = {']
+         '//   pasos: en cuántos pasos se arma (las obras aparecen pieza por pieza; dónde corta cada uno viaja en el .bin).',
+         "export const GRUPOS = ['base', 'costa', 'ciudad', 'campo', 'obras'];", 'export const PROPS = {']
     for n, m in med.items():
         p = PROPS[n]; lo, hi = m['caja']; t = [round(b - a, 2) for a, b in zip(lo, hi)]; d = math.dist(lo, hi)
         lod = [round(min(70, 7 + d * 3.2)), round(min(260, 34 + d * 13)), round(min(1800, 150 + d * 75))]
         e = dict(grupo=p['grupo'], archivo=p['grupo'] + '.bin', nombre=p['titulo'], cat=p['cat'], medidas=t, caja=[lo, hi], mat=p['mat'], pen=p['pen'], vida=p['vida'], base=p['costo'] > 0, costo=p['costo'], lod=lod, tris=m['tris'], col=m['cols'])
         if m.get('puntos'): e['puntos'] = m['puntos']
+        if m.get('pasos'): e['pasos'] = m['pasos']
         if p['color']: e['colores'] = p['color']
         if p['nota']: e['nota'] = p['nota']
         L.append(f"  {n}: " + js(e) + ',')

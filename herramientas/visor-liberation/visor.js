@@ -5,7 +5,7 @@ import { surfaceArray } from '../../src/materials.js';
 import { photosReady } from '../../src/fotos.js';
 import { applyEnv } from '../../src/parts.js';
 import { PROPS, GRUPOS } from '../../src/props-liberation.js';
-import { cargarProps, mallaLib, moldeLib, materialLib, sombraCalada, hayProp, abrirGrupo } from '../../src/props-liberation-mallas.js';
+import { moldeEnObra, cortarObra, cargarProps, mallaLib, moldeLib, materialLib, sombraCalada, hayProp, abrirGrupo } from '../../src/props-liberation-mallas.js';
 
 const $ = (id) => document.getElementById(id),
   lienzo = $('c'),
@@ -95,7 +95,7 @@ function lista() {
   $('l').innerHTML = '';
   for (const g of GRUPOS) {
     const h = document.createElement('h2');
-    h.textContent = { base: 'Base militar', costa: 'Costa y puerto', ciudad: 'Ciudad y pueblo', campo: 'Campo' }[g];
+    h.textContent = { base: 'Base militar', costa: 'Costa y puerto', ciudad: 'Ciudad y pueblo', campo: 'Campo', obras: 'Obras de Liberation' }[g];
     $('l').append(h);
     for (const k in PROPS)
       if (PROPS[k].grupo === g) {
@@ -139,6 +139,24 @@ window.L = {
     return lienzo.toDataURL('image/jpeg', 0.9);
   },
   abrir: async (url) => abrirGrupo(new Uint8Array(await (await fetch(url)).arrayBuffer())),
+  // Varias piezas en el mismo lugar, cada una con cuánto lleva armado: [[nombre, 0..1, x, z, giro], ...].
+  obra(partes, { n = 0, ojo = [-9, 5, -12], mira = [0, 1.6, 0], fov = 45, w = 900, h = 560 } = {}) {
+    vaciar();
+    for (const [k, t = 1, x = 0, z = 0, g = 0] of partes) {
+      const geo = moldeEnObra(k, n);
+      cortarObra(geo, t);
+      const m = new T.Mesh(geo, materialLib());
+      m.castShadow = m.receiveShadow = true;
+      m.customDepthMaterial = sombraCalada();
+      m.position.set(x, 0, z), (m.rotation.y = g);
+      puesto.add(m);
+    }
+    puesto.add(persona(1.6, -5.6), persona(-2.1, -1));
+    luz(new T.Vector3(0, 1.5, 0), 11);
+    cam.position.set(...ojo), cam.lookAt(...mira), (cam.fov = fov), (cam.aspect = w / h), cam.updateProjectionMatrix();
+    r.setSize(w, h, false), r.render(s, cam);
+    return lienzo.toDataURL('image/jpeg', 0.9);
+  },
   escena: { T, s, cam, r, puesto, luz, vaciar, lienzo, PROPS, sol },
   hayProp,
 };
