@@ -2,6 +2,7 @@
 // existen, números absurdos o textos con HTML. sane() devuelve el mensaje limpio, o null si no se entiende.
 import { vehicles as garages, points, MAPS } from './map.js';
 import { WEAPONS, ROLES } from './shared.js';
+import { placas } from './codec.js';
 const FAR = 5000,
   num = (n, top = 1e7) => Number.isFinite(n) && Math.abs(n) <= top,
   text = (s) => s.replace(/[<>&"'`\\\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, '').slice(0, 160);
@@ -13,7 +14,7 @@ function clean(v, deep) {
   if (Array.isArray(v)) return v.slice(0, 8192).map((x) => clean(x, deep + 1));
   const out = {};
   let n = 0;
-  for (const k of Object.keys(v)) if (/^[A-Za-z][\w]{0,20}$/.test(k) && k !== 'constructor' && k !== 'prototype' && ++n < 60) out[k] = clean(v[k], deep + 1);
+  for (const k of Object.keys(v)) if (/^\w{1,24}$/.test(k) && k !== '__proto__' && k !== 'constructor' && k !== 'prototype' && ++n < 60) out[k] = clean(v[k], deep + 1);
   return out;
 }
 const inside = (q) => num(q.x, FAR) && num(q.y, FAR) && num(q.z, FAR);
@@ -52,4 +53,5 @@ export function sane(m, binary) {
 export function saneRoster(roster) {
   for (const [id, name] of roster) if (typeof name !== 'string' || text(name) !== name || name.length > 24) roster.set(id, text(String(name)).slice(0, 18) || 'Soldado');
   if (roster.size > 64) roster.clear();
+  for (const [id, q] of placas) if (!Number.isInteger(q.rango) || q.rango > 200 || !(q.grado >= 0 && q.grado <= 200) || !/^[\w-]{0,30}$/.test(q.emblema) || !/^[\w-]{0,30}$/.test(q.pintura)) placas.delete(id);
 }

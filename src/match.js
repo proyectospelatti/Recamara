@@ -71,6 +71,7 @@ import { encodeState, encodeShot } from './codec.js';
 import { Bots } from './bots.js';
 import { supplies, SUPPLY } from './liberation/suministros.js';
 import { blockedAt } from './nav.js';
+import { Libro } from './libro.js';
 
 export const MAX_PLAYERS = 32,
   REWIND = 0.3,
@@ -153,6 +154,7 @@ export class Match {
     this.clients = new Map();
     this.history = [];
     this.rewind = REWIND; // por internet hay más demora: anfitrion.js lo estira
+    this.libro = new Libro(this); // experiencia, rangos y qué equipo habilitan
     this.reset();
   }
   reset() {
@@ -173,6 +175,7 @@ export class Match {
     this.nextGrenade = 1;
     this.stock();
     this.rebalance();
+    this.libro.nueva();
     for (const c of this.clients.values()) {
       c.p.kills = c.p.deaths = 0;
       this.spawn(c);
@@ -181,6 +184,7 @@ export class Match {
     this.checkPhase();
   }
   event(kind, info = {}) {
+    this.libro.oye(kind, info);
     for (const { ws } of this.clients.values()) say(ws, { t: 'event', kind, ...info });
   }
   // Anuncio del dueño del juego.
@@ -216,7 +220,7 @@ export class Match {
       p.squad=sizes[p.team].findIndex(n=>n<4);
       sizes[p.team][p.squad]++;
     }
-    const msg = { t: 'roster', players: [...this.clients.values()].map(({ p }) => [p.id, p.name, p.team]) };
+    const msg = { t: 'roster', players: [...this.clients.values()].map((c) => [c.p.id, c.p.name, c.p.team, ...this.libro.placa(c)]) };
     for (const { ws } of this.clients.values()) say(ws, msg);
   }
   // Posiciones de un momento pasado, para revisar impactos como los veía el tirador.
@@ -500,9 +504,10 @@ export class Match {
     const { role, primary, secondary } = cleanLoadout(loadout);
     const c = { p, ws, isBot, nextKit: cleanKit(kit), nextRole: role, nextPrimary: primary, nextSecondary: secondary };
     this.clients.set(id, c);
+    this.libro.entra(c, loadout);
     if (Number.isInteger(loadout?.squad)) this.setSquad(c, loadout.squad);
     this.spawn(c);
-    say(ws, { t: 'welcome', id, team, map: mapId, room: this.room, ...snapshot() });
+    say(ws, { t: 'welcome', id, team, map: mapId, room: this.room, ...snapshot(), prog: this.libro.saludo(c) });
     if (!isBot) this.fillBots();
     this.checkPhase();
     this.roster();
@@ -520,6 +525,7 @@ export class Match {
         c.nextPrimary = cleanPrimary(loadout.primary ?? c.nextPrimary, c.nextRole);
       if (loadout.secondary !== undefined) c.nextSecondary = cleanSecondary(loadout.secondary);
     }
+    this.libro.permiso(c);
     if (p.hp <= 0 || this.phase !== 'playing' || inBase(p, p.team)) this.mount(c);
   }
   mount(c) {
@@ -554,6 +560,7 @@ export class Match {
   }
   leave(c) {
     if (!c || !this.clients.delete(c.p.id)) return;
+    this.libro.sale(c);
     this.unseat(c.p);
     this.letGo(c);
     this.bots?.forget(c);
@@ -883,7 +890,7 @@ export class Match {
       seatPlayer(p, v);
     }
   }
-  kill(c, attacker, weapon) {
+  kill(c, attacker, weapon, head = false) {
     const p = c.p;
     // Invulnerable (panel de desarrollo, solo en práctica).
     if (c.god && this.practice) return void (p.hp = 100);
@@ -912,7 +919,7 @@ export class Match {
     p.calm = 0;
     attacker.kills++;
     this.scores[attacker.team] += 2;
-    this.event('kill', { killer: attacker.id, victim: p.id, weapon });
+    this.event('kill', { killer: attacker.id, victim: p.id, weapon, ...(head ? { head } : {}) });
   }
   // ¿Se le puede tirar a este soldado? Vivo, o caído del otro bando hace un momento: las balas de la
   // misma ráfaga que lo volteó no lo rematan.
@@ -1025,6 +1032,7 @@ export class Match {
     c.shot = 60 / WEAPON.rpm + (c.shot > -DT + 1e-6 ? min(0, c.shot) : 0);
     if (WEAPON.rocket) return this.rocket(c);
     if(p.gun!==5)p.ammo--;
+    if (p.gun !== 5) this.libro.tiro(c, p.gun);
     p.protect = 0;
     c.lastFire = this.time;
     // El láser encendido cierra la dispersión sin apuntar.
@@ -1036,7 +1044,7 @@ export class Match {
       (!p.ground ? 0.035 : 0);
     // Escopeta: cada posta es un rayo propio dentro del cono; el aviso de impacto llega junto.
     const n = WEAPON.pellets || 1,
-      volley = { tracer: !!(p.kit & KIT.TRACER) && (c.rounds = (c.rounds || 0) + 1) % TRACER_EVERY === 0, left: n, damage: 0, kill: false, head: false, target: -1, bled: 0 };
+      volley = { tracer: !!(p.kit & KIT.TRACER) && (c.rounds = (c.rounds || 0) + 1) % TRACER_EVERY === 0, left: n, damage: 0, kill: false, head: false, target: -1, bled: 0, gun: p.gun };
     const aim = Math.random() * 2 * Math.PI,
       off = Math.sqrt(Math.random()) * spread;
     for (let i = 0; i < n; i++) this.ray(c, WEAPON, speed, DROP, p.pitch + sin(aim) * off, p.yaw + cos(aim) * off, n > 1 ? WEAPON.cone * (i ? 1 : 0.2) : 0, volley, i);
@@ -1125,7 +1133,7 @@ export class Match {
       if (c.role === 3 && q.hp > 0) this.spot(p, q);
       if (q.hp <= 0) {
         kill = true;
-        this.kill(target, p, 0);
+        this.kill(target, p, 0, head);
       }
     } else if (target && target.p.hp <= 0 && target.p.down && target.p.team !== p.team) {
       // Herido en el piso: en la cabeza o con el cuchillo es uno solo; al cuerpo, unos pocos.
@@ -1142,7 +1150,7 @@ export class Match {
     volley.head ||= !!damage && head;
     if (damage && target) volley.target = target.p.id;
     if (!--volley.left && volley.damage)
-      say(c.ws, { t: 'event', kind: 'hit', id: p.id, target: volley.target, damage: volley.damage, head: volley.head, kill: volley.kill, ko: !!volley.ko && !volley.kill });
+      this.libro.acierto(c, volley.gun), say(c.ws, { t: 'event', kind: 'hit', id: p.id, target: volley.target, damage: volley.damage, head: volley.head, kill: volley.kill, ko: !!volley.ko && !volley.kill });
     });
   }
   // Lanzacohetes: el cohete sale lento, con poca caída, y se decide al disparar adónde llega
@@ -1440,6 +1448,7 @@ export class Match {
   hurtVehicle(v, amount, attacker, plate = -1, ammo = false) {
     const damage = min(v.hp, Math.round(amount));
     v.hp -= damage;
+    this.libro.golpe(v, attacker, damage);
     let killed = false;
     if (!v.hp) {
       // Los livianos pegan un salto al explotar; los restos siguen con el envión que traían.
@@ -1708,7 +1717,7 @@ export class Match {
       say(target.ws, { t: 'event', kind: 'hurt', id: p.id, damage, x: v.x, z: v.z });
       if (q.hp <= 0) {
         kill = true;
-        this.kill(target, p, spec.kill);
+        this.kill(target, p, spec.kill, head);
       }
     } else if (target && target.p.hp <= 0 && target.p.down && target.p.team !== p.team) {
       damage = head ? FINISH.life : spec.damage;
@@ -1855,6 +1864,7 @@ export class Match {
   // Un golpe abre o agranda la herida. by: a quién se le anota la baja si se desangra.
   gash(c, damage, by) {
     const p = c.p;
+    this.libro.golpe(c, by, damage);
     if (p.hp <= 0) return;
     c.gash = (c.gash || 0) + damage;
     c.clot = 0;
@@ -2059,6 +2069,7 @@ export class Match {
           p.hp = min(100, p.hp + MEDIC.heal * DT);
           c.healed = (c.healed || 0) + p.hp - before;
           if (c.healed >= 10 || p.hp >= 100) {
+            this.libro.curo(medic, c, c.healed);
             say(c.ws, { t: 'event', kind: 'aid', type: 'heal', id: medic.p.id, to: p.id, amount: Math.round(c.healed) });
             say(medic.ws, { t: 'event', kind: 'aid', type: 'heal', id: medic.p.id, to: p.id, amount: Math.round(c.healed) });
             c.healed = 0;
@@ -2085,6 +2096,7 @@ export class Match {
       if (c.boxes % 2 === 0 && p.bandages < WOUND.kits[c.role]) (p.bandages++, (gave = true));
       if (gave) {
         say(c.ws, { t: 'event', kind: 'aid', type: 'ammo', id: box.p.id, to: p.id });
+        this.libro.repartio(box, c);
         if (box !== c) say(box.ws, { t: 'event', kind: 'aid', type: 'ammo', id: box.p.id, to: p.id });
       }
     }
@@ -2342,6 +2354,7 @@ export class Match {
     }
     this.grenades = this.grenades.filter((g) => g.fuse > 0);
     if (this.phase === 'playing') this.capture();
+    this.libro.paso();
     this.remember();
   }
   state() {
