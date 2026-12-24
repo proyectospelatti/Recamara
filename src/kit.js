@@ -208,7 +208,7 @@ export function fitKit(gun, kit) {
       node = null;
     }
     if (!want) {
-      if (node) node.visible = false;
+      if (node) node.visible = node.userData.fitted = false;
       continue;
     }
     if (!node) {
@@ -217,7 +217,7 @@ export function fitKit(gun, kit) {
       node.userData.model = want;
       gun.add(node);
     }
-    node.visible = true;
+    node.visible = node.userData.fitted = true;
   }
   const optics = kit & 28;
   const sight = gun.getObjectByName('sight');

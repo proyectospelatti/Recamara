@@ -6,6 +6,7 @@ import { kindOf, nearby } from './shared.js';
 import { leavesOnRay } from './matorrales.js';
 import { stir } from './matas.js';
 import { surfaceAt, rockTop } from './collision.js';
+import { landAt } from './cerros.js';
 import { makeBlood } from './sangre.js';
 import { touch } from './controls.js';
 import * as audio from './sound.js';
@@ -714,10 +715,10 @@ export function makeFx(scene) {
       const kind = k === 'tree' ? 'wood' : roof ? 'stone' : FLOOR[k] === 'soft' ? 'dirt' : ['metal', 'wood'].includes(FLOOR[k]) ? FLOOR[k] : 'stone';
       return { kind, y: p.y, n: V(...s.n) };
     }
-    const h = height(p.x, p.z);
+    const h = landAt(p.x, p.z);
     if (abs(p.y - h) < 0.45) {
       const k = 0.4,
-        n = V(height(p.x - k, p.z) - height(p.x + k, p.z), 2 * k, height(p.x, p.z - k) - height(p.x, p.z + k)).normalize();
+        n = V(landAt(p.x - k, p.z) - landAt(p.x + k, p.z), 2 * k, landAt(p.x, p.z - k) - landAt(p.x, p.z + k)).normalize();
       return { kind: 'dirt', n, y: h };
     }
     return null;

@@ -140,3 +140,21 @@ test('los diseños nuevos de accesorios viajan enteros y cada uno arma su modelo
     assert.equal(decodeState(encodeState(m.state ? m.state() : m.snapshot())).players[0].kit, kit);
   }
 });
+
+test('precargar el RPG al aparecer conserva solo los accesorios elegidos', () => {
+  const kit = KIT.SUPP | KIT.GRIP;
+  const m = new Match(), c = m.join(mock(), 'A', kit, { role: 0 }, 0);
+  const g = rifle(false);
+  for (const selection of [kit, KIT.SUPP]) {
+    m.setKit(c, selection);
+    m.spawn(c);
+    assert.equal(c.p.kit, selection);
+    fitKit(g, c.p.kit);
+    equip(g, c.p.gun);
+    equip(g, 6);
+    assert.equal(g.getObjectByName('kit-supp').visible, false);
+    equip(g, c.p.gun);
+    for (const [name, bit] of [['supp', KIT.SUPP], ['grip', KIT.GRIP]])
+      assert.equal(g.getObjectByName('kit-' + name).visible, !!(selection & bit), name);
+  }
+});

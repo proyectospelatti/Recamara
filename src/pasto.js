@@ -4,13 +4,9 @@
 // Las matas viven en una grilla que da la vuelta sobre sí misma: al caminar solo se calculan las que entran.
 import * as T from 'three';
 const { floor, max, min, sin, cos } = Math;
-// Los que pisan cerca: x, z, radio y fuerza. El pasto y las matas se abren a su paso (main.js los pone cada cuadro).
+// Los que pisan cerca: x, z, radio y fuerza. Las matas se abren a su paso (main.js los pone cada cuadro).
 export const FEET = 6;
 export const feet = { value: Array.from({ length: FEET }, () => new T.Vector4(0, 0, 0, 0)) };
-export const PART = `uniform vec4 feet[${FEET}];
-// Cuánto corre a un punto lo que pasa cerca: hacia afuera, y cuánto lo aplasta.
-vec3 parting(vec2 at){vec3 o=vec3(0.);for(int i=0;i<${FEET};i++){vec4 f=feet[i];if(f.w<=0.)continue;vec2 d=at-f.xy;float l=length(d),k=f.w*(1.-smoothstep(f.z*.25,f.z,l));o+=vec3(d/max(l,.05)*k,k);}return o;}
-`;
 const wrap = (i, m) => ((i % m) + m) % m;
 
 // land: textura del color del suelo (alfa: tierra); half: medio ancho y medio largo del mapa.
@@ -19,10 +15,9 @@ export function grassMaterial(H, tex, { time, land, half, wind = 0.061, fan = fa
     m = new T.MeshLambertMaterial({ map: tex, alphaTest: 0.405, side: T.DoubleSide, vertexColors: true });
   m.userData.ring = u;
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, u, { tuftTime: time, land: { value: land }, landHalf: { value: half }, feet });
+    Object.assign(s.uniforms, u, { tuftTime: time, land: { value: land }, landHalf: { value: half } });
     s.vertexShader =
       'uniform float tuftTime,inA,inB,outA,outB;uniform sampler2D land;uniform vec2 landHalf,blend;varying vec4 vLand;varying float vTop;\n' +
-      PART +
       s.vertexShader.replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
@@ -37,10 +32,9 @@ export function grassMaterial(H, tex, { time, land, half, wind = 0.061, fan = fa
         vTop=position.y;
         vLand=vec4(soil.rgb,smoothstep(blend.x,blend.y,away));
         float wide=length(instanceMatrix[0].xyz);
-        vec3 push=away<9.?parting(root):vec3(0.);
-        transformed.y*=grown*(1.-.55*min(1.,push.z));
+        // El pasto no se abre ni se aplasta con nadie: queda siempre parado.
+        transformed.y*=grown;
         transformed.x+=${wind.toFixed(3)}*transformed.y*sin(tuftTime*1.7+dot(root,vec2(.61,.44)))/max(.6,wide);
-        if(push.z>0.){vec3 ax=instanceMatrix[0].xyz/(wide*wide);vec3 az=instanceMatrix[2].xyz/dot(instanceMatrix[2].xyz,instanceMatrix[2].xyz);transformed.x+=dot(ax.xz,push.xy)*.34*position.y;transformed.z+=dot(az.xz,push.xy)*.34*position.y;}
       `,
       );
     s.fragmentShader =

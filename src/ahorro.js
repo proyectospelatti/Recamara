@@ -14,7 +14,7 @@ export function shadowPace(renderer) {
   let n = 0;
   const map = renderer.shadowMap;
   return (every) => {
-    map.autoUpdate = every <= 1 || ++n % every === 0;
+    map.autoUpdate = every === 1 || (every > 1 && ++n % every === 0);
     // three pone al día los huesos una vez por número de cuadro, y el cálculo de sombras ya gasta el número
     // siguiente: en el cuadro sin sombras el cuerpo quedaba un paso atrás de la mochila y del arma, y titilaba.
     renderer.info.render.frame++;

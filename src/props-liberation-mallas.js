@@ -179,10 +179,11 @@ function armarMaterial(calado) {
     s.uniforms.surf = surfU;
     s.uniforms.calcos = calcos;
     s.vertexShader =
-      'attribute vec4 aVeta;attribute vec4 aTono;varying vec3 vVeta;varying vec4 vTono;varying vec3 vObj;varying vec3 vON;varying float vSeed;varying vec3 vPinta;flat varying int vK;\n' +
+      BAND_VERTEX + 'attribute vec4 aVeta;attribute vec4 aTono;varying vec3 vVeta;varying vec4 vTono;varying vec3 vObj;varying vec3 vON;varying float vSeed;varying vec3 vPinta;flat varying int vK;\n' +
       s.vertexShader.replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
+        ${BAND_AT}
         vVeta=aVeta.xyz/32767.;vTono=aTono;vObj=position;vON=normal;vSeed=0.;vPinta=vec3(1.);
         int k0=int(aVeta.w+.5);vK=k0&31;
         #ifdef USE_INSTANCING
@@ -193,7 +194,7 @@ function armarMaterial(calado) {
         #endif`,
       ).replace('#include <color_vertex>', '');
     s.fragmentShader =
-      'uniform sampler2D grain;uniform sampler2D calcos;varying vec3 vVeta;varying vec4 vTono;varying vec3 vObj;varying vec3 vON;varying float vSeed;varying vec3 vPinta;flat varying int vK;float sR=1.;float sM=0.;float sE=0.;float sH=0.;\n' +
+      BAND_FRAGMENT + 'uniform sampler2D grain;uniform sampler2D calcos;varying vec3 vVeta;varying vec4 vTono;varying vec3 vObj;varying vec3 vON;varying float vSeed;varying vec3 vPinta;flat varying int vK;float sR=1.;float sM=0.;float sE=0.;float sH=0.;\n' +
       SURF_PARS +
       TABLAS +
       `vec3 lean(vec3 n,vec3 at,float h,float face){
@@ -203,7 +204,7 @@ function armarMaterial(calado) {
       s.fragmentShader
         .replace(
           '#include <color_fragment>',
-          `{
+          `${BAND_CUT}{
             int k=vK;
             vec3 o=vObj+vSeed*3.7,c;float ao=.3+.7*vTono.a;
             float cerca=1.-smoothstep(9.,30.,length(vViewPosition));
@@ -285,6 +286,7 @@ export function mallaLib(k, nivel = 0) {
   return m;
 }
 
+import { bandGeometry, setBand, CRUCE, BAND_VERTEX, BAND_AT, BAND_FRAGMENT, BAND_CUT } from './fundido.js';
 const _m = new T.Matrix4(),
   _q = new T.Quaternion(),
   _p = new T.Vector3(),
@@ -304,7 +306,7 @@ export class LoteLib {
     for (const [k, l] of por) {
       const n = l.length,
         mallas = [0, 1, 2].map((nivel) => {
-          const m = new T.InstancedMesh(moldeLib(k, nivel), materialLib(), n);
+          const m = new T.InstancedMesh(bandGeometry(moldeLib(k, nivel)), materialLib(), n);
           m.setColorAt(0, _c.set(0xffffff));
           m.count = 0;
           m.frustumCulled = false;
@@ -329,13 +331,17 @@ export class LoteLib {
     this.ultima.copy(ojo);
     for (const { lod, mallas, copias } of this.tipos) {
       const n = [0, 0, 0],
-        [a, b, c] = lod.map((d) => (d * this.alcance) ** 2);
+        L = lod.map((d) => d * this.alcance);
+      mallas.forEach((m, v) => setBand(m, v ? L[v - 1] : 0, L[v]));
       for (const o of copias) {
         const d = (o.x - ojo.x) ** 2 + (o.z - ojo.z) ** 2,
-          v = d < a ? 0 : d < b ? 1 : d < c ? 2 : 3;
-        if (v > 2) continue;
-        mallas[v].setMatrixAt(n[v], o.m);
-        mallas[v].setColorAt(n[v]++, o.c);
+          e = Math.sqrt(d);
+        // En la franja donde se cruzan van los dos niveles (con lo que se puede caminar hasta la próxima cuenta).
+        for (let v = 0; v < 3; v++) {
+          if (e > L[v] + 2 || (v && e < L[v - 1] * (1 - CRUCE) - 2)) continue;
+          mallas[v].setMatrixAt(n[v], o.m);
+          mallas[v].setColorAt(n[v]++, o.c);
+        }
       }
       mallas.forEach((m, v) => {
         m.count = n[v];
