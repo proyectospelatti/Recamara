@@ -922,9 +922,9 @@ export function makeFx(scene) {
   function explosion(p, camPos, silent = false) {
     flashLight(p.clone().add(V(0, 1.8, 0)), 1300, 0.7);
     spray(p, 2.1, 46, 26);
-    boom.burst(p.clone().add(V(0, 0.6, 0)), { k: 2.2, fuel: 1, smoke: 1, soil: 0.35, chunks: 22, chunk: 0x3a3d34, hot: 0.9 });
+    boom.burst(p.clone().add(V(0, 0.6, 0)), { k: 2.2, fuel: 1, smoke: 1, soil: 0.35, chunks: 22, chunk: 0x3a3d34, hot: 0.9, film: { name: 'combustible', k: 1.45, tint: 0x24201d } });
     // Segundo golpe: el tanque de combustible, un instante después y corrido.
-    pending.push({ at: rnd(0.16, 0.26), run: () => boom.burst(p.clone().add(V(rnd(-0.9, 0.9), 1.3, rnd(-0.9, 0.9))), { k: 1.5, fuel: 1, smoke: 0.35, soil: 0, chunks: 5, hot: 1, air: true }) });
+    pending.push({ at: rnd(0.16, 0.26), run: () => boom.burst(p.clone().add(V(rnd(-0.9, 0.9), 1.3, rnd(-0.9, 0.9))), { k: 1.5, fuel: 1, smoke: 0.35, soil: 0, chunks: 5, hot: 1, air: true, film: { name: 'combustible', k: 0.8, tint: 0x2b2622 } }) });
     for (let i = 0; i < many(5); i++) {
       const a = rnd(0, PI * 2),
         r = rnd(1.6, 4),
@@ -940,8 +940,9 @@ export function makeFx(scene) {
   // Explosión adentro de una casa: el polvo que levantó queda suspendido en la habitación un rato
   // (hasta unos 25 s) y se va yendo. Manchones grandes y casi transparentes, y motas que flotan.
   let hung = -1e4;
+  const roomAt = (p) => rooms.find((q) => p.x > q.x0 - 0.2 && p.x < q.x1 + 0.2 && p.z > q.z0 - 0.2 && p.z < q.z1 + 0.2 && p.y > q.y0 - 0.4 && p.y < q.y1);
   function hangDust(p, k = 1) {
-    const r = rooms.find((q) => p.x > q.x0 - 0.2 && p.x < q.x1 + 0.2 && p.z > q.z0 - 0.2 && p.z < q.z1 + 0.2 && p.y > q.y0 - 0.4 && p.y < q.y1);
+    const r = roomAt(p);
     const now = performance.now();
     if (!r || now - hung < 400) return;
     hung = now;
@@ -964,7 +965,8 @@ export function makeFx(scene) {
     p = V(p.x, max(p.y, ground), p.z);
     flashLight(p.clone().add(V(0, 0.85, 0)), 520, 0.22);
     spray(p, 1, 34, 8);
-    boom.burst(p, { k: 1, fuel: 0.28, smoke: 0.4, soil: 1, chunks: 16 });
+    const room = roomAt(p);
+    boom.burst(p, { k: 1, fuel: 0.28, smoke: 0.4, soil: 1, chunks: 16, film: { name: 'granada', k: room ? 0.62 : 1, tint: room ? 0x8f8778 : 0x857358 } });
     scorch(p, 2.8);
     hangDust(p);
     audio.grenade(p);
@@ -981,7 +983,7 @@ export function makeFx(scene) {
     if (spec?.shell === 1) return fragHit(p, dir, spec, ground);
     flashLight(p.clone().add(V(0, 1, 0)), 850, 0.32);
     spray(p, 1.5, 40, 16);
-    boom.burst(p, { k: 1.5, fuel: 0.62, smoke: 0.6, soil: p.y - ground < 0.8 ? 1.2 : 0.2, chunks: 20, hot: 0.5, air: p.y - ground > 1.6 });
+    boom.burst(p, { k: 1.5, fuel: 0.62, smoke: 0.6, soil: p.y - ground < 0.8 ? 1.2 : 0.2, chunks: 20, hot: 0.5, air: p.y - ground > 1.6, film: { name: 'proyectil', k: roomAt(p) ? 0.65 : 1.1, tint: 0x4d453c } });
     for (let i = 0; i < many(6); i++)
       boom.puff({ pos: p, vel: V(dir.x * rnd(3, 9) + rnd(-2, 2), rnd(2, 6), dir.z * rnd(3, 9) + rnd(-2, 2)), life: rnd(0.9, 1.7), size: [0.4, rnd(1.4, 2.1)], heat: 0.8, cool: 0.3, color: 0x57493a, alpha: 0.85, drag: 2.4, rise: -1.5 });
     scorch(p, 4);
@@ -1014,7 +1016,7 @@ export function makeFx(scene) {
       air = p.y - ground;
     flashLight(p.clone().add(V(0, 1.2, 0)), 1050 * k, 0.36);
     spray(p, 1.7 * k, 46 * k, 18);
-    boom.burst(p, { k: 1.75 * k, fuel: 0.6, smoke: 0.75, soil: air < 0.8 ? 1.7 : 0.25, chunks: 30 * k, hot: 0.7, air: air > 1.6 });
+    boom.burst(p, { k: 1.75 * k, fuel: 0.6, smoke: 0.75, soil: air < 0.8 ? 1.7 : 0.25, chunks: 30 * k, hot: 0.7, air: air > 1.6, film: { name: 'proyectil', k: 1.35 * k * (roomAt(p) ? 0.6 : 1), tint: 0x5a4f42 } });
     for (let i = 0; i < many(34 * k); i++) {
       const a = rnd(0, PI * 2),
         d = V(cos(a), rnd(0.02, 0.34), sin(a)).normalize(),

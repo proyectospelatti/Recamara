@@ -413,6 +413,12 @@ function treadGrass() {
   if (me?.hp > 0 && me.vehicle < 0) add(actual.x, actual.y, actual.z, 0.85, me.prone ? 1 : 0.7);
   for (const o of others.values()) if (o.root.visible) add(o.root.position.x, o.root.position.y, o.root.position.z, 0.85, 0.8);
   for (const v of vehicles) if (v?.visible) add(v.position.x, v.position.y, v.position.z, 2.3, 1);
+  // Onda de una explosión: acuesta el pasto en un instante y lo suelta de a poco; a las banderas las sacude.
+  for (const q of fx.boom.shocks) {
+    if (!q.told) (q.told = true), world.flags.blast(q.x, q.y, q.z, 0.75 + 0.35 * q.k);
+    const far = (q.x - cam.position.x) ** 2 + (q.z - cam.position.z) ** 2;
+    if (far < 2500 && q.y - height(q.x, q.z) < 2.5) steps.push([far * 0.2, q.x, q.z, q.r * (1 - (1 - min(1, q.age / 0.22)) ** 2), 1 - T.MathUtils.smoothstep(q.age, 0.12, 0.9)]);
+  }
   steps.sort((a, b) => a[0] - b[0]);
   for (let i = 0; i < FEET; i++) {
     const q = steps[i];
@@ -1539,7 +1545,6 @@ function onEvent(m) {
   }
   if (m.kind === 'blast') {
     fx.blast(m);
-    world.flags.blast(m.x, m.y, m.z);
     shake = max(shake, 1.3 * (1 - Math.hypot(m.x - cam.position.x, m.y - cam.position.y, m.z - cam.position.z) / 32));
   }
   // Muerto por una explosión fuerte: el cuerpo sale despedido (ragdoll), igual en todas las pantallas.

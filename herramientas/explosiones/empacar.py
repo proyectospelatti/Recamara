@@ -1,0 +1,22 @@
+# Pasa lo que sale de fluido.c a las imágenes del juego: cada canal en un plano gris (así no se mezclan al comprimir).
+#   python3 empacar.py granada A_granada.raw B_granada.raw 2048
+import sys, numpy as np
+from PIL import Image
+name, a, b, side = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])
+OUT = 1536
+for tag, f in (('a', a), ('b', b)):
+    d = np.fromfile(f, np.uint8).reshape(side, side, 4)
+    s = Image.new('L', (OUT * 2, OUT * 2))
+    for q in range(4):
+        # Se achica cuadro por cuadro para que ninguno se meta en el de al lado.
+        c, o = side // 6, OUT // 6
+        p = Image.new('L', (OUT, OUT))
+        for i in range(36):
+            x, y = i % 6, i // 6
+            t = Image.fromarray(d[y * c:(y + 1) * c, x * c:(x + 1) * c, q])
+            p.paste(t.resize((o, o), Image.LANCZOS), (x * o, y * o))
+        s.paste(p, ((q & 1) * OUT, (q >> 1) * OUT))
+    dest = f'src/texturas/pelicula_{name}_{tag}.webp'
+    s.convert('RGB').save(dest, quality=82, method=6)
+    import os
+    print(dest, os.path.getsize(dest) // 1024, 'kB')

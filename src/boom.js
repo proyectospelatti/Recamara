@@ -7,6 +7,7 @@
 // premultiplicado: el fuego suma luz y el humo tapa, en el mismo material.
 import * as T from 'three';
 import { height } from './map.js';
+import { makeFilms } from './peliculas.js';
 
 const { random, min, max, sin, cos, abs, hypot, PI, floor } = Math;
 const rnd = (a, b) => a + random() * (b - a);
@@ -310,7 +311,10 @@ export function makeBoom(scene, touch) {
   scene.add(mesh);
   const debris = new Debris(scene, touch ? 40 : 90),
     waves = new Waves(scene);
+  // Las simuladas; mientras no terminaron de abrirse, o si el equipo no puede, quedan las bocanadas.
+  const films = makeFilms(scene, touch, mat.uniforms.map.value, mat.uniforms.sun.value);
   let list = [];
+  const shocks = [];
   const col = new T.Color();
 
   // o: pos, vel, life, size:[a,b], heat, cool (s hasta enfriarse), color, shade, alpha, drag, rise, delay
@@ -329,16 +333,19 @@ export function makeBoom(scene, touch) {
   }
   // Rastro de un cascote: humo fino; si está al rojo, una llama que se apaga.
   const trail = (d) =>
-    puff({ pos: d.p, vel: V(rnd(-0.3, 0.3), rnd(0.1, 0.5), rnd(-0.3, 0.3)), life: rnd(0.8, 1.5) * d.trail, size: [d.s * 1.6 + 0.06, d.s * 4 + 0.34], heat: d.hot * max(0, 1 - d.age * 1.3), cool: 0.22, color: d.hot ? 0x2a2622 : 0x7b6b53, alpha: 0.4, drag: 1.5, rise: 0.3, wear: 0.2 });
+    puff({ pos: d.p, vel: V(rnd(-0.3, 0.3), rnd(0.1, 0.5), rnd(-0.3, 0.3)), life: rnd(0.8, 1.5) * d.trail, size: [d.s * 2 + 0.1, d.s * 4.5 + 0.46], heat: d.hot * max(0, 1 - d.age * 1.3), cool: 0.22, color: d.hot ? 0x2a2622 : 0x7b6b53, alpha: 0.26, drag: 1.5, rise: 0.3, wear: 0.32 });
   const spread = (up0, up1) => V(rnd(-1, 1), rnd(up0, up1), rnd(-1, 1)).normalize();
 
   // Explosión completa. k: tamaño (1 = granada). soil: cuánto suelo levanta. fuel: cuánto fuego.
-  function burst(p, { k = 1, soil = 1, fuel = 0.4, smoke = 0.5, chunks = 10, chunk = 0x4a3c2a, hot = 0, dust = 0x8d7857, air = false } = {}) {
+  function burst(p, { k = 1, soil = 1, fuel = 0.4, smoke = 0.5, chunks = 10, chunk = 0x4a3c2a, hot = 0, dust = 0x8d7857, air = false, film = null } = {}) {
+    const played = film && films.play(film.name, p, { ...film, air });
     const at = (x = 0, y = 0, z = 0) => V(p.x + x, p.y + y, p.z + z);
     waves.add(at(0, 0.12), 6.5 * k + 1.5, 0.34 + 0.05 * k, 0.5 + 0.12 * k);
+    // La onda también empuja lo que hay alrededor: pasto, matas y banderas (main.js).
+    shocks.push({ x: p.x, y: p.y, z: p.z, r: 5.5 * k + 1.5, k, age: 0, told: false });
     // Bola de fuego: sale de golpe, se frena en seco y sigue subiendo mientras se enfría.
     const F = many(5 + 13 * fuel);
-    for (let i = 0; i < F; i++) {
+    for (let i = 0; i < F && !played; i++) {
       const d = spread(-0.15, 1.1),
         out = rnd(0.35, 1);
       puff({
@@ -358,7 +365,7 @@ export function makeBoom(scene, touch) {
     }
     // Chorros de tierra: rayos de bocanadas que salen juntas y se separan por velocidad.
     if (soil > 0) {
-      const J = many(7 * soil);
+      const J = many((played ? 5 : 7) * soil);
       for (let j = 0; j < J; j++) {
         const a = (j / J) * PI * 2 + rnd(-0.35, 0.35),
           lean = rnd(0.18, 0.75),
@@ -373,12 +380,12 @@ export function makeBoom(scene, touch) {
     }
     // Polvo rasante que corre por el suelo detrás de la onda.
     if (!air)
-      for (let i = 0, R = many(15 + 5 * k); i < R; i++) {
+      for (let i = 0, R = many((played ? 8 : 15) + 5 * k); i < R; i++) {
         const a = (i / R) * PI * 2 + rnd(-0.12, 0.12);
         puff({ pos: at(cos(a) * 0.5 * k, 0.22 * k, sin(a) * 0.5 * k), vel: V(cos(a), rnd(0.02, 0.12), sin(a)).multiplyScalar(rnd(9, 15) * Math.sqrt(k)), life: rnd(1.1, 2.1), size: [0.35 * k, rnd(1.2, 2.0) * k], color: dust, alpha: 0.62, drag: 3.3, rise: 0.25, grow: 2.2, wear: 0.1 });
       }
     // Columna de humo que queda y se inclina con el viento.
-    for (let i = 0, S = many(6 + 14 * smoke); i < S; i++) {
+    for (let i = 0, S = played ? 0 : many(6 + 14 * smoke); i < S; i++) {
       const h = i / S;
       puff({
         pos: at(rnd(-0.45, 0.45) * k, rnd(0.2, 0.9) * k, rnd(-0.45, 0.45) * k),
@@ -400,7 +407,7 @@ export function makeBoom(scene, touch) {
     for (let i = 0, C = many(chunks); i < C; i++) {
       const d = spread(0.35, 1.7),
         big = random();
-      debris.add({ pos: at(d.x * 0.3, 0.35, d.z * 0.3), vel: d.multiplyScalar(rnd(5, 14) * (0.75 + 0.25 * k)), size: (0.035 + 0.085 * big * big) * (0.7 + 0.3 * k), color: random() < 0.5 ? chunk : 0x2c2620, life: rnd(3.5, 6.5), trail: i < C * 0.45 ? 0.6 + 0.4 * hot : 0, hot: hot && random() < 0.7 ? hot : 0 });
+      debris.add({ pos: at(d.x * 0.3, 0.35, d.z * 0.3), vel: d.multiplyScalar(rnd(5, 14) * (0.75 + 0.25 * k)), size: (0.035 + 0.085 * big * big) * (0.7 + 0.3 * k), color: random() < 0.5 ? chunk : 0x2c2620, life: rnd(3.5, 6.5), trail: i < C * (played ? 0.28 : 0.45) ? 0.6 + 0.4 * hot : 0, hot: hot && random() < 0.7 ? hot : 0 });
     }
   }
   // Fuego que queda ardiendo un rato en el suelo o sobre una chapa.
@@ -413,6 +420,9 @@ export function makeBoom(scene, touch) {
   }
 
   function update(dt, cam) {
+    films.update(dt, cam);
+    for (const q of shocks) q.age += dt;
+    while (shocks.length && shocks[0].age > 0.9) shocks.shift();
     debris.update(dt, trail);
     waves.update(dt);
     let w = 0;
@@ -469,13 +479,15 @@ export function makeBoom(scene, touch) {
     if (n) for (const a of Object.values(A)) a.needsUpdate = true;
   }
   return {
-    burst, flame, haze, puff, update, debris,
+    burst, flame, haze, puff, update, debris, films, shocks,
     get count() {
       return list.length;
     },
     clear() {
       list = [];
       debris.list.length = 0;
+      films.clear();
+      shocks.length = 0;
       update(0);
     },
   };
