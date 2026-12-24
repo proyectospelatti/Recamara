@@ -77,6 +77,25 @@ import s74 from './sonidos/pasos/tierra-6.mp3';
 import r1 from './sonidos/mundo/rebote-1.mp3';
 import r2 from './sonidos/mundo/rebote-2.mp3';
 import r3 from './sonidos/mundo/rebote-3.mp3';
+// Balas que pasan cerca (herramientas/sonidos/balas.py).
+import b0 from './sonidos/balas/bala-lejos-1.mp3';
+import b1 from './sonidos/balas/bala-lejos-2.mp3';
+import b2 from './sonidos/balas/bala-lejos-3.mp3';
+import b3 from './sonidos/balas/bala-lenta-1.mp3';
+import b4 from './sonidos/balas/bala-lenta-2.mp3';
+import b5 from './sonidos/balas/bala-lenta-3.mp3';
+import b6 from './sonidos/balas/bala-roza-1.mp3';
+import b7 from './sonidos/balas/bala-roza-2.mp3';
+import b8 from './sonidos/balas/bala-roza-3.mp3';
+import b9 from './sonidos/balas/bala-roza-4.mp3';
+import b10 from './sonidos/balas/bala-roza-5.mp3';
+import b11 from './sonidos/balas/bala-roza-6.mp3';
+import b12 from './sonidos/balas/bala-roza-7.mp3';
+import b13 from './sonidos/balas/bala-seca-1.mp3';
+import b14 from './sonidos/balas/bala-seca-2.mp3';
+import b15 from './sonidos/balas/bala-seca-3.mp3';
+import b16 from './sonidos/balas/bala-seca-4.mp3';
+import b17 from './sonidos/balas/bala-seca-5.mp3';
 export const GRABACIONES = {
   'armas/disparo-0': s0,
   'armas/disparo-1': s1,
@@ -156,4 +175,22 @@ export const GRABACIONES = {
   'mundo/rebote-1': r1,
   'mundo/rebote-2': r2,
   'mundo/rebote-3': r3,
+  'balas/bala-lejos-1': b0,
+  'balas/bala-lejos-2': b1,
+  'balas/bala-lejos-3': b2,
+  'balas/bala-lenta-1': b3,
+  'balas/bala-lenta-2': b4,
+  'balas/bala-lenta-3': b5,
+  'balas/bala-roza-1': b6,
+  'balas/bala-roza-2': b7,
+  'balas/bala-roza-3': b8,
+  'balas/bala-roza-4': b9,
+  'balas/bala-roza-5': b10,
+  'balas/bala-roza-6': b11,
+  'balas/bala-roza-7': b12,
+  'balas/bala-seca-1': b13,
+  'balas/bala-seca-2': b14,
+  'balas/bala-seca-3': b15,
+  'balas/bala-seca-4': b16,
+  'balas/bala-seca-5': b17,
 };

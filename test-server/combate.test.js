@@ -135,3 +135,31 @@ test('Una explosión cerca aturde aunque no lastime; lejos, detrás de nada, no'
   assert.ok(!b.p.stun, 'se le pasa');
   assert.ok(WOUND && seatCount);
 });
+
+test('Los bots le tiran al lugar donde vieron esconderse a un rival', async () => {
+  const { Bots } = await import('../src/bots.js');
+  const m = new Match();
+  m.practice = true;
+  const me = m.join(mock(), 'Yo', 0, {}, 0);
+  m.addBots({ allies: 0, enemies: 2, level: 2 }, me);
+  m.phase = 'playing';
+  for (let i = 0; i < 5; i++) m.tick();
+  assert.ok(Bots && m.bots.list.length >= 2);
+  const c = m.bots.list[0],
+    b = c.bot;
+  Object.assign(c.p, { x: 86, z: -100, y: height(86, -100), vehicle: -1, hp: 100, protect: 0, reload: 0, gun: 0, ammo: 30 });
+  let aim = null,
+    pinned = 0;
+  // Muchas pérdidas de vista: la mayoría de las veces lo clava, y siempre apuntando a ese lugar.
+  for (let k = 0; k < 40; k++) {
+    b.lost = { id: me.p.id, x: 86, y: height(86, -130), z: -130, t: m.time - 0.5 - k * 0.01 };
+    m.bots.list[1].bot.pin = null;
+    if (m.bots.suppress(c, b, (at) => (aim = at))) {
+      pinned++;
+      assert.ok(Math.hypot(aim.x - 86, aim.z + 130) < 1.3 && aim.pin);
+    }
+  }
+  assert.ok(pinned > 15, 'clava ' + pinned + ' de 40');
+  b.lost.t = m.time - 20;
+  assert.ok(!m.bots.suppress(c, b, () => {}), 'después de un rato lo deja');
+});

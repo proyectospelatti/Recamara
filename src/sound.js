@@ -1145,23 +1145,34 @@ export function posture(pos, from, to, dur) {
     if (step) clip(step, pos, (floor && down ? 0.26 : 0.13) * k, floor && down ? rnd(0.6, 0.7) : rnd(0.78, 0.9), 2, 22, 0.02);
   }, dur * (down ? 860 : 240));
 }
-// Bala que pasa cerca: chasquido supersónico y silbido. pos = punto más cercano, at = cuándo pasa.
+// Bala que pasa cerca. pos: el punto más cercano; at: cuándo pasa; closeness: 1 pegada, 0 a 5 m; o.dir: hacia dónde
+// va; o.speed. Las supersónicas rompen el aire: a menos de 5 m se oye el chasquido, y las que rozan además zumban.
+// Las lentas (pistola, silenciador) solo hacen el soplido. Cada una suena distinta y cruza de un lado al otro.
 let nextCrack = 0,
   nextWhiz = 0;
-export function flyby(pos, at, closeness) {
+export function flyby(pos, at, closeness, { dir = null, speed = 850 } = {}) {
   if (!a) return;
   lastCombat = a.currentTime;
-  // En una ráfaga todas las balas pasan cerca: un chasquido suave cada tanto alcanza para saber
-  // que te tiran. El silbido queda para las que rozan de verdad, y nunca dos seguidos.
-  const t = a.currentTime + at;
-  if (t < nextCrack) return;
-  nextCrack = t + rnd(0.15, 0.24);
-  const v = 0.3 + 0.7 * closeness * closeness;
-  voice({ pos, at, dur: 0.03, freq: rnd(2300, 2900), filter: 'highpass', q: 0.5, vol: 0.42 * v, wet: 0.08, ref: 3 });
-  voice({ pos, at, dur: 0.07, freq: rnd(700, 950), sweep: 420, q: 0.8, vol: 0.24 * v, wet: 0.06, ref: 3 });
-  if (closeness < 0.55 || t < nextWhiz) return;
-  nextWhiz = t + rnd(1.4, 2.6);
-  if (kitClips.fly) setTimeout(() => clip(kitClips.fly, pos, 0.3 * v, rnd(0.8, 0.95), 3, 10, 0.1), 1000 * at);
+  const t = a.currentTime + at,
+    v = 0.28 + 0.72 * closeness * closeness,
+    // Cruza unos metros a cada lado mientras suena.
+    move = dir ? [pos.x - dir.x * 7, pos.y - dir.y * 7, pos.z - dir.z * 7, pos.x + dir.x * 9, pos.y + dir.y * 9, pos.z + dir.z * 9] : null;
+  if (speed < 400) {
+    if (t < nextWhiz) return;
+    nextWhiz = t + rnd(0.07, 0.14);
+    if (!clip(take('balas/bala-lenta', 3), pos, 0.85 * v, rnd(0.84, 1.2), 2.2, 14, 0.05, { at: max(0, at - 0.12), move, important: closeness > 0.6 })) voice({ pos, at, dur: 0.1, freq: rnd(900, 1300), sweep: 420, q: 0.8, vol: 0.4 * v, ref: 3 });
+    return;
+  }
+  // En una ráfaga pasan todas juntas: se oyen casi todas, pero ninguna tapa a la anterior.
+  if (t >= nextCrack) {
+    nextCrack = t + rnd(0.045, 0.085);
+    const near = closeness > 0.42;
+    if (!clip(take(near ? 'balas/bala-seca' : 'balas/bala-lejos', near ? 5 : 3), pos, (near ? 1.05 : 0.8) * v + 0.12, rnd(0.86, 1.18), 3.2, 14, 0.14, { at, important: near }))
+      voice({ pos, at, dur: 0.03, freq: rnd(2300, 2900), filter: 'highpass', q: 0.5, vol: 0.42 * v, wet: 0.08, ref: 3 });
+  }
+  if (closeness < 0.45 || t < nextWhiz) return;
+  nextWhiz = t + (closeness > 0.8 ? rnd(0.05, 0.16) : rnd(0.12, 0.4));
+  clip(take('balas/bala-roza', 7), pos, 0.95 * v, rnd(0.8, 1.22), 2.2, 12, 0.05, { at: max(0, at - 0.1), move, important: closeness > 0.75 });
 }
 export function grenadeDrop(pos){if(!clip(kitClips.drop,pos,.74,rnd(.92,1.08),4,55))casing('metal',pos)}
 export function bounce(pos){if(!clip(kitClips.bounce,pos,1,rnd(.94,1.06),12,400))impact('metal',pos)}
@@ -1522,6 +1533,19 @@ export function knockout(dur) {
     voice({ tone: true, at: 0.55 + i * 0.95, dur: 0.14, freq: 50, to: 36, vol: 1.4, wet: 0, bus: 'ui' });
   }
   voice({ tone: true, type: 'sine', at: 0.05, attack: 0.25, dur: dur + 2.2, freq: 2650, to: 2600, vol: 0.09, wet: 0, bus: 'ui' });
+}
+// Explosión cerca: el oído se tapa de golpe, queda un pitido agudo y el mundo vuelve de a poco.
+export function concussion(dur) {
+  if (!a || !out) return;
+  const t = a.currentTime,
+    k = min(1, dur / 3.5);
+  out.gain.cancelScheduledValues(t);
+  out.gain.setValueAtTime(out.gain.value, t);
+  out.gain.setTargetAtTime(level() * (1 - 0.72 * k), t + 0.06, 0.05);
+  out.gain.setTargetAtTime(level(), t + 0.35 + dur * 0.45, 0.35 + dur * 0.22);
+  voice({ tone: true, type: 'sine', at: 0.04, attack: 0.05, dur: dur + 1.4, freq: rnd(3300, 3700), to: 3250, vol: 0.05 + 0.09 * k, wet: 0, bus: 'ui' });
+  voice({ tone: true, type: 'sine', at: 0.05, attack: 0.06, dur: dur * 0.7 + 0.5, freq: 5900, to: 5700, vol: 0.03 * k, wet: 0, bus: 'ui' });
+  voice({ at: 0.02, attack: 0.03, dur: dur * 0.6 + 0.4, freq: 170, filter: 'lowpass', vol: 0.5 * k, wet: 0, bus: 'ui' });
 }
 let heartBreath = 0;
 export function heart(hp) {
@@ -2033,7 +2057,7 @@ function clip(s, pos, vol, rate, ref, range, wet = 0.12, o = {}) {
   const d = far(pos);
   if (pos && d > range) return true;
   if (full(o)) return true;
-  const t = a.currentTime + (pos ? d / SPEED_OF_SOUND : 0),
+  const t = a.currentTime + (o.at || 0) + (pos ? d / SPEED_OF_SOUND : 0),
     // cut: fracción de la grabación que se usa (con un fundido al final).
     len = (s.dur * (o.cut ?? 1)) / rate;
   const src = a.createBufferSource();
@@ -2065,6 +2089,12 @@ function clip(s, pos, vol, rate, ref, range, wet = 0.12, o = {}) {
       p.positionX.value = pos.x;
       p.positionY.value = pos.y ?? L.y;
       p.positionZ.value = pos.z;
+      // Algo que pasa: cruza de un punto al otro mientras suena.
+      if (o.move)
+        ['positionX', 'positionY', 'positionZ'].forEach((k, i) => {
+          p[k].setValueAtTime(o.move[i], t);
+          p[k].linearRampToValueAtTime(o.move[i + 3], t + max(0.05, min(0.3, len)));
+        });
     } else p.setPosition(pos.x, pos.y ?? L.y, pos.z);
     node = node.connect(p);
   }
@@ -2082,7 +2112,7 @@ function clip(s, pos, vol, rate, ref, range, wet = 0.12, o = {}) {
     }
   };
   src.onended = dec;
-  setTimeout(dec, max(120, (len + 0.6) * 1000));
+  setTimeout(dec, max(120, (len + 0.6 + (o.at || 0)) * 1000));
   try {
     src.start(t, max(0, s.start), max(0.01, len * rate));
   } catch {

@@ -213,9 +213,10 @@ export function makeBlood(scene, { dust, pending, many }) {
         k = head ? 1.35 : soft ? 0.6 : 1,
         out = p.clone().addScaledVector(dir, 0.16);
       // Nube: poca para el lado del tirador, larga por donde sale.
-      dust.add({ pos: p.clone().addScaledVector(dir, -0.05), vel: dir.clone().multiplyScalar(-1.1).add(V(0, 0.3, 0)), life: 0.3, size: [0.05, 0.26 * k], color: 0x6a120b, alpha: 0.6, frame: 1, drag: 5 });
+      for (let i = 0; i < (near ? 3 : 1); i++)
+        dust.add({ pos: p.clone().addScaledVector(dir, -0.08), vel: cone(dir.clone().negate(), 0.5).multiplyScalar(rnd(0.7, 1.9)).add(V(0, 0.25, 0)), life: rnd(0.26, 0.44), size: [0.06, rnd(0.24, 0.36) * k], color: i ? 0x3d0a06 : 0x520d08, alpha: 0.7, frame: 1, drag: 5, grav: 0.8 });
       for (let i = 0; i < (near ? 4 : 2); i++)
-        dust.add({ pos: out.clone(), vel: cone(dir, 0.3).multiplyScalar(rnd(1.4, 4.2)), life: rnd(0.32, 0.62), size: [0.07, rnd(0.3, 0.55) * k], color: i % 2 ? 0x560d08 : 0x78160e, alpha: 0.62, frame: 1, drag: 4.5, grav: 1.6, fadeIn: 0.02 });
+        dust.add({ pos: out.clone(), vel: cone(dir, 0.3).multiplyScalar(rnd(1.4, 4.2)), life: rnd(0.32, 0.62), size: [0.07, rnd(0.3, 0.55) * k], color: i % 2 ? 0x360805 : 0x4c0d08, alpha: 0.66, frame: 1, drag: 4.5, grav: 1.6, fadeIn: 0.02 });
       if (!near) return;
       // Gotas que se ven volar.
       for (let i = 0; i < many(head ? 20 : 13); i++) {

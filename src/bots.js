@@ -13,7 +13,7 @@
 //    costado de cerca, retrocede herido, recarga a cubierto y tira granadas a quien se esconde.
 //  - Puntería humana: tarda en reaccionar, gira con velocidad limitada, arranca con error que se
 //    va cerrando y se abre al moverse, al recibir un tiro y con el retroceso de cada ráfaga.
-import { DT, WEAPONS, weaponOf, ROLES, CAPTURE_RADIUS, GRENADE, ROCKET, LAUNCHER, SNIPER, LMG, CANNON, eyeHeight, inBase, stepGrenade, kindOf, cleanKit, KIT, SUPP_STYLE, styleOf, isQuad, isTruck, isCargo, mayBoard, mans, onHatch, heavyArmor, freeSeat, HATCH, lightArmor, WOUND, MEDIC, seatAt, inArc } from './shared.js';
+import { DT, WEAPONS, weaponOf, ROLES, CAPTURE_RADIUS, GRENADE, ROCKET, LAUNCHER, SNIPER, LMG, RP60, CANNON, eyeHeight, inBase, stepGrenade, kindOf, cleanKit, KIT, SUPP_STYLE, styleOf, isQuad, isTruck, isCargo, mayBoard, mans, onHatch, heavyArmor, freeSeat, HATCH, lightArmor, WOUND, MEDIC, seatAt, inArc } from './shared.js';
 import { points, bases, height, crops, vehicles as garages } from './map.js';
 import { leavesBetween } from './matorrales.js';
 import { obstacleDistance } from './collision.js';
@@ -201,7 +201,7 @@ export class Bots {
     const p = c.p;
     Object.assign(b, {
       spawned: c.spawned, yaw: p.yaw, pitch: 0, eY: 0, eP: 0,
-      target: null, lost: null, alert: null, path: null, goalKey: '', cover: null, coverAt: 0,
+      target: null, lost: null, pin: null, alert: null, path: null, goalKey: '', cover: null, coverAt: 0,
       spot: null, holdAt: 0, burst: 0, pauseUntil: 0, fireAfter: 0, nade: null, nadeAt: this.m.time + rand(4, 9),
       stuckAt: this.m.time, stuckX: p.x, stuckZ: p.z, stuck: 0, unstickUntil: 0, strafe: random() < 0.5 ? 1 : -1, strafeUntil: 0,
       peekUntil: 0, crouchUntil: 0, glanceAt: 0, glance: 0, dodged: new Set(), rocketBack: 0, vehicle: null, ammoSeen: p.ammo,
@@ -607,6 +607,9 @@ export class Bots {
         this.lookAround(c, b, (lk) => (look = lk), b.alert && time - b.alert.t < 3 ? b.alert : null);
       } else if (b.ride && this.board(c, b, out, (mv) => (move = mv), (lk) => (look = lk), (s) => (sprint = s))) {
         // Va a subirse a un vehículo.
+      } else if (this.suppress(c, b, (at) => (aimPoint = at))) {
+        // Sabe dónde se metió: le tira ahí para que no asome, desde donde está y lo más bajo que pueda.
+        out.crouch = !b.cover || !!b.lowOK;
       } else if (b.lost && time - b.lost.t < 6 && dist(p, b.lost) < 45 && !this.duty(c, b)) {
         // Perdió de vista al rival: va a donde lo vio por última vez, mirando hacia ahí.
         const l = b.lost;
@@ -755,6 +758,37 @@ export class Bots {
     return { x: v.x + vel.x * fly * lead, y: v.y + 1.05, z: v.z + vel.z * fly * lead, vehicle: true };
   }
 
+  // ---------- Fuego de supresión ----------
+  // Un rival que se le escondió recién: decide una sola vez si lo clava ahí. Lo hacen a lo sumo dos por rival (los
+  // demás avanzan), sobre todo el apoyo, y solo si las balas llegan hasta su cobertura.
+  suppress(c, b, aim) {
+    const p = c.p,
+      l = b.lost,
+      time = this.m.time;
+    if (!l || p.vehicle >= 0 || !AUTO.has(p.gun) || time - l.t < 0.35 || time - l.t > 8) return (b.pin = null), false;
+    const d = dist(p, l),
+      W = weaponOf(p.gun, p.kit);
+    if (d < 13 || d > 120) return false;
+    if (b.pin?.t !== l.t) {
+      const busy = this.list.filter((o) => o !== c && o.p.team === p.team && o.p.hp > 0 && o.bot.pin?.go && o.bot.pin.id === l.id && o.bot.pin.until > time).length,
+        want = p.gun === LMG || p.gun === RP60 ? 0.95 : [0.4, 0.6, 0.75][LEVELS.indexOf(this.lvl)] ?? 0.6;
+      b.pin = { id: l.id, t: l.t, go: busy < 2 && random() < want, until: time + (p.gun === LMG ? rand(4, 7) : rand(2, 4.5)), check: 0 };
+    }
+    const pin = b.pin;
+    if (!pin.go || time > pin.until || p.reload > 0 || p.ammo < W.mag * 0.2) return false;
+    const y = l.y + 0.95;
+    if (time > pin.check) {
+      pin.check = time + 0.6;
+      const eye = p.y + eyeHeight(p),
+        n = hypot(l.x - p.x, y - eye, l.z - p.z) || 1;
+      // Lo que lo tapa tiene que estar cerca de él, no delante mío.
+      if (obstacleDistance(p.x, eye, p.z, (l.x - p.x) / n, (y - eye) / n, (l.z - p.z) / n, n) < n - 4.5) return (pin.go = false);
+    }
+    const ph = b.phase * 9;
+    aim({ x: l.x + 0.6 * sin(time * 1.3 + ph), y: y + 0.32 * sin(time * 0.9 + ph), z: l.z + 0.6 * cos(time * 1.1 + ph), pin: true });
+    return true;
+  }
+
   // ---------- Gatillo: reacción, tolerancia, ráfagas ----------
   trigger(c, b, out, at, desYaw, desPitch) {
     const p = c.p,
@@ -765,7 +799,7 @@ export class Bots {
     if (time < b.fireAfter || p.reload > 0 || p.throwing > 0 || !p.ammo) return;
     // Solo si desde esta postura lo ve (si se acaba de agachar, espera a mirar de nuevo).
     // El apoyo sigue tirando un momento a donde se escondió, para que no asome.
-    const pin = !at.vehicle && !b.vis && p.gun === LMG && time - (b.seenAt ?? -9) < 1.8 && p.ammo > 25;
+    const pin = at.pin || !at.vehicle && !b.vis && p.gun === LMG && time - (b.seenAt ?? -9) < 1.8 && p.ammo > 25;
     if (!at.vehicle && !pin && (!b.vis || b.visKey !== stance(p))) return;
     // Apuntar: de lejos, y siempre con el rifle de cerrojo y el cohete.
     const longGun = p.gun === SNIPER || p.gun === LAUNCHER;
@@ -775,6 +809,7 @@ export class Bots {
     const size = (at.vehicle ? 1.3 : 0.32) / max(d, 1);
     let tol = max(size, 0.004) * lvl.loose * (d < 10 ? 1.8 : 1);
     if (longGun) tol = max(size * 0.7, 0.003) * min(lvl.loose, 1.5);
+    if (at.pin) tol = max(tol, 0.9 / max(d, 1));
     if (err > tol) return;
     // No tirar a través de un compañero.
     // Ni contra un vehículo que está en el medio: reposition() lo corre hasta tener ángulo.
@@ -788,7 +823,7 @@ export class Bots {
         if (b.burstStarted) {
           // Pausa entre ráfagas: más larga de lejos, casi nada de muy cerca.
           b.burstStarted = false;
-          b.pauseUntil = time + rand(0.18, 0.45) * (d > 50 ? 1.9 : d < 12 ? 0.35 : 1) * (lvl.recoil > 1.2 ? 0.8 : 1);
+          b.pauseUntil = time + (at.pin ? rand(0.25, 0.7) : rand(0.18, 0.45)) * (d > 50 ? 1.9 : d < 12 ? 0.35 : 1) * (lvl.recoil > 1.2 ? 0.8 : 1);
           return;
         }
         const [a, z] = lvl.burst;

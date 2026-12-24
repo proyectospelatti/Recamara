@@ -247,7 +247,21 @@ function knockout(dur) {
   navigator.vibrate?.([60, 40, 160]);
   audio.knockout(dur);
 }
+// Aturdido por una explosión (o recién despierto): la vista se oscurece, el oído zumba y el pulso tiembla.
+let daze = 0,
+  stunWas = 0;
 function dazed(dt) {
+  const stun = me.hp > 0 && !(koLeft > 0) ? me.stun || 0 : 0;
+  if (stun > stunWas + 0.6 && stun > 0.7) audio.concussion(stun);
+  stunWas = stun;
+  const k = min(1, stun / 2.4);
+  daze = Math.abs(daze - k) < 0.004 ? k : mix(daze, k, 1 - Math.exp(-dt * (k > daze ? 22 : 3.5)));
+  const seen = daze.toFixed(2);
+  if (seen !== dazed.seen) {
+    dazed.seen = seen;
+    $('game').style.setProperty('--daze', seen);
+    $('game').classList.toggle('stunned', daze > 0.02);
+  }
   const was = koLeft > 0;
   koLeft = me.hp > 0 ? Math.max(0, koLeft - dt) : 0;
   const on = koLeft > 0;
@@ -1112,7 +1126,9 @@ function passBy(m) {
   if (!(s > 0 && len > 0)) return;
   const near = a.addScaledVector(ray, min(s, len)),
     gap = near.distanceTo(cam.position);
-  if (gap < 5) audio.flyby(near, min(s, len) / m.speed, 1 - gap / 5);
+  // Las que rozan sacuden un poco la vista.
+  if (gap < 1.6) shake = max(shake, 0.2 * (1 - gap / 1.6));
+  if (gap < 5) audio.flyby(near, min(s, len) / m.speed, 1 - gap / 5, { dir: ray, speed: m.speed });
 }
 function coaxShot(m) {
   if (m.gun === 9) return heavyShot(m);
@@ -1126,17 +1142,7 @@ function coaxShot(m) {
   }
   audio.coax(own ? null : { x: m.x, y: m.y, z: m.z });
   if (!own && me && me.hp > 0) {
-    // ¿La bala pasó cerca de mi cabeza? Chasquido y silbido.
-    const a = V(m.x, m.y, m.z),
-      ray = V(m.tx, m.ty, m.tz).sub(a),
-      len = ray.length();
-    ray.divideScalar(len || 1);
-    const s = cam.position.clone().sub(a).dot(ray);
-    if (s > 0 && len > 0) {
-      const near = a.addScaledVector(ray, min(s,len)),
-        gap = near.distanceTo(cam.position);
-      if (gap < 5) audio.flyby(near, min(s,len) / m.speed, 1 - gap / 5);
-    }
+    passBy(m);
   }
   const seen = state ? state.vehicles.map((w) => (carState[w.id] ? { ...w, ...carState[w.id], hp: w.hp } : w)) : [];
   fx.shot(m, true, muzzle, cam, state ? state.players.filter((p) => p.id !== id) : [], seen, null);
@@ -1323,16 +1329,7 @@ function onEvent(m) {
       audio.shot({ x: m.x, y: m.y, z: m.z }, { suppressed: m.quiet, gun:m.gun, who: m.id });
       // ¿La bala pasó cerca de mi cabeza? Chasquido y silbido antes de oír el disparo.
       if (me && me.hp > 0) {
-        const a = V(m.x, m.y, m.z),
-          ray = V(m.tx, m.ty, m.tz).sub(a),
-          len = ray.length();
-        ray.divideScalar(len || 1);
-        const s = cam.position.clone().sub(a).dot(ray);
-        if (s > 0 && len > 0) {
-          const near = a.addScaledVector(ray, min(s,len)),
-            gap = near.distanceTo(cam.position);
-          if (gap < 5) audio.flyby(near, min(s,len) / m.speed, 1 - gap / 5);
-        }
+        passBy(m);
       }
     }
     const own = m.id === id;
@@ -2454,7 +2451,7 @@ function matchFrame(t, dt) {
     ctl.ads = false;
     $('ads').classList.remove('active');
   }
-  zoom = mix(zoom, +(ctl.ads && !tied && !ctl.nade && ((mg && me.hp > 0) || (shoot && shownGun !== 5 && !me.reload && swapT >= 0.85))), 1 - Math.exp(-dt * (scoped ? 10.5 : 16)));
+  zoom = mix(zoom, +(ctl.ads && !tied && !ctl.nade && ((mg && me.hp > 0) || (shoot && shownGun !== 5 && !me.reload && swapT >= 0.85))), 1 - Math.exp(-dt * (scoped ? 10.5 : 16) * (1 - 0.65 * daze)));
   const optic=armored && me.seat===0 && ctl.gunner;
   const jeepThird = car && car.kind !== 1 && !mg && onBack;
   // Visor del cañón: el aumento pasa de uno a otro sin saltar.
@@ -2523,9 +2520,13 @@ function matchFrame(t, dt) {
       rest = hold ? zoom * calm * 0.0011 * (1 + 0.8 * foot) : 0,
       wx = 0.0052 * foot * sin(PI * stride) + rest * sin(t * 1.15),
       wy = 0.0036 * foot * (Math.abs(sin(PI * stride)) - 0.6) + rest * 0.8 * sin(t * 1.9 + 1);
-    ctl.yaw += wx - aimWave[0];
-    ctl.pitch += wy - aimWave[1];
-    aimWave = [wx, wy];
+    // Aturdido, el arma se le va: círculos lentos con un temblor encima, más si quiere apuntar.
+    const drunk = !car && me.hp > 0 && !(me.ko > 0) ? daze * (0.55 + 0.45 * zoom) : 0,
+      dx = drunk * (0.024 * sin(t * 1.9) + 0.011 * sin(t * 4.7 + 2) + 0.0022 * sin(t * 23)),
+      dy = drunk * (0.017 * sin(t * 2.6 + 1) + 0.008 * sin(t * 5.9) + 0.0022 * sin(t * 27 + 1));
+    ctl.yaw += wx + dx - aimWave[0];
+    ctl.pitch += wy + dy - aimWave[1];
+    aimWave = [wx + dx, wy + dy];
   }
   drawGun.surge = push.f;
   drawGun.sway = push.s;
@@ -2691,7 +2692,6 @@ function matchFrame(t, dt) {
   // Marca donde apunta de verdad el cañón (la torreta llega con retraso).
   const mark = $('barrel');
   $('game').classList.toggle('gunner',!!optic);
-  $('game').classList.toggle('stunned', me.hp > 0 && me.stun > 0.15);
   $('game').classList.toggle('bleeding', me.hp <= 0 && !!me.down && me.respawn > 0.3 && state.phase === 'playing');
   if(optic){
     const d=carState[car.id]||car;

@@ -1462,6 +1462,8 @@ function dress(base, team) {
   };
   return mat;
 }
+// Cuánto patea cada arma (1: fusil de asalto).
+const PUNCH = { 1: 1.35, 2: 0.6, 3: 0.75, 4: 1.05, 5: 0, 6: 1.9, 7: 0.85, 8: 2, 10: 1.2, 11: 1.75, 12: 0.55, 13: 1.5, 14: 0.95, 15: 0.75, 16: 1.5, 17: 0.6 };
 // Dónde queda cada arma guardada, respecto del torso.
 const turnTo = (x, y, z) => new T.Quaternion().setFromEuler(new T.Euler(x, y, z, 'YXZ')),
   STOW = {
@@ -1608,6 +1610,9 @@ export function makeSoldier(team, rifle, role = 0) {
     inverse = new T.Quaternion(),
     flat = new T.Quaternion(),
     turned = new T.Euler();
+  // Retroceso: cada tiro es un empujón y el cuerpo lo devuelve con resortes. El arma vuelve rápido al hombro
+  // (back), la boca sube y baja más lento (rise), se va un poco de costado (side) y el torso acompaña (body).
+  const kick = { back: 0, vBack: 0, rise: 0, vRise: 0, side: 0, vSide: 0, body: 0, vBody: 0, was: 0 };
   let tubeLoad = null; // cargando el lanzacohetes: por dónde va la mano
   const tubeEye = { position: new T.Vector3(), quaternion: new T.Quaternion() };
   let carrying = null,
@@ -1825,6 +1830,25 @@ export function makeSoldier(team, rifle, role = 0) {
     wasAir = air;
     squashV += (-170 * squash - 19 * squashV) * h;
     squash += squashV * h;
+    if (fire > kick.was + 0.3) {
+      const g = PUNCH[slot] ?? 1,
+        hand = isShort(slot);
+      kick.vBack += (hand ? 0.75 : 1.05) * g;
+      kick.vRise += (hand ? 2.1 : 1.05) * g * (0.85 + 0.3 * Math.random());
+      kick.vSide += (Math.random() - 0.42) * 0.7 * g;
+      kick.vBody += 0.62 * g;
+    }
+    kick.was = fire;
+    for (let i = 0, q = min(dt, 0.066) / 4; i < 4; i++) {
+      kick.vBack += (-520 * kick.back - 36 * kick.vBack) * q;
+      kick.back += kick.vBack * q;
+      kick.vRise += (-210 * kick.rise - 21 * kick.vRise) * q;
+      kick.rise += kick.vRise * q;
+      kick.vSide += (-240 * kick.side - 20 * kick.vSide) * q;
+      kick.side += kick.vSide * q;
+      kick.vBody += (-130 * kick.body - 17 * kick.vBody) * q;
+      kick.body += kick.vBody * q;
+    }
     // Tiro recibido: el torso acusa el golpe y vuelve.
     if (jolt) {
       jolted.vx += jolt.x * 5.6;
@@ -1881,7 +1905,7 @@ export function makeSoldier(team, rifle, role = 0) {
     );
     chest.position.copy(hip.position);
     chest.position.y += 0.021 + fall * 0.061 - (seated ? 0.038 : 0);
-    const tilt = -0.135 - 0.3 * stalk - 0.113 * sprint + 0.43 * pitch - 0.192 * crouch - 0.07 * fire + 0.079 * ready - 0.24 * brace - 0.1 * sprint - 0.2 * thrust - 0.55 * max(0, squash) - 0.1 * hop + 0.014 * inhale;
+    const tilt = -0.135 - 0.3 * stalk - 0.113 * sprint + 0.43 * pitch - 0.192 * crouch - 0.9 * kick.body + 0.079 * ready - 0.24 * brace - 0.1 * sprint - 0.2 * thrust - 0.55 * max(0, squash) - 0.1 * hop + 0.014 * inhale;
     const pronePitch = max(-0.42, min(0.75, pitch));
     const effPitch = pitch * (1 - prone) + pronePitch * prone;
     chest.rotation.set(
@@ -1894,7 +1918,7 @@ export function makeSoldier(team, rifle, role = 0) {
     if (mount) {
       // De frente al arma, apenas echado hacia adelante; el retroceso le sacude los hombros.
       chest.rotation.y = 0;
-      chest.rotation.x = -0.1 + 0.16 * pitch + 0.05 * fire;
+      chest.rotation.x = -0.1 + 0.16 * pitch + 0.6 * kick.body;
     }
     // Recarga amplia, para que se entienda de lejos y también de atrás: sube el caño a la derecha de la
     // cabeza, mira el arma, deja caer el cargador vacío y busca otro en el cinturón con el codo afuera.
@@ -1978,11 +2002,11 @@ export function makeSoldier(team, rifle, role = 0) {
       .applyQuaternion(chest.quaternion)
       .add(chest.position);
     rifle.rotation.set(
-      (effPitch * (1 - 0.6 * rest) + 0.1 * fire - 0.435 * sprint + 0.182 * exchange - 0.368 * ready - 0.72 * rest - 0.16 * brace) *
+      (effPitch * (1 - 0.6 * rest) + kick.rise - 0.435 * sprint + 0.182 * exchange - 0.368 * ready - 0.72 * rest - 0.16 * brace) *
         (1 - fall) -
         0.087 * fall +
         1.12 * crossed,
-      0.054 + 0.365 * sprint + 0.223 * exchange + 0.251 * fall + 0.814 * ready + 0.34 * rest + sideAim + 0.07 * sprint * drift - 0.2 * crawl * cos(phase) + 0.45 * crawl * low - 0.3 * jolted.x,
+      0.054 + 0.6 * kick.side + 0.365 * sprint + 0.223 * exchange + 0.251 * fall + 0.814 * ready + 0.34 * rest + sideAim + 0.07 * sprint * drift - 0.2 * crawl * cos(phase) + 0.45 * crawl * low - 0.3 * jolted.x,
       -0.053 - 0.085 * drift - 0.668 * exchange - 0.195 * sprint + 1.51 * fall - 0.115 * ready,
       'YXZ',
     );
@@ -1994,7 +2018,7 @@ export function makeSoldier(team, rifle, role = 0) {
       point.add(hint.set(0.03 * rise, -0.02 * rise, -0.05 * rise));
     }
     rifle.position
-      .set(0, -0.084, 0.29 + 0.046 * fire)
+      .set(0, -0.084, 0.29 + kick.back)
       .applyQuaternion(rifle.quaternion)
       .negate()
       .add(point);
@@ -2326,7 +2350,7 @@ export function makeSoldier(team, rifle, role = 0) {
         // Las empuñaduras quedan 0,33 m adelante y 0,19 m debajo del ojo, y suben y bajan con el arma.
         const c = cos(pitch),
           n = sin(pitch);
-        arm.position.set(s * 0.1, 1.63 + 0.33 * n - 0.19 * c, -0.33 * c - 0.19 * n + 0.028 * fire);
+        arm.position.set(s * 0.1, 1.63 + 0.33 * n - 0.19 * c, -0.33 * c - 0.19 * n + 0.5 * kick.back);
         arm.rotation.set(-0.1 + pitch, s * 0.3, s * 0.12, 'YXZ');
       }
       if (grab) {
