@@ -1926,13 +1926,19 @@ function pressure(pos){
   voice({pos,at:.08,dur:.58,freq:185,sweep:55,filter:'lowpass',vol:.5*v,ref:15});
   voice({pos,at:.19,dur:.74,freq:650,sweep:210,attack:.11,vol:.19*v,ref:15,wet:.35});
 }
-export function exert(dt,running,alive){
-  if(!a||!active||!alive){effort=0;return}
-  effort=min(5,max(0,effort+min(dt,.1)*(running?1:-.65)));
+// Jadeo propio: tired va de 0 (descansado) a 1 (sin aire).
+export function exert(tired){
+  if(!a||!active||!tired){effort=0;return}
+  effort=5*tired;
   if(effort<1.5||a.currentTime<breath)return;
-  breath=a.currentTime+1.68-.13*effort;
-  voice({dur:.34,attack:.11,freq:620,sweep:1160,vol:.025*effort,wet:0});
-  voice({at:.38,dur:.5,attack:.08,freq:930,sweep:330,vol:.033*effort,wet:0});
+  breath=a.currentTime+pant(tired,null);
+}
+// Una bocanada (toma aire y lo larga); devuelve cuántos segundos hasta la siguiente.
+export function pant(tired,pos){
+  const e=5*tired,v=pos?2.6:1,far_=pos?{pos,range:14,ref:1.6}:{wet:0};
+  voice({dur:.34,attack:.11,freq:620*rnd(.94,1.06),sweep:1160,vol:.025*e*v,...far_});
+  voice({at:.38,dur:.5,attack:.08,freq:930*rnd(.94,1.06),sweep:330,vol:.033*e*v,...far_});
+  return 1.68-.13*e;
 }
 export function crawl(pos){
   voice({pos,dur:.31,attack:.05,freq:rnd(480,780),sweep:240,vol:.24,range:15,ref:2});

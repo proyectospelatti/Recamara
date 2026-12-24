@@ -52,6 +52,11 @@ export function grassMaterial(H, tex, { time, land, half, wind = 0.061, tall = 1
           // De lejos los mipmaps adelgazan las hojas: se recupera la cobertura.
           vec2 tx=dFdx(vMapUv)*512.,ty=dFdy(vMapUv)*512.;
           diffuseColor.a*=1.+.3*max(0.,.5*log2(max(dot(tx,tx),dot(ty,ty))));
+          // El pie de la mata termina en hojitas desparejas, no en una línea recta.
+          diffuseColor.a*=smoothstep(0.,.16,vTop+.045*sin(vMapUv.x*71.)+.035*sin(vMapUv.x*173.)+.02*step(8.,vLand.a*40.));
+          // Una hoja vista de canto sería un palito: se borra.
+          vec3 cut=cross(dFdx(vViewPosition),dFdy(vViewPosition));
+          diffuseColor.a*=smoothstep(.05,.3,abs(dot(cut,vViewPosition))/max(1e-9,length(cut)*length(vViewPosition)));
           float leaf=dot(diffuseColor.rgb,vec3(.3,.59,.11));`,
         )
         .replace(

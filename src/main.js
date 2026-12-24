@@ -10,6 +10,7 @@ import {soldierHit,vehicleHit} from './targets.js';
 import { dentsOf } from './abolladuras.js';
 import {equip} from './variants.js';
 import { bushAt } from './matorrales.js';
+import { feet, FEET } from './pasto.js';
 import { vehicleDetail, prepare } from './lejos.js';
 import { shadowPace, tieShadow, shadowsDrawn } from './ahorro.js';
 import * as T from 'three';
@@ -347,6 +348,23 @@ function tieNear() {
   if (selfRig?.visible) tieShadow(selfRig);
   for (const o of others.values()) if (o.root.visible && o.root.position.distanceToSquared(cam.position) < 400) tieShadow(o.root);
   for (const v of vehicles) if (v?.visible && v.position.distanceToSquared(cam.position) < 625) tieShadow(v);
+}
+// El pasto se abre al paso de los que están cerca de la cámara: el propio jugador, soldados y vehículos.
+const steps = [];
+function treadGrass() {
+  steps.length = 0;
+  const add = (x, y, z, r, k) => {
+    const d = (x - cam.position.x) ** 2 + (z - cam.position.z) ** 2;
+    if (d < 200 && y - height(x, z) < 1) steps.push([d, x, z, r, k]);
+  };
+  if (me?.hp > 0 && me.vehicle < 0) add(actual.x, actual.y, actual.z, 0.85, me.prone ? 1 : 0.7);
+  for (const o of others.values()) if (o.root.visible) add(o.root.position.x, o.root.position.y, o.root.position.z, 0.85, 0.8);
+  for (const v of vehicles) if (v?.visible) add(v.position.x, v.position.y, v.position.z, 2.3, 1);
+  steps.sort((a, b) => a[0] - b[0]);
+  for (let i = 0; i < FEET; i++) {
+    const q = steps[i];
+    q ? feet.value[i].set(q[1], q[2], q[3], q[4]) : feet.value[i].set(0, 0, 0, 0);
+  }
 }
 const cover = new T.Scene(),
   heroGun = rifle(true),
@@ -1693,6 +1711,8 @@ function mountEye(motor, yaw, pitch) {
   const up = V(0, 1, 0).applyQuaternion(motor.quaternion);
   return up.addScaledVector(eyeDir, -up.dot(eyeDir)).normalize().multiplyScalar(HMG.up).addScaledVector(eyeDir, -HMG.back);
 }
+const GASP = 0.0105; // radianes que se va la mira sin aire, de pie
+let puffed = 0; // fase de la respiración
 let aimWave = [0, 0]; // balanceo de la mira ya sumado a la puntería
 let riderPitch = 0; // hacia dónde apunta en altura, medido desde el vehículo inclinado
 function seatRider(root, v, seat, yaw, pitch = 0) {
@@ -2138,7 +2158,10 @@ function animatePlayers(t, dt) {
       fall: p.fall,
       grab: ride ? grabOf(ip, ride, trip) : null,
       board,
+      tired: p.tired ?? null,
     });
+    // El que viene sin aire se oye de cerca.
+    if (!own && p.tired > 0.4 && p.hp > 0 && !(p.ko > 0) && near < 13 && t > (o.pantAt || 0)) (o.pantAt = t + audio.pant(p.tired, { x: ip.x, y: ip.y + 1.5, z: ip.z }));
     o.jolt = null;
     seep(p, ip, dt, near);
     if (near < 22) wrapSound(p.id, progress('w' + p.id, wrapTime(p.role || 0, p.wrapMate), serverNow()), { x: ip.x, y: ip.y + 1.1, z: ip.z });
@@ -2551,13 +2574,18 @@ function matchFrame(t, dt) {
       rest = hold ? zoom * calm * 0.0011 * (1 + 0.8 * foot) : 0,
       wx = 0.0052 * foot * sin(PI * stride) + rest * sin(t * 1.15),
       wy = 0.0036 * foot * (Math.abs(sin(PI * stride)) - 0.6) + rest * 0.8 * sin(t * 1.9 + 1);
+    // Cansado, el pecho sube y baja y la mira con él: se nota poco al principio y mucho sin aire. En el celular, menos.
+    puffed += dt * (2.1 + 3.1 * (me.tired || 0));
+    const gasp = (hold ? zoom * calm * (touch ? 0.6 : 1) : 0) * GASP * (me.tired || 0) ** 1.7,
+      px = gasp * 0.42 * sin(puffed * 0.5 + 0.7),
+      py = gasp * (sin(puffed) + 0.22 * sin(puffed * 2 + 0.4));
     // Aturdido, el arma se le va: círculos lentos con un temblor encima, más si quiere apuntar.
     const drunk = !car && me.hp > 0 && !(me.ko > 0) ? daze * (0.55 + 0.45 * zoom) : 0,
       dx = drunk * (0.024 * sin(t * 1.9) + 0.011 * sin(t * 4.7 + 2) + 0.0022 * sin(t * 23)),
       dy = drunk * (0.017 * sin(t * 2.6 + 1) + 0.008 * sin(t * 5.9) + 0.0022 * sin(t * 27 + 1));
-    ctl.yaw += wx + dx - aimWave[0];
-    ctl.pitch += wy + dy - aimWave[1];
-    aimWave = [wx + dx, wy + dy];
+    ctl.yaw += wx + px + dx - aimWave[0];
+    ctl.pitch += wy + py + dy - aimWave[1];
+    aimWave = [wx + px + dx, wy + py + dy];
   }
   drawGun.surge = push.f;
   drawGun.sway = push.s;
@@ -2799,6 +2827,7 @@ function matchFrame(t, dt) {
   // Con la mira 2× la vista de alrededor acerca poco: el aumento está dentro de la lente.
   cam.fov = optic?sightFov(sightX):mg?mix(settings.fov, settings.fov * 0.55, zoom):mix(settings.fov + 3 * dash, scoped ? settings.fov * 0.66 : adsFov, zoom) - recoil.zoom;
   cam.updateProjectionMatrix();
+  treadGrass();
   world.update(
     t,
     dt,
@@ -3046,7 +3075,7 @@ function matchFrame(t, dt) {
   // Gatillo sin balas (y sin recarga en curso): un clic por cada vez que se aprieta.
   if (ctl.fire && !triggerWas && shoot && !me.ammo && !(me.reload > 0) && !me.throwing) audio.empty(me.gun);
   triggerWas = ctl.fire;
-  audio.exert(dt,run,me.hp>0 && !car); audio.heart(me.hp);
+  audio.exert(me.hp > 0 && !car && !(me.ko > 0) ? me.tired || 0 : 0); audio.heart(me.hp);
   audio.update();
   if (!car && me.hp > 0) {
     if (!me.ground) (airborne = true), (dropSpeed = max(dropSpeed, -(me.vy || 0)));

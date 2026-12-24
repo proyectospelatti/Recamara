@@ -1731,6 +1731,8 @@ export function makeSoldier(team, rifle, role = 0) {
     swap = 1,
     // Subiendo o bajando de un vehículo: de dónde se agarra cada mano (puntos del mundo, con su peso w) y
     // k, cuánto soltó el arma, que queda colgada de la correa delante del pecho.
+    // Cansancio de verdad (0 a 1); sin dato, se calcula por lo que corre.
+    tired: spent = null,
     grab = null,
     // Trepando a un vehículo: postura de la toma (abordar.js), con su peso w.
     board = null,
@@ -1873,7 +1875,8 @@ export function makeSoldier(team, rifle, role = 0) {
     // Paso que recorre la cadera mientras un pie está apoyado: así el pie no patina.
     roam += (min(1.05, (speed * duty) / freq) - roam) * (1 - Math.exp(-dt * 8));
     // Después de correr respira más hondo y más rápido, y tarda en recuperarse.
-    tired += (sprint - tired) * (1 - Math.exp(-h * (sprint > tired ? 0.35 : 0.16)));
+    if (spent !== null) tired += (spent - tired) * (1 - Math.exp(-h * 4));
+    else tired += (sprint - tired) * (1 - Math.exp(-h * (sprint > tired ? 0.35 : 0.16)));
     lungs += h * (2.3 + 3.6 * tired);
     const inhale = sin(lungs) * (0.35 + tired) * (1 - dead),
       breath = inhale * 0.008 * (1 - 0.7 * gait);

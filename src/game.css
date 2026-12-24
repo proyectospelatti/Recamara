@@ -2692,6 +2692,36 @@ article p {
   transform: scaleX(var(--hp, 1));
   transition: transform 0.15s;
 }
+#air {
+  position: absolute;
+  left: 3px;
+  right: 0;
+  top: 0;
+  height: 0.2rem;
+  background: rgba(238, 240, 228, 0.14);
+  opacity: 0;
+  transition: opacity 0.5s 0.35s;
+}
+#air:before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: scaleX(var(--air, 1));
+  transform-origin: left;
+  background: #eef0e4;
+  transition: transform 0.12s linear, background 0.3s;
+}
+#air.on {
+  opacity: 1;
+  transition: opacity 0.15s;
+}
+#air.spent:before {
+  background: var(--amber, #f0a63a);
+}
+#air.spent {
+  background: rgba(240, 166, 58, 0.38);
+  animation: blink 0.7s ease-in-out infinite;
+}
 #health.low #hpNum,
 #health.low #hpTag {
   color: var(--danger) !important;

@@ -669,7 +669,7 @@ export class Bots {
       b.eY += rand(-1, 1) * lvl.err * 0.02;
       b.eP += rand(-1, 1) * lvl.err * 0.012;
     }
-    const wob = lvl.floor * (moving ? 2.2 : 1) * (p.prone ? 0.55 : p.crouch ? 0.8 : 1);
+    const wob = lvl.floor * (moving ? 2.2 : 1) * (p.prone ? 0.55 : p.crouch ? 0.8 : 1) * (1 + 2.4 * (p.tired || 0) ** 2);
     const ph = b.phase * 20;
     out.yaw = wrap(b.yaw + b.eY + wob * (0.75 * sin(time * 1.7 + ph) + 0.35 * sin(time * 4.1 + ph * 1.7)));
     out.pitch = clamp(b.pitch + b.eP + wob * 0.7 * sin(time * 2.3 + ph * 0.6), -1.2, 1.2);
@@ -716,7 +716,10 @@ export class Bots {
         out.f *= speed;
         out.s *= speed;
         // Correr solo de frente y sin pelear.
-        out.sprint = sprint && !out.fire && !out.ads && out.f > 0.75 && !out.crouch && !out.prone;
+        // Se guarda aire para pelear: si no hay apuro, trota hasta reponerse.
+        if (danger || (p.tired || 0) < 0.35) b.winded = false;
+        else if (p.tired > 0.75) b.winded = true;
+        out.sprint = sprint && !b.winded && !out.fire && !out.ads && out.f > 0.75 && !out.crouch && !out.prone;
         this.unstick(c, b, out, mx, mz);
       }
     } else {

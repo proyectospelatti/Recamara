@@ -2111,7 +2111,14 @@ function cards(count, spread = false) {
       z = 0.5 * sin(a),
       j = i * 4;
     const u = spread ? 0.29 * (i % 2 ? -1 : 1) : 0;
-    p.push(-x, 0, -z, x, 0, z, x - u * z, 1, z + u * x, -x - u * z, 1, -z + u * x);
+    if (spread === 'fan') {
+      const b = (2 * PI * i) / count + 0.3,
+        c = cos(b),
+        s = sin(b);
+      // Nace casi del centro (lo) y se abre hacia afuera (hi).
+      const at = (w, d, y) => p.push(w * -s + d * c, y, w * c + d * s);
+      at(-0.46, 0.05, 0), at(0.46, 0.05, 0), at(0.52, 0.4, 0.94), at(-0.52, 0.4, 0.94);
+    } else p.push(-x, 0, -z, x, 0, z, x - u * z, 1, z + u * x, -x - u * z, 1, -z + u * x);
     uv.push(0, 0, 1, 0, 1, 1, 0, 1);
     ind.push(j, j + 1, j + 2, j, j + 2, j + 3);
     colors.push(0.74, 0.74, 0.68, 0.74, 0.74, 0.68, 1.23, 1.22, 1.13, 1.23, 1.22, 1.13);
@@ -2325,6 +2332,8 @@ function vegetation(scene, mobile) {
   }
   if (!coast) for (const b of bushes) groups[6].push({ x: b.x, z: b.z, h: b.h * 1.12, r: b.r, y: b.y - 0.12 });
   const time = { value: 0 };
+  // De cerca, tres abanicos volcados hacia afuera: mirada desde arriba la mata se ve redonda y no como una cruz.
+  const fan = cards(3, 'fan');
   const low = cards(2),
     dense = mobile ? 0.6 : 1,
     bark = triplanar(new T.MeshLambertMaterial(), 'tronco', 9, 1.5, 1.7);
@@ -2462,10 +2471,10 @@ function vegetation(scene, mobile) {
     return true;
   };
   const grassRings = [
-    new Ring(scene, low, grassMaterial(meadow, blades, soil), mobile ? 60 : 88, TUFT, tuft),
+    new Ring(scene, fan, grassMaterial(meadow, blades, soil), mobile ? 60 : 88, TUFT, tuft),
     // En la quebrada, las mismas matas de una de cada dos celdas: de cerca no cambia nada.
     desert
-      ? new Ring(scene, low, grassMaterial(meadow, blades, soil), mobile ? 72 : 112, TUFT * 2, (i, j, ...k) => tuft(i * 2, j * 2, ...k))
+      ? new Ring(scene, fan, grassMaterial(meadow, blades, soil), mobile ? 72 : 112, TUFT * 2, (i, j, ...k) => tuft(i * 2, j * 2, ...k))
       : new Ring(scene, low, grassMaterial(meadow, blades, { ...soil, wind: 0.05 }), mobile ? 64 : 92, 1.75, clump(1.75, 2.5, 0.5)),
     desert ? null : new Ring(scene, low, grassMaterial(meadow, blades, { ...soil, wind: 0.04 }), mobile ? 52 : 92, 4.4, clump(4.4, 6.2, 0.56)),
     // Manchones de flores en algunas zonas del prado.

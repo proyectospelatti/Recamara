@@ -74,6 +74,17 @@ export const SECONDARIES = [4, 15, 16, 17];
 export const KNIFE = 5;
 // Corriendo a fondo, en m/s (22 km/h: un soldado con todo el equipo encima).
 export const RUN = 6.2;
+// Cansancio (p.tired): 0 descansado, 1 sin aire. run: segundos que se aguanta a fondo; hop: lo que gasta un
+// salto; rest y walk: segundos para reponerse del todo quieto y caminando; back: cuánto hay que recuperar para
+// volver a correr después de agotarse. Las armas pesadas cansan más.
+export const WIND = { run: 12, hop: 0.07, rest: 8, walk: 15, back: 0.25 };
+const LOAD = { 6: 1.5, 7: 1.35, 8: 1.15 };
+function breathe(p, dt) {
+  const was = p.tired || 0;
+  p.tired = clamp(was + (p.sprint ? (dt * (LOAD[p.gun] || 1)) / WIND.run : -dt / (p.moving && p.vehicle < 0 ? WIND.walk : WIND.rest)), 0, 1);
+  if (p.tired >= 1) p.spent = true;
+  else if (p.tired <= 1 - WIND.back) p.spent = false;
+}
 export const LAUNCHER = 6;
 export const LMG = 7;
 export const SNIPER = 8;
@@ -705,6 +716,8 @@ export function stepPlayer(p, input, dt, vehicles = []) {
   if (p.vehicle >= 0) {
     const v = vehicles.find((v) => v.id === p.vehicle);
     if (v) p.yaw = clampSeat(v, p.seat, p.yaw);
+    p.sprint = false;
+    breathe(p, dt);
     p.trip = max(0, (p.trip || 0) - dt);
     if (p.trip < 1e-6) p.trip = 0;
     if (v && (p.trip > 0 || p.tripOut)) p.ads = false;
@@ -793,7 +806,8 @@ export function stepPlayer(p, input, dt, vehicles = []) {
     rise = p.rise || 0,
     calm = p.calm || 0,
     tick = (t) => (t > dt + 1e-8 ? t - dt : 0);
-  p.sprint = !!input.sprint && !p.ads && !(p.pose > 0.25) && !input.fire && !(rise > 0) && !(calm > 0) && !(p.stun > 0) && f > 0.1;
+  p.sprint = !!input.sprint && !p.ads && !(p.pose > 0.25) && !input.fire && !(rise > 0) && !(calm > 0) && !(p.stun > 0) && !p.spent && f > 0.1;
+  breathe(p, dt);
   p.rise = was && !p.sprint ? RISE : tick(rise);
   // Con el gatillo apretado se mantiene la posición de tiro; si el arma todavía sale del pique,
   // la espera cuenta desde que llega al frente y dispara.
@@ -838,6 +852,7 @@ export function stepPlayer(p, input, dt, vehicles = []) {
       if(h>STEP && h<=1.32)top=max(top,h);
     }
     p.vy = top ? Math.sqrt(23*(top+0.13)) : 3.65;
+    p.tired = min(1, p.tired + WIND.hop);
     p.ground = false;
   }
   const n = max(1, Math.ceil(dt / DT - 1e-7)),

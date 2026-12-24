@@ -772,6 +772,11 @@ export function hud(state, p, cam, ping, ads) {
   if (p.hp > hpWas + 1) replay($('health'), 'heal');
   hpWas = p.hp;
   prop($('hpBar'), '--hp', hpFrac.toFixed(3));
+  // Aire para correr: una línea fina que solo aparece mientras falta.
+  const air = 1 - (live ? p.tired || 0 : 0);
+  prop($('air'), '--air', air.toFixed(3));
+  cls($('air'), 'on', air < 0.93);
+  cls($('air'), 'spent', live && !!p.spent);
   prop($('hpBar'), '--ghost', clamp(ghost / 100).toFixed(3));
   const wound = live ? p.wound || 0 : 0;
   txt($('hpTag'), wound === 2 ? 'HEMORRAGIA' : wound ? 'SANGRANDO' : p.hp < 35 && live ? 'CRÍTICO' : team[p.team]);

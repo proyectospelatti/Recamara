@@ -286,7 +286,7 @@ export class Match {
     c.secondary=cleanSecondary(c.nextSecondary);
     this.letGo(c);c.p.hauled=c.p.drag=false;
     c.wrap=null;c.p.wrap=0;c.p.wrapMate=false;c.p.wound=0;c.gash=c.clot=0;c.p.bandages=WOUND.kits[c.role];
-    c.p.role=c.role;c.reviving=0;c.p.down=false;c.p.revive=0;c.p.stun=0;c.p.ko=0;c.p.bag=0;c.koNext=0;c.helping=null;c.p.blown=false;
+    c.p.role=c.role;c.reviving=0;c.p.down=false;c.p.revive=0;c.p.stun=0;c.p.ko=0;c.p.bag=0;c.p.tired=0;c.p.spent=false;c.koNext=0;c.helping=null;c.p.blown=false;
     const { p } = c,
       gun = c.primary,
       w = weaponOf(gun, gunKit(gun, c.mounted)),
