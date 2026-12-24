@@ -196,6 +196,63 @@ export function receive({ offer, ice, late, onOpen, onText, onInputs, onEnd }) {
   return { ws, answer, paths: (text) => known.then(() => takePaths(pc, text), () => {}) };
 }
 
+// ---------- Servidor oficial ----------
+// Va por WebSocket (con TLS). Se envuelve para que se porte igual que la conexión directa: abre los cuadros comprimidos
+// y avisa en palabras cuando se corta.
+export function dial(url) {
+  const ws = new WebSocket(url),
+    socket = {
+      readyState: 0,
+      online: true,
+      official: true,
+      get bufferedAmount() {
+        return ws.bufferedAmount;
+      },
+      send(text) {
+        if (this.readyState === 1) ws.send(text);
+      },
+      close() {
+        if (this.readyState === 3) return;
+        this.readyState = 3;
+        ws.close();
+      },
+    };
+  let newest = -Infinity,
+    why = '';
+  const end = (text) => {
+    if (socket.readyState === 3) return;
+    const tell = socket.onclose;
+    socket.close();
+    tell?.(text);
+  };
+  const state = (b) => {
+    if (socket.readyState !== 1 || b.byteLength < 20) return;
+    const t = new DataView(b.buffer, b.byteOffset, b.byteLength).getFloat64(1);
+    if (t > newest) (newest = t), socket.onmessage?.({ data: b });
+  };
+  ws.binaryType = 'arraybuffer';
+  ws.onopen = () => ((socket.readyState = 1), socket.onopen?.());
+  ws.onmessage = ({ data }) => {
+    if (typeof data === 'string') {
+      if (data.startsWith('{"t":"fin"')) return void (why = plainWhy(data));
+      return socket.onmessage?.({ data });
+    }
+    const b = new Uint8Array(data);
+    if (b[0] === ZIP) unsqueeze(b).then((q) => q && state(q), () => {});
+    else if (b[0] === STATE) state(b);
+    else socket.onmessage?.({ data: b });
+  };
+  ws.onclose = () => end(why || (socket.readyState ? 'Se cortó la conexión con el servidor.' : 'El servidor no contesta. Probá en un rato.'));
+  return socket;
+}
+const plainWhy = (data) => {
+  try {
+    return String(JSON.parse(data).why || '').replace(/[<>&"]/g, '').slice(0, 160);
+  } catch {
+    return '';
+  }
+};
+
 // ---------- Del lado del que entra ----------
 // begin(oferta) la deja en el buzón de la sala y devuelve { send, listen, stop } para seguir la correspondencia.
 // Devuelve algo que se usa como un WebSocket; onclose recibe el motivo en palabras.
@@ -272,12 +329,9 @@ export function reach({ ice, begin, onStage = () => {} }) {
   way.avisos.onmessage = ({ data }) => {
     if (typeof data !== 'string' || data.length > MAXTEXT) return;
     if (data.startsWith('{"t":"fin"')) {
-      try {
-        why = String(JSON.parse(data).why || '').replace(/[<>&"]/g, '').slice(0, 160);
-      } catch {}
+      why = plainWhy(data);
       return end('El anfitrión cerró la partida.');
     }
-    if (data.startsWith('{"t":"legado"')) return socket.onlegacy?.(data);
     socket.onmessage?.({ data });
   };
   const gone = 'Se cortó la conexión con el anfitrión.';

@@ -2,18 +2,23 @@
 // usan las mismas reglas. ws: { readyState, bufferedAmount, send, close }.
 import { say, MAX_PLAYERS } from './match.js';
 import { mapId } from './map.js';
-export function attend(match, ws) {
+// free: false en los servidores oficiales, donde nadie elige los bots.
+export function attend(match, ws, { free = true } = {}) {
   let client,
     last = Date.now(),
     messages = 0;
   const deadline = setTimeout(() => ws.close(1008, 'Falta nombre'), 10000);
   const serve = (m) => {
-    if (m.t === 'ping' && Number.isFinite(m.n)) say(ws, { t: 'pong', n: m.n });
+    if (m.t === 'ping' && Number.isFinite(m.n)) {
+      if (client && m.p >= 0 && m.p < 9999) client.ping = Math.round(m.p);
+      say(ws, { t: 'pong', n: m.n });
+    }
     else if (m.t === 'join' && !client) {
       clearTimeout(deadline);
       // La primera persona que entra decide si la sala lleva bots.
-      if (m.bots && !match.clients.size) match.setRoom(m.bots), match.setGarage(m.bots.garage);
+      if (free && m.bots && !match.clients.size) match.setRoom(m.bots), match.setGarage(m.bots.garage);
       client = match.join(ws, m.name, m.kit, { role: m.role, primary: m.primary, secondary: m.secondary, squad: m.squad });
+      if (client) client.device = m.e === 'cel' ? 'cel' : m.e === 'pc' ? 'pc' : '';
     } else if (!client) return;
     else if (m.t === 'input') match.input(client, m);
     else if (m.t === 'weapon') match.changeGun(client, m.gun);
@@ -27,6 +32,9 @@ export function attend(match, ws) {
       );
   };
   return {
+    get client() {
+      return client;
+    },
     bye() {
       clearTimeout(deadline);
       if (client) match.leave(client);
@@ -64,4 +72,9 @@ export function attend(match, ws) {
 export function card(match, v) {
   const people = [...match.clients.values()].filter((c) => !c.isBot);
   return { cota17: 1, v, name: people[0]?.p.name || '', map: mapId, players: people.length, max: MAX_PLAYERS, n: match.room?.n || 0, level: match.room?.level ?? 0 };
+}
+// Cómo va la partida, para el panel del dueño: puntaje, segundos que quedan y las personas (no los bots).
+export function tally(match, who) {
+  const j = [...match.clients.values()].filter((c) => !c.isBot).map((c) => [c.p.name, c.device || '', c.ping ?? null, c.p.kills, c.p.deaths, c.p.team, who(c)]);
+  return { p: match.scores, r: Math.round(match.left), f: match.phase, j };
 }

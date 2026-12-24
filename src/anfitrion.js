@@ -1,9 +1,9 @@
 // Anfitrión de una partida por internet: la partida corre en este equipo (runHall), la sala se anuncia en la lista y
 // cada jugador llega por una conexión directa (enlace.js) con las mismas reglas que en el wifi (portero.js).
 import { runHall } from './sala.js';
-import { attend } from './portero.js';
+import { attend, tally } from './portero.js';
 import { receive, squeeze, print, STUN } from './enlace.js';
-import { ask, tell, cleanIce, zone, VERSION } from './salas.js';
+import { ask, tell, cleanIce, deviceMark, zone, VERSION } from './salas.js';
 import { sha } from './huella.js';
 import { mapId } from './map.js';
 import { SHOT } from './codec.js';
@@ -19,9 +19,9 @@ export const proof = (key, id, sdp) => sha('cota17|' + key + '|' + id + '|' + pr
 // Una oferta de juego trae un solo canal de datos: nada de audio, video ni otra cosa.
 export const plainOffer = (sdp) => typeof sdp === 'string' && sdp.length < 7000 && /^v=0\r?\n/.test(sdp) && (sdp.match(/^m=/gm) || []).length === 1 && /^m=application /m.test(sdp);
 
-export function openRoom({ name, bots, mode = 'juntos', people = PEOPLE.usual, key = '', seal, linaje = '' }) {
+export function openRoom({ name, bots, mode = 'juntos', people = PEOPLE.usual, key = '', seal }) {
   const max = Math.max(2, Math.min(PEOPLE.max, people | 0)),
-    sheet = { nombre: name, mapa: mapId, modo: mode, tropas: bots?.n || 0, nivel: bots?.level ?? 1, tope: max, clave: key ? 1 : 0, zona: zone, equipo: phone ? 'cel' : 'pc', version: VERSION, sello: seal, ...(linaje ? { linaje } : {}) },
+    sheet = { nombre: name, mapa: mapId, modo: mode, tropas: bots?.n || 0, nivel: bots?.level ?? 1, tope: max, clave: key ? 1 : 0, zona: zone, equipo: phone ? 'cel' : 'pc', version: VERSION, sello: seal, marca: deviceMark },
     peers = new Map(); // visita → { peer, seat, link }
   let room = null, // { id, ficha } que dio la lista
     ice = STUN,
@@ -30,6 +30,7 @@ export function openRoom({ name, bots, mode = 'juntos', people = PEOPLE.usual, k
     asking = false,
     fails = 0,
     hiddenAt = 0,
+    done = [], // órdenes del dueño del juego ya cumplidas
     last = { raw: null, zip: null };
   const hall = runHall({
       bots,
@@ -110,11 +111,26 @@ export function openRoom({ name, bots, mode = 'juntos', people = PEOPLE.usual, k
     peers.set(visit, q);
     q.peer.answer.then((sdp) => post('respuesta', sdp), () => no('formato'));
   }
+  // Quién es quién para el panel: el código de la visita (no dice nada fuera de esta sala).
+  const who = (c) => [...peers].find(([, q]) => q.seat?.client === c)?.[0] || '';
+  // Órdenes del dueño del juego, desde su panel.
+  function obey({ n, tipo, dato }) {
+    done.push(n);
+    if (tipo === 'aviso') match.notice(String(dato).slice(0, 160));
+    else if (tipo === 'expulsar') peers.get(dato)?.peer.ws.close(1008, 'El dueño del juego te sacó de la partida.');
+    else if (tipo === 'reiniciar') match.reset();
+    else if (tipo === 'cerrar') {
+      ask('latido', { id: room.id, ficha: room.ficha, hechas: done }).catch(() => {}).finally(() => hall.fall('El dueño del juego cerró tu partida.'));
+    }
+  }
   async function beat(now) {
     asking = true;
     try {
-      const r = await ask('latido', { id: room.id, ficha: room.ficha, gente: crowd(), hasta: seen });
+      const r = await ask('latido', { id: room.id, ficha: room.ficha, gente: crowd(), hasta: seen, ahora: tally(match, who), hechas: done });
       fails = 0;
+      done = [];
+      for (const o of r.ordenes || []) obey(o);
+      if (socket.readyState !== 1) return void (asking = false);
       for (const c of r.cartas || []) {
         seen = c.n;
         if (socket.readyState !== 1) break;

@@ -1,0 +1,10 @@
+[Unit]
+Description=Cota 17, busca una versión nueva cada 10 minutos
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=10min
+RandomizedDelaySec=1min
+
+[Install]
+WantedBy=timers.target

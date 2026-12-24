@@ -44,6 +44,7 @@ import { buildDeploy } from './deploy.js';
 import { openPracticeSetup } from './practice-setup.js';
 import { openLan, lanReady, readyMap, hostRoom } from './red.js';
 import { openServers, closeServers, enterRoom, hostOnline, canPlayOnline } from './buscar.js';
+import { deviceMark } from './salas.js';
 import { sane, saneRoster } from './sanear.js';
 import { ROLES, isShort, MEDIC, seatAt, SNIPER } from './shared.js';
 import * as audio from './sound.js';
@@ -1122,7 +1123,6 @@ $('onlineOpen').hidden = !canPlayOnline();
 const roomActs = {
   create: (host) => goOnline(host.map, { host }),
   join: (visit) => goOnline(visit.map, { visit }),
-  fixed: (url) => connect(false, null, url),
   cancel: () => (leave(), browse()),
 };
 const browse = (say) => openServers(roomActs, say);
@@ -1130,6 +1130,16 @@ $('onlineOpen').onclick = () => {
   if (!$('name').value.trim()) { $('status').textContent = 'Escribí un indicativo.'; return; }
   browse();
 };
+// Anuncio del dueño del juego: a la vista unos segundos, sin tapar la mira.
+function announce(text) {
+  const box = document.createElement('div');
+  box.id = 'anuncio';
+  box.innerHTML = '<b>ANUNCIO</b><span></span>';
+  box.lastChild.textContent = text;
+  document.getElementById('anuncio')?.remove();
+  $('game').append(box);
+  setTimeout(() => box.remove(), 9000);
+}
 // lan: { host: ajustes de la partida } o { visit: a cuál entrar }. Si es en otro mapa, primero se carga ese.
 function goOnline(map, lan) {
   const name = $('name').value.trim();
@@ -1197,7 +1207,7 @@ function connect(solo,bots,lan){
   const web = lan && typeof lan === 'object' ? lan : null;
   try {
     lanAt = '';
-    INTERP = web?.visit ? 0.15 : 0.1;
+    INTERP = web?.visit ? (web.visit.url ? 0.13 : 0.15) : 0.1;
     if (web) (ws = web.host ? hostOnline(web.host) : enterRoom(web.visit)), (bots = null);
     else if (lan === 'host') ({ socket: ws, at: lanAt } = hostRoom(name, bots));
     else ws = solo ? practice(acts.step) : new WebSocket(lan || endpoint(addr));
@@ -1212,7 +1222,7 @@ function connect(solo,bots,lan){
   error = '';
   timer = setTimeout(() => (web ? ws?.onclose?.('No hubo respuesta a tiempo.') : leave('Sin respuesta. Revisá la dirección y la red.')), web ? 45000 : 20000);
   ws.binaryType = 'arraybuffer';
-  ws.onopen = () => ws.send(JSON.stringify({ t: 'join', name, kit, role: loadout.role, primary: loadout.primary, secondary: loadout.secondary, ...(bots ? { bots } : {}) }));
+  ws.onopen = () => ws.send(JSON.stringify({ t: 'join', name, kit, role: loadout.role, primary: loadout.primary, secondary: loadout.secondary, ...(bots ? { bots } : {}), ...(web ? { e: touch ? 'cel' : 'pc' } : {}), ...(ws.official ? { marca: deviceMark } : {}) }));
   let faults = 0;
   const take = (e) => {
     let m;
@@ -1261,6 +1271,7 @@ function connect(solo,bots,lan){
       if (web) return ws.onclose();
       leave(error);
     }
+    if (m.t === 'aviso' && m.text) announce(String(m.text));
     if (m.t === 'event' && !(solo && m.kind==='start')) onEvent(m);
     if (m.t === 'state' && id >= 0){m.practice=solo;m.room=room;sync(m);}
     if (m.t === 'pong') ping = Math.round(performance.now() - m.n);
@@ -2670,7 +2681,7 @@ function match(t, dt) {
     return;
   }
   if (t > nextPing && ws.readyState === 1) {
-    ws.send(JSON.stringify({ t: 'ping', n: performance.now() }));
+    ws.send(JSON.stringify({ t: 'ping', n: performance.now(), ...(ping ? { p: ping } : {}) }));
     nextPing = t + 1.6;
   }
   lag += dt;

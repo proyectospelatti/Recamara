@@ -3,17 +3,28 @@
 import { PRIVACY, VERSION } from './reporte.js';
 const seal = document.documentElement.dataset.red || '';
 // Para probar con el sitio en esta misma PC. No acepta ninguna otra dirección.
-const local = (() => {
+export const local = (() => {
   try {
     return localStorage.getItem('c17.salas')?.match(/^http:\/\/(127\.0\.0\.1|localhost)(:\d{2,5})?\/[\w/.-]*$/)?.[0];
   } catch {}
 })();
 const API = local || PRIVACY.replace('privacidad/', 'salas/api.php');
+// Un número al azar de este equipo (no dice quién es): deja que el dueño del juego bloquee a quien molesta.
+export const deviceMark = (() => {
+  try {
+    let m = localStorage.getItem('c17.marca');
+    if (!/^[a-f0-9]{32}$/.test(m)) localStorage.setItem('c17.marca', (m = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('')));
+    return m;
+  } catch {
+    return '';
+  }
+})();
 const WHY = {
   cerrada: 'Esa partida ya se cerró.',
   llena: 'La partida se llenó.',
   version: 'El anfitrión tiene otra versión del juego.',
   muchos: 'Demasiados pedidos seguidos. Esperá un minuto.',
+  bloqueado: 'El dueño del juego bloqueó este equipo en las partidas por internet.',
   lleno: 'No entran más partidas en la lista. Probá en un rato.',
 };
 export async function ask(what, m = {}, ms = 9000) {
@@ -83,7 +94,7 @@ export function guessPing(z, from = zone) {
 // ---------- Correspondencia del que entra ----------
 // Deja la oferta en el buzón de la sala y va mirando la respuesta.
 export async function knock(id, data) {
-  const v = await ask('entrar', { id, dato: data }),
+  const v = await ask('entrar', { id, dato: data, marca: deviceMark }),
     who = { id, visita: v.visita, ficha: v.ficha };
   let on = true;
   return {

@@ -4555,3 +4555,7 @@ body.offline #lobbyInfo { display: none; }
 @keyframes subsIn{from{opacity:0;transform:translateY(.5rem)}}
 @keyframes subsOut{to{opacity:0}}
 @media(max-height:520px){#subs{bottom:24%}#subs p{font-size:.74rem}#subs b{font-size:.76rem}}
+#game #anuncio { left: 50%; top: 17%; max-width: min(44rem, 76vw); transform: translateX(-50%); display: flex; align-items: center; gap: 0.9rem; padding: 0.55rem 1.2rem; pointer-events: none; z-index: 6; background: linear-gradient(90deg, #1a1408e8, #0c1314e0); border-left: 4px solid var(--gold); clip-path: polygon(0 0, 100% 0, calc(100% - 0.8rem) 100%, 0 100%); animation: srvNotice 9s cubic-bezier(0.2, 0.9, 0.25, 1) both; }
+#anuncio b { font: 800 0.9rem Narrow; letter-spacing: 0.2em; color: var(--gold); }
+#anuncio span { font: 600 1.1rem/1.3 Barlow, sans-serif; color: #f6f5ec; overflow-wrap: anywhere; }
+@keyframes srvNotice { 0% { opacity: 0; transform: translate(-50%, -1rem); } 5%, 93% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; transform: translate(-50%, -0.5rem); } }

@@ -4,8 +4,8 @@
 import { MAPS, mapId } from './map.js';
 import { cleanGarage } from './shared.js';
 import { ART } from './practice-setup.js';
-import { ask, knock, cleanIce, guessPing, zone, zoneName, zoneSide, seal } from './salas.js';
-import { reach, online, STUN } from './enlace.js';
+import { ask, knock, cleanIce, guessPing, zone, zoneName, zoneSide, seal, local } from './salas.js';
+import { reach, dial, online, STUN } from './enlace.js';
 import { openRoom, proof, phone, PEOPLE } from './anfitrion.js';
 const LEVEL = ['RECLUTA', 'SOLDADO', 'VETERANO'],
   SHORT = { juntos: 'COOPERATIVO', bandos: 'DOS BANDOS', personas: 'SOLO PERSONAS' },
@@ -34,7 +34,7 @@ const CSS = `
 #srv .new svg{width:1.3rem;height:1.3rem;fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round}
 #srv .body{display:grid;grid-template-columns:15.6rem minmax(0,1fr);gap:1.3rem;min-height:0}
 #srv aside{display:flex;flex-direction:column;gap:.7rem;min-height:0}
-#srv .radar{position:relative;flex:none;width:15.6rem;height:15.6rem;margin:0 auto;border-radius:50%;background:radial-gradient(circle,#1c4a4a55,#0c1a1c 68%);box-shadow:inset 0 0 0 1px #84d5fa40,inset 0 0 2.4rem #0008}
+#srv .radar{position:relative;flex:none;width:14rem;height:14rem;margin:0 auto;border-radius:50%;background:radial-gradient(circle,#1c4a4a55,#0c1a1c 68%);box-shadow:inset 0 0 0 1px #84d5fa40,inset 0 0 2.4rem #0008}
 #srv .radar i{position:absolute;inset:0;margin:auto;height:auto;border-radius:50%;border:1px solid #84d5fa2c;opacity:1;transform:none;background:none}
 #srv .radar i:nth-of-type(1){width:33%;height:33%}#srv .radar i:nth-of-type(2){width:66%;height:66%}
 #srv .radar u{position:absolute;inset:0;border-radius:50%;overflow:hidden}
@@ -62,6 +62,12 @@ const CSS = `
 #srv .room:hover .pic svg{transform:scale(1.09)}
 #srv .room b{display:block;font:800 1.34rem/1.1 Narrow;letter-spacing:.03em;color:#f6f5ec;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #srv .room small{display:block;margin-top:.22rem;font:600 .78rem/1.2 Barlow,sans-serif;letter-spacing:0;color:#a9b5ae;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#srv .room .who{display:flex;align-items:center;gap:.6rem;min-width:0}
+#srv .room .seal{display:none;position:relative;overflow:hidden;flex:none;align-items:center;gap:.25rem;height:auto;width:auto;padding:.16rem .5rem .16rem .35rem;opacity:1;transform:none;font:800 .74rem/1 Narrow;letter-spacing:.14em;color:#14100a;background:linear-gradient(100deg,#ffe0a0,var(--gold));clip-path:polygon(.35rem 0,100% 0,calc(100% - .35rem) 100%,0 100%)}
+#srv .room .seal svg{width:.95rem;height:.95rem;fill:none;stroke:currentColor;stroke-width:1.7}
+#srv .room .seal:after{content:'';position:absolute;inset:0;background:linear-gradient(105deg,transparent 35%,#fff9 50%,transparent 65%);transform:translateX(-120%);animation:srvShine 4.5s ease-in-out infinite}
+#srv .room.house .seal{display:flex}
+#srv .room.house{border-color:#efb85c70;background:linear-gradient(100deg,#2a2414e6,#0e181adb 60%)}
 #srv .room .crowd span{display:flex;gap:2px;height:.62rem;margin-bottom:.35rem}
 #srv .room .crowd s{flex:1;max-width:.8rem;background:#ffffff1c;transform:skewX(-14deg);transition:background .4s}
 #srv .room .crowd s.f{background:#84d5fa}
@@ -146,6 +152,7 @@ const CSS = `
 @keyframes srvIn{from{opacity:0;transform:translateY(1.4rem) scale(.98)}}
 @keyframes srvRow{from{opacity:0;transform:translateX(-1rem)}}
 @keyframes srvLine{from{opacity:0;transform:translateY(.4rem)}}
+@keyframes srvShine{55%,100%{transform:translateX(120%)}}
 @keyframes srvLock{from{transform:translateY(-.8rem) rotate(-8deg);opacity:0}}
 @keyframes srvSweep{to{transform:rotate(360deg)}}
 @keyframes srvBlip{0%{transform:scale(1);opacity:1}45%,100%{transform:scale(3.4);opacity:0}}
@@ -312,7 +319,6 @@ const back = () => {
 let wanted = null;
 function choose(r) {
   if (r.full) return;
-  if (r.url) return r.map === mapId ? acts.fixed(r.url) : say('Ese servidor usa ' + (MAPS[r.map]?.title || 'otro mapa') + '. Elegilo con CAMBIAR MAPA y volvé.', true);
   if (!r.key) return join(r, '');
   wanted = r;
   q('.key h3').textContent = r.name.toUpperCase();
@@ -320,17 +326,17 @@ function choose(r) {
   q('.key input').value = '';
   q('.key input').focus();
 }
-const join = (r, key) => (say(''), acts.join({ id: r.id, name: r.name, map: r.map, key, ice }));
+const join = (r, key) => (say(''), acts.join({ id: r.id, ...(r.url ? { url: r.url } : {}), name: r.name, map: r.map, key, ice }));
 // Lo que manda el sitio también se revisa: se dibuja como texto y con valores conocidos.
-function read(list, fixed) {
-  const word = (s, n) => String(s ?? '').replace(/[\u0000-\u001f<>]/g, '').slice(0, n);
+function read(list, official) {
+  const SAFE = local ? /^wss?:\/\/[\w.:/-]+$/ : /^wss:\/\/[\w.:/-]+$/,
+    word = (s, n) => String(s ?? '').replace(/[\u0000-\u001f<>]/g, '').slice(0, n);
   const out = (Array.isArray(list) ? list : []).slice(0, 100).flatMap((s) => {
-    if (!s || !/^[a-z2-9]{12}$/.test(s.id) || !Object.hasOwn(MAPS, s.mapa)) return [];
-    const max = Math.min(16, Math.max(2, s.tope | 0)),
-      n = Math.min(max, Math.max(1, s.gente | 0));
-    return [{ id: s.id, name: word(s.nombre, 24) || 'Partida', map: s.mapa, mode: MODES[s.modo] ? s.modo : 'juntos', n: s.tropas | 0, level: Math.min(2, Math.max(0, s.nivel | 0)), people: n, max, full: n >= max, key: !!s.clave, zone: zoneName(s.zona), phone: s.equipo === 'cel', ms: guessPing(s.zona), side: zoneSide(s.zona, s.id) }];
+    if (!s || !(official ? /^of-[a-z0-9-]{1,20}$/ : /^[a-z2-9]{12}$/).test(s.id) || (official && !SAFE.test(s.url)) || !Object.hasOwn(MAPS, s.mapa)) return [];
+    const max = Math.min(official ? 32 : 16, Math.max(2, s.tope | 0)),
+      n = Math.min(max, Math.max(official ? 0 : 1, s.gente | 0));
+    return [{ id: s.id, ...(official ? { url: s.url } : {}), name: word(s.nombre, 24) || 'Partida', map: s.mapa, mode: MODES[s.modo] ? s.modo : 'juntos', n: s.tropas | 0, level: Math.min(2, Math.max(0, s.nivel | 0)), people: n, max, full: n >= max, key: !!s.clave, zone: zoneName(s.zona), phone: s.equipo === 'cel', ms: guessPing(s.zona), side: zoneSide(s.zona, s.id) }];
   });
-  for (const f of (Array.isArray(fixed) ? fixed : []).slice(0, 10)) if (/^wss:\/\/[\w.:/-]+$/.test(f?.url)) out.push({ id: f.url, url: f.url, name: word(f.nombre, 24), map: Object.hasOwn(MAPS, f.mapa) ? f.mapa : 'valle', mode: 'bandos', n: 0, level: 1, people: 0, max: 0, full: false, key: false, zone: 'SERVIDOR FIJO', ms: null, side: 0 });
   // Primero donde se puede entrar; después lo más cercano, y a igual distancia, donde ya hay gente.
   const rank = (r) => (r.full ? 1e4 : 0) + (r.ms ?? 180) - r.people * 9;
   return out.sort((a, b) => rank(a) - rank(b));
@@ -341,10 +347,11 @@ function dress(b, r) {
   if (b.mark === mark) return;
   b.mark = mark;
   b.classList.toggle('shut', r.full);
+  b.classList.toggle('house', !!r.url);
   b.style.setProperty('--q', HUE[tint(r.ms)]);
   b.querySelector('b').textContent = r.name;
   b.querySelector('.info').textContent = [MAPS[r.map].title, SHORT[r.mode], ...(r.mode === 'personas' || !r.n ? [] : [r.n + ' VS ' + r.n, LEVEL[r.level]])].join('  ·  ');
-  b.querySelector('.crowd').innerHTML = r.max ? '<span>' + Array.from({ length: r.max }, (_, i) => '<s' + (i < r.people ? ' class="f"' : '') + '></s>').join('') + '</span><strong>' + (r.full ? 'LLENA' : r.people + ' / ' + r.max) + '</strong>' : '<strong>ABIERTO</strong>';
+  b.querySelector('.crowd').innerHTML = r.max ? '<span>' + Array.from({ length: Math.min(16, r.max) }, (_, i) => '<s' + (i < r.people * Math.min(16, r.max) / r.max ? ' class="f"' : '') + '></s>').join('') + '</span><strong>' + (r.full ? 'LLENA' : r.people + ' / ' + r.max) + '</strong>' : '<strong>ABIERTO</strong>';
   const sig = b.querySelector('.sig');
   sig.innerHTML = bars(r.ms) + '<strong>' + (r.ms === null ? '¿?' : '≈' + r.ms + ' ms') + '</strong><small></small>';
   sig.querySelector('small').textContent = r.zone || 'SIN DATO';
@@ -356,7 +363,7 @@ function row(r) {
   b.type = 'button';
   // Los degradados de cada viñeta llevan su propio nombre: repetidos, se apagan al esconder el primero.
   const tag = 'r' + r.id.replace(/\W/g, '') + '-';
-  b.innerHTML = '<div class="pic">' + ART[r.map].replace(/id="a/g, 'id="' + tag).replace(/url\(#a/g, 'url(#' + tag) + '</div><div><b></b><small class="info"></small></div><div class="crowd"></div><div class="sig"></div><div class="end" style="display:grid"></div>';
+  b.innerHTML = '<div class="pic">' + ART[r.map].replace(/id="a/g, 'id="' + tag).replace(/url\(#a/g, 'url(#' + tag) + '</div><div><div class="who"><i class="seal"><svg viewBox="0 0 16 16"><path d="M8 1l5.500 2.200v4.300c0 3.600-2.300 6-5.500 7.500-3.200-1.500-5.500-3.900-5.500-7.500V3.200zM5.300 8l2 2 3.600-4"/></svg>OFICIAL</i><b></b></div><small class="info"></small></div><div class="crowd"></div><div class="sig"></div><div class="end" style="display:grid"></div>';
   b.onclick = () => choose(b.room);
   b.onmouseenter = b.onfocus = () => blips.get(b.room.id)?.classList.add('on');
   b.onmouseleave = b.onblur = () => blips.get(b.room.id)?.classList.remove('on');
@@ -424,7 +431,7 @@ async function look() {
     asking = true;
     try {
       const r = await ask('listar');
-      rooms = read(r.salas, r.fijos);
+      rooms = [...read(r.oficiales, true), ...read(r.salas)];
       other = r.otras | 0;
       const list = cleanIce(r.hielo);
       if (list.length) ice = list;
@@ -470,8 +477,9 @@ function stage(n, text) {
   [...q('.steps').children].forEach((s, i) => ((s.className = i < n ? 'f' : i === n ? 'now' : '')));
   q('.trip p').textContent = text ?? STAGES[n];
 }
-export function enterRoom({ id, name, key, ice: servers }) {
-  trip(String(name || 'PARTIDA').toUpperCase(), 0);
+export function enterRoom({ id, url, name, key, ice: servers }) {
+  trip(String(name || 'PARTIDA').toUpperCase(), url ? 3 : 0);
+  if (url) return dial(url);
   return reach({
     ice: cleanIce(servers).length ? cleanIce(servers) : ice,
     onStage: (n) => stage(n),

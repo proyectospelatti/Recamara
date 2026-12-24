@@ -1,7 +1,7 @@
 <?php
 // Salas por internet. Un solo pedido: POST con JSON {a: acción, …}. Va como texto simple para que el navegador no haga
 // una consulta previa (en la app el origen es un archivo). Acciones: listar, crear, latido, cerrar, entrar, carta,
-// buzon y heredera.
+// buzon y oficial.
 declare(strict_types=1);
 require __DIR__ . '/_base.php';
 header('Access-Control-Allow-Origin: *');
@@ -10,11 +10,11 @@ header('Cache-Control: no-store');
 function fin(int $http, array $r): never { http_response_code($http); echo json_encode($r, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE); exit; }
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') { header('Access-Control-Allow-Methods: POST'); header('Access-Control-Allow-Headers: Content-Type'); http_response_code(204); exit; }
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') fin(405, ['error' => 'metodo']);
-const TOPE = 12000;
+const TOPE = 48000;
 if ((int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > TOPE) fin(413, ['error' => 'grande']);
 $crudo = (string) file_get_contents('php://input', false, null, 0, TOPE + 1);
 if (strlen($crudo) > TOPE) fin(413, ['error' => 'grande']);
-$m = json_decode($crudo, true, 6);
+$m = json_decode($crudo, true, 8);
 if (!is_array($m) || ($m['cota17'] ?? 0) !== 1 || !is_string($m['a'] ?? null)) fin(400, ['error' => 'formato']);
 $ent = fn(string $k, int $a, int $b, int $si = 0): int => is_int($m[$k] ?? null) ? max($a, min($b, $m[$k])) : $si;
 $cod = fn(string $k, string $forma): string => is_string($m[$k] ?? null) && preg_match($forma, $m[$k]) ? $m[$k] : '';
@@ -58,14 +58,51 @@ try {
             foreach ($q as &$s) foreach (['tropas', 'nivel', 'gente', 'tope', 'clave'] as $k) $s[$k] = (int) $s[$k];
             unset($s);
             $otras = (int) pedir('SELECT COUNT(*) FROM c17_salas WHERE sello <> ? AND visto >= ?', [$sello, $hace])->fetchColumn();
-            $fijos = [];
-            foreach (array_slice((array) (ajustes()['fijos'] ?? []), 0, 10) as $f) if (preg_match('#\Awss://[\w.:/-]+\z#', (string) ($f['url'] ?? ''))) $fijos[] = ['nombre' => nombreLimpio($f['nombre'] ?? 'Servidor'), 'mapa' => isset(MAPAS[$f['mapa'] ?? '']) ? $f['mapa'] : 'valle', 'url' => $f['url']];
-            fin(200, ['ok' => true, 'salas' => $q, 'otras' => $otras, 'fijos' => $fijos, 'hielo' => hielo()]);
+            $of = [];
+            foreach (oficiales() as $o) {
+                if (!empty($o['saliendo'])) continue;
+                foreach ($o['salas'] as $x) {
+                    if (empty($x['abierta'])) continue;
+                    if ($o['sello'] === $sello) $of[] = array_diff_key($x, ['ahora' => 1, 'paso' => 1]) + ['oficial' => 1, 'clave' => 0, 'equipo' => 'pc', 'version' => $o['version']];
+                    else $otras++;
+                }
+            }
+            muestrear();
+            fin(200, ['ok' => true, 'oficiales' => $of, 'salas' => $q, 'otras' => $otras, 'hielo' => hielo()]);
+        case 'oficial':
+            // El servidor oficial cuenta cómo está. Va firmado con una clave que solo tienen él y este sitio.
+            $clave = (string) (ajustes()['oficial'] ?? '');
+            $cuerpo = is_string($m['cuerpo'] ?? null) ? $m['cuerpo'] : '';
+            $hora = $ent('hora', 0, PHP_INT_MAX);
+            if (strlen($clave) < 32) fin(403, ['error' => 'sinclave']);
+            if (!is_string($m['firma'] ?? null) || !hash_equals(hash_hmac('sha256', $hora . '|' . $cuerpo, $clave), $m['firma'])) { $cupo('firma', 60, 60); fin(403, ['error' => 'firma']); }
+            if (abs($hora / 1000 - time()) > 90) fin(403, ['error' => 'hora', 'hora' => time()]);
+            $c = json_decode($cuerpo, true, 8);
+            $puesto = is_string($c['puesto'] ?? null) && preg_match('/\A[a-z0-9]{1,8}\z/', $c['puesto']) ? $c['puesto'] : fin(400, ['error' => 'formato']);
+            // Un pedido repetido (copiado de la red) no sirve: cada uno tiene que ser más nuevo que el anterior.
+            if ((int) pedir('SELECT COALESCE(MAX(hora), 0) FROM c17_oficiales WHERE puesto = ?', [$puesto])->fetchColumn() >= $hora) fin(409, ['error' => 'repetido']);
+            $salas = [];
+            foreach (array_slice(is_array($c['salas'] ?? null) ? $c['salas'] : [], 0, 12) as $x) {
+                if (!is_array($x) || !is_string($x['id'] ?? null) || !preg_match('/\Aof-[a-z0-9-]{1,20}\z/', $x['id']) || !isset(MAPAS[$x['mapa'] ?? '']) || !preg_match('#\Awss?://[\w.:/-]{4,120}\z#', (string) ($x['url'] ?? ''))) continue;
+                $tope = entero($x['tope'] ?? 16, 2, 32);
+                $salas[] = ['id' => $x['id'], 'nombre' => nombreLimpio($x['nombre'] ?? '') ?: MAPAS[$x['mapa']], 'mapa' => $x['mapa'], 'modo' => in_array($x['modo'] ?? '', MODOS, true) ? $x['modo'] : 'bandos', 'tropas' => entero($x['tropas'] ?? 0, 0, 16), 'nivel' => entero($x['nivel'] ?? 1, 0, 2), 'gente' => entero($x['gente'] ?? 0, 0, $tope), 'tope' => $tope, 'zona' => preg_match('/\A[A-Z]{2}(-[A-Z]{1,3})?\z/', (string) ($x['zona'] ?? '')) ? $x['zona'] : '', 'url' => $x['url'], 'abierta' => entero($x['abierta'] ?? 1, 0, 1), 'paso' => round((float) ($x['paso'] ?? 0), 2), 'ahora' => resumen($x['ahora'] ?? null)];
+            }
+            $eq = is_array($c['equipo'] ?? null) ? $c['equipo'] : [];
+            $equipo = [];
+            foreach (['cpu', 'mem', 'memTotal', 'disco', 'discoTotal', 'sube', 'baja', 'carga', 'encendido', 'propia'] as $k) $equipo[$k] = is_int($eq[$k] ?? null) || is_float($eq[$k] ?? null) ? round(max(0, min(1e13, (float) $eq[$k])), 2) : null;
+            $dato = json_encode(['version' => preg_match('/\A[\w.]{1,16}\z/', (string) ($c['version'] ?? '')) ? $c['version'] : '', 'saliendo' => entero($c['saliendo'] ?? 0, 0, 1), 'equipo' => $equipo, 'salas' => $salas], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            if (pedir('UPDATE c17_oficiales SET sello = ?, hora = ?, visto = ?, dato = ? WHERE puesto = ?', [$v = preg_match('/\A\w{4,16}\z/', (string) ($c['sello'] ?? '')) ? $c['sello'] : '', $hora, time(), $dato, $puesto])->rowCount() < 1)
+                pedir('INSERT INTO c17_oficiales (puesto, sello, hora, visto, dato) VALUES (?, ?, ?, ?, ?)', [$puesto, $v, $hora, time(), $dato]);
+            foreach (array_slice(is_array($c['errores'] ?? null) ? $c['errores'] : [], 0, 10) as $x) if (is_string($x)) pedir('INSERT INTO c17_hechos (fecha, texto) VALUES (?, ?)', [time(), mb_substr(preg_replace('/[^\P{C}\n]/u', '', $x) ?? '', 0, 400)]);
+            if (!empty($c['fin'])) pedir('DELETE FROM c17_oficiales WHERE puesto = ?', [$puesto]);
+            muestrear();
+            fin(200, ['ok' => true, 'ordenes' => ordenes(array_column($salas, 'id'), $c['hechas'] ?? null), 'bloqueos' => pedir('SELECT marca FROM c17_bloqueos WHERE hasta > ? LIMIT 500', [time()])->fetchAll(PDO::FETCH_COLUMN)]);
         case 'crear':
             $cupo('crear', 40, 600);
             limpiar();
             $sello = $cod('sello', '/\A\w{4,16}\z/');
             if ($sello === '') fin(400, ['error' => 'formato']);
+            if (bloqueada(marcaDe($m['marca'] ?? null))) fin(403, ['error' => 'bloqueado']);
             $duenio = huella('sala');
             if ((int) pedir('SELECT COUNT(*) FROM c17_salas WHERE duenio = ?', [$duenio])->fetchColumn() >= 12) fin(429, ['error' => 'muchos']);
             if ((int) pedir('SELECT COUNT(*) FROM c17_salas')->fetchColumn() >= SALAS) fin(503, ['error' => 'lleno']);
@@ -73,33 +110,25 @@ try {
             $nombre = nombreLimpio($m['nombre'] ?? '');
             $cambio = $nombre === '' || malsonante($nombre);
             if ($cambio) $nombre = MAPAS[$mapa];
-            // El linaje une la partida con su continuación cuando cambia el anfitrión: solo lo conocen los que estaban adentro.
-            $linaje = ($x = $cod('linaje', FICHA)) === '' ? '' : hash('sha256', $x);
-            if ($linaje !== '') pedir('DELETE FROM c17_salas WHERE linaje = ?', [$linaje]);
             $id = azar(12);
             $ficha = bin2hex(random_bytes(24));
             $tope = $ent('tope', 2, 16, 8);
-            pedir('INSERT INTO c17_salas (id, ficha, duenio, nombre, mapa, modo, tropas, nivel, gente, tope, clave, zona, equipo, version, sello, linaje, creada, visto) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-                [$id, hash('sha256', $ficha), $duenio, $nombre, $mapa, $uno('modo', MODOS), $ent('tropas', 0, 16), $ent('nivel', 0, 2, 1), $ent('gente', 1, $tope, 1), $tope, $ent('clave', 0, 1), $cod('zona', '/\A[A-Z]{2}(-[A-Z]{1,3})?\z/'), $uno('equipo', ['pc', 'cel']), $cod('version', '/\A[\w.]{1,16}\z/'), $sello, $linaje, time(), time()]);
+            pedir('INSERT INTO c17_salas (id, ficha, duenio, nombre, mapa, modo, tropas, nivel, gente, tope, clave, zona, equipo, version, sello, detalle, creada, visto) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                [$id, hash('sha256', $ficha), $duenio, $nombre, $mapa, $uno('modo', MODOS), $ent('tropas', 0, 16), $ent('nivel', 0, 2, 1), $ent('gente', 1, $tope, 1), $tope, $ent('clave', 0, 1), $cod('zona', '/\A[A-Z]{2}(-[A-Z]{1,3})?\z/'), $uno('equipo', ['pc', 'cel']), $cod('version', '/\A[\w.]{1,16}\z/'), $sello, '', time(), time()]);
             fin(200, ['ok' => true, 'id' => $id, 'ficha' => $ficha, 'nombre' => $nombre, 'cambio' => $cambio, 'hielo' => hielo()]);
         case 'latido':
             $cupo('latido', 1200, 60);
             $s = $sala();
             if (!$esDe($s)) fin(403, ['error' => 'ficha']);
-            pedir('UPDATE c17_salas SET visto = ?, gente = ? WHERE id = ?', [time(), $ent('gente', 1, (int) $s['tope'], 1), $s['id']]);
-            fin(200, ['ok' => true, 'cartas' => $cartas($s['id'], '')]);
+            pedir('UPDATE c17_salas SET visto = ?, gente = ?, detalle = ? WHERE id = ?', [time(), $ent('gente', 1, (int) $s['tope'], 1), isset($m['ahora']) ? json_encode(resumen($m['ahora']), JSON_UNESCAPED_UNICODE) : $s['detalle'], $s['id']]);
+            muestrear();
+            fin(200, ['ok' => true, 'cartas' => $cartas($s['id'], ''), 'ordenes' => ordenes([$s['id']], $m['hechas'] ?? null)]);
         case 'cerrar':
             $cupo('cerrar', 60, 60);
             $s = $sala();
             if (!$esDe($s)) fin(403, ['error' => 'ficha']);
             foreach (['c17_salas WHERE id', 'c17_visitas WHERE sala', 'c17_cartas WHERE sala'] as $q) pedir("DELETE FROM $q = ?", [$s['id']]);
             fin(200, ['ok' => true]);
-        case 'heredera':
-            // ¿Ya hay una sala que sigue a la que se cortó?
-            $cupo('listar', 900, 60);
-            $x = $cod('linaje', FICHA);
-            $id = $x === '' ? false : pedir('SELECT id FROM c17_salas WHERE linaje = ? AND visto >= ?', [hash('sha256', $x), time() - VIVA])->fetchColumn();
-            fin(200, ['ok' => true, 'id' => $id ?: null]);
         case 'entrar':
             $cupo('entrar', 240, 60);
             $s = $sala();
@@ -107,10 +136,11 @@ try {
             if ($s['sello'] !== $cod('sello', '/\A\w{4,16}\z/')) fin(409, ['error' => 'version']);
             if ($s['gente'] >= $s['tope']) fin(409, ['error' => 'llena']);
             if ((int) pedir('SELECT COUNT(*) FROM c17_visitas WHERE sala = ? AND creada >= ?', [$s['id'], time() - 20])->fetchColumn() >= 40) fin(429, ['error' => 'muchos']);
+            if (bloqueada($marca = marcaDe($m['marca'] ?? null))) fin(403, ['error' => 'bloqueado']);
             $d = $dato();
             $id = azar(12);
             $ficha = bin2hex(random_bytes(24));
-            pedir('INSERT INTO c17_visitas (id, sala, ficha, creada) VALUES (?, ?, ?, ?)', [$id, $s['id'], hash('sha256', $ficha), time()]);
+            pedir('INSERT INTO c17_visitas (id, sala, ficha, marca, creada) VALUES (?, ?, ?, ?, ?)', [$id, $s['id'], hash('sha256', $ficha), $marca, time()]);
             $mandar($s['id'], '', $id, 'oferta', $d);
             fin(200, ['ok' => true, 'visita' => $id, 'ficha' => $ficha]);
         case 'carta':

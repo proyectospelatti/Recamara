@@ -183,6 +183,10 @@ export class Match {
   event(kind, info = {}) {
     for (const { ws } of this.clients.values()) say(ws, { t: 'event', kind, ...info });
   }
+  // Anuncio del dueño del juego.
+  notice(text) {
+    for (const { ws } of this.clients.values()) say(ws, { t: 'aviso', text });
+  }
   counts() {
     const count = [0, 0];
     for (const { p } of this.clients.values()) count[p.team]++;
