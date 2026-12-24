@@ -10,6 +10,7 @@ import { loadOutside } from './rifle.js';
 import { fallen, fallPose } from './heridos.js';
 import { setBipod } from './kit.js';
 import { desert } from './map.js';
+import { BEAT, WRAPS, wrapPress, wrapYank, wrapTug, bandageFor } from './vendaje.js';
 
 // Infantry. Everything, including the fabric swatches, is authored here in metres.
 // A complete LOD fits in one skinned draw. Joints are hidden at fabric overlaps.
@@ -1270,6 +1271,10 @@ function roleMold(team, role, far = 0) {
   kitMolds.set(key, mold);
   return mold;
 }
+const UP3 = new T.Vector3(0, 1, 0),
+  side3 = new T.Vector3(),
+  flat3 = new T.Vector3(),
+  goal3 = new T.Vector3();
 const smoothStep = (x) => ((x = Math.max(0, Math.min(1, x))), x * x * (3 - 2 * x));
 function buildRoleKits(team, chest, face) {
   let worn = [],
@@ -1553,7 +1558,15 @@ export function makeSoldier(team, rifle, role = 0) {
     blood.uStains.value = min(5, stained);
     soak[i] = size * (bone === head ? 0.7 : bone >= Larm ? 0.75 : 1);
   };
-  root.userData.wash = () => (stained = blood.uStains.value = soak.length = 0);
+  let bound = false, // venda puesta en el brazo izquierdo
+    swathe = null,
+    tied = 0;
+  root.userData.wash = () => {
+    stained = blood.uStains.value = soak.length = 0;
+    bound = false;
+    swathe?.show(0, 0, 0);
+  };
+  root.userData.bind = () => (bound = true);
   root.userData.soak = (dt) => {
     for (let i = 0; i < soak.length; i++) blood.uStain.value[i].w += (soak[i] * 1.5 - blood.uStain.value[i].w) * (1 - Math.exp(-dt * 0.55));
   };
@@ -1727,10 +1740,14 @@ export function makeSoldier(team, rifle, role = 0) {
     // Vendándose (o vendando a otro): peso de la pose, de 0 a 1, y si es a un compañero.
     wrap = 0,
     wrapMate = false,
+    // Por dónde va (0 a 1): sobre, tirón, apósito, vueltas y punta pegada (los momentos son los de vendaje.js).
+    wrapU = 0,
     // Cambiando de arma: 0 a 0,5 guarda la que lleva; de 0,5 a 1 saca la otra.
     swap = 1,
     // Subiendo o bajando de un vehículo: de dónde se agarra cada mano (puntos del mundo, con su peso w) y
     // k, cuánto soltó el arma, que queda colgada de la correa delante del pecho.
+    // Tirándose o levantándose: la izquierda se apoya en el piso (0 a 1).
+    prop = 0,
     // Cansancio de verdad (0 a 1); sin dato, se calcula por lo que corre.
     tired: spent = null,
     grab = null,
@@ -1750,6 +1767,8 @@ export function makeSoldier(team, rifle, role = 0) {
     }
     posture = seat;
     if (wrap > 0) (low = max(low, wrap)), (reload = toss = 0), wrapMate && (crouch = max(crouch, 0.4 * wrap));
+    if (wrapU > 0) tied = wrapU;
+    const dress = wrap > 0 ? smoothStep(wrap) : 0;
     if (haul > 0) (low = max(low, haul)), (crouch = max(crouch, 0.34 * haul)), (reload = toss = 0);
     if (mount) speed = crouch = prone = low = reload = toss = strafe = 0;
     if (wrap > 0 && seated && driver) low = 0;
@@ -1763,7 +1782,7 @@ export function makeSoldier(team, rifle, role = 0) {
     const slot=rifle.userData.slot||0;
     dropSpent(dt);
     const post=setRest(slot,hasPost(rifle.userData.kit||0)).glove==='hold';
-    const open=slot!==5&&!post&&!(seated&&driver)&&!mount&&(reload<.1||reload>.93)&&!(toss>0)&&!(down>0)&&!grab;
+    const open=slot!==5&&!post&&!(seated&&driver)&&!mount&&(reload<.1||reload>.93)&&!(toss>0)&&!(down>0)&&!grab&&!(dress>.35);
     if(heldBy!==slot){
       heldBy=slot;
       hands[0].geometry=stillHand([slot,'i'],true,false);
@@ -1990,6 +2009,8 @@ export function makeSoldier(team, rifle, role = 0) {
       face.rotation.z += 0.03 * drift - 0.09 * bank - 0.7 * jolted.x;
     }
     face.rotation.x -= 0.2 * rise + 0.12 * dig;
+    // Mira lo que venda; al rasgar el sobre, tira con la cabeza.
+    if (dress > 0) (face.rotation.x -= dress * (0.34 - pitch * 0.5 - 0.42 * wrapYank(tied) - 0.1 * sat((0.17 - tied) * 12))), (face.rotation.y += dress * 0.16);
     face.rotation.z += 0.08 * rise;
     // Stock remains seated at the shoulder. In +X pitch, forward (-Z) turns upward.
     const exchange = slot === 6 ? 0 : pow(max(0, sin(reload * pi)), 0.69);
@@ -2082,6 +2103,15 @@ export function makeSoldier(team, rifle, role = 0) {
       flat.setFromEuler(turned.set(-1.28, 0.62 + 0.05 * drift, 0.2, 'YXZ')).premultiply(chest.quaternion);
       rifle.position.lerp(point, grab.k);
       rifle.quaternion.slerp(flat, grab.k);
+      root.updateMatrixWorld();
+    }
+    if (dress > 0 && !(seated && driver) && !(grab?.k > 0)) {
+      // Para vendarse suelta el arma: cuelga de la correa al costado derecho, con la boca para abajo.
+      const short = isShort(slot) || slot === 5;
+      point.set(short ? 0.2 : 0.2, short ? -0.03 : 0.12, short ? -0.02 : -0.13).applyQuaternion(chest.quaternion).add(chest.position);
+      flat.setFromEuler(turned.set(-1.36, 0.25 + 0.05 * sin(t * 1.7), 0.12, 'YXZ')).premultiply(chest.quaternion);
+      rifle.position.lerp(point, dress);
+      rifle.quaternion.slerp(flat, dress);
       root.updateMatrixWorld();
     }
     rifle.visible = !mount && (!seated || !driver);
@@ -2305,17 +2335,27 @@ export function makeSoldier(team, rifle, role = 0) {
         target.set(-0.13, 0.52 + 0.02 * sin(phase * 2) * gait, -0.52);
         arm.position.lerp(target, smoothStep(haul));
       }
-      if (wrap > 0) {
-        // El antebrazo izquierdo cruzado delante del pecho y la derecha que le da vueltas; a un
-        // compañero, las dos manos adelante.
-        const a = t * 9.5;
-        if (wrapMate) i ? target.set(0.1 + 0.07 * cos(a), 0.22 + 0.06 * sin(a), -0.5) : target.set(-0.1, 0.2, -0.5);
-        else i ? target.set(-0.07 + 0.03 * sin(t * 1.1), 0.27 + 0.085 * sin(a), -0.29 + 0.085 * cos(a)) : target.set(0.1, 0.29, -0.3);
-        target.applyQuaternion(chest.quaternion).add(chest.position);
-        arm.position.lerp(target, smoothStep(wrap));
+      if (dress > 0 && !(seated && driver)) {
+        // El antebrazo izquierdo cruzado delante del pecho: tiembla de dolor, cede cuando le aprietan la herida
+        // y acusa cada tirón. A un compañero, las dos manos adelante. La derecha se resuelve más abajo.
+        if (i === 0) {
+          const hurt = 0.004 * sin(t * 31) * sat(1 - tied * 2),
+            push = wrapPress(tied),
+            tug = wrapTug(tied);
+          if (wrapMate) target.set(-0.1, 0.2 - 0.02 * push, -0.5);
+          else target.set(0.13 + 0.012 * tug, 0.31 + hurt - 0.03 * push - 0.015 * tug, -0.35 + 0.02 * tug - 0.012 * push);
+          target.applyQuaternion(chest.quaternion).add(chest.position);
+          arm.position.lerp(target, dress);
+        }
       }
       if (i === 0) arm.position.lerp(hint.set(-0.523, 0.101, 0.302), fall);
       arm.quaternion.copy(rifle.quaternion);
+      if (i === 0 && prop > 0 && !seated) {
+        // Palma abierta contra el suelo, adelante y al costado del hombro.
+        target.set(-0.27, 0.045, start.z - 0.3);
+        arm.position.lerp(target, smoothStep(prop));
+        arm.quaternion.slerp(flat.setFromEuler(turned.set(0, 0.25, pi, 'YXZ')), smoothStep(prop));
+      }
       if (i === 0 && tubeLoad) arm.quaternion.multiply(tubeLoad.hq);
       if (ache) {
         // Las manos sueltan el arma antes de que el cuerpo llegue al piso.
@@ -2337,17 +2377,25 @@ export function makeSoldier(team, rifle, role = 0) {
         arm.position.set(gx * cos(a) + gz * sin(a), 1.09, -0.42 - gx * sin(a) + gz * cos(a));
         arm.rotation.set(-0.55, -s * 0.55 + a, s * 0.1, 'YXZ');
       }
-      if (wrap > 0 && seated && driver && i) {
-        // Manejando con la izquierda: la derecha suelta el volante y le da vueltas a la venda en el
-        // antebrazo izquierdo (ya resuelto: el codo es bones[Lsleeve]).
-        const a = t * 9.5,
-          mate = bones[Lhand].position;
-        target.copy(bones[Lsleeve].position).lerp(mate, 0.55 + 0.15 * sin(t * 1.1));
-        target.x += 0.03 + 0.05 * cos(a);
-        target.y += 0.085 * sin(a);
-        target.z += 0.05 * cos(a);
-        arm.position.lerp(target, smoothStep(wrap));
-        arm.rotation.set(-0.2, 1.0, 0, 'YXZ');
+      if (dress > 0 && i) {
+        // La derecha: al bolsillo, a la boca a rasgar el sobre, aprieta el apósito y da las vueltas alrededor del
+        // antebrazo izquierdo, que ya está resuelto (codo en Lsleeve, mano en Lhand); al final alisa la punta.
+        const elbow = bones[Lsleeve].position,
+          mate = bones[Lhand].position,
+          n = sat((tied - BEAT.wrap) / (BEAT.seal - BEAT.wrap)) * WRAPS,
+          seal = smoothStep(sat((tied - BEAT.seal) / 0.085)),
+          a = -0.25 + (n + 0.085 * sin(pi * 2 * n)) * pi * 2 + seal * 1.5 + 0.7 * (1 - seal);
+        hint.subVectors(elbow, mate).normalize();
+        if (wrapMate) hint.set(0.22, 0.2, 0.95).normalize();
+        side3.crossVectors(UP3, hint).normalize();
+        flat3.crossVectors(hint, side3);
+        const reach = wrapMate ? 0.075 : 0.125 - 0.035 * seal - 0.03 * wrapPress(tied);
+        goal3.copy(wrapMate ? target.set(0.05, 0.2, -0.52).applyQuaternion(chest.quaternion).add(chest.position) : target.lerpVectors(mate, elbow, 0.42 + 0.07 * n));
+        goal3.addScaledVector(side3, cos(a) * reach).addScaledVector(flat3, sin(a) * reach);
+        const pouch = target.set(0.21, -0.02, -0.12).applyQuaternion(chest.quaternion).add(chest.position),
+          mouth = hint.set(0.05 + 0.1 * wrapYank(tied), 0.49 - 0.07 * wrapYank(tied), -0.24).applyQuaternion(chest.quaternion).add(chest.position);
+        pouch.lerp(mouth, smoothStep(sat((tied - 0.03) / (BEAT.grab - 0.03)))).lerp(goal3, smoothStep(sat((tied - BEAT.rip - 0.012) / 0.06)));
+        arm.position.lerp(pouch, dress * (1 - smoothStep(sat((tied - 0.93) / 0.07))));
       }
       if (mount && !(wrap > 0)) {
         // Las empuñaduras quedan 0,33 m adelante y 0,19 m debajo del ojo, y suben y bajan con el arma.
@@ -2371,12 +2419,21 @@ export function makeSoldier(team, rifle, role = 0) {
         flat.setFromUnitVectors(i ? CUFF_R_OUT : CUFF_L_OUT, hint.normalize());
         arm.quaternion.slerp(flat, seated ? g.w : max(grab.k, g.w));
       }
+      if (dress > 0 && !(seated && driver && !i)) {
+        // La muñeca sigue al antebrazo: la izquierda sale del codo cruzada; la derecha viene de abajo y afuera.
+        if (i) hint.set(0.62, -0.62, 0.42);
+        else hint.set(-0.9, -0.22, 0.36);
+        flat.setFromUnitVectors(i ? CUFF_R_OUT : CUFF_L_OUT, hint.normalize().applyQuaternion(chest.quaternion));
+        arm.quaternion.slerp(flat, dress);
+      }
       const wide = i ? 0 : dig;
       pole.set(s * (i && !mount ? 0.65 : mount ? 0.8 : 0.289), -0.98, 0.54).lerp(hint.set(s * 0.836, -0.44, -0.12), fall);
       if (wide > 0) pole.lerp(hint.set(-1, -0.15, 0.75), wide);
       // En el piso los codos se abren y se apoyan.
       if (prone > 0) pole.lerp(hint.set(s, -0.42, 0.25), prone);
       if (ache) pole.lerp(ache.hands[i].pole, hurt);
+      // Vendándose los codos se abren: el izquierdo a la altura del pecho y el derecho levantado.
+      if (dress > 0 && !(seated && driver && !i)) pole.lerp(hint.set(i ? 0.95 : -0.9, i ? -0.35 : -0.55, i ? -0.1 : 0.1), dress);
       // A small wrist overlap ensures the gloves meet both sleeves.
       point
         .copy(cuffs[i ? 2 : open ? 0 : 1])
@@ -2394,6 +2451,12 @@ export function makeSoldier(team, rifle, role = 0) {
         point.add(hint);
       }
       solve(Larm + i, Lsleeve + i, start, point, pole, 0.311, 0.297);
+    }
+    if (dress > 0 || bound) {
+      const n = wrapMate || !(dress > 0) ? (bound ? 1 : 0) : max(bound ? 1 : 0, sat((tied - BEAT.press) / (BEAT.seal - BEAT.press)));
+      if (n > 0.9 && !wrapMate && dress > 0) bound = true;
+      swathe ??= bandageFor(bones[Lsleeve], bones[Rhand]);
+      swathe.show(n, dress > 0.3 && tied > 0.05 && tied < BEAT.seal + 0.03 ? (tied < BEAT.rip ? 1 : 2) : 0, sat((tied - BEAT.wrap) / (BEAT.seal - BEAT.wrap)));
     }
     if (melt > 0) {
       melt = max(0, melt - dt / 0.3);

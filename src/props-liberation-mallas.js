@@ -56,7 +56,8 @@ export function moldeLib(k, nivel = 0) {
   const f = filas.get(k);
   if (!f) throw new Error('Falta cargar el grupo de ' + k);
   if (f.hechas[nivel]) return f.hechas[nivel];
-  const [esc, a, nv, b, ns, nc] = f.niveles[nivel],
+  let [, , , , ns, nc] = f.niveles[nivel];
+  const [esc, a, nv, b] = f.niveles[nivel],
     e = esc * 1e-6,
     p = new Int16Array(f.data, a, nv * 3),
     o = (a + nv * 6 + 3) & ~3, // la fila de posiciones termina alineada a 4
@@ -82,7 +83,17 @@ export function moldeLib(k, nivel = 0) {
   g.setAttribute('normal', new T.BufferAttribute(nor4, 4, true));
   g.setAttribute('aTono', new T.BufferAttribute(col, 4, true));
   g.setAttribute('aVeta', new T.BufferAttribute(surf, 4));
-  g.setIndex(new T.BufferAttribute(new Uint16Array(f.data, b, ns + nc).slice(), 1));
+  let ind = new Uint16Array(f.data, b, ns + nc).slice();
+  // El paño de los mástiles es tela que se mueve (banderas.js): acá queda solo el caño.
+  if (k.startsWith('mastil_')) {
+    const keep = [[], []];
+    for (let i = 0; i < ind.length; i += 3) {
+      const t = ind.subarray(i, i + 3);
+      if (!t.some((q) => pos[q * 3] > 0.2 && pos[q * 3 + 1] > 5)) keep[i < ns ? 0 : 1].push(...t);
+    }
+    (ns = keep[0].length), (nc = keep[1].length), (ind = new Uint16Array(keep.flat()));
+  }
+  g.setIndex(new T.BufferAttribute(ind, 1));
   if (ns) g.addGroup(0, ns, 0);
   if (nc) g.addGroup(ns, nc, 1);
   return (f.hechas[nivel] = g);

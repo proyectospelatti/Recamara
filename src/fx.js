@@ -542,9 +542,10 @@ class Marks {
 
 export function makeFx(scene) {
   const map = atlas(),
-    budget = touch ? 0.55 : 1;
-  const glow = new System(scene, map, Math.round(1200 * budget), true),
-    dust = new System(scene, map, Math.round(900 * budget), false),
+    base = touch ? 0.55 : 1;
+  let budget = base; // cuánto humo, chispas y polvo se tira: baja con el ajuste de EFECTOS
+  const glow = new System(scene, map, Math.round(1200 * base), true),
+    dust = new System(scene, map, Math.round(900 * base), false),
     shells = new Shells(scene, touch ? 30 : 60),
     holes = new Holes(scene, touch ? 60 : 120),
     marks = new Marks(scene, touch ? 180 : 420),
@@ -1206,6 +1207,9 @@ export function makeFx(scene) {
       else grenade(V(m.x, m.y, m.z));
     },
     // m: evento 'shot'. own: es mi disparo. muzzlePos: dónde dibujar la boca del cañón.
+    amount(k) {
+      budget = base * k;
+    },
     shot(m, own, muzzlePos, cam, players, vehicles, eject, quiet = false) {
       shells.vehicles = vehicles || [];
       const a = own ? muzzlePos : V(m.x, m.y, m.z),

@@ -524,7 +524,7 @@ const { min, max, abs, cos, sin, hypot } = Math;
 const clamp = (n, a, b) => min(b, max(a, n));
 // Postura continua: 0 de pie, 1 agachado, 2 cuerpo a tierra. Cambiarla lleva tiempo (POSE, en
 // segundos por tramo): bajar o levantarse no es instantáneo y mientras tanto se apunta peor.
-export const POSE = { duck: 0.42, rise: 0.5, drop: 0.72, lift: 0.85 };
+export const POSE = { duck: 0.42, rise: 0.5, drop: 0.72, lift: 0.85, grip: 0.12 }; // grip: lo que tarda la mano en volver del piso al arma
 export const poseOf = (p) => p.pose ?? (p.prone ? 2 : p.crouch ? 1 : 0);
 // Arranca y termina suave: el cuerpo tiene peso.
 const glide = (k) => k * k * (3 - 2 * k);
@@ -785,6 +785,7 @@ export function stepPlayer(p, input, dt, vehicles = []) {
   const goal = low ? 2 : bent ? 1 : 0;
   let pose = poseOf(p);
   if (down || p.ko > 0) pose = 2;
+  const from = pose;
   for (let left = dt; pose !== goal && left > 1e-9; ) {
     const falling = goal > pose,
       upper = falling ? pose < 1 : pose <= 1, // tramo entre de pie y agachado
@@ -795,6 +796,9 @@ export function stepPlayer(p, input, dt, vehicles = []) {
     else (pose += (falling ? left : -left) / pause), (left = 0);
   }
   p.pose = pose;
+  // Tirándose o levantándose del piso: la mano izquierda aguanta el cuerpo y el arma no está para tirar.
+  const propped = pose !== from && max(pose, from) > 1 + 1e-6;
+  if (propped) p.ads = false;
   p.prone = pose >= 1.5;
   p.crouch = pose >= 0.5;
   const f = input.f || 0,
@@ -810,6 +814,7 @@ export function stepPlayer(p, input, dt, vehicles = []) {
   p.sprint = !!input.sprint && !p.ads && !(p.pose > 0.25) && !input.fire && !(rise > 0) && !(calm > 0) && !(p.stun > 0) && !p.spent && f > 0.1;
   breathe(p, dt);
   p.rise = was && !p.sprint ? RISE : tick(rise);
+  if (propped) p.rise = max(p.rise, POSE.grip);
   // Con el gatillo apretado se mantiene la posición de tiro; si el arma todavía sale del pique,
   // la espera cuenta desde que llega al frente y dispara.
   p.calm = input.fire ? max(tick(calm), p.rise + HOLD) : tick(calm);

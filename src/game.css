@@ -2514,18 +2514,20 @@ article p {
   75% { opacity: 1; transform: translateY(0); }
   100% { opacity: 0; transform: translateY(-1.2rem); }
 }
-/* Cuatro grupos en tres columnas: la mira va debajo del sonido. */
-.settingsBody {
-  grid-template-rows: auto 1fr;
+/* Los grupos se acomodan solos en columnas parejas, sin huecos. */
+#settings .settingsBody {
+  display: block;
+  columns: 3 15rem;
+  column-gap: 1.8rem;
 }
-.settingsBody > .group:nth-child(-n + 2) { grid-row: 1 / 3; }
-.settingsBody > .g-mira { grid-column: 3; }
-/* Con mouse la columna de control es la más corta: la mira entra ahí sin tener que bajar. */
-@media (pointer: fine) {
-  .settingsBody > .group:nth-child(1) { grid-row: 1; }
-  .settingsBody > .group:nth-child(3) { grid-row: 1 / 3; }
-  .settingsBody > .g-mira { grid-column: 1; grid-row: 2; }
+#settings .settingsBody > .group {
+  break-inside: avoid;
+  margin-bottom: 1.1rem;
 }
+#settings .settingsBody > .group > h3 { margin-top: 0; }
+#settings .settingsBody > .g-gráficos,
+#settings .settingsBody > .g-imagen { break-before: column; }
+#settings .settingsBody > .legal { column-span: all; }
 /* Muestra en vivo dentro de Ajustes, a tamaño real. */
 .aimBox {
   position: relative;
@@ -3054,6 +3056,20 @@ article p {
   text-shadow: none;
 }
 /* ---------- Red y pausa ---------- */
+#fps {
+  position: absolute;
+  right: calc(var(--pad) + 5rem);
+  top: 2.75rem;
+  font: 700 0.8rem Narrow;
+  letter-spacing: 0.08em;
+  font-variant-numeric: tabular-nums;
+  color: #b9ff9c;
+  text-shadow: 0 1px 2px #000a;
+  pointer-events: none;
+}
+#fps[hidden] {
+  display: none;
+}
 #game #net {
   top: 1.45rem;
   right: calc(var(--pad) + 5rem);
@@ -3936,7 +3952,7 @@ article p {
 }
 #menu header #mapSwap:hover, #menu header #mapSwap:active { background: var(--gold); color: #14100a; }
 .setting.pick { grid-template-columns: 1fr; }
-.setting .choice { display: grid; grid-template-columns: repeat(5, 1fr); border: 1px solid #ffffff2e; }
+.setting .choice { display: grid; grid-template-columns: repeat(var(--n, 5), 1fr); border: 1px solid #ffffff2e; }
 .setting .choice button {
   min-height: 2.1rem;
   padding: 0;

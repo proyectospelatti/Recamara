@@ -262,11 +262,12 @@ export function rifle(detail = false) {
 const SHOULDER_R = new T.Vector3(0.23, -0.27, 0.08);
 export const KNIFE = { tilt: 0.95, grip: new T.Vector3(0.004, 0, 0), rest: [0.1, 0.45, -0.05, -0.03, 0, 0] };
 // Poses de la mano izquierda (espacio de la cámara): [x, y, z, giro x, giro y, giro z].
-const HOLD_NADE = [-0.15, -0.135, -0.44, 0.35, 0.35, 0.25],
-  REST_NADE = [-0.28, -0.56, -0.3, 0.2, 0.5, 0.2],
+const HOLD_NADE = [-0.13, -0.135, -0.41, 0.8, -0.55, 0.15];
+const REST_NADE = [-0.28, -0.56, -0.3, 0.2, 0.5, 0.2],
   OVER = [[0, ...HOLD_NADE], [0.13, -0.27, 0.0, -0.2, 1.0, 0.25, 0.55], [0.26, -0.13, 0.05, -0.56, 0.1, 0.1, 0.1], [0.42, -0.02, -0.12, -0.62, -0.32, -0.1, -0.15], [0.66, -0.08, -0.46, -0.44, -0.2, 0.1, 0], [1, ...REST_NADE]],
   UNDER_ARM = [[0, ...HOLD_NADE], [0.13, -0.25, -0.4, -0.16, 0.9, 0.2, 0.2], [0.26, -0.15, -0.2, -0.56, -0.1, 0.1, 0.05], [0.42, -0.12, -0.06, -0.62, -0.5, 0, 0], [0.66, -0.16, -0.42, -0.46, -0.3, 0.1, 0], [1, ...REST_NADE]];
-const LEAVE = 0.2 / 0.78;
+const LEAVE = 0.2 / 0.78,
+  slide = new T.Matrix4();
 function buildThrow(material) {
   const root = group(),
     hand = group(),
@@ -278,10 +279,18 @@ function buildThrow(material) {
   hand.add(mano);
   bomb.add(m.body.clone(), m.lever.clone());
   ring.add(m.ring.clone());
-  bomb.add(ring);
-  bomb.position.set(0.018, 0.022, -0.004);
+  // La palanca queda del lado de la palma: la mano la aprieta hasta el momento de lanzar.
+  bomb.position.set(0.018, 0.014, -0.004);
+  bomb.rotation.y = Math.PI;
   hand.add(bomb);
-  root.add(hand, arm);
+  // La derecha suelta el arma un momento, engancha la anilla y se la lleva de un tirón.
+  const mate = group(),
+    fist = makeHand(cloth(), false),
+    mateArm = sleeve(material),
+    hook = new T.Vector3(),
+    way = new T.Vector3();
+  mate.add(fist);
+  root.add(hand, arm, mate, mateArm, ring);
   root.visible = false;
   root.traverse((o) => (o.frustumCulled = false));
   const at = [0, 0, 0, 0, 0, 0],
@@ -319,16 +328,34 @@ function buildThrow(material) {
         at[1] += 0.004 * Math.sin(t * 2.1) * k;
         at[0] += 0.002 * Math.sin(t * 1.3) * k;
         bomb.visible = true;
-        pulled = held && up > 0.86 ? Math.min(1, pulled + dt * 4.5) : held ? pulled : 0;
+        pulled = held && up > 0.8 ? Math.min(1, pulled + dt * 2) : held ? pulled : 0;
         // Tiro corto: la mano espera más abajo, con la palma para arriba.
         if (soft) (at[1] -= 0.05 * k), (at[5] -= 0.2 * k);
       }
       hand.position.set(at[0], at[1], at[2]);
       hand.quaternion.setFromEuler(turn.set(at[3], at[4], at[5], 'YXZ'));
-      // La anilla sale de un tirón y cae.
-      ring.visible = pulled < 1;
-      ring.position.set(-0.09 * pulled, -0.12 * pulled * pulled, 0.05 * pulled);
-      ring.rotation.z = 3 * pulled;
+      // La anilla sale con la mano derecha: llega (hasta 0,42), tira y se va para abajo.
+      hand.updateMatrix();
+      bomb.updateMatrix();
+      ring.matrixAutoUpdate = false;
+      ring.matrix.multiplyMatrices(hand.matrix, bomb.matrix);
+      hook.set(-0.011, 0.046, 0).applyMatrix4(ring.matrix);
+      const reach = ease(pulled / 0.42),
+        tug = ease((pulled - 0.42) / 0.3),
+        gone = ease((pulled - 0.62) / 0.38);
+      way.set(0.17 * (1 - reach) + 0.15 * tug + 0.12 * gone, -0.24 * (1 - reach) - 0.02 * tug - 0.42 * gone, 0.1 * (1 - reach) + 0.06 * tug + 0.06 * gone);
+      mate.visible = mateArm.visible = pulled > 0 && pulled < 1 && !(toss > 0);
+      ring.visible = pulled < 1 && !(toss > 0) && root.visible;
+      if (mate.visible) {
+        mate.position.copy(hook).add(way).add(_a.set(0.034, -0.012, 0.03));
+        mate.quaternion.setFromEuler(turn.set(0.25, 0.75, -0.35 - 0.5 * tug, 'YXZ'));
+        fist.userData.grab(gripOf('cuchillo'), 1);
+        fist.userData.cuff(_a, _b);
+        _a.applyQuaternion(mate.quaternion).add(mate.position);
+        mateArm.userData.pose(_a, _b.applyQuaternion(mate.quaternion), SHOULDER_R, 1);
+        // Enganchada: viaja con el puño.
+        if (tug > 0) ring.matrix.premultiply(slide.makeTranslation(way.x, way.y, way.z));
+      }
       // Al soltarla, los dedos se abren.
       mano.userData.grab(gripOf(bomb.visible ? 'granada' : 'suelta'), 1 - Math.exp(-dt * 26));
       mano.userData.cuff(_a, _b);
@@ -691,6 +718,17 @@ export function firstPerson() {
       -0.033 * s - 0.68 * r + 0.42 * run * s + 0.05 * run * w * s + recoil.r * 0.5,
       'YXZ',
     );
+    // Agachándose o parándose: el arma baja y se ladea con el cuerpo. Tirándose: queda en la derecha, volcada
+    // a un costado, mientras la izquierda aguanta el peso.
+    const duck = draw.duck || 0,
+      prop = draw.prop ? T.MathUtils.smoothstep(draw.prop, 0, 1) : 0,
+      free = 1 - 0.55 * ads;
+    rig.position.y -= (0.05 * Math.abs(duck) + 0.012 * duck) * free + 0.075 * prop;
+    rig.position.x += 0.018 * duck * free + 0.05 * prop;
+    rig.position.z += 0.02 * Math.abs(duck) * free + 0.05 * prop;
+    rig.rotation.z += -0.2 * duck * free - 0.62 * prop;
+    rig.rotation.x += 0.1 * duck * free + 0.16 * prop;
+    rig.rotation.y += 0.05 * duck * free + 0.3 * prop;
     rig.rotation.x += lagP - 0.05 * settle;
     rig.rotation.y += lagY;
     // Al frenar: menos al apuntar (los brazos lo sostienen), pero se nota igual.
@@ -925,6 +963,13 @@ export function firstPerson() {
       _a.applyQuaternion(_qa).add(_b.copy(rh.position).applyQuaternion(rig.quaternion)).add(rig.position);
       armR.userData.pose(_a,armOut.applyQuaternion(_qa),SHOULDER_R,1);
     }
+    if (prop > 0 && !toss && !tubeHand) {
+      // La palma va del arma al suelo y vuelve.
+      left.userData.grab(gripOf('suelta'), 1 - Math.exp(-dt * 16));
+      _qa.copy(rig.quaternion).invert();
+      lh.position.lerp(_a.copy(draw.palm).sub(rig.position).applyQuaternion(_qa), prop);
+      lh.quaternion.slerp(_qa.multiply(draw.palmQ), prop);
+    }
     arm.visible=lh.visible;
     if(arm.visible){
       _qa.copy(rig.quaternion).multiply(lh.quaternion);
@@ -932,11 +977,13 @@ export function firstPerson() {
       armFrom.applyQuaternion(_qa).add(_b.copy(lh.position).applyQuaternion(rig.quaternion)).add(rig.position);
       arm.userData.pose(armFrom,armOut.applyQuaternion(_qa),SHOULDER);
     }
+    wrapping.follow(arm.visible && !draw.bare ? arm : null);
     rig.updateMatrixWorld(true);
     flash.getWorldPosition(draw.muzzle);
     if (lens) {
       lens.material.uniforms.map.value = draw.scope.map;
       lens.material.uniforms.uOn.value = draw.scope.on;
+      lens.material.uniforms.uRaw.value = draw.scope.raw ? 1 : 0;
     }
     if (gun.userData.kit & (LASER | LIGHT)) {
       eye = gun.getObjectByName('laserEye');
@@ -954,6 +1001,28 @@ export function firstPerson() {
     if (!scene.environment) applyEnv(scene, renderer, false);
     renderer.render(scene, cam);
   };
+  // Deja un arma lista en la placa (piezas, texturas y programas) dibujándola una vez donde no se ve. Si no, se
+  // trababa el cuadro la primera vez que se la sacaba.
+  draw.wrapping = wrapping;
+  draw.warm = (renderer, target, slot) => {
+    const was = gun.userData.slot,
+      hidden = [],
+      show = (o) => o.traverse((q) => (q.visible || (hidden.push(q), (q.visible = true)), 0));
+    equip(gun, slot);
+    if (!scene.environment) applyEnv(scene, renderer, false);
+    for (const o of gun.children) if (o.visible || (slot === 6 && o.name === 'reloadRocket')) show(o);
+    show(throwing.root);
+    show(wrapping.root);
+    const loose = [];
+    scene.traverse((o) => o.isMesh && o.frustumCulled && (loose.push(o), (o.frustumCulled = false)));
+    renderer.setRenderTarget(target);
+    renderer.clear();
+    renderer.render(scene, cam);
+    renderer.setRenderTarget(null);
+    for (const o of loose) o.frustumCulled = true;
+    for (const o of hidden) o.visible = false;
+    equip(gun, was);
+  };
   // dir: hacia el sol, visto desde la cámara. lit: 1 al sol, 0 a la sombra.
   draw.sunlight = (dir, lit) => {
     sun.position.copy(dir).multiplyScalar(5);
@@ -963,6 +1032,8 @@ export function firstPerson() {
     scene.environmentIntensity = 0.55 + 0.5 * lit;
   };
   draw.muzzle = new T.Vector3(0.18, -0.1, -1.04);
+  draw.palm = new T.Vector3(-0.2, -0.5, -0.4);
+  draw.palmQ = new T.Quaternion();
   draw.fov = cam.fov;
   // Accesorios: el láser informa dónde está su lente y hacia dónde apunta el arma.
   let quiet = false,

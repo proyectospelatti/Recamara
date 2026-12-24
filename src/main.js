@@ -19,7 +19,7 @@ import { makeSoldier } from './soldier.js';
 import { makeBodies } from './cadaveres.js';
 import { fling, slump, drop, updateRagdolls, ragdollOf } from './ragdoll.js';
 import { layDown } from './heridos.js';
-import { rideWrap } from './vendaje.js';
+import { rideWrap, turnOf, BEAT } from './vendaje.js';
 import { makeWorld, vehicleSurface } from './world.js';
 import { camion, updateCamion } from './camion.js';
 import { depots, height, bases, vehicles as garages, roadDistance, mapId, MAPS, desert, coast } from './map.js';
@@ -167,9 +167,31 @@ $('scene').addEventListener('webglcontextlost', () => {
 });
 const scene = new T.Scene(),
   cam = new T.PerspectiveCamera(70, 1, 0.06, coast ? 4200 : 1800);
-// Sin elección propia: MEDIA en el celular y ALTA en la PC (baja sola si no llega).
-let autoTier = touch ? 1 : 2;
-let tier = settings.quality >= 0 ? settings.quality : autoTier;
+// Sin elección propia: en la PC, ALTA; en el celular, según la placa. Después se recuerda lo que le fue bien a este
+// equipo, así la próxima partida ya arranca ahí.
+const learned = (() => {
+  try {
+    return JSON.parse(read('auto')) || {};
+  } catch {
+    return {};
+  }
+})();
+function guessTier() {
+  if (!touch) return 2;
+  let name = '';
+  try {
+    const gl = renderer.getContext(),
+      dbg = gl.getExtension('WEBGL_debug_renderer_info');
+    name = String(gl.getParameter(dbg ? dbg.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+  } catch {}
+  const adreno = +(/Adreno[^0-9]*(\d{3})/i.exec(name)?.[1] || 0),
+    mali = +(/Mali-G(\d{2,3})/i.exec(name)?.[1] || 0);
+  if (/PowerVR|Mali-T|Mali-4|SwiftShader/i.test(name) || (adreno && adreno < 618) || (mali && mali < 100 && mali < 68) || (navigator.deviceMemory || 4) <= 3) return 0;
+  return 1;
+}
+let autoTier = learned.tier ?? guessTier();
+const wanted = () => (settings.quality >= 0 ? settings.quality : settings.quality === -2 ? 0 : autoTier);
+let tier = wanted();
 const world = makeWorld(scene, renderer, tier);
 let post = null;
 applyEnv(scene, renderer, false);
@@ -306,7 +328,34 @@ const drawGun = firstPerson(),
     return m;
   });
 let aspect = 2,
-  detail = 1;
+  detail = 1,
+  relief = settings.quality === -1 && settings.autoRes ? max(0, min(6, learned.relief | 0)) : 0; // cuánto se alivió el dibujo: 0 nada, 6 lo máximo
+// En el celular, si no llega a 27 cuadros se alivia de a un paso: primero el pasto lejano, después la definición y
+// recién ahí la calidad. Cuando sobra, se desanda el camino: un tirón al cargar no deja borrosa toda la partida.
+const RELIEF = [[1, 1, 0], [1, 0.7, 0], [0.86, 0.7, 0], [0.86, 0.6, 1], [0.74, 0.55, 1], [0.64, 0.5, 1], [0.56, 0.45, 1]];
+function setRelief(n) {
+  relief = max(0, min(RELIEF.length - 1, n));
+  const [sharp] = RELIEF[relief];
+  detail = sharp;
+  applyGraphics();
+  // Lo que aguanta este equipo queda anotado para la próxima.
+  if (settings.quality === -1) write('auto', JSON.stringify({ tier: autoTier, relief }));
+}
+// Pasa los ajustes de GRÁFICOS al dibujo, junto con lo que se haya aliviado por ir lento.
+function applyGraphics() {
+  if (!settings.autoRes) (detail = 1), (relief = 0);
+  const [, grass, down] = RELIEF[relief],
+    poor = scant();
+  setTier(settings.quality === -1 ? max(0, autoTier - down) : wanted());
+  world.lean(settings.grass * grass * (poor ? 0.45 : 1));
+  world.reach(settings.reach * (poor ? 0.6 : 1));
+  world.shadows(settings.shadows);
+  fx.amount(settings.effects * (poor ? 0.5 : 1));
+  resize();
+}
+// MUY BAJA (elegida, o porque ni la baja alcanza): sin sombras, poco pasto y menos definición.
+const scant = () => settings.quality === -2;
+detail = settings.autoRes ? RELIEF[relief][0] : 1;
 function resize() {
   aspect = innerWidth / innerHeight;
   cam.aspect = aspect;
@@ -314,6 +363,7 @@ function resize() {
   renderer.setPixelRatio(
     Math.min(devicePixelRatio || 1, Math.sqrt((touch ? [0.8e6, 1.08e6, 1.4e6, 1.8e6] : [1.1e6, 1.8e6, 2.24e6, 3.8e6])[tier] / (innerWidth * innerHeight))) *
       detail *
+      (scant() ? 0.72 : 1) *
       settings.scale,
   );
   renderer.setSize(innerWidth, innerHeight, false);
@@ -395,7 +445,7 @@ function menuScene(t, dt) {
   cam.rotation.set(-0.047, yaw + 0.031 * sin(t * 0.115), 0, 'YXZ');
   cam.fov = 47;
   cam.updateProjectionMatrix();
-  world.update(t, dt, cam, [-1, -1, -1]);
+  world.update(t, dt, cam, null);
   renderer.clear();
   drawScene();
   portrait.aspect = aspect;
@@ -479,6 +529,7 @@ function ownSoldier(dt) {
     root.userData.setQuirk?.(me.id);
     scene.add(root);
     backBody = { root, team: me.team, role: me.role || 0, fire: 0, crouch: 0, dead: 0, low: 1, tx: 0, tz: -1, shotAt: -9, stepAt: 0, reloading: false };
+    if (drawGun.wrapping.worn) root.userData.bind?.();
     backAt.set(me.x, me.y, me.z);
   }
   // Sigue la posición prevista con la misma suavidad que los ojos: la cámara y el cuerpo van juntos.
@@ -536,6 +587,7 @@ const armory = buildArmory($('armory'), {
   setLoadout(l) {
     loadout = cleanLoadout(l);
     saveLoadout(loadout);
+    if (state) warmGuns();
     fitKit(heroGun, gunKit(loadout.primary, kit));
     equip(heroGun, loadout.primary);
     syncLoadout();
@@ -610,6 +662,7 @@ const deploy = buildDeploy({
   setLoadout(l) {
     loadout = cleanLoadout(l);
     saveLoadout(loadout);
+    if (state) warmGuns();
     fitKit(heroGun, gunKit(loadout.primary, kit));
     equip(heroGun, loadout.primary);
     syncLoadout();
@@ -750,7 +803,7 @@ function snapshot() {
 function reportInfo() {
   const gl = renderer.getContext(),
     dbg = gl.getExtension('WEBGL_debug_renderer_info'),
-    out = { video: String(gl.getParameter(dbg ? dbg.UNMASKED_RENDERER_WEBGL : gl.RENDERER)), calidad: ['BAJA', 'MEDIA', 'ALTA', 'ULTRA'][tier] + (settings.quality < 0 ? ' (auto)' : ''), mapa: mapId, modo: 'Menú' };
+    out = { video: String(gl.getParameter(dbg ? dbg.UNMASKED_RENDERER_WEBGL : gl.RENDERER)), calidad: (scant() ? 'MUY BAJA' : ['BAJA', 'MEDIA', 'ALTA', 'ULTRA'][tier]) + (settings.quality === -1 ? ' (auto, alivio ' + relief + ')' : ''), mapa: mapId, modo: 'Menú' };
   if (!state || !me) return out;
   const [mm, ss] = $('clock').textContent.split(':').map(Number);
   return {
@@ -893,10 +946,11 @@ buildPanel($('settings'), touch, () => {
 $('gear').onclick = $('openSettings').onclick = openSettings;
 onChange((s, key) => {
   if (!key || key === 'scale') resize();
-  if (key === 'quality' || key === 'sens') setTier(s.quality >= 0 ? s.quality : autoTier);
-  if (!key || key === 'shadows') {
-    if (renderer.shadowMap.enabled !== s.shadows) {
-      renderer.shadowMap.enabled = s.shadows;
+  if (!key || ['quality', 'sens', 'grass', 'effects', 'reach', 'autoRes', 'shadows'].includes(key)) applyGraphics();
+  if (!key || key === 'shadows' || key === 'quality' || key === 'sens') {
+    const on = s.shadows > 0 && !scant();
+    if (renderer.shadowMap.enabled !== on) {
+      renderer.shadowMap.enabled = on;
       scene.traverse((o) => o.material && ([].concat(o.material).forEach((m) => (m.needsUpdate = true))));
     }
   }
@@ -907,6 +961,7 @@ onChange((s, key) => {
   document.documentElement.style.setProperty('--aimS', s.aimSize);
   document.documentElement.style.setProperty('--hitS', s.hitSize);
   $('net').style.visibility = s.showNet ? '' : 'hidden';
+  $('fps').hidden = !s.showFps;
   audio.volumes(s);
   if (!key || key === 'blood') {
     fx.gore.on = s.blood;
@@ -1289,6 +1344,8 @@ function onEvent(m) {
       if (m.to === id && m.id !== id) deploy.toast('✚  TE VENDA ' + nick(m.id), 'heal');
     } else if (m.to === id) deploy.toast(m.id === id ? '✚  HERIDA VENDADA' : '✚  TE VENDÓ ' + nick(m.id), 'heal'), audio.attach(true);
     else if (m.id === id) deploy.toast('✚  VENDASTE A ' + nick(m.to), 'heal');
+    // La venda queda puesta en el brazo hasta reaparecer.
+    if (m.kind === 'wrapped') (m.to === id ? ((drawGun.wrapping.worn = true), backBody?.root) : others.get(m.to)?.root)?.userData.bind?.();
     return;
   }
   if(m.kind==='drop')return audio.grenadeDrop(m);
@@ -1341,6 +1398,7 @@ function onEvent(m) {
     else if(others.has(m.id))others.get(m.id).fire=1;
     return;
   }
+  if (m.kind === 'shot') world.flags.shot(m, { x: m.tx, y: m.ty, z: m.tz });
   if (m.kind === 'shot' && m.weapon === 1) coaxShot(m);
   else if (m.kind === 'shot' && m.pellet) {
     // Las demás postas de la escopeta: solo su estela y su impacto.
@@ -1453,6 +1511,7 @@ function onEvent(m) {
   }
   if (m.kind === 'blast') {
     fx.blast(m);
+    world.flags.blast(m.x, m.y, m.z);
     shake = max(shake, 1.3 * (1 - Math.hypot(m.x - cam.position.x, m.y - cam.position.y, m.z - cam.position.z) / 32));
   }
   // Muerto por una explosión fuerte: el cuerpo sale despedido (ragdoll), igual en todas las pantallas.
@@ -1555,6 +1614,8 @@ function sync(s) {
     $('menu').hidden = true;
     $('game').hidden = false;
     deathSeen = p.deaths;
+    warmWorld();
+    warmGuns();
     // Al entrar: elegir clase y escuadrón (se juega en la base, protegido, mientras tanto).
     queueMicrotask(() => state && deploy.open('join'));
     $('dialog').hidden = true;
@@ -1809,6 +1870,7 @@ function ownRider(t, dt, show) {
     reload: loading(me),
     fire: max(0, flash),
     wrap: me.wrap > 0 ? 1 : 0,
+    wrapU: me.wrap > 0 ? progress('w' + id, wrapTime(me.role || 0, me.wrapMate), serverNow()) : 0,
     seated: !manning(),
     mount: manning(),
     driver: me.seat === 0,
@@ -1886,7 +1948,8 @@ function seep(p, at, dt, near = 0) {
 }
 function wrapSound(who, u, pos) {
   if (!(u > 0)) return void turns.delete(who);
-  const n = u < 0.13 ? 0 : u < 0.86 ? 1 + Math.floor(((u - 0.13) / 0.72) * 6) : 9,
+  // Rasgar el sobre, una pasada por vuelta y la punta que se pega.
+  const n = u < BEAT.rip - 0.02 ? -1 : u >= BEAT.seal + 0.04 ? 9 : min(turnOf(u), 4),
     was = turns.get(who) ?? -1;
   if (n === was) return;
   turns.set(who, n);
@@ -1982,9 +2045,9 @@ function animatePlayers(t, dt) {
           const i = o.userData.loose;
           o.visible = s.hp > 0 && !((s.lost || 0) >> i & 1) && !(performance.now() - (shedAt[s.id * 8 + i] || -1e9) < 1500);
         }
-    if (s.kind !== 1) trimDetail(vObj, cam.position.distanceTo(vObj.position), touch ? 38 : 85);
+    if (s.kind !== 1) trimDetail(vObj, cam.position.distanceTo(vObj.position), (touch ? 38 : 85) * settings.reach);
     // Detalle según la distancia y la calidad; con mira de aumento se acerca lo que se ve.
-    vehicleDetail(vObj, cam.position.distanceTo(vObj.position) * (me?.ads && me.kit & 28 ? 0.4 : 1), [0.55, 0.85, 1.4, 2.2][tier] ?? 1, s.hp > 0 && !(vObj.userData.dentKey && !/^[0,]*$/.test(vObj.userData.dentKey)));
+    vehicleDetail(vObj, cam.position.distanceTo(vObj.position) * (me?.ads && me.kit & 28 ? 0.4 : 1), ([0.55, 0.85, 1.4, 2.2][tier] ?? 1) * settings.reach * (scant() ? 0.6 : 1), s.hp > 0 && !(vObj.userData.dentKey && !/^[0,]*$/.test(vObj.userData.dentKey)));
     // Restos: piezas sueltas, torreta despedida y munición que se cocina.
     wrecks.vehicle(s, vObj, dt);
     // Motor dañado: humo y, al final, fuego.
@@ -2045,9 +2108,11 @@ function animatePlayers(t, dt) {
         continue;
       }
     }
-    if (!(p.hp <= 0 || lying)) o.prone = mix(o.prone || 0, +!!p.prone, f);
+    const down2 = max(0, min(1, poseOf(p) - 1));
+    if (!(p.hp <= 0 || lying)) o.prone = mix(o.prone || 0, down2, f);
     else if (o.lie >= 1) o.prone = +(p.hp > 0);
-    o.crouch = mix(o.crouch, +p.crouch, f);
+    o.crouch = mix(o.crouch, min(1, poseOf(p)), f);
+    propped(o, p, t, dt);
     root.visible = dist(me, p) < 465 && (p.hp > 0 || p.respawn > (p.down ? 0.3 : 2)) && !(trip ? trip.hidden : v && v.kind === 1 && (p.seat !== gunSeat(v) || (car?.id === v.id && ctl.gunner && me.seat === 0)));
     if (!root.visible) continue;
     let strafe = 0,
@@ -2170,11 +2235,13 @@ function animatePlayers(t, dt) {
       haul: (o.haul = mix(o.haul || 0, p.drag ? 1 : 0, 1 - Math.exp(-dt * 7))) > 0.01 ? o.haul : 0,
       wrap: (o.tying = mix(o.tying || 0, p.wrap > 0 ? 1 : 0, 1 - Math.exp(-dt * 9))) > 0.01 ? o.tying : 0,
       wrapMate: !!p.wrapMate,
+      wrapU: p.wrap > 0 ? progress('w' + p.id, wrapTime(p.role || 0, p.wrapMate), serverNow()) : 0,
       down: o.lie > 0 ? o.lie : 0,
       fall: p.fall,
       grab: ride ? grabOf(ip, ride, trip) : null,
       board,
       tired: p.tired ?? null,
+      prop: o.prop > 0.01 && !v && !trip ? o.prop : 0,
     });
     // El que viene sin aire se oye de cerca.
     if (!own && p.tired > 0.4 && p.hp > 0 && !(p.ko > 0) && near < 13 && t > (o.pantAt || 0)) (o.pantAt = t + audio.pant(p.tired, { x: ip.x, y: ip.y + 1.5, z: ip.z }));
@@ -2242,6 +2309,17 @@ function poseSound(o, p, pos) {
   const from = dir > 0 ? (low ? 1 : 0) : low ? 2 : 1;
   audio.posture(pos, from, from + dir, dir > 0 ? (low ? POSE.drop : POSE.duck) : low ? POSE.lift : POSE.rise);
 }
+// Entre agachado y cuerpo a tierra se apoya en la mano izquierda: cuánto (0 a 1), entrando y saliendo suave.
+function propped(o, p, t, dt) {
+  const now = poseOf(p),
+    was = o.poseSeen ?? now;
+  if (Math.abs(now - was) > 1e-4 && max(now, was) > 1.001 && p.vehicle < 0 && p.hp > 0 && !(p.ko > 0)) (o.propAt = t), (o.propWay = now > was ? 1 : -1);
+  o.poseSeen = now;
+  return (o.prop = mix(o.prop || 0, t - (o.propAt ?? -9) < 0.1 ? 1 : 0, 1 - Math.exp(-dt * 13)));
+}
+const palmTurn = new T.Quaternion(),
+  palmAng = new T.Euler();
+const ownProp = {}; // el propio, en primera persona
 const sat01 = (x) => Math.max(0, Math.min(1, x));
 // Velocidad de giro del cuerpo de otro jugador, suavizada.
 function turnRate(o, yaw, dt) {
@@ -2295,6 +2373,42 @@ let scopeView = 0;
 const scopeCam = new T.PerspectiveCamera(17, 1, 0.06, coast ? 4200 : 1800),
   scopeTarget = new T.WebGLRenderTarget(touch ? 384 : 640, touch ? 384 : 640, { depthBuffer: true });
 scopeTarget.texture.colorSpace = T.SRGBColorSpace;
+// Cuando el mundo se dibuja derecho a la pantalla, la mira tiene que usar los mismos programas: si pide los de una
+// textura aparte, la placa compila medio centenar de golpe y la primera vez que se apunta el juego se clava.
+const straight = () => touch || tier < 2;
+const warmTarget = new T.WebGLRenderTarget(64, 64, { depthBuffer: true });
+warmTarget.texture.colorSpace = T.SRGBColorSpace;
+warmTarget.isXRRenderTarget = true;
+// Lo que falta preparar: una cosa por cuadro, mientras se elige clase y escuadrón.
+let warming = [];
+const warmed = new Set();
+function warmGuns() {
+  for (const slot of [me?.gun, loadout.primary, loadout.secondary, 5, 6]) {
+    if (!(slot >= 0) || warmed.has(slot)) continue;
+    warmed.add(slot);
+    warming.push(() => drawGun.warm(renderer, warmTarget, slot));
+  }
+}
+function warmWorld() {
+  if (warmed.has('mundo')) return;
+  warmed.add('mundo');
+  warming.push(() => renderer.compile(scene, cam));
+  warming.push(() => {
+    scopeCam.position.copy(cam.position);
+    scopeCam.quaternion.copy(cam.quaternion);
+    scopeShot();
+  });
+}
+function scopeShot() {
+  const shadows = renderer.shadowMap.autoUpdate;
+  renderer.shadowMap.autoUpdate = false;
+  scopeTarget.isXRRenderTarget = drawGun.scope.raw = straight();
+  renderer.setRenderTarget(scopeTarget);
+  renderer.clear();
+  renderer.render(scene, scopeCam);
+  renderer.setRenderTarget(null);
+  renderer.shadowMap.autoUpdate = shadows;
+}
 const ownEye = V(),
   ownHit = V();
 let aimWas = false,
@@ -2521,7 +2635,12 @@ function matchFrame(t, dt) {
     ctl.ads = false;
     $('ads').classList.remove('active');
   }
-  zoom = mix(zoom, +(ctl.ads && !tied && !ctl.nade && ((mg && me.hp > 0) || (shoot && shownGun !== 5 && !me.reload && swapT >= 0.85))), 1 - Math.exp(-dt * (scoped ? 10.5 : 16) * (1 - 0.65 * daze)));
+  propped(ownProp, me, t, dt);
+  // Al agacharse o pararse el arma acompaña: baja, se ladea y se acomoda.
+  const duckNow = poseOf(me) - (ownProp.last ?? poseOf(me));
+  ownProp.last = poseOf(me);
+  ownProp.duck = mix(ownProp.duck || 0, dt > 0 && !car && ownProp.prop < 0.2 ? max(-1, min(1, (duckNow / dt) * 0.42)) : 0, 1 - Math.exp(-dt * 11));
+  zoom = mix(zoom, +(ctl.ads && !tied && !(ownProp.prop > 0.25) && !ctl.nade && ((mg && me.hp > 0) || (shoot && shownGun !== 5 && !me.reload && swapT >= 0.85))), 1 - Math.exp(-dt * (scoped ? 10.5 : 16) * (1 - 0.65 * daze)));
   const optic=armored && me.seat===0 && ctl.gunner;
   // Volcado se ve desde afuera: patas para arriba, adentro no se entiende nada.
   const jeepThird = car && car.kind !== 1 && !mg && (onBack || overturned(carState[car.id] || car));
@@ -2732,9 +2851,9 @@ function matchFrame(t, dt) {
   const ragdollK = me.ragdoll > 0 ? Math.min(1, (me.ragdoll / Math.max(0.01, me.ragdollMax || 1)) * 2.2) : 0;
   const ragdollSpin = me.ragdoll > 0 ? Math.sin(me.ragdoll * 7.5) * ragdollK : 0;
   cam.rotation.set(
-    ctl.pitch + raise + (mg ? 0 : carObj && !armored && !jeepThird ? carObj.rotation.x : armored || jeepThird || (onBack && !leanIn(0)) ? dip : leanIn(0)) - fall * 0.18 - ragdollK * 0.35 - 0.035 * lunge * (1 - zoom * 0.7),
+    ctl.pitch + drawGun.wrapping.nod.x + raise + (mg ? 0 : carObj && !armored && !jeepThird ? carObj.rotation.x : armored || jeepThird || (onBack && !leanIn(0)) ? dip : leanIn(0)) - fall * 0.18 - ragdollK * 0.35 - 0.035 * lunge * (1 - zoom * 0.7),
     ctl.yaw,
-    (mg ? carObj.rotation.z * 0.35 : carObj && !armored && !jeepThird ? carObj.rotation.z : armored || jeepThird ? 0 : sway * 0.35 - 0.025 * lurch + leanIn(1)) + fall * 1.12 + koTilt * 0.95 + ragdollSpin * 0.65 + recoil.roll + bankNow +
+    (mg ? carObj.rotation.z * 0.35 : carObj && !armored && !jeepThird ? carObj.rotation.z : armored || jeepThird ? 0 : sway * 0.35 - 0.025 * lurch + leanIn(1)) + fall * 1.12 + koTilt * 0.95 + ragdollSpin * 0.65 + recoil.roll + bankNow + drawGun.wrapping.nod.z +
       // Recién reanimado: la vista se bambolea mientras dura el aturdimiento.
       (me.stun > 0 && me.hp > 0 ? Math.sin(performance.now() / 260) * 0.05 * min(1, me.stun / MEDIC.stun) : 0),
     'YXZ',
@@ -2849,7 +2968,7 @@ function matchFrame(t, dt) {
     t,
     dt,
     cam,
-    state.points.map((o) => o.owner),
+    state.points,
   );
   if (istmo && state.port) {
     world.sail(state.seaTime, t, dt, cam.position);
@@ -2901,6 +3020,7 @@ function matchFrame(t, dt) {
   // Vendaje propio: avance, sonido y gotas en el piso.
   drawGun.wrap = me.hp > 0 && me.wrap > 0 ? progress('w' + id, wrapTime(me.role || 0, me.wrapMate), serverNow()) : 0;
   if (drawGun.wrap) drawGun.wrapMate = !!me.wrapMate;
+  if (me.hp <= 0) drawGun.wrapping.worn = false;
   wrapSound(id, fromBack() ? (me.wrap > 0 ? progress('w' + id, wrapTime(me.role || 0, me.wrapMate), serverNow()) : 0) : drawGun.wrap, null);
   seep(me, me, dt);
   wasThrowing = me.throwing || 0;
@@ -2952,20 +3072,25 @@ function matchFrame(t, dt) {
     // adentro se ve exactamente 2× (o 4×) más cerca que lo que la rodea.
     scopeCam.fov = scopeFov(360/PI*Math.atan(Math.tan(cam.fov*PI/360)*(me.kit&8?.028/.0955:.0205/.1172)/Math.tan(drawGun.fov*PI/360)),me.kit&8?4:2);
     scopeCam.updateProjectionMatrix();
-    const shadows = renderer.shadowMap.autoUpdate;
-    renderer.shadowMap.autoUpdate = false;
-    renderer.setRenderTarget(scopeTarget);
-    renderer.clear();
-    renderer.render(scene, scopeCam);
-    renderer.setRenderTarget(null);
-    renderer.shadowMap.autoUpdate = shadows;
+    scopeShot();
     drawGun.scope.map = scopeTarget.texture;
   }
+  if (warming.length) warming.shift()();
   // Lanzacohetes: la punta del cohete asoma en la boca solo si está cargado.
   drawGun.gun.userData.loaded = me.ammo > 0 || (me.reload > 0 && me.reload < 0.9);
   drawGun.gun.userData.dry = me.ammo === 0;
   drawGun.braced = !!(me.prone || (me.crouch && ctl.ads && !tied));
   drawGun.reloadTime = weaponOf(me.gun, me.kit).reload;
+  drawGun.duck = ownProp.duck || 0;
+  drawGun.prop = car ? 0 : ownProp.prop || 0;
+  if (drawGun.prop > 0.01) {
+    // Dónde apoya la mano, visto desde los ojos: en el piso, adelante y a la izquierda.
+    const lx = -0.24,
+      lz = -0.68,
+      ground = cam.position.y - me.y;
+    drawGun.palm.set(cos(ctl.yaw) * lx + sin(ctl.yaw) * lz, 0.03 - ground, -sin(ctl.yaw) * lx + cos(ctl.yaw) * lz).applyQuaternion(sunTurn.copy(cam.quaternion).invert());
+    drawGun.palmQ.copy(sunTurn).multiply(palmTurn.setFromEuler(palmAng.set(0, ctl.yaw + 0.25, PI, 'YXZ')));
+  }
   drawGun.stage = gunStage;
   drawGun.bare = mgTies;
   // El arma en las manos recibe la misma luz que el mundo: el sol gira con la vista y, bajo techo o detrás
@@ -3147,23 +3272,28 @@ let frames = 0,
   fast = 0,
   since = 0,
   matchAt = 0, // cuándo empezó a dibujarse esta partida
-  relief = 0, // cuánto se alivió el dibujo: 0 nada, 6 lo máximo
   ceiling = 0; // hasta cuándo no volver a pedir más: recién se probó y no llegó
-// En el celular, si no llega a 27 cuadros se alivia de a un paso: primero el pasto lejano, después la definición y
-// recién ahí la calidad. Cuando sobra, se desanda el camino: un tirón al cargar no deja borrosa toda la partida.
-const RELIEF = [[1, 1, 0], [1, 0.7, 0], [0.86, 0.7, 0], [0.86, 0.6, 1], [0.74, 0.55, 1], [0.64, 0.5, 1], [0.56, 0.45, 1]];
-function setRelief(n) {
-  relief = max(0, min(RELIEF.length - 1, n));
-  const [sharp, grass, down] = RELIEF[relief];
-  detail = sharp;
-  world.lean(grass);
-  if (settings.quality < 0) setTier(max(0, autoTier - down));
-  resize();
-}
+let frameAt = 0,
+  shownAt = 0,
+  shownFrames = 0;
 function frame(now) {
   requestAnimationFrame(frame);
   if (renderer.getContext().isContextLost()) return;
   if (document.hidden || (!state && now - lastTime < 33)) return;
+  // Tope de cuadros: se saltean los que sobran, a paso parejo.
+  const gap = settings.fpsCap ? 1000 / settings.fpsCap : 0;
+  if (gap) {
+    if (now < frameAt - 1.5) return;
+    frameAt = max(now, frameAt + gap) === now ? now + gap : frameAt + gap;
+  }
+  if (settings.showFps) {
+    shownFrames++;
+    if (now - shownAt > 500) {
+      $('fps').textContent = Math.round((shownFrames * 1000) / (now - shownAt)) + ' FPS';
+      shownAt = now;
+      shownFrames = 0;
+    }
+  }
   let dt = min(0.115, max(0.001, (now - lastTime) * 0.001)),
     t = now * 0.001;
   lastTime = now;
@@ -3180,9 +3310,10 @@ function frame(now) {
       const fps = frames / (t - since);
       // Al empezar todavía se están armando las texturas: esos cuadros no cuentan.
       if (t - matchAt > 9) {
-        slow = fps < 27 ? slow + 1 : 0;
-        fast = fps > 41 ? fast + 1 : 0;
-        if (slow >= 2 && relief < RELIEF.length - 1) {
+        const goal = settings.fpsCap ? min(60, settings.fpsCap) : 60;
+        slow = fps < min(27, goal * 0.86) ? slow + 1 : 0;
+        fast = fps > min(41, goal * 0.94) ? fast + 1 : 0;
+        if (slow >= 2 && settings.autoRes && relief < RELIEF.length - 1) {
           if (fast === 0 && t < ceiling) ceiling = t + 90;
           setRelief(relief + 1);
           slow = 0;
@@ -3195,15 +3326,17 @@ function frame(now) {
       frames = 0;
       since = t;
     }
-  } else if (!touch && state && settings.quality < 0 && autoTier > 0 && document.hasFocus()) {
+  } else if (!touch && state && settings.quality === -1 && autoTier > 0 && document.hasFocus()) {
     // Calidad automática en PC: si dos tramos seguidos no llegan a 40 cuadros, baja un nivel.
     if (!since) since = t;
     frames++;
     if (t - since > 4) {
-      slow = frames / (t - since) < 40 ? slow + 1 : 0;
+      slow = frames / (t - since) < min(40, (settings.fpsCap || 60) * 0.85) ? slow + 1 : 0;
       if (slow >= 2) {
         slow = 0;
-        setTier(--autoTier);
+        --autoTier;
+        applyGraphics();
+        write('auto', JSON.stringify({ tier: autoTier, relief: 0 }));
       }
       frames = 0;
       since = t;

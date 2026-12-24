@@ -8,7 +8,15 @@ export const defaults = {
   invert: false,
   fov: 68,
   scale: 1,
-  shadows: true,
+  // Gráficos: sombras (0 no, 1 bajas, 2 altas), pasto y efectos (fracción), distancia del detalle fino, tope de
+  // cuadros por segundo (0 sin tope), si se los muestra y si el juego puede aflojar solo cuando va lento.
+  shadows: 2,
+  grass: 1,
+  effects: 1,
+  reach: 1,
+  fpsCap: globalThis.matchMedia?.('(pointer: coarse)').matches ? 60 : 0, // en el celular, 60: más rápido calienta y al rato va peor
+  showFps: false,
+  autoRes: true,
   // Sangre al recibir un tiro, manchas y charcos.
   blood: true,
   master: 0.85,
@@ -23,7 +31,7 @@ export const defaults = {
   hitSize: 1,
   // Tamaño de los datos en pantalla (vida, munición, radar, marcador, tanque); los botones van aparte.
   uiSize: 1,
-  // Calidad gráfica: -1 automática; 0 BAJA, 1 MEDIA, 2 ALTA, 3 ULTRA.
+  // Calidad gráfica: -1 automática; -2 MUY BAJA, 0 BAJA, 1 MEDIA, 2 ALTA, 3 ULTRA.
   quality: -1,
 };
 export const TIERS = ['BAJA', 'MEDIA', 'ALTA', 'ULTRA'];
@@ -35,6 +43,8 @@ function load() {
   }
 }
 export const settings = { ...defaults, ...load() };
+// Hasta la v122 las sombras eran sí o no.
+if (typeof settings.shadows === 'boolean') settings.shadows = settings.shadows ? 2 : 0;
 const subs = [];
 export function onChange(f) {
   subs.push(f);
@@ -65,12 +75,23 @@ const groups = [
     ],
   },
   {
+    title: 'GRÁFICOS',
+    items: [
+      { key: 'quality', label: 'Calidad gráfica', type: 'choice', options: [[-1, 'AUTO'], [-2, 'MUY BAJA'], [0, 'BAJA'], [1, 'MEDIA'], [2, 'ALTA'], [3, 'ULTRA']] },
+      { key: 'fpsCap', label: 'Límite de FPS', type: 'choice', options: [[30, '30'], [45, '45'], [60, '60'], [90, '90'], [120, '120'], [0, 'SIN LÍMITE']] },
+      { key: 'showFps', label: 'Mostrar FPS', type: 'toggle' },
+      { key: 'autoRes', label: 'Ajuste automático si va lento', type: 'toggle' },
+      { key: 'scale', label: 'Resolución', min: 0.5, max: 1, step: 0.05, fmt: (v) => Math.round(v * 100) + '%' },
+      { key: 'shadows', label: 'Sombras', type: 'choice', options: [[0, 'NO'], [1, 'BAJAS'], [2, 'ALTAS']] },
+      { key: 'grass', label: 'Pasto', type: 'choice', options: [[0, 'NO'], [0.55, 'POCO'], [1, 'NORMAL'], [1.3, 'MUCHO']] },
+      { key: 'effects', label: 'Humo, chispas y polvo', type: 'choice', options: [[0.35, 'POCOS'], [0.7, 'MEDIOS'], [1, 'TODOS']] },
+      { key: 'reach', label: 'Distancia del detalle', type: 'choice', options: [[0.55, 'CORTA'], [0.8, 'MEDIA'], [1, 'LARGA']] },
+    ],
+  },
+  {
     title: 'IMAGEN',
     items: [
-      { key: 'quality', label: 'Calidad gráfica', type: 'choice', options: [[-1, 'AUTO'], [0, 'BAJA'], [1, 'MEDIA'], [2, 'ALTA'], [3, 'ULTRA']] },
       { key: 'fov', label: 'Campo de visión', min: 60, max: 95, step: 1, fmt: (v) => v + '°' },
-      { key: 'scale', label: 'Resolución', min: 0.5, max: 1, step: 0.05, fmt: (v) => Math.round(v * 100) + '%' },
-      { key: 'shadows', label: 'Sombras', type: 'toggle' },
       { key: 'blood', label: 'Sangre y manchas', type: 'toggle' },
       { key: 'uiSize', label: 'Escala de la interfaz', min: 0.6, max: 1.5, step: 0.05, fmt: (v) => Math.round(v * 100) + '%' },
       { key: 'showNet', label: 'Mostrar jugadores y ping', type: 'toggle' },
@@ -171,6 +192,7 @@ export function buildPanel(panel, touch, onClose) {
         row.classList.add('pick');
         const set3 = document.createElement('div');
         set3.className = 'choice';
+        set3.style.setProperty('--n', it.options.length > 5 ? 3 : it.options.length);
         for (const [v, text] of it.options) {
           const b = document.createElement('button');
           b.type = 'button';

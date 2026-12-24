@@ -4,6 +4,7 @@
 import * as T from 'three';
 import { writeFileSync } from 'node:fs';
 import { rifle } from '../../src/rifle.js';
+import { blenderModel } from '../../src/modelos.js';
 import { equip } from '../../src/variants.js';
 import { isShort } from '../../src/shared.js';
 import { FINGERS, axes, solve, OPEN } from '../../src/huesos.js';
@@ -208,11 +209,18 @@ for (const slot of SLOTS) {
   TABLE[slot] = { d: pack(R), i: pack(L) };
   console.log('arma', slot, 'gatillo a', r1(R.error), 'mm');
 }
+function nade() {
+  const m = blenderModel('nade', false), g = new T.Group();
+  g.add(m.body.clone(), m.lever.clone());
+  g.position.set(-0.018, 0.014, -0.004);
+  return gather(g, false, null);
+}
 const COMMON = {
   // El cargador queda a la derecha del origen de la mano izquierda (espejado: x negativa).
   cargador: pack(fist(shape(new T.BoxGeometry(0.026, 0.16, 0.062), new T.Matrix4().makeTranslation(-0.018, 0, 0.006)), { phi: 0.05, at: V(-14, 0, 6), h: V(0, -30, -76) })),
   vertical: pack(fist(shape(new T.CylinderGeometry(0.0165, 0.0165, 0.14, 20), new T.Matrix4().makeTranslation(0, -0.01, 0)), { phi: 0.3, h: V(0, -29, -70), want: V(-0.1, 0.5, -0.85) })),
-  granada: pack(fist(shape(new T.SphereGeometry(0.031, 20, 14), new T.Matrix4().makeTranslation(-0.018, 0.022, -0.004)), { phi: 0.35, pitch: -0.1, at: V(-14, 20, -2), h: V(-6, -34, -76), want: V(-0.6, 0.1, -0.8) })),
+  // La granada de verdad, con la palanca del lado de la palma: así queda apretada hasta soltarla.
+  granada: pack(fist(nade(), { phi: 0.42, pitch: -0.05, at: V(-16, 13, -4), h: V(-4, -36, -72), want: V(-0.55, 0.35, -0.75) })),
   cuchillo: pack(fist(shape(new T.CylinderGeometry(0.0145, 0.0135, 0.15, 18)), { phi: 0.12, h: V(0, -28, -70), want: V(-0.3, -0.35, -0.9) })),
   // Aro del volante (X para afuera del aro, Y a lo largo hacia arriba, Z hacia el que maneja): pulgar apoyado sobre el aro.
   volante: pack(fist(shape(new T.TorusGeometry(0.177, 0.0185, 18, 160), new T.Matrix4().makeTranslation(-0.177, 0, 0)), { phi: 0.38, pitch: 0.12, h: V(0, -31, -74), want: V(-0.35, 0.8, -0.45) })),

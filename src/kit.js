@@ -460,7 +460,7 @@ export function makeTorch(scene) {
 // viñeta en el borde y el vidrio oscuro cuando el ojo no está en el ocular.
 export function scopeLensMaterial() {
   return new T.ShaderMaterial({
-    uniforms: { map: { value: null }, uOn: { value: 0 },uFour:{value:0} },
+    uniforms: { map: { value: null }, uOn: { value: 0 }, uFour: { value: 0 }, uRaw: { value: 0 } },
     vertexShader: `
 varying vec2 vUv;
 void main() {
@@ -469,7 +469,7 @@ void main() {
 }`,
     fragmentShader: `
 uniform sampler2D map;
-uniform float uOn;uniform float uFour;
+uniform float uOn;uniform float uFour;uniform float uRaw;
 varying vec2 vUv;
 float seg(vec2 p, vec2 a, vec2 b) {
   vec2 pa = p - a, ba = b - a;
@@ -479,6 +479,8 @@ void main() {
   vec2 p = vUv - 0.5;
   float r = length(p) * 2.0;
   vec3 c = uOn > 0.001 ? texture2D(map, vUv).rgb : vec3(0.0);
+  // En el celular la imagen llega ya pasada a color de pantalla (main.js, scopeTarget).
+  if (uRaw > 0.5) c = mix(c * 0.0773993808, pow(c * 0.9478672986 + 0.0521327014, vec3(2.4)), step(vec3(0.04045), c));
   // Viñeta del tubo y el anillo de aberración en el borde
   c *= smoothstep(1.0, 0.68, r);
   c += vec3(0.16, 0.06, 0.22) * smoothstep(0.82, 0.97, r) * smoothstep(1.0, 0.95, r) * 0.6;

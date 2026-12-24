@@ -4,7 +4,8 @@ import { trunk, palm, broadCrown, pineCrown, cypressCrown, shrub, thicket, folia
 import { photosReady } from './fotos.js';
 import { bushes } from './matorrales.js';
 import { life } from './vida.js';
-import { height, smoothHeight, objects, solids, points, bases, vehicles, road, flank, outer, roadDistance, laneDistance, seeded, desert, coast, LETTERS, bounds, inside, soil, MILL, millHole, millOpen } from './map.js';
+import { height, smoothHeight, objects, solids, points, bases, vehicles, road, flank, outer, roadDistance, laneDistance, seeded, desert, coast, LETTERS, bounds, inside, soil, MILL, millHole, millOpen, library } from './map.js';
+import { flags } from './banderas.js';
 import { furnish } from './props.js';
 import { landscape, surfaceOf } from './liberation/paisaje.js';
 import { grassMaterial, Ring, plant } from './pasto.js';
@@ -551,62 +552,6 @@ function hillMaterial() {
   return mat;
 }
 
-function flags(scene) {
-  const poleMat = new T.MeshLambertMaterial({ color: 0x434746 });
-  const colors = [0xe5e0cd, 0x2997ff, 0xff9c21];
-  const list = points.map((p, i) => {
-    const y = height(p.x, p.z);
-    const pole = new T.Mesh(new T.CylinderGeometry(0.047, 0.087, 7.75, 9), poleMat);
-    pole.position.set(p.x, y + 3.78, p.z);
-    pole.castShadow = true;
-    scene.add(pole);
-    const c = paint(256, 128);
-    c.fillStyle = '#fff';
-    c.fillRect(0, 0, 256, 128);
-    c.fillStyle = '#242e32';
-    c.fillRect(0, 8, 256, 6);
-    c.fillRect(0, 114, 256, 6);
-    c.font = '900 87px sans-serif';
-    c.textAlign = 'center';
-    c.fillText(LETTERS[i], 128, 95);
-    const fabric = new T.MeshLambertMaterial({ map: texture(c), side: T.DoubleSide, emissive: 0x191716 });
-    fabric.onBeforeCompile = (s) => {
-      s.fragmentShader = s.fragmentShader.replace(
-        '#include <map_fragment>',
-        `
-        vec2 flagUV=gl_FrontFacing?vMapUv:vec2(1.-vMapUv.x,vMapUv.y);
-        diffuseColor.rgb*=texture2D(map,flagUV).rgb;
-      `,
-      );
-    };
-    const cloth = new T.Mesh(new T.PlaneGeometry(2.7, 1.44, 14, 5), fabric);
-    cloth.position.set(p.x, y + 6.75, p.z);
-    cloth.rotation.y = -1.22;
-    cloth.frustumCulled = false;
-    scene.add(cloth);
-    return cloth;
-  });
-  return (t, owners) => {
-    list.forEach((flag, i) => {
-      flag.material.color.set(colors[(owners?.[i] ?? -1) + 1] || colors[0]);
-      const { position, uv } = flag.geometry.attributes;
-      for (let k = 0; k < position.count; k++) {
-        const u = uv.getX(k),
-          v = uv.getY(k);
-        const f = u * 8 - t * 4.1 + i + v * 0.7;
-        position.setXYZ(
-          k,
-          u * 2.63,
-          (v - 0.5) * 1.45 + u * (0.093 * sin(f) - 0.23),
-          u * (0.31 * sin(f) + 0.11 * sin(1.8 * f - v * 2)),
-        );
-      }
-      position.needsUpdate = true;
-      flag.geometry.computeVertexNormals();
-    });
-  };
-}
-
 // Suelo bajo un vehículo, para el sonido de la rodadura: el camino principal es de ripio
 // (piedra), las huellas de los costados y los patios de tierra, las hondonadas verdes y
 // húmedas de barro, encima de una construcción asfalto (cemento) y el resto césped. Usa las
@@ -643,7 +588,11 @@ export function makeWorld(scene, renderer, quality = 2) {
   sun.shadow.normalBias = 0.057;
   scene.add(ambient, sun, sun.target);
   const horizon = sky(scene),
-    wind = flags(scene);
+    banners = flags(
+      scene,
+      points.map((p, i) => ({ x: p.x, y: height(p.x, p.z), z: p.z, letter: LETTERS[i] })),
+      { mobile, lightDir, color: desert ? 0xffd9a0 : 0xffdca4, masts: library.filter((o) => o.k.startsWith('mastil_')).map((o) => ({ x: o.x, y: o.y, z: o.z, us: o.k === 'mastil_us' })) },
+    );
   const shoreline = coast ? landscape(scene, { skin, triplanar, plants, leaves, noise, field, dataTexture, cloudNoise, hillMaterial, groundMaterial, cards, indoors, lightDir, tier: () => tier }, mobile) : null;
   if (!coast) hills(scene), ground(scene);
   const structures = buildVillage(scene);
@@ -654,11 +603,13 @@ export function makeWorld(scene, renderer, quality = 2) {
   const sx = vec(0, 1, 0).cross(lightDir).normalize(),
     sy = lightDir.clone().cross(sx);
   // Calidad: tamaño y alcance de la sombra de cerca, sombra lejana, relieve y pasto.
-  let unit = 0.05;
+  let unit = 0.05,
+    shade = 2;
   const setTier = (q) => {
     tier = q;
-    const reach = [30, 39, 44, 58][q];
-    pixels = [1024, mobile ? 1024 : 2048, 2048, 4096][q];
+    // Sombras bajas: la mitad de definición, más cerca y sin las de lejos.
+    const reach = [30, 39, 44, 58][q] * (shade < 2 ? 0.72 : 1);
+    pixels = [1024, mobile ? 1024 : 2048, 2048, 4096][q] / (shade < 2 ? 2 : 1);
     Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 5, far: 205 });
     sun.shadow.camera.updateProjectionMatrix();
     if (sun.shadow.mapSize.x !== pixels) {
@@ -667,7 +618,7 @@ export function makeWorld(scene, renderer, quality = 2) {
       sun.shadow.map = null;
     }
     unit = (2 * reach) / pixels;
-    farOn.value = q > 0 && farU.value ? 1 : 0;
+    farOn.value = q > 0 && shade > 1 && farU.value ? 1 : 0;
     grass.setTier(q);
     furniture.setTier(q);
     shoreline?.setTier(q);
@@ -700,6 +651,12 @@ export function makeWorld(scene, renderer, quality = 2) {
     view: coast ? { x: -168, z: 74, up: 7, yaw: -0.95 } : desert ? { x: -31, z: 9.4, up: 3.1, yaw: -1.22 } : { x: -68, z: 37, up: 4.65, yaw: -0.65 },
     setTier,
     lean: (k) => grass.lean(k),
+    reach: (k) => grass.reach(k),
+    shadows(level) {
+      if (level === shade) return;
+      shade = level;
+      setTier(tier);
+    },
     pile: (i, n) => shoreline?.pile(i, n),
     sail: (sea, t, dt, p) => shoreline?.sail(sea, t, dt, p),
     sun,
@@ -713,13 +670,15 @@ export function makeWorld(scene, renderer, quality = 2) {
     },
     mend() {
       smashed = null;
+      banners.renew();
       structures.mend(), furniture.mend(), shoreline?.mend();
     },
-    update(t, dt, camera, owners) {
+    flags: banners,
+    update(t, dt, camera, points) {
       if (smashed && !smashed.fallen) this.mend();
       follow(camera);
       horizon(t, camera.position);
-      wind(t, owners);
+      banners.update(t, dt, camera, points);
       structures(t, camera);
       shoreline?.update(t, dt, camera);
       furniture.update(t, dt, camera);
@@ -2576,12 +2535,12 @@ function vegetation(scene, mobile) {
     for (const q of sectors) {
       const c = q.stand.boundingSphere,
         d = Math.hypot(c.center.x - p.x, c.center.z - p.z) - c.radius;
-      const far = d > (q.far ? 52 : 60);
+      const far = d > (q.far ? 52 : 60) * near;
       if (far !== q.far) {
         q.far = far;
         q.stand.geometry = far ? q.sparse : q.full;
       }
-      if (q.small) q.stand.visible = d < q.small;
+      if (q.small) q.stand.visible = d < q.small * near;
     }
     // Pocas por cuadro: al correr no se traba, y las que faltan están lejos, todavía sin crecer.
     let budget = started ? 700 : 1e9;
@@ -2589,7 +2548,9 @@ function vegetation(scene, mobile) {
     for (const g of grassRings) if (g && budget > 0) budget -= g.update(p.x, p.z, budget);
   };
   let lean = 1,
+    near = 1, // distancia del detalle fino
     tierNow = 0;
+  update.reach = (k) => (near = k);
   // Cuánto del alcance del pasto se usa: baja cuando el teléfono no llega.
   update.lean = (k) => {
     if (k === lean) return;
