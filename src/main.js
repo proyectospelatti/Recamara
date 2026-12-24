@@ -12,6 +12,7 @@ import { dentsOf } from './abolladuras.js';
 import {equip} from './variants.js';
 import { bushAt } from './matorrales.js';
 import { FLAT_PALM } from './gloves.js';
+import { nube, alCambiar } from './nube.js';
 import { rustleUpdate, stir } from './matas.js';
 import { makeVoices } from './voces.js';
 import { feet, FEET } from './pasto.js';
@@ -590,7 +591,13 @@ function wearBody(dt) {
     ex = -0.03, // centrado debajo de la vista, aunque la cabeza se incline sobre la culata
     ez = bodyEye.z - gone;
   bodyTo.set(-(ex * cos(yaw) + ez * sin(yaw)), 0, -(-ex * sin(yaw) + ez * cos(yaw)));
-  bodyFresh ? bodyGap.copy(bodyTo) : bodyGap.lerp(bodyTo, 1 - Math.exp(-dt * 9));
+  // Mientras se agacha, se para o se tira, el cuerpo va pegado a la vista: si queda atrás, las rodillas aparecen un
+  // instante delante de la cámara y se ve un parpadeo.
+  const pose = poseOf(me);
+  if (Math.abs(pose - (wearBody.pose ?? pose)) > 1e-4 || pose % 1 > 0.001) wearBody.stick = 0.35;
+  wearBody.pose = pose;
+  wearBody.stick = max(0, (wearBody.stick || 0) - dt);
+  bodyFresh ? bodyGap.copy(bodyTo) : bodyGap.lerp(bodyTo, 1 - Math.exp(-dt * (wearBody.stick > 0 ? 60 : 9)));
   bodyFresh = false;
   root.position.x = cam.position.x + bodyGap.x;
   root.position.z = cam.position.z + bodyGap.z;
@@ -1113,7 +1120,24 @@ $('sound').onclick = () => {
   audio.beep(on);
 };
 $('name').value = read('name') || 'Lince ' + (10 + Math.floor(Math.random() * 90));
+// Con Google Play Juegos, el nombre es el de esa cuenta, salvo que el jugador haya escrito uno propio.
+const tomarNombre = () => {
+  const { sesion, jugador } = nube.estado(),
+    suyo = read('nombrePropio') || (read('name') && !/^Lince \d\d$/.test(read('name')) && read('name') !== read('nombrePlay'));
+  const n = sesion && String(jugador || '').trim().slice(0, 18);
+  if (!n || suyo || document.activeElement === $('name')) return !!sesion;
+  $('name').value = n;
+  write('name', n);
+  write('nombrePlay', n);
+  return true;
+};
+if (nube.tipo === 'play') {
+  alCambiar(tomarNombre);
+  let veces = 0;
+  const mirar = setInterval(() => (tomarNombre() || ++veces > 40) && clearInterval(mirar), 500);
+}
 // El nombre queda guardado apenas se escribe, aunque no se llegue a entrar a una partida.
+$('name').addEventListener('input', () => write('nombrePropio', '1'));
 $('name').addEventListener('input', () => $('name').value.trim() && write('name', $('name').value.trim()));
 $('server').value = location.host ? (location.pathname.startsWith('/j/')?location.origin+location.pathname:location.host) : read('host')||'';
 if(window.cotaPC && online()){

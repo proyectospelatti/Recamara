@@ -2392,7 +2392,7 @@ function vegetation(scene, mobile) {
     const a = field[seed ^ 14562],
       b = field[seed ^ 39339],
       w = (0.67 + b * 0.83) * 1.22;
-    plant(M, o, x, height(x, z) - 0.09, z, w, (0.22 + 0.37 * a + 0.29 * noise(x * 0.26, z * 0.26)) * 1.06, b * 13, height, false);
+    plant(M, o, x, height(x, z) - 0.02, z, w, (0.22 + 0.37 * a + 0.29 * noise(x * 0.26, z * 0.26)) * 1.06, b * 13, height, true); // acostada: en pendiente, si no, media mata queda bajo tierra y se ve el corte recto
     // Matas más verdes donde el prado es húmedo, más secas en las lomas.
     const wet = smooth((noise(x * 0.011 + 31, z * 0.011 - 7) - 0.45) * 3);
     if (desert) (C[q] = 1.2 + a * 0.25), (C[q + 1] = 1.02 + a * 0.2), (C[q + 2] = 0.74 + b * 0.16);

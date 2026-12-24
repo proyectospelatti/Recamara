@@ -4559,3 +4559,31 @@ body.offline #lobbyInfo { display: none; }
 #anuncio b { font: 800 0.9rem Narrow; letter-spacing: 0.2em; color: var(--gold); }
 #anuncio span { font: 600 1.1rem/1.3 Barlow, sans-serif; color: #f6f5ec; overflow-wrap: anywhere; }
 @keyframes srvNotice { 0% { opacity: 0; transform: translate(-50%, -1rem); } 5%, 93% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; transform: translate(-50%, -0.5rem); } }
+
+/* Energía para correr: barra propia arriba de la vida, con un rayo y cortes finos. */
+#air{left:3px;right:0;top:-.62rem;height:.4rem;background:rgba(10,17,18,.62);clip-path:polygon(0 0,calc(100% - .35rem) 0,100% 100%,0 100%);overflow:hidden}
+#air:before{inset:.09rem .12rem;background:repeating-linear-gradient(90deg,#d9e86a 0 .5rem,#d9e86a55 .5rem .56rem);transition:transform .12s linear,background .3s}
+#air:after{content:'';position:absolute;inset:0;background:linear-gradient(90deg,transparent 40%,#fff8 50%,transparent 60%) 120% 0/250% 100% no-repeat;animation:airShine 5s linear infinite}
+#air.low:before{background:repeating-linear-gradient(90deg,var(--amber,#f0a63a) 0 .5rem,#f0a63a55 .5rem .56rem)}
+@keyframes airShine{0%,70%{background-position:120% 0}100%{background-position:-60% 0}}
+/* Segundo disparo, para el pulgar izquierdo. */
+#touch #shoot2{width:4.9rem;height:4.9rem;left:calc(var(--pad) + 14.6rem);bottom:13.4rem;border:2px solid var(--team)}
+#touch #shoot2 svg{width:2.5rem;height:2.5rem;transform:scaleX(-1)}
+#touch.driving #shoot2{display:none}
+#game.enclosed #shoot2{display:none}
+/* Correr trabado: el candado aparece al llevar el joystick bien arriba. */
+#runLock{position:absolute;left:calc(var(--pad) + 7.75rem);bottom:16.6rem;width:3.5rem;height:3.5rem;margin-left:-1.75rem;display:grid;place-items:center;border-radius:50%;background:#0a1110a8;border:1.5px solid #eef0e466;opacity:0;transform:translateY(.7rem) scale(.8);transition:opacity .18s,transform .22s cubic-bezier(.2,1.4,.4,1),background .15s,border-color .15s;pointer-events:none}
+#runLock svg{width:1.9rem;height:1.9rem;fill:none;stroke:#f1f0e6;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+#runLock i{position:absolute;inset:-.28rem;border-radius:50%;background:conic-gradient(var(--team) calc(var(--k,0)*360deg),transparent 0);-webkit-mask:radial-gradient(circle closest-side,transparent 88%,#000 90%);mask:radial-gradient(circle closest-side,transparent 88%,#000 90%)}
+#runLock.near{opacity:.85;transform:none}
+#runLock.arm,#runLock.on{opacity:1;transform:scale(1.08);background:var(--team);border-color:#fff}
+#runLock.arm svg,#runLock.on svg{stroke:#0a1112}
+#runLock.on{animation:runPulse 1.1s ease-in-out infinite}
+#runLock.on i{background:var(--team)}
+#joystick.locked{border-color:var(--team);box-shadow:0 0 1rem var(--team)}
+@keyframes runPulse{50%{box-shadow:0 0 1.1rem var(--team)}}
+#touch.driving #runLock{display:none}
+/* Lugar para el candado de correr: ARMA y 3ª P suben un poco. */
+#touch:not(.driving) #cycleGun{bottom:20.3rem}
+#touch:not(.driving) #viewFoot{bottom:21rem}
+#runLock{bottom:16.1rem}

@@ -17,7 +17,7 @@ export function grassMaterial(H, tex, { time, land, half, wind = 0.061, fan = fa
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, u, { tuftTime: time, land: { value: land }, landHalf: { value: half } });
     s.vertexShader =
-      'uniform float tuftTime,inA,inB,outA,outB;uniform sampler2D land;uniform vec2 landHalf,blend;varying vec4 vLand;varying float vTop;\n' +
+      'uniform float tuftTime,inA,inB,outA,outB;uniform sampler2D land;uniform vec2 landHalf,blend;varying vec4 vLand;varying float vTop;varying vec2 root2;\n' +
       s.vertexShader.replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
@@ -29,7 +29,7 @@ export function grassMaterial(H, tex, { time, land, half, wind = 0.061, fan = fa
         vec4 soil=textureLod(land,(foot+landHalf)/(2.*landHalf),0.);
         // En los caminos y patios de tierra ralea hasta desaparecer.
         grown*=1.-smoothstep(.34,.72,soil.a);
-        vTop=position.y;
+        vTop=position.y;root2=fract(root*.37)*6.28;
         vLand=vec4(soil.rgb,smoothstep(blend.x,blend.y,away));
         float wide=length(instanceMatrix[0].xyz);
         // El pasto no se abre ni se aplasta con nadie: queda siempre parado.
@@ -38,7 +38,7 @@ export function grassMaterial(H, tex, { time, land, half, wind = 0.061, fan = fa
       `,
       );
     s.fragmentShader =
-      'varying vec4 vLand;varying float vTop;\n' +
+      'varying vec4 vLand;varying float vTop;varying vec2 root2;\n' +
       s.fragmentShader
         .replace(
           '#include <map_fragment>',
@@ -48,6 +48,8 @@ export function grassMaterial(H, tex, { time, land, half, wind = 0.061, fan = fa
           diffuseColor.a*=1.+.3*max(0.,.5*log2(max(dot(tx,tx),dot(ty,ty))));
           // El pie de la mata termina en hojitas desparejas, no en una línea recta.
           diffuseColor.a*=smoothstep(0.,.16,vTop+.045*sin(vMapUv.x*71.)+.035*sin(vMapUv.x*173.));
+          // Los costados también terminan en hojas desparejas: si no, desde arriba se ve el borde recto del plano.
+          diffuseColor.a*=smoothstep(.0,.07,.5-abs(vMapUv.x-.5)-.05-.035*sin(vTop*31.+root2.x)-.03*sin(vTop*67.+root2.y));
 ${fan ? `          // Las hojas nacen juntas y se abren: sin esto el pie se ve como una tabla.
           diffuseColor.a*=1.-smoothstep(-.05,.05,abs(vMapUv.x-.5)-(.13+.72*vTop+.05*sin(vTop*37.+vMapUv.x*19.)));` : ''}
           // Una hoja vista de canto sería un palito: se borra.

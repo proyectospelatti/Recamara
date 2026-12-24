@@ -787,10 +787,11 @@ export function hud(state, p, cam, ping, ads) {
   if (p.hp > hpWas + 1) replay($('health'), 'heal');
   hpWas = p.hp;
   prop($('hpBar'), '--hp', hpFrac.toFixed(3));
-  // Aire para correr: una línea fina que solo aparece mientras falta.
+  // Energía para correr: siempre a la vista; se pone ámbar al bajar y titila sin aire.
   const air = 1 - (live ? p.tired || 0 : 0);
   prop($('air'), '--air', air.toFixed(3));
-  cls($('air'), 'on', air < 0.93);
+  cls($('air'), 'on', live && p.vehicle < 0);
+  cls($('air'), 'low', air < 0.35);
   cls($('air'), 'spent', live && !!p.spent);
   prop($('hpBar'), '--ghost', clamp(ghost / 100).toFixed(3));
   const wound = live ? p.wound || 0 : 0;

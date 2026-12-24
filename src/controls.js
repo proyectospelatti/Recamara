@@ -26,7 +26,26 @@ let keys = {},
   right = false,
   // Correr con el joystick: se activa al borde y se suelta un poco antes, para que no titile
   // cuando el dedo queda justo en el límite.
-  dash = false;
+  dash = false,
+  // Correr trabado: se lleva el joystick bien arriba, hasta el candado, y se suelta. Sigue corriendo hasta que se toca
+  // de nuevo, se apunta, se dispara, se agacha o se queda sin aire.
+  locked = false,
+  arming = false;
+const driving = () => $('touch').classList.contains('driving');
+export const running = () => locked;
+function lockRun(on) {
+  if (locked === on) return;
+  locked = on;
+  if (on) navigator.vibrate?.(18);
+  $('runLock').classList.toggle('on', on);
+  $('joystick').classList.toggle('locked', on);
+}
+function armRun(on, k = 0) {
+  arming = on;
+  $('runLock').classList.toggle('arm', on);
+  $('runLock').classList.toggle('near', k > 0.02);
+  $('runLock').style.setProperty('--k', k);
+}
 const allow = () => !document.body.classList.contains('devOpen') && !$('game').hidden && $('dialog').hidden && $('mapPanel').hidden && $('settings').hidden && $('deploy')?.hidden !== false;
 function look(dx, dy) {
   let sensitivity = (touch ? 3.35 / innerWidth : 0.00235) * settings.sens * (ctl.tank && ctl.gunner ? 1.15 / SIGHTS[ctl.sight] : ctl.ads && !ctl.tank ? settings.adsSens * ctl.zoomSens : 1);
@@ -88,8 +107,10 @@ export function rest() {
   stick = null;
   joy = [0, 0];
   dash = false;
+  lockRun(false);
+  armRun(false);
   $('joystick').firstElementChild.style.transform = '';
-  for (let k of ['shoot', 'coax', 'hand', 'ads', 'prone', 'crouch']) $(k)?.classList.remove('active');
+  for (let k of ['shoot', 'shoot2', 'coax', 'hand', 'ads', 'prone', 'crouch']) $(k)?.classList.remove('active');
 }
 // Paso al caminar en PC, con la rueda del mouse (como en Tarkov): de muy lento a normal.
 // Correr con Mayús sigue yendo a fondo. En el celular el stick ya regula la velocidad.
@@ -128,6 +149,7 @@ export function controlPacket(seq) {
     if (ctl.fire) unprime(false), (ctl.fire = tap.fire = false);
   }
   // Con Mayús se corre a fondo; si no, el teclado camina al paso elegido con la rueda.
+  if (locked && (ctl.ads || ctl.fire || ctl.crouch || ctl.prone || ctl.nade || driving() || ctl.downed)) lockRun(false);
   const walk = keys.ShiftLeft || keys.ShiftRight ? 1 : PACES[gait];
   let m = {
     t: 'input',
@@ -135,9 +157,9 @@ export function controlPacket(seq) {
     yaw: ctl.yaw,
     pitch: ctl.pitch,
 
-    f: Math.max(-1, Math.min(1, joy[1] + walk * (+!!keys.KeyW - +!!keys.KeyS))),
+    f: locked && stick === null ? 1 : Math.max(-1, Math.min(1, joy[1] + walk * (+!!keys.KeyW - +!!keys.KeyS))),
     s: Math.max(-1, Math.min(1, joy[0] + walk * (+!!keys.KeyD - +!!keys.KeyA))),
-    sprint: !!(keys.ShiftLeft || keys.ShiftRight || (dash = joy[1] > (dash ? 0.82 : 0.94))),
+    sprint: !!(keys.ShiftLeft || keys.ShiftRight || locked || (dash = joy[1] > (dash ? 0.82 : 0.94))),
     ads: ctl.ads && !ctl.nade,
     // Freno de mano: barra espaciadora o el botón táctil, mientras se mantenga apretado.
     hand: !!(keys.Space || ctl.hand),
@@ -156,6 +178,10 @@ function moveJoy(e) {
     r = rect.width * 0.4;
   let x = (e.clientX - rect.left - rect.width * 0.5) / r,
     y = (e.clientY - rect.top - rect.height * 0.5) / r;
+  // Bien por encima del borde y derecho hacia adelante: se arma el candado; al soltar ahí, queda corriendo.
+  const up = -y,
+    far = driving() ? 0 : Math.max(0, Math.min(1, (up - 1.1) / 0.85)) * (Math.abs(x) < up * 0.55 ? 1 : 0);
+  armRun(far >= 1, far);
   const d = Math.max(1, Math.hypot(x, y));
   x /= d;
   y /= d;
@@ -263,6 +289,7 @@ export function bind(pause) {
     if (document.pointerLockElement) button = null;
     if (button === 'joystick') {
       stick = id;
+      lockRun(false);
       moveJoy(e);
     } else if (button === 'reviveBtn') {
       // REANIMAR se mantiene apretado.
@@ -279,14 +306,14 @@ export function bind(pause) {
       drag.set(id, { hand: true });
       $('hand').classList.add('active');
       navigator.vibrate?.(12);
-    } else if (button && button !== 'shoot' && button !== 'coax') {
+    } else if (button && button !== 'shoot' && button !== 'shoot2' && button !== 'coax') {
       action({ dragBtn: 'drag', wrapBtn: 'bandage', doorBtn: 'swap' }[button] || button);
     } else if (e.pointerType !== 'mouse') {
       // Disparo y coaxial: se mantienen apretados y se arrastran para corregir la mira.
-      drag.set(id, { x: e.clientX, y: e.clientY, shoot: button === 'shoot', coax: button === 'coax' });
-      if (button === 'shoot') {
+      drag.set(id, { x: e.clientX, y: e.clientY, shoot: button === 'shoot' || button === 'shoot2' ? button : '', coax: button === 'coax' });
+      if (button === 'shoot' || button === 'shoot2') {
         ctl.fire = tap.fire = true;
-        $('shoot').classList.add('active');
+        $(button).classList.add('active');
       }
       if (button === 'coax') {
         ctl.coax = true;
@@ -315,14 +342,16 @@ export function bind(pause) {
   function up(e) {
     let id = e.pointerId;
     if (id === stick) {
+      if (arming && e.type === 'pointerup') lockRun(true);
+      armRun(false);
       stick = null;
       joy = [0, 0];
       $('joystick').firstElementChild.style.transform = '';
     }
     let p = drag.get(id);
     if (p?.shoot) {
-      ctl.fire = false;
-      $('shoot').classList.remove('active');
+      ctl.fire = [...drag.values()].some((q) => q !== p && q.shoot); // el otro dedo puede seguir disparando
+      $(p.shoot).classList.remove('active');
     }
     if (p?.coax) {
       ctl.coax = false;
