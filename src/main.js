@@ -2088,7 +2088,7 @@ function animatePlayers(t, dt) {
         }
     if (s.kind !== 1) trimDetail(vObj, cam.position.distanceTo(vObj.position), (touch ? 38 : 85) * settings.reach);
     // Detalle según la distancia y la calidad; con mira de aumento se acerca lo que se ve.
-    vehicleDetail(vObj, cam.position.distanceTo(vObj.position) * (me?.ads && me.kit & 28 ? 0.4 : 1), ([0.55, 0.85, 1.4, 2.2][tier] ?? 1) * settings.reach * (scant() ? 0.6 : 1), s.hp > 0 && !(vObj.userData.dentKey && !/^[0,]*$/.test(vObj.userData.dentKey)));
+    vehicleDetail(vObj, cam.position.distanceTo(vObj.position) * (me?.ads && me.kit & 28 ? 0.4 : 1), ((touch ? [0.36, 0.48, 0.8, 1.3] : [0.55, 0.85, 1.4, 2.2])[tier] ?? 1) * settings.reach * (scant() ? 0.6 : 1), s.hp > 0 && !(vObj.userData.dentKey && !/^[0,]*$/.test(vObj.userData.dentKey)));
     // Restos: piezas sueltas, torreta despedida y munición que se cocina.
     wrecks.vehicle(s, vObj, dt);
     // Motor dañado: humo y, al final, fuego.

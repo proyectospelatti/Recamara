@@ -1271,6 +1271,8 @@ function roleMold(team, role, far = 0) {
   kitMolds.set(key, mold);
   return mold;
 }
+// En una pantalla de celular el detalle fino deja de distinguirse antes.
+const PALM_SIZE = globalThis.matchMedia?.('(pointer: coarse)').matches ? 0.55 : 1;
 const UP3 = new T.Vector3(0, 1, 0),
   side3 = new T.Vector3(),
   flat3 = new T.Vector3(),
@@ -1296,7 +1298,7 @@ function buildRoleKits(team, chest, face) {
         lod.addLevel(m.clone(), 0, 0.1);
         const back = far[part][i].clone();
         back.castShadow = false;
-        lod.addLevel(back, 14, 0.1);
+        lod.addLevel(back, 14 * PALM_SIZE, 0.1);
         // A más de 70 m no se distingue: se deja de dibujar.
         lod.addLevel(new T.Group(), 70, 0.1);
         bone.add(lod);
@@ -1508,7 +1510,7 @@ export function makeSoldier(team, rifle, role = 0) {
     mesh.castShadow = k !== 2;
     mesh.receiveShadow = true;
     mesh.boundingSphere = new T.Sphere(V(0, 0.83, 0), 1.85);
-    lod.addLevel(mesh, [0, 9, 27][k], 0.12);
+    lod.addLevel(mesh, [0, 9, 27][k] * PALM_SIZE, 0.12);
   });
   root.add(lod);
   // Mano de apoyo en el arma, izquierda cerrada, derecha en el arma y puño del cuchillo.
@@ -1572,6 +1574,11 @@ export function makeSoldier(team, rifle, role = 0) {
   // primera persona), pero la sombra es la del soldado entero, con un arma simple que solo hace sombra.
   let stand = null;
   root.userData.self = (on) => {
+    // En el celular el cuerpo propio va siempre con la malla liviana: se ve de reojo y se dibuja en cada cuadro.
+    if (PALM_SIZE < 1 && lod.autoUpdate === !!on) {
+      lod.autoUpdate = !on;
+      if (on) lod.levels.forEach((l, k) => (l.object.visible = k === 1));
+    }
     blood.uSelf.value = +on; // 2: sentado, además sin el cuello de la chaqueta, que queda a la altura de la vista
     root.userData.mine = !!on;
     for (const b of [face, bones[Lhand], bones[Rhand], bones[Lsleeve]]) b.visible = !on;

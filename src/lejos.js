@@ -101,11 +101,14 @@ function average(map) {
 function slim(list) {
   const key = list[0].userData.fullGeo ?? list[0].geometry;
   let out = slims.get(key);
-  if (out) return out;
+  if (!out) slims.set(key, (out = merge(list, 1)));
+  return out;
+}
+function merge(list, level) {
   const P = [], N = [], C = [];
   const at = new T.Vector3(), turn = new T.Matrix3();
   for (const m of list) {
-    const geo = levels(m.userData.fullGeo ?? m.geometry, 1),
+    const geo = levels(m.userData.fullGeo ?? m.geometry, level),
       { position: p, normal: n, color: c } = geo.attributes,
       mats = [].concat(m.material),
       count = geo.index ? geo.index.count : p.count;
@@ -119,6 +122,7 @@ function slim(list) {
       if (mat.transparent) continue;
       tone.copy(mat.color ?? tone.set(0x555555));
       tone.multiply(average(mat.map));
+      if (level > 1 && mat.metalness > 0.4) tone.multiplyScalar(0.4); // el metal refleja: sin reflejos quedaría blanco
       for (let k = g.start; k < Math.min(count, g.start + g.count); k++) {
         const i = geo.index ? geo.index.getX(k) : k;
         at.fromBufferAttribute(p, i).applyMatrix4(m.matrix);
@@ -130,11 +134,10 @@ function slim(list) {
       }
     }
   }
-  out = new T.BufferGeometry();
+  const out = new T.BufferGeometry();
   out.setAttribute('position', new T.Float32BufferAttribute(P, 3));
   out.setAttribute('normal', new T.Float32BufferAttribute(N, 3));
   out.setAttribute('color', new T.Float32BufferAttribute(C, 3));
-  slims.set(key, out);
   return out;
 }
 // Conjuntos que se pueden juntar: cada rueda y el interior.
@@ -157,7 +160,39 @@ function bunches(root) {
   add(root, root.children.filter((o) => o.name === 'inside' && solid(o)));
   return out;
 }
-const wheels = [];
+const wheels = [],
+  LEAST = globalThis.matchMedia?.('(pointer: coarse)').matches ? 0.3 : 0.1;
+// Muy lejos, donde un vehículo ocupa unos pocos puntos: cada conjunto que se mueve por su cuenta (el casco, la torreta,
+// cada rueda) es una sola malla de celdas grandes, con el color medio de sus piezas. De cincuenta dibujos pasa a unos pocos.
+const lumps = new Map();
+function lump(list) {
+  const key = list.map((m) => (m.userData.fullGeo ?? m.geometry).uuid.slice(0, 8) + [].concat(m.material).map((q) => q.uuid.slice(0, 8)) + m.position.x.toFixed(2) + m.position.y.toFixed(2) + m.position.z.toFixed(2)).join();
+  let out = lumps.get(key);
+  if (!out) lumps.set(key, (out = simplify(merge(list, 2), 0.13)));
+  return out;
+}
+function remote(root) {
+  const out = { lumps: [], all: [] },
+    of = new Map();
+  root.traverse((o) => {
+    if (!o.isMesh || o.isSkinnedMesh || o.userData.slim) return;
+    out.all.push(o);
+    if (o.isInstancedMesh || !o.geometry?.attributes.normal || [].concat(o.material).every((m) => m.transparent)) return;
+    const l = of.get(o.parent) || [];
+    l.push(o), of.set(o.parent, l);
+  });
+  for (const [parent, list] of of) {
+    const geo = lump(list);
+    if (geo === NOTHING) continue;
+    const m = new T.Mesh(geo, plain);
+    m.name = 'slim';
+    m.userData.slim = true;
+    m.layers.mask = 0;
+    parent.add(m);
+    out.lumps.push(m);
+  }
+  return out;
+}
 // Deja listo al cargar lo que si no se armaría en plena partida, con un tirón.
 export function prepare(root) {
   root.traverse((o) => {
@@ -165,8 +200,12 @@ export function prepare(root) {
     const full = (o.userData.fullGeo ??= o.geometry);
     levels(full, 1);
     levels(full, 2);
+    // Tornillos, manijas y espejos no hacen una sombra que se note, y cada uno era un dibujo más.
+    full.boundingSphere ?? full.computeBoundingSphere();
+    if (full.boundingSphere.radius < LEAST) o.castShadow = false;
   });
   root.userData.bunches ??= bunches(root);
+  root.userData.remote ??= remote(root);
 }
 // Elige el nivel de cada pieza. far: distancia a la cámara; k: cuánto detalle pide la calidad.
 export function vehicleDetail(root, far, k, intact = true) {
@@ -174,12 +213,19 @@ export function vehicleDetail(root, far, k, intact = true) {
   const was = root.userData.detailLevel ?? 0,
     m1 = 26 * k * (was > 0 ? 0.92 : 1),
     m2 = 85 * k * (was > 1 ? 0.92 : 1),
-    level = far < m1 ? 0 : far < m2 ? 1 : 2,
+    m3 = 190 * k * (was > 2 ? 0.92 : 1),
+    level = far < m1 ? 0 : far < m2 ? 1 : far < m3 || !intact ? 2 : 3,
     faint = far > 26 ? Math.floor(Math.log2(far)) : 0,
     now = level * 100 + faint + (intact ? 0 : 50);
   if (root.userData.detailNow === now) return;
   root.userData.detailNow = now;
   root.userData.detailLevel = level;
+  if (level === 3 || was === 3) {
+    const far3 = (root.userData.remote ??= remote(root));
+    for (const m of far3.lumps) m.layers.mask = level === 3 ? 1 : 0;
+    for (const o of far3.all) o.layers.mask = level === 3 ? 0 : 1;
+    if (level === 3) return void (root.userData.bunches ??= bunches(root)).forEach(({ m }) => (m.layers.mask = 0));
+  }
   root.traverse((o) => {
     if (!o.isMesh || o.isSkinnedMesh || o.userData.slim || !o.geometry?.attributes.position) return;
     const full = (o.userData.fullGeo ??= o.geometry);
