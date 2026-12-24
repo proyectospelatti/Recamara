@@ -1,5 +1,6 @@
 import { seatCount } from './shared.js';
-import { coast } from './map.js';
+import { coast, lotes as lots, vehicles as fleet } from './map.js';
+import { nueva } from './liberation/obras.js';
 // Formato binario de la red. El estado completo con 32 jugadores ocupa ~1,5 kB
 // (antes ~3,6 kB en JSON). Posiciones con 2 cm de resolución.
 // En el istmo (±1024 m) no entra con 2 cm en 16 bits: ahí va con 3,3 cm.
@@ -17,12 +18,17 @@ const PLAYER = 41,
   POINT = 4,
   HEAD = 20,
   TANK = 8,
-  TRIP = 8;
+  TRIP = 8,
+  OBRA = 7;
 
 export function encodeState(s) {
-  const grenades = s.grenades || [];
+  // Los lugares libres de la flota para pedidos no viajan: del otro lado se completan.
+  if (coast) s = { ...s, vehicles: s.vehicles.filter((v) => !(v.absent && fleet[v.id]?.extra)) };
+  const grenades = s.grenades || [],
+    works = (s.obras || []).flatMap((ob, i) => (ob.progress || ob.ruin ? [i] : [])),
+    hands = s.obras ? s.players.flatMap((p, i) => (p.build ? [i] : [])) : [];
   const buf = new ArrayBuffer(
-      HEAD + s.players.length * (PLAYER+13) + s.vehicles.length * (VEHICLE + 7) + s.vehicles.filter((v) => v.kind === 1).length * TANK + s.vehicles.length * 5 + s.vehicles.filter((v) => v.awake).length * 12 + 2 + s.points.length * POINT + grenades.length * GRENADE + s.players.length + s.players.filter((p) => p.trip > 0).length * TRIP + (s.port ? s.points.length * 2 + 6 + s.vehicles.length : 0),
+      HEAD + s.players.length * (PLAYER+13) + s.vehicles.length * (VEHICLE + 7) + s.vehicles.filter((v) => v.kind === 1).length * TANK + s.vehicles.length * 5 + s.vehicles.filter((v) => v.awake).length * 12 + 2 + s.points.length * POINT + grenades.length * GRENADE + s.players.length + s.players.filter((p) => p.trip > 0).length * TRIP + (s.port ? s.points.length * 2 + 6 + s.vehicles.length : 0) + (s.obras ? 2 + works.length * OBRA + hands.length : 0),
     ),
     d = new DataView(buf);
   let o = 0;
@@ -200,6 +206,23 @@ export function encodeState(s) {
     o += 6;
     for (const v of s.vehicles) d.setUint8(o++, Math.min(127, Math.ceil(v.load || 0)) | (v.busy ? 128 : 0));
   }
+  // Obras empezadas (las demás no pesan nada): avance, cuánto les queda de vida, restos y pedido en curso; y quién martilla.
+  if (s.obras) {
+    d.setUint8(o++, works.length);
+    for (const i of works) {
+      const { progress, life, ruin, job } = s.obras[i];
+      d.setUint8(o, i);
+      d.setUint8(o + 1, progress >= 1 ? 250 : Math.min(249, Math.ceil(progress * 250)));
+      d.setUint8(o + 2, Math.max(1, u8(life, 255)));
+      d.setUint8(o + 3, ruin > 0 && !progress ? 1 : 0);
+      d.setUint8(o + 4, job ? job.v : 255);
+      d.setUint8(o + 5, job ? job.k : 0);
+      d.setUint8(o + 6, job ? Math.max(1, u8(job.left, 5)) : 0);
+      o += OBRA;
+    }
+    d.setUint8(o++, hands.length);
+    for (const i of hands) d.setUint8(o++, i);
+  }
   return buf;
 }
 
@@ -373,8 +396,34 @@ export function decodeState(buf, roster) {
       v.busy = b & 128 ? 1 : 0;
     }
   }
+  let obras = null;
+  if (coast && d.byteLength > o) {
+    obras = Array.from({ length: lots.length }, nueva);
+    for (let n = d.getUint8(o++); n > 0 && d.byteLength >= o + OBRA; n--, o += OBRA) {
+      const ob = obras[d.getUint8(o)],
+        v = d.getUint8(o + 4);
+      if (!ob) continue;
+      ob.progress = d.getUint8(o + 1) / 250;
+      ob.life = d.getUint8(o + 2) / 255;
+      ob.ruin = d.getUint8(o + 3);
+      if (v !== 255) ob.job = { v, k: d.getUint8(o + 5), left: d.getUint8(o + 6) / 5 };
+      const car = v !== 255 && vehicles.find((q) => q.id === v);
+      if (car) car.prep = ob.job.left;
+    }
+    for (let n = d.byteLength > o ? d.getUint8(o++) : 0; n > 0 && d.byteLength > o; n--) {
+      const p = players[d.getUint8(o++)];
+      if (p) p.build = true;
+    }
+  }
+  // Los lugares de la flota que no vinieron son los que nadie pidió.
+  if (coast && vehicles.length < fleet.length) {
+    const came = new Map(vehicles.map((v) => [v.id, v]));
+    vehicles.length = 0;
+    fleet.forEach((g, id) => vehicles.push(came.get(id) || { ...g, id, y: -60, absent: true, hp: 0, speed: 0, steer: 0, respawn: 255, seats: Array(seatCount({ ...g, id })).fill(null), ty: 0, tp: 0, cool: 0, dents: [0, 0, 0, 0], lost: 0, load: 0 }));
+  }
   return {
     t: 'state',
+    obras,
     left,
     time: d.getFloat64(1),
     phase: PHASES[d.getUint8(9)],

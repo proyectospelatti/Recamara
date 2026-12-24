@@ -18,7 +18,7 @@ test('es el istmo, con los dos bandos equipados igual', () => {
 });
 test('cada vehículo aparece libre y en seco', () => {
   const all = vehicles.map((g, i) => newVehicle(g, i));
-  for (const v of all) assert.ok(depthAt(v.x, v.z) === 0 && clearVehicle(v, v.x, v.z, v.yaw, all), 'vehículo ' + v.id + ' en ' + v.x + ',' + v.z);
+  for (const v of all.filter((q) => !q.absent)) assert.ok(depthAt(v.x, v.z) === 0 && clearVehicle(v, v.x, v.z, v.yaw, all), 'vehículo ' + v.id + ' en ' + v.x + ',' + v.z);
 });
 test('las rutas quedan libres para los vehículos', () => {
   for (const r of roadLines) {

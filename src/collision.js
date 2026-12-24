@@ -1,6 +1,7 @@
 import {solids,objects,height,ground,desert,roofOf,chimneyOf,chimneyCapOf,MILL} from './map.js';
 import {bultos,rayBulto,normalBulto,last} from './bultos.js';
 import {stoneVertices} from './stone.js';
+import {hillAt} from './cerros.js';
 const {abs,min,max,cos,sin}=Math;
 export function rayBox(x, y, z, dx, dy, dz, w, h, d, drop = 0) {
   let lo = 0,
@@ -542,6 +543,28 @@ function along(x, z, dx, dz, range) {
   }
   return route;
 }
+// Del borde del campo para afuera: pasos más largos, porque los cerros son grandes.
+function beyond(x, y, z, dx, dy, dz, range, drop, from) {
+  let prev = from;
+  for (let t = from; t < range; ) {
+    t = min(range, t + 2);
+    const px = x + dx * t,
+      pz = z + dz * t;
+    if (abs(px) <= ground.x && abs(pz) <= ground.z) { prev = t; continue; } // vuelve a entrar
+    if (hillAt(px, pz) >= y + t * (dy - drop * t)) {
+      let a = prev, b = t;
+      for (let j = 0; j < 9; j++) {
+        const mid = (a + b) / 2;
+        if (hillAt(x + dx * mid, z + dz * mid) >= y + mid * (dy - drop * mid)) b = mid;
+        else a = mid;
+      }
+      lastHit.shape = null;
+      return b;
+    }
+    prev = t;
+  }
+  return range;
+}
 // Las puertas cerradas tapan la vista pero no paran balas: solo cuentan con doors = true.
 export function obstacleDistance(x, y, z, dx, dy, dz, range, drop = 0, doors = false) {
   lastHit.shape = null;
@@ -558,9 +581,8 @@ export function obstacleDistance(x, y, z, dx, dy, dz, range, drop = 0, doors = f
   lastHit.t = range;
   let prev = 0;
   for (let t = 0.1; t <= range; t += 0.5) {
-    // Fuera del terreno no hay nada que tocar: el tiro sigue de largo hasta su alcance. Antes se
-    // cortaba en el borde del campo y dejaba un impacto dibujado en el aire.
-    if (abs(x + dx * t) > ground.x || abs(z + dz * t) > ground.z) return range;
+    // Afuera del campo pega en los cerros que lo rodean, donde se los ve.
+    if (abs(x + dx * t) > ground.x || abs(z + dz * t) > ground.z) return (lastHit.t = beyond(x, y, z, dx, dy, dz, range, drop, prev));
     if (height(x + dx * t, z + dz * t) >= y + t * (dy - drop * t)) {
       for (let j = 0; j < 10; j++) {
         const mid = (t + prev) * 0.5;

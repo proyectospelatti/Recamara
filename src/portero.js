@@ -35,6 +35,8 @@ export function attend(match, ws) {
       } else if (!client) return;
       else if (m.t === 'input') match.input(client, m);
       else if (m.t === 'weapon') match.changeGun(client, m.gun);
+      else if (m.t === 'pedido') match.order?.(client, m.i, m.k);
+      else if (m.t === 'arsenal') match.arsenal?.(client, m);
       else if (m.t === 'spawn') match.setSpawn(client, m.at);
       else if (m.t === 'squad') match.setSquad(client, m.squad);
       else if (m.t === 'kit')

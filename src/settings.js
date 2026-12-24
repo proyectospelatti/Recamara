@@ -20,6 +20,9 @@ export const defaults = {
   autoRes: true,
   // Sangre al recibir un tiro, manchas y charcos.
   blood: true,
+  // Voces de los soldados (0 no, 1 solo mi bando, 2 todas) y su texto en pantalla.
+  voices: 2,
+  subs: true,
   master: 0.85,
   combat: 1,
   ambient: 0.8,
@@ -105,6 +108,8 @@ const groups = [
       { key: 'master', label: 'Volumen general', min: 0, max: 1, step: 0.05, fmt: (v) => Math.round(v * 100) + '%' },
       { key: 'combat', label: 'Combate y vehículos', min: 0, max: 1, step: 0.05, fmt: (v) => Math.round(v * 100) + '%' },
       { key: 'ambient', label: 'Ambiente', min: 0, max: 1, step: 0.05, fmt: (v) => Math.round(v * 100) + '%' },
+      { key: 'voices', label: 'Voces de los soldados', type: 'choice', options: [[0, 'NO'], [1, 'MI BANDO'], [2, 'TODAS']] },
+      { key: 'subs', label: 'Texto de las voces', type: 'toggle' },
       { key: 'ui', label: 'Avisos', min: 0, max: 1, step: 0.05, fmt: (v) => Math.round(v * 100) + '%' },
     ],
   },

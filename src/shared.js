@@ -127,7 +127,7 @@ export const dizzy = (p) => (p.stun > 0 ? min(1, p.stun / 2) : 0);
 export const FINISH = { life: 60, grace: 0.9, score: 1 };
 export const wrapTime = (role, mate) => (mate ? WOUND.mate : WOUND.self) * (role === 1 ? WOUND.medic : 1);
 // Apoyo: los aliados cerca (y él mismo) recuperan munición, granadas y cohetes con el tiempo.
-export const SUPPORT = { radius: 8, every: 3.5, grenadeEvery: 3, rocketEvery: 3 };
+export const SUPPORT = { radius: 8, every: 3.5, rocketEvery: 3 };
 // Tirador: el rival que recibe un tiro suyo queda marcado en el mapa del equipo.
 export const SPOT = 8;
 // Cohete del LC-90 (carga hueca). speed y gravity: vuelo lento con poca caída, hay que

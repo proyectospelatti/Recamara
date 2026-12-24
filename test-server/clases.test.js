@@ -163,7 +163,7 @@ test('Médico: cura a los aliados cerca y reanima a los caídos', () => {
   assert.ok(Math.hypot(ally.p.x - 70, ally.p.z + 60) > 20);
 });
 
-test('Apoyo: reparte munición y granadas a los aliados cerca, pero no cohetes', () => {
+test('Apoyo: reparte munición a los aliados cerca, pero no granadas ni cohetes', () => {
   const m = new Match();
   const sup = m.join(mock(), 'Apoyo', 0, { role: 2 }),
     foe = m.join(mock(), 'Rival'),
@@ -178,7 +178,7 @@ test('Apoyo: reparte munición y granadas a los aliados cerca, pero no cohetes',
   put(foe, 120, 60);
   run(m, 30 * 12);
   assert.ok(ally.p.reserve >= 30, 'recibió cargadores: ' + ally.p.reserve);
-  assert.ok(ally.p.grenades >= 1);
+  assert.equal(ally.p.grenades, 0, 'las granadas no se reponen solas');
   assert.ok(kinds(ally, 'aid').some((e) => e.type === 'ammo'));
   assert.ok(ally.p.reserve <= WEAPONS[ally.p.gun].reserve);
   assert.equal(sup.p.ammo + sup.p.reserve, 0, 'el apoyo no se recarga cohetes solo en el campo');

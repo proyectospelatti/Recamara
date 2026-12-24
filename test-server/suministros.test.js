@@ -25,7 +25,7 @@ test('el tipo de cada vehículo se reconoce solo por su número, como llega por 
     const v = { id, kind: g.kind };
     assert.deepEqual([isCargo(v), isTruck(v), isQuad(v), lightArmor(v)], [!!g.cargo, !!g.truck, !!g.quad, !!g.light], 'vehículo ' + id);
   });
-  assert.equal(vehicles.filter((v) => v.cargo).length, 4);
+  assert.equal(vehicles.filter((v) => v.cargo && !v.extra).length, 4);
   assert.equal(seatCount({ id: vehicles.findIndex((v) => v.cargo), kind: 0 }), 2);
 });
 test('los barcos traen lo mismo a los dos puertos', () => {
@@ -72,13 +72,13 @@ test('se reaparece en el sector elegido, gastando suministros; sin suministros, 
   for (const bad of [99, -5, 1.5, 'x', null]) m.setSpawn(c, bad);
   assert.equal(c.spawnAt, 8);
 });
-test('al cambiar de manos se salva la mitad del depósito', () => {
+test('el que captura se queda con todo el depósito', () => {
   const { m, c, r, run } = game();
   Object.assign(m.points[8], { owner: 0, progress: -0.2, supply: 200 });
   Object.assign(r.p, { x: points[8].x, z: points[8].z, y: height(points[8].x, points[8].z) });
   run(25, () => (r.p.hp = 100));
   assert.equal(m.points[8].owner, 1);
-  assert.equal(m.points[8].supply, 100);
+  assert.equal(m.points[8].supply, 200);
 });
 test('suministros, reloj y carga viajan por la red', () => {
   const { m } = game(),
@@ -92,5 +92,5 @@ test('cada sector tiene su depósito con tres pallets y cada bando su muelle, y 
   assert.equal(depots.length, points.length);
   for (const [i, d] of depots.entries()) assert.ok(d.pile.length === 3 && Math.hypot(d.x - points[i].x, d.z - points[i].z) < 48, points[i].name);
   assert.equal(piers.length, 2);
-  for (const id of vehicles.keys()) if (vehicles[id].cargo) assert.ok(clearVehicle(newVehicle(vehicles[id], id), docks[vehicles[id].team].x + (vehicles[id].team ? -9 : 9), docks[vehicles[id].team].z, vehicles[id].yaw, []));
+  for (const id of vehicles.keys()) if (vehicles[id].cargo && !vehicles[id].extra) assert.ok(clearVehicle(newVehicle(vehicles[id], id), docks[vehicles[id].team].x + (vehicles[id].team ? -9 : 9), docks[vehicles[id].team].z, vehicles[id].yaw, []));
 });

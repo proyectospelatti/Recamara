@@ -48,6 +48,16 @@ def tacho_herramientas(x, z, ry=0, col=0xa8402f):
             for b in (-1, 1): torno('goma', NEGRO, [(a * .27 - .025, .07), (a * .27 + .025, .07)], (.07, b * .15), 10, 'x')
 def tablon(x0, x1, y, z, w, e=.05, col=None, mat='wood'): caja(mat, col or uno((MAD, MAD2, MAD3, 0x94795a)), ((x0 + x1) / 2, y, z), (abs(x1 - x0), e, w), (0, an(.006), 0), b=.008)
 
+TRAZOS = dict(T='0525 5150', A='0004 0425 2545 4440 0242', L='0500 0040', E='0500 0040 0232 0545', R='0005 0535 3544 4433 3302 2240', S='4534 3514 1403 0332 3241 4130 3000', N='0005 0540 4045')
+def letrero(texto, x, y, z, h, col=0xe8dfc4):
+    """Letras pintadas a mano con trazos rectos. Miran hacia -z; el texto se lee desde el frente."""
+    if E.niv == 2: return
+    e = h / 5; w = h * 1.12; x0 = x + (len(texto) - 1) * w / 2
+    for i, l in enumerate(texto):
+        for q in TRAZOS[l].split():
+            a, b = [Vector((x0 - i * w - (int(q[k]) - 2) * e, y + (int(q[k + 1]) - 2.5) * e, z)) for k in (0, 2)]; d = b - a
+            caja('paint', col, (a + b) / 2, (d.length + e * .5, e * .72, .008), (0, 0, math.atan2(d.y, d.x)), b=0, desgaste=False)
+
 # ---------- Lote marcado: estacas, cinta y líneas de cal ----------
 def _lote(w, a, f, cel):
     for x in (-1, 1):
@@ -150,7 +160,7 @@ def tl_lona():
     paso()
     # Banco de trabajo con tablero de herramientas.
     with en(-3.02, .07, 2.3, ry=pi / 2): taller()
-    if E.cols: E.cols[:] = [c for c in E.cols if 0]
+    if E.niv == 0: E.cols.clear()
     paso()
     # Aparejo a cadena corrido sobre el riel.
     caja('paint', AMAR, (0, LH1 - .47, 1.9), (.24, .2, .3), b=.02); cadena(0, 2.75, LH1 - .56, 1.9); cadena(.09, 2.2, LH1 - .56, 1.86, 0x8a8c84)
@@ -176,7 +186,7 @@ def tl_lona():
     for s in (-1, 1):   # luces de trabajo en el arco del frente
         x, y = en_arco(s * .5, LW - .3, LH0, LH1 - .3); reflector(x, y, LZ[0] + .15, s * .3); punto('luz', x, y, LZ[0])
     if E.niv < 2:
-        caja('wood', 0x8f8468, (0, LH1 + .02, LZ[0] - .36), (1.9, .5, .04), b=.012); calco('combustible', (0, LH1 + .02, LZ[0] - .385), 1.75, .42)
+        caja('wood', 0x8f8468, (0, LH1 + .02, LZ[0] - .36), (1.9, .5, .04), b=.012); letrero('TALLER', 0, LH1 + .02, LZ[0] - .385, .26)
     for s in (-1, 1): c_caja((s * (LW + .02), .95, .05), (.09, 1.9, 9.6)); c_caja((s * 3.5, 2.55, .05), (.4, 1.3, 9.6), mat='tela')
     c_caja((0, 1.9, LZ[5] + .1), (7.8, 3.8, .09)); c_caja((-3.02, .55, 2.3), (.86, .95, 2.4), mat='madera'); c_caja((3.05, .55, -.2), (.86, 1.05, .86), mat='goma')
     c_cil((3.25, 0, 1.75), .3, .95, 'metal'); c_cil((3.28, 0, -1.15), .3, .95, 'metal'); c_cil((2.72, 0, -1.45), .3, .95, 'metal'); c_caja((2.75, .8, 3.2), (.6, 1.5, 1.2), mat='metal', pen=False); c_caja((-3.2, .45, -1.75), (.5, .85, .8), mat='madera'); c_caja((-2.75, .5, 4.05), (.72, .95, .5), mat='metal')
@@ -251,7 +261,7 @@ def tp_marco():
             caja('paint', AMAR, (0, 4.41, z), (9.5, .4, .03), b=0)
         if E.niv == 0:
             for i in range(13): caja('paint', AMAR2, (-4.5 + i * .75, 4.41, z), (.03, .38, .17), b=0)
-    if E.niv < 2: calco('rayas', (-4.1, 4.41, -3.5), 1.2, .3); calco('rayas', (4.1, 4.41, -3.5), 1.2, .3); calco('placa', (0, 4.41, -3.49), 1.1, .34)
+    if E.niv < 2: calco('rayas', (-4.1, 4.41, -3.5), 1.2, .3); calco('rayas', (4.1, 4.41, -3.5), 1.2, .3)
     paso()
     caja('paint', 0xa8402f, (.7, 4.78, -3.2), (.95, .3, .8), b=.04); torno('steel', HIERRO, [(.38, .13), (.4, .17), (1.0, .17), (1.02, .13)], (4.98, -3.2), 14, 'x')
     for k in (-.1, .1): barra('steel', 0x3b3b38, (.7 + k, 3.15, -3.2), (.7 + k, 4.8, -3.2), .012, 5)
@@ -263,7 +273,8 @@ def tp_techo():
     for i, (z0, z1) in enumerate(((.2, 2.4), (2.4, 4.35), (4.35, 6.5))):
         with clave(): tela('lona', (LONA2, LONA, LONA2)[i], paño_(z0, z1), 24, 6)
         paso()
-    with clave(): tela('lona', LONA3, lambda u, v: (lambda x: Vector((x, .12 + v * (2.5 + 2.1 * max(0, 1 - (x / (PCX + .02)) ** 2) ** .5), 6.42 + .05 * sin(u * 24) * (1 - v * .7))))((u - .5) * 2 * 3.12) if 0 else (lambda x: Vector((x, .12 + v * (2.46 + 2.1 * max(0, 1 - (x / (PCX + .05)) ** 2) ** .5), 6.42 + .05 * sin(u * 24) * (1 - v * .7))))((u - .5) * 6.3), 22, 6)
+    # Fondo: baja hasta el piso entre los contenedores y, a los costados, cierra la media luna sobre ellos.
+    with clave(): tela('lona', LONA3, lambda u, v: (lambda x: (lambda y0: Vector((x, y0 + v * (2.6 + 2.1 * max(0, 1 - (x / (PCX + .05)) ** 2) ** .5 - y0), 6.42 + .05 * sin(u * 24) * (1 - v * .7))))(.12 if abs(x) < 3.2 else 2.5))((u - .5) * 2 * (PCX + .04)), 34, 6)
     paso()
     # Red de camuflaje tendida del techo a los costados del frente.
     for s in (-1, 1): paño('red', lambda u, v: Vector((s * (3.0 + u * 2.5), 3.35 - .75 * u * u - v * (1.0 + .5 * u) - .16 * sin(pi * v) * sin(pi * u), .25 - .5 * v - .12 * sin(u * 7))), 8, 6, 'calado', 2, 1)
@@ -298,7 +309,7 @@ def tp_techo():
     paso()
     for s in (-1, 1): reflector(s * 3.6, 2.95, .1, s * .25); punto('luz', s * 3.6, 2.95, -.05)
     muro_bolsas([(-5.35, -.25), (-3.5, -.2)], 3, basta=True); muro_bolsas([(3.5, -.2), (5.35, -.25)], 3, basta=True)
-    if E.niv < 2: caja('wood', 0x8f8468, (0, 4.86, .12), (2.2, .5, .04), (.0, 0, 0), b=.012); calco('peligro', (-.78, 4.86, .095), .36, .36, mat='calado'); calco('placa', (.2, 4.86, .095), 1.3, .4)
+    if E.niv < 2: caja('wood', 0x8f8468, (0, 4.86, .12), (2.2, .5, .04), (.0, 0, 0), b=.012); letrero('TALLER', 0, 4.86, .095, .3)
     c_caja((0, 2.2, 6.42), (6.2, 4.3, .09)); c_caja((0, 4.2, 3.35), (6.2, .8, 6.1)); c_caja((-2.75, .4, .15), (.72, .75, .72), mat='goma'); c_caja((-2.55, .6, 2.6), (.75, 1.1, 1.2), mat='metal', pen=False); c_caja((2.62, .4, 2.58), (1.15, .7, .9), mat='madera'); c_cil((2.75, 0, 5.7), .3, .96, 'metal'); c_cil((2.68, 0, 5.05), .3, .96, 'metal'); c_caja((-2.7, .7, 4.6), (.45, 1.4, .6), mat='metal'); c_caja((-2.72, .5, 5.75), (.5, .95, .72), mat='metal')
     for s in (-1, 1): c_caja((s * 4.42, .26, -.22), (1.9, .5, .42), mat='tierra', pen=False)
     punto('uso', 0, 0, -6.8)
@@ -312,7 +323,7 @@ def _fusil(x, y, z, k=0, rx=.14, acostado=False):
         if E.niv == 0 and k % 3: torno('steel', F, [(.36, .013), (.38, .017), (.47, .017), (.5, .021)], (0, .068), 9, 'y')
         if E.niv == 0 and k % 3 == 2: barra('steel', 0x2b2b28, (0, .98, 0), (0, 1.14, 0), .017, 9)
 def _poste(x, z, h, gx=0, gz=0): cano('wood', uno((MAD, MAD2, MAD3)), [(x, -.1, z), (x + gx * .35, h * .5, z + gz * .35), (x + gx, h, z + gz)], .055, 7 if E.niv == 0 else 4, 3, .042)
-def _alto(x, z): return 2.95 - .055 * x * x - .075 * (z - .4) * (z - .4) - .12 * abs(sin(x * 1.5)) * abs(cos(z * 1.3)) - (1.5 * max(0, abs(x) - 3.35) + 1.5 * max(0, z - 2.75) + .5 * max(0, -z - 2.4))
+def _alto(x, z): return 2.95 - .055 * x * x - (.075 if z > .4 else .028) * (z - .4) * (z - .4) - .12 * abs(sin(x * 1.5)) * abs(cos(z * 1.3)) - (1.5 * max(0, abs(x) - 3.35) + 1.5 * max(0, z - 2.75) + .25 * max(0, -z - 2.4))
 @prop('obras', 'Arsenal de campaña: piso', 'obra', vida=0, pen=True, mat='madera', lejos=50)
 def ta_piso():
     for x in (-2.6, 0, 2.6): perfil_barra('wood', MAD2, (x, -.05, -2.3), (x, -.05, 2.65), .16, .16)
@@ -329,7 +340,7 @@ def ta_marco():
             with en(0, f * .165, 0): muro_bolsas(P, 1, basta=True)
         else: muro_bolsas(P, 5)
         paso()
-    for x, z, h, gx, gz in ((-3.1, -2.35, 2.55, .12, .1), (3.1, -2.35, 2.55, -.12, .1), (-3.0, 2.5, 2.3, .1, -.1), (3.0, 2.5, 2.3, -.1, -.1), (0, 2.6, 2.75, 0, -.1), (0, -2.55, 2.85, 0, .12)): _poste(x, z, h, gx, gz); c_cil((x, 0, z), .07, h - .1, 'madera', False); paso()
+    for x, z, h, gx, gz in ((-3.1, -2.35, 2.55, .12, .1), (3.1, -2.35, 2.55, -.12, .1), (-3.0, 2.5, 2.3, .1, -.1), (3.0, 2.5, 2.3, -.1, -.1), (0, 2.6, 2.75, 0, -.1)): _poste(x, z, h, gx, gz); c_cil((x, 0, z), .07, h - .1, 'madera', False); paso()
     for a, b in (((-3.0, 2.48, -2.27), (3.0, 2.48, -2.27)), ((-2.92, 2.24, 2.42), (2.92, 2.24, 2.42)), ((-3.0, 2.45, -2.25), (-2.92, 2.25, 2.4)), ((3.0, 2.45, -2.25), (2.92, 2.25, 2.4))): barra('wood', MAD2, a, b, .038, 7)
     paso()
     for s in (-1, 1): c_caja((s * 3.5, .42, .2), (.55, .82, 4.4), mat='tierra', pen=False); c_caja((s * 2.95, .42, 2.62), (.9, .82, .75), mat='tierra', pen=False)
@@ -373,7 +384,7 @@ def ta_red():
     for i in range(3): paño('red', lambda u, v: (lambda x, z: Vector((x, max(.95, _alto(x, z)), z)))((u - .5) * 8.0, -3.3 + (i + v) * 2.2), 16, 6, 'calado', 3, 1); paso()
     for s in (-1, 1): _tirante((s * 3.6, 2.0, -2.9), (s * 4.0, 0, -3.3)); _tirante((s * 3.5, 1.7, 2.9), (s * 4.0, 0, 3.35))
     cano('goma', NEGRO, [(0, 2.72, 2.4), (.05, 2.55, 1.2), (0, 2.4, .1)], .01, 5, 3); torno('paint', OLIVA2, [(2.18, .17), (2.2, .16), (2.32, .05), (2.42, .03)], (0, .1), 14, 'y'); torno('glow', 0xffe2a8, [(2.13, .02), (2.16, .06), (2.21, .06)], (0, .1), 10, 'y'); punto('luz', 0, 2.1, .1)
-    if E.niv < 2: caja('wood', 0x8f8468, (0, 2.42, -2.42), (1.7, .38, .035), b=.012); calco('visor', (-.6, 2.42, -2.442), .3, .15); calco('placa', (.18, 2.42, -2.442), 1.05, .3)
+    if E.niv < 2: caja('wood', 0x8f8468, (0, 2.42, -2.42), (1.7, .38, .035), b=.012); letrero('ARSENAL', 0, 2.42, -2.445, .2)
     for x, z, g in ((-1.95, 1.9, .42), (0, 2.25, 0), (1.95, 1.9, -.42)): c_caja((x, .95, z), (1.6, 1.8, .42), g)
     c_caja((-1.2, .5, -1.35), (2.9, .86, .62)); c_caja((2.35, .85, -.9), (.36, 1.6, 1.3), mat='tela'); c_caja((2.5, .33, .78), (.5, .55, 1.0)); c_caja((-2.73, .33, .68), (.5, .55, 1.0)); c_caja((0, 2.62, 0), (6.4, .3, 5.0), mat='tela')
     punto('uso', .9, 0, -.4)
@@ -382,12 +393,12 @@ def ta_red():
 def ruina(partes, tope, cae, semilla):
     """Las mismas piezas, vencidas hacia un lado, quemadas y con faltantes."""
     for f in partes: f()
-    if E.cols: E.cols.clear()
-    if E.puntos: E.puntos.clear()
+    if E.niv == 0: E.cols.clear()
+    if E.niv == 0: E.puntos.clear()
     R = np.random.default_rng(semilla); out = []
     for t, m, c, me, d in T.PIECES:
         V = np.empty(len(me.vertices) * 3); me.vertices.foreach_get('co', V); V = V.reshape(-1, 3); lo, hi = V.min(0), V.max(0); ce = (lo + hi) / 2; alto = hi[1] > .3; t = t & 3
-        if m in ('glow', 'calco') or (alto and R.random() < .3 and not t & 2) or (m == 'calado' and R.random() < .5): continue
+        if m in ('glow', 'calco') or (alto and R.random() < .3 and not t & 2) or (m == 'calado' and R.random() < .5) or (m == 'lona' and alto and R.random() < .4) or (not t & 2 and float(np.sort(hi - lo)[-1]) < .16): continue
         if alto:
             # Más caído cuanto más arriba estaba, corrido hacia donde se venció y con cada pieza torcida.
             y = V[:, 1]; k = np.clip(y / tope, 0, 1.2); V[:, 1] = np.where(y < .3, y, .3 + (y - .3) * (.1 + .24 * R.random() + .16 * np.abs(np.sin(V[:, 2] * 1.3 + V[:, 0])))); V[:, 0] += cae[0] * k ** 1.5 + .12 * np.sin(V[:, 1] * 9 + V[:, 2] * 4); V[:, 2] += cae[1] * k ** 1.5 + .1 * np.sin(V[:, 0] * 5)

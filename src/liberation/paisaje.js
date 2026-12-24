@@ -9,6 +9,7 @@ import { SIZE, HALF, CELL, lakes, LAKE_Y, roadLines, roadNear, paved, waterAt, w
 import { broadleaf, needles, scales, broadCrown, pineCrown, cypressCrown, shrub, thicket, foliage, leafPhoto, trunk } from '../trees.js';
 import { bushes } from '../matorrales.js';
 import { rustling } from '../matas.js';
+import { rankLeaves, thinning, arriving } from '../fundido.js';
 import { abrirGrupo, abrirCalcos, LoteLib, moldeLib, materialLib } from '../props-liberation-mallas.js';
 import { PROPS } from '../props-liberation.js';
 import base from './base.bin';
@@ -371,11 +372,13 @@ export function landscape(scene, H, mobile) {
       [broadCrown(31, dense), leafPhoto('copa', () => broadleaf(92, 5)), 0.035, 1.055, 0.185],
       [pineCrown(12, dense), leafPhoto('pino', needles), 0.022, 0.51, 0.055],
       [cypressCrown(44, dense), leafPhoto('cipres', scales), 0.035, 0.266, 0.098],
-      [shrub(7, mobile ? 0.55 : 0.9), leafPhoto('matorral', () => broadleaf(84, 18)), 0.05, 1.53, 0, 0xdcd4dc],
+      [shrub(7, mobile ? 0.8 : 0.9), leafPhoto('matorral', () => broadleaf(84, 18)), 0.05, 1.53, 0, 0xdcd4dc],
       [broadCrown(87, dense, 1.05, 0.85), leafPhoto('copa', () => broadleaf(92, 5)), 0.035, 1.18, 0.12, 0xf6ecc4],
       [thicket(5, mobile ? 0.6 : 1), leafPhoto('matorral', () => broadleaf(84, 18)), 0.045, 1, 0, 0xdcd4dc],
     ],
-    span = { value: 100 },
+    fuera = { value: new T.Vector2(80, 100) }, // franja donde el árbol entero pasa a ser tarjeta
+    ralea = { value: new T.Vector4(20, 40, 1, 0.6) }, // y donde se le van las hojas de más
+    encoge = { value: new T.Vector2(45, 60) }, // los arbustos sueltos se achican hasta el suelo
     CAP = mobile ? [110, 420] : [260, 1100],
     bark = triplanar(new T.MeshLambertMaterial(), 'tronco', 9, 1.5, 1.7),
     stem = [trunk(false, mobile ? 9 : 12), trunk(false, 5)];
@@ -392,6 +395,8 @@ export function landscape(scene, H, mobile) {
   const sets = kinds.map(([shape, tex, sway, , , color], k) => {
     const mat = k === 5 ? rustling(skin(foliage(tex, time, 0.012, color), 'copa'), time, false) : skin(foliage(tex, time, sway, color), 'copa'),
       sparse = new T.BufferGeometry();
+    rankLeaves(shape.leaves);
+    thinning(mat, k === 3 ? { ralea, encoge } : { ralea, fuera });
     for (const n in shape.leaves.attributes) sparse.setAttribute(n, shape.leaves.attributes[n]);
     sparse.setIndex(shape.leaves.index);
     const hi = dyn(shape.leaves, mat, CAP[0], k !== 3),
@@ -433,14 +438,9 @@ export function landscape(scene, H, mobile) {
   }
   // Tarjetas de lejos, en manchones de 256 m.
   const cardMat = (name, kind) => {
-    const m = plants(leafPhoto(name, () => leaves(kind, 0))),
-      was = m.onBeforeCompile;
-    m.onBeforeCompile = (s, r) => {
-      was.call(m, s, r);
-      s.uniforms.cerca = span;
-      s.vertexShader = 'uniform float cerca;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed*=step(cerca,distance(instanceMatrix[3].xz,cameraPosition.xz));');
-    };
+    const m = plants(leafPhoto(name, () => leaves(kind, 0)));
     m.customProgramCacheKey = () => 'lejos' + H.tier();
+    arriving(m, fuera);
     return m;
   };
   const farMat = [cardMat('roble_lejos', 0), cardMat('pino_lejos', 1), cardMat('matorral', 3)],
@@ -471,6 +471,7 @@ export function landscape(scene, H, mobile) {
   }
   let R = 100,
     near = 50,
+    brush = 62,
     lx = 1e9,
     lz = 0,
     lyaw = 0,
@@ -506,7 +507,10 @@ export function landscape(scene, H, mobile) {
       close = near * min(zoom, 1.6),
       fx = -sin(yaw),
       fz = -cos(yaw);
-    span.value = far;
+    // Se recalcula cada 3 m: las franjas terminan antes, para que al cambiar ya no quede diferencia.
+    fuera.value.set(far * 0.8 - 4, far - 4);
+    ralea.value.x = close * 0.45, ralea.value.y = close - 4;
+    encoge.value.set(brush * zoom * 0.6, brush * zoom - 4);
     for (let i = max(0, floor((p.x - far + HALF) / GRID)); i <= (p.x + far + HALF) / GRID; i++)
       for (let j = max(0, floor((p.z - far + HALF) / GRID)); j <= (p.z + far + HALF) / GRID; j++)
         for (const t of cells.get(i * 100 + j) || []) {
@@ -515,7 +519,7 @@ export function landscape(scene, H, mobile) {
             d = hypot(dx, dz);
           if (d > far) continue;
           if (t.solid) around.push(t);
-          if (t.k === 3 && d > 62 * zoom) continue;
+          if (t.k === 3 && d > brush * zoom) continue;
           // Atrás de la cámara solo lo cercano, por la sombra que tira.
           if (d > 26 && dx * fx + dz * fz < d * 0.1) continue;
           const s = sets[t.k],
@@ -690,7 +694,9 @@ export function landscape(scene, H, mobile) {
     },
     setTier(q) {
       R = [58, 78, 105, 140][q] * (mobile ? 0.85 : 1);
-      near = [24, 32, 44, 60][q];
+      near = [30, 40, 52, 66][q];
+      brush = [52, 62, 76, 90][q];
+      ralea.value.z = [0.6, 0.85, 1, 1][q], ralea.value.w = [0.3, 0.42, 0.55, 0.7][q];
       lx = 1e9;
       const n = (g, k) => 6 * floor((g.index.count * k) / 6);
       for (const s of sets) s.full.setDrawRange(0, n(s.full, [0.6, 0.85, 1, 1][q])), s.sparse.setDrawRange(0, n(s.sparse, [0.3, 0.42, 0.55, 0.7][q]));

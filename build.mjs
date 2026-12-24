@@ -11,15 +11,17 @@ const listar = (dir) =>
 const sonidosVehiculos = {
   name: 'sonidos-vehiculos',
   setup(b) {
-    b.onResolve({ filter: /^sonidos-vehiculos$/ }, () => ({ path: 'sonidos-vehiculos', namespace: 'sonidos-vehiculos' }));
-    b.onLoad({ filter: /.*/, namespace: 'sonidos-vehiculos' }, () => {
-      const files = listar(carpetaVehiculos).sort();
-      const nombres = files.map((f) => relative(carpetaVehiculos, f).split('\\').join('/'));
+    // sonidos-vehiculos y sonidos-voces: cada uno, su carpeta de src/sonidos.
+    b.onResolve({ filter: /^sonidos-(vehiculos|voces)$/ }, (q) => ({ path: q.path, namespace: 'sonidos-carpeta' }));
+    b.onLoad({ filter: /.*/, namespace: 'sonidos-carpeta' }, (q) => {
+      const carpeta = q.path === 'sonidos-voces' ? resolve('src/sonidos/voces') : carpetaVehiculos;
+      const files = listar(carpeta).sort();
+      const nombres = files.map((f) => relative(carpeta, f).split('\\').join('/'));
       return {
         contents:
           files.map((f, i) => 'import f' + i + ' from ' + JSON.stringify('./' + nombres[i]) + ';').join('\n') +
           '\nexport default {' + nombres.map((n, i) => JSON.stringify(n) + ': f' + i).join(', ') + '};',
-        resolveDir: carpetaVehiculos,
+        resolveDir: carpeta,
         watchFiles: files,
       };
     });
@@ -50,7 +52,7 @@ const css =
   font('barlow_Barlow-SemiBold.ttf', 'Barlow', 600) +
   read('src/game.css', 'utf8');
 const sello = createHash('sha256');
-for (const f of ['codec', 'shared', 'match', 'map', 'entorno', 'collision', 'matorrales', 'subida', 'tomas', 'kit', 'liberation/costa', 'liberation/terreno', 'liberation/suministros', 'liberation/lotes', 'liberation/obras', 'liberation/costos']) sello.update(read('src/' + f + '.js'));
+for (const f of ['codec', 'shared', 'match', 'map', 'entorno', 'collision', 'cerros', 'matorrales', 'subida', 'tomas', 'kit', 'liberation/costa', 'liberation/terreno', 'liberation/suministros', 'liberation/lotes', 'liberation/obras', 'liberation/costos']) sello.update(read('src/' + f + '.js'));
 let html = read('src/index.html', 'utf8')
   .replace('<html ', '<html data-v="' + JSON.parse(read('package.json', 'utf8')).version + '" data-red="' + sello.digest('hex').slice(0, 10) + '" ')
   .replace('/*CSS*/', () => css)

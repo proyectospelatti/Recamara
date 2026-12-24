@@ -5,7 +5,7 @@
 // así al capturarlo se queda con todo y lo usa enseguida.
 //   progress: 0 a 1. life: 0 a 1. ruin: segundos que quedan de los restos. job: { v, k, left, total, by } un pedido en curso.
 import { lotes, obras as piezasDe, vehicles as garages, points, height } from '../map.js';
-import { DT, kindOf, garageKind, zoneRadius } from '../shared.js';
+import { DT, ROLES, kindOf, garageKind, zoneRadius } from '../shared.js';
 import { OBRAS, PEDIDOS, ARSENAL, alLote, enMarco, enMundo } from './lotes.js';
 import { SUPPLY } from './suministros.js';
 import { costoEquipo, basico } from './costos.js';
@@ -20,7 +20,9 @@ export const OBRA = {
   ruin: 200, // segundos que quedan los restos
   lost: 240, // segundos hasta que se retira un vehículo pedido y abandonado
   warn: 14, // segundos entre avisos de ataque
-  refill: 1, // lo que gasta en suministros cada reposición de munición en el arsenal
+  refill: 1, // lo que gasta en suministros cada reposición de balas y vendas en el arsenal
+  nade: 4, // cada granada, que solo se da si la piden
+  role: 2, // cambiar de clase: viene con las granadas y las vendas de su dotación
   reparar: 3, // puntos por dejar una obra como nueva
   capturar: 10, // lo que vale para cada uno tomar un sector
 };
@@ -51,7 +53,7 @@ export function obraEn(x, z, reach, playa = false, ok = () => true) {
   return best;
 }
 // Qué puede hacer con las manos: 'construir', 'reparar' o null.
-export const trabajo = (ob) => (ob.progress < 1 ? 'construir' : ob.life < 0.995 ? 'reparar' : null);
+export const trabajo = (ob) => (ob.progress < 1 ? 'construir' : ob.life < 1 ? 'reparar' : null);
 // Cuántos tiene ya el bando de un pedido, y el primer lugar libre de la flota.
 export function cupo(vehicles, team, k) {
   let used = 0,
@@ -202,7 +204,7 @@ export const construccion = {
       // Terminado: sale solo, cuando la salida está libre.
       if (job.left > 0 || ocupado(lotes[i], this.vehicles, v.id)) return;
       v.prep = 0;
-      v.roll = { i, left: 14 };
+      v.leaving = { i, left: 14 };
       ob.job = null;
       this.tellTeam(v.team, { kind: 'pedido', what: 'listo', i, k: job.k, vehicle: v.id, id: job.by });
     });
@@ -263,17 +265,17 @@ export const construccion = {
   },
   // Entrada de un vehículo recién armado que sale solo del taller, despacio y frenando si hay alguien adelante.
   rollOut(v) {
-    const { roll } = v,
-      l = lotes[roll.i],
+    const { leaving } = v,
+      l = lotes[leaving.i],
       o = OBRAS[l.kind].lote,
       k = kindOf(v),
       [, b] = enMarco(l, v.x, v.z),
       stop = { hand: true };
-    if ((roll.left -= DT) <= 0 || b <= -o.frente - k.d - 0.7) return (v.roll = null), stop;
+    if ((leaving.left -= DT) <= 0 || b <= -o.frente - k.d - 0.7) return (v.leaving = null), stop;
     for (const { p } of this.clients.values()) {
       if (p.hp <= 0 || p.vehicle >= 0 || abs(p.x - v.x) > 12 || abs(p.z - v.z) > 12) continue;
       const [pa, pb] = enMarco(l, p.x, p.z);
-      if (abs(pa) < k.w + 0.7 && pb < b && pb > b - k.d - 2.4) return (roll.left += DT * 0.7), stop;
+      if (abs(pa) < k.w + 0.7 && pb < b && pb > b - k.d - 2.4) return (leaving.left += DT * 0.7), stop;
     }
     return { f: v.speed < 2.1 ? 0.6 : 0, s: 0 };
   },
@@ -294,10 +296,11 @@ export const construccion = {
     if (p.hp <= 0 || p.vehicle >= 0 || p.ko > 0 || this.phase !== 'playing') return false;
     const i = this.arsenalAt(p);
     if (i < 0) return no('ACERCATE AL ARSENAL');
+    if (m.nade === true) return this.buyNade(c, i);
     const was = [c.nextKit, c.nextRole, c.nextPrimary, c.nextSecondary],
       pt = this.points[lotes[i].point];
     this.setKit(c, m.kit, { role: m.role, primary: m.primary, secondary: m.secondary });
-    const cost = costoEquipo({ role: c.nextRole, primary: c.nextPrimary, secondary: c.nextSecondary, kit: c.nextKit }, { role: c.role, primary: c.primary, secondary: c.secondary, kit: c.mounted || 0 });
+    const cost = costoEquipo({ role: c.nextRole, primary: c.nextPrimary, secondary: c.nextSecondary, kit: c.nextKit }, { role: c.role, primary: c.primary, secondary: c.secondary, kit: c.mounted || 0 }) + (c.nextRole !== c.role ? OBRA.role : 0);
     if (pt.supply < cost) {
       [c.nextKit, c.nextRole, c.nextPrimary, c.nextSecondary] = was;
       return no('FALTAN SUMINISTROS');
@@ -308,7 +311,17 @@ export const construccion = {
     this.tell(c, { kind: 'arsenal', ok: true, i, cost });
     return true;
   },
-  // Al lado de un arsenal propio se repone munición como en la base, a cuenta de los suministros del sector.
+  // Las granadas no se reponen solas en ningún lado: acá se piden de a una y se pagan.
+  buyNade(c, i) {
+    const pt = this.points[lotes[i].point],
+      why = c.p.grenades >= ROLES[c.role].grenades ? 'YA LLEVÁS TODAS LAS GRANADAS' : pt.supply < OBRA.nade ? 'FALTAN SUMINISTROS' : null;
+    if (why) return this.tell(c, { kind: 'arsenal', ok: false, why }), false;
+    pt.supply -= OBRA.nade;
+    c.p.grenades++;
+    this.tell(c, { kind: 'arsenal', ok: true, nade: true, i, cost: OBRA.nade });
+    return true;
+  },
+  // Al lado de un arsenal propio se reponen balas y vendas como en la base, a cuenta de los suministros del sector.
   refillAt(c) {
     if (!(c.p.hp > 0) || c.p.vehicle >= 0) return null;
     const i = this.arsenalAt(c.p);
