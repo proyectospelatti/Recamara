@@ -53,7 +53,7 @@ function base(): PDO {
     if (!is_file($f)) { tablas($db, (bool) $m); @file_put_contents($f, '1'); }
     return $db;
 }
-function marca(): string { return datos('/salas-' . substr(hash('sha256', json_encode(ajustes()['mysql'] ?? '') . '|4'), 0, 12) . '.ok'); }
+function marca(): string { return datos('/salas-' . substr(hash('sha256', json_encode(ajustes()['mysql'] ?? '') . '|5'), 0, 12) . '.ok'); }
 function tablas(PDO $db, bool $mysql): void {
     $fin = $mysql ? ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin' : '';
     $solo = $mysql ? 'BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY' : 'INTEGER PRIMARY KEY AUTOINCREMENT';
@@ -69,6 +69,8 @@ function tablas(PDO $db, bool $mysql): void {
     $db->exec("CREATE TABLE IF NOT EXISTS c17_bloqueos (marca CHAR(24) NOT NULL PRIMARY KEY, nombre VARCHAR(40) NOT NULL, creada INT NOT NULL, hasta INT NOT NULL)$fin");
     $db->exec("CREATE TABLE IF NOT EXISTS c17_minutos (minuto INT NOT NULL PRIMARY KEY)$fin");
     $db->exec("CREATE TABLE IF NOT EXISTS c17_horas (hora INT NOT NULL PRIMARY KEY, suma INT NOT NULL, veces INT NOT NULL, maximo INT NOT NULL)$fin");
+    // Quién tiene el juego abierto: un número al azar por apertura, que se borra al minuto y medio.
+    $db->exec("CREATE TABLE IF NOT EXISTS c17_presentes (yo CHAR(12) NOT NULL PRIMARY KEY, visto INT NOT NULL)$fin");
     // Lo que el dueño configuró. A diferencia del resto, esto no vence.
     $db->exec("CREATE TABLE IF NOT EXISTS c17_ajustes (nombre VARCHAR(20) NOT NULL PRIMARY KEY, n INT NOT NULL, dato TEXT NOT NULL)$fin");
     foreach (['salas_visto ON c17_salas (visto)', 'ordenes_sala ON c17_ordenes (sala, hecha)', 'visitas_sala ON c17_visitas (sala)', 'cartas_para ON c17_cartas (sala, para)', 'limites_hasta ON c17_limites (hasta)'] as $i)
@@ -100,6 +102,7 @@ function limpiar(): void {
     pedir('DELETE FROM c17_hechos WHERE fecha < ?', [$t - TOCA]);
     pedir('DELETE FROM c17_ordenes WHERE creada < ?', [$t - 90 * 86400]);
     pedir('DELETE FROM c17_bloqueos WHERE hasta < ?', [$t]);
+    pedir('DELETE FROM c17_presentes WHERE visto < ?', [$t - ATENTO]);
     pedir('DELETE FROM c17_minutos WHERE minuto < ?', [intdiv($t, 60) - 5]);
     pedir('DELETE FROM c17_horas WHERE hora < ?', [intdiv($t, 3600) - 400 * 24]);
 }
@@ -108,6 +111,8 @@ function limpiar(): void {
 function marcaDe(mixed $m): string { return is_string($m) && preg_match('/\A[a-f0-9]{32}\z/', $m) ? substr(hash('sha256', 'c17|' . $m), 0, 24) : ''; }
 function bloqueada(string $marca): bool { return $marca !== '' && (bool) pedir('SELECT 1 FROM c17_bloqueos WHERE marca = ? AND hasta > ?', [$marca, time()])->fetchColumn(); }
 // Personas conectadas ahora a las partidas por internet: [en salas oficiales, en salas de jugadores].
+const ATENTO = 95; // segundos sin aviso y se da por cerrado (el juego avisa cada 40)
+function abiertos(): int { return (int) pedir('SELECT COUNT(*) FROM c17_presentes WHERE visto >= ?', [time() - ATENTO])->fetchColumn(); }
 function conectados(): array {
     $de = 0;
     foreach (oficiales() as $o) foreach ($o['salas'] as $s) $de += $s['gente'];
@@ -163,10 +168,10 @@ function azar(int $n): string {
     return $s;
 }
 // ---------- Nombre de la sala: una línea corta, sin símbolos raros y sin insultos ----------
-function nombreLimpio(mixed $s): string {
+function nombreLimpio(mixed $s, int $n = 24): string {
     if (!is_string($s) || !mb_check_encoding($s, 'UTF-8')) return '';
     $s = preg_replace(['/<[^>]*>/u', '/[^\p{L}\p{N} _.,!?¡¿+*#:()-]/u'], '', mb_substr($s, 0, 200)) ?? '';
-    return trim(mb_substr(trim(preg_replace('/ +/u', ' ', $s) ?? ''), 0, 24));
+    return trim(mb_substr(trim(preg_replace('/ +/u', ' ', $s) ?? ''), 0, $n));
 }
 // Filtro básico. Se compara por palabra entera o por cómo empieza (así «computadora» o «disputa» pasan), después de sacar
 // acentos, números usados como letras y letras repetidas.

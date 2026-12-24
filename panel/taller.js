@@ -112,7 +112,7 @@ function build() {
     box = $('taller'),
     face = el('div', 'frente');
   const name = el('input');
-  Object.assign(name, { maxLength: 24, value: d.nombre, placeholder: 'Nombre del servidor', id: 'tnombre', autocomplete: 'off' });
+  Object.assign(name, { maxLength: 32, value: d.nombre, placeholder: 'Nombre del servidor', id: 'tnombre', autocomplete: 'off' });
   name.setAttribute('aria-label', 'Nombre del servidor');
   name.oninput = () => ((d.nombre = name.value), resume());
   add(face, el('p', 'sobre', d.id ? 'CONFIGURAR SERVIDOR' : 'SERVIDOR NUEVO'), name, el('p', 'cuenta'));
