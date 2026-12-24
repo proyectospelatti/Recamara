@@ -1,6 +1,6 @@
 {
   "name": "cota17",
-  "version": "0.1.135",
+  "version": "0.1.136",
   "description": "Valle Norte · Conquista multijugador",
   "scripts": {
     "start": "node src/server.js",

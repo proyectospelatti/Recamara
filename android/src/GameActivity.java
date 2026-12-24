@@ -49,13 +49,13 @@ public final class GameActivity extends Activity {
         @JavascriptInterface public String salas() { return red.rooms(); }
         // Única dirección que el juego puede abrir afuera: su propia ficha en la tienda.
         @JavascriptInterface public void tienda() {
-            runOnUiThread(() -> {
+            runOnUiThread(new Runnable() { @Override public void run() {
                 try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + getPackageName()))); }
                 catch (ActivityNotFoundException e) {
                     try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=" + getPackageName()))); }
                     catch (ActivityNotFoundException nada) { /* sin tienda ni navegador */ }
                 }
-            });
+            } });
         }
         @JavascriptInterface public void anfitrion(boolean si) { anfitrion = si; if (!si) soltar(); }
     }
