@@ -610,6 +610,7 @@ function syncLoadout() {
     ws.send(JSON.stringify({ t: 'kit', kit, role: loadout.role, primary: loadout.primary, secondary: loadout.secondary }));
 }
 const armory = buildArmory($('armory'), {
+  onClose: () => deploy.returnFromArmory(),
   get: () => kit,
   getLoadout: () => loadout,
   set(k) {
@@ -693,6 +694,8 @@ function clearSelfBody() {
   deathCam.ready = false;
 }
 const deploy = buildDeploy({
+  customize: (slot) => armory.open(slot),
+  closed: () => { if (armory.isOpen) armory.close(); },
   getLoadout: () => loadout,
   setLoadout(l) {
     loadout = cleanLoadout(l);
@@ -2118,7 +2121,7 @@ function animatePlayers(t, dt) {
       o = own ? ownSoldier(dt) : others.get(p.id);
     if (!o) continue;
     if (own) p = me;
-    const ip = own ? { ...me, x: backAt.x, y: backAt.y, z: backAt.z, yaw: ctl.yaw, pitch: ctl.pitch } : sample('p', p.id, rt) || p;
+    const ip = own ? { ...me, trip: me.trip > 0 ? max(1e-5, me.trip - min(lag, DT)) : 0, x: backAt.x, y: backAt.y, z: backAt.z, yaw: ctl.yaw, pitch: ctl.pitch } : sample('p', p.id, rt) || p;
     let root = o.root,
       v = carState[p.hp > 0 ? ip.vehicle : p.vehicle];
     // Subiendo o bajando: hasta que se sienta se lo dibuja como a pie, sobre su recorrido.
@@ -2832,12 +2835,16 @@ function matchFrame(t, dt) {
     // hasta que haya espacio se ve por los ojos.
     const room = cam.position.distanceTo(eye),
       need = me.prone ? 1.55 : 0.8;
-    tight = room < need + (tight ? 0.3 : 0) && backK > 0.9;
+    // Al trepar, la cámara ya viaja hacia el asiento. No alternar entre
+    // ojos y hombro por pequeñas variaciones del espacio detrás del cuerpo.
+    tight = room < need + (tight ? (trip ? 0.65 : 0.3) : 0) && backK > 0.9;
     if (tight) cam.position.copy(eye);
     // Con margen entre ocultarlo y volver a mostrarlo, para que no aparezca y desaparezca en el límite.
     const least = (me.prone ? 1.1 : 0.55) + (bodyShut ? 0.3 : 0);
-    bodyShut = tight || room <= least;
-    if (backBody) backBody.root.visible &&= !bodyShut;
+    if (!trip) {
+      bodyShut = tight || room <= least;
+      if (backBody) backBody.root.visible &&= !bodyShut;
+    }
   }
   // Mezclar una vez calculado el hombro, también en tercera persona.
   const boardingVehicle = trip && state.vehicles[me.vehicle];
@@ -2884,6 +2891,13 @@ function matchFrame(t, dt) {
       local.y = roof;
       cam.position.copy(local.applyQuaternion(obj.quaternion).add(obj.position));
     }
+  }
+  if (trip && backBody?.root.visible) {
+    // Usar la cámara final, después de la transición y la corrección de la torreta.
+    const local = bodyTo.copy(cam.position).sub(backBody.root.position).applyQuaternion(backBody.root.quaternion.clone().invert());
+    local.y -= T.MathUtils.clamp(local.y, 0.45, 1.7);
+    bodyShut = local.length() < (bodyShut ? 0.72 : 0.42);
+    backBody.root.visible = !bodyShut;
   }
   camWas.copy(cam.position);
   if ((!(armored || jeepThird) || !carObj) && !downFor && !(backK > 0.01)) camReach = null;
@@ -3126,7 +3140,7 @@ function matchFrame(t, dt) {
   fx.update(dt, cam);
   wrecks.update(dt);
   rockets.update(dt, cam);
-  renderer.clear();
+  if (!armory.isOpen) renderer.clear();
   // Arrastrando: las manos van al chaleco del herido más cercano que llevo.
   ownTeam(me.team);
   const load0 = me.drag && me.hp > 0 ? state.players.filter((q) => q.hauled && q.team === me.team).sort((a, b) => dist(a, me) - dist(b, me))[0] : null;
@@ -3139,7 +3153,7 @@ function matchFrame(t, dt) {
   drawScene();
   // Mira 2×: una segunda cámara con el doble de aumento que el punto rojo se dibuja en una
   // textura que se ve solo dentro del ocular. Las sombras ya están calculadas en este cuadro.
-  scopeView = scoped && shoot ? T.MathUtils.smoothstep(zoom, 0.45, 0.92) : 0;
+  scopeView = !armory.isOpen && scoped && shoot ? T.MathUtils.smoothstep(zoom, 0.45, 0.92) : 0;
   drawGun.scope.on = scopeView;
   if (scopeView > 0) {
     scopeCam.position.copy(cam.position);
@@ -3178,7 +3192,7 @@ function matchFrame(t, dt) {
   }
   sunNow = mix(sunNow, sunSeen, 1 - Math.exp(-dt * 7));
   drawGun.sunlight?.(ownDir.copy(world.lightDir).applyQuaternion(sunTurn.copy(cam.quaternion).invert()), sunNow);
-  if ((shoot || mgTies) && !jeepThird && !fromBack())
+  if (!armory.isOpen && (shoot || mgTies) && !jeepThird && !fromBack())
     drawGun(
       renderer,
       aspect,

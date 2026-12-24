@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Match } from '../src/match.js';
 import { height, solids, bounds, garage, field } from './subir-lugares.js';
-import { kindOf, seatCount, seatSpot, clearVehicle, stepPlayer, gunSeat, DT, isQuad } from '../src/shared.js';
+import { chassisOf, kindOf, seatCount, seatSpot, clearVehicle, stepPlayer, gunSeat, DT, isQuad } from '../src/shared.js';
 import { obstacleDistance, lastHit } from '../src/collision.js';
 import { toLocal, toWorld, tripping, kindName } from '../src/subida.js';
 import { encodeState, decodeState } from '../src/codec.js';
@@ -440,5 +440,25 @@ test('A un vehículo que pasa rápido no se le puede subir; despacio sí', () =>
     m.useJeep(c);
     assert.equal(c.p.vehicle >= 0, can, speed + ' m/s');
     if (c.p.vehicle >= 0) m.unseat(c.p);
+  }
+});
+
+test('con el techo en el suelo se puede salir desde cualquier asiento', () => {
+  const { m, men: [c] } = stage();
+  for (const id of [0, 4, 6, 8, 10]) {
+    const v = put(m.vehicles[id], ...field);
+    v.roll = Math.PI;
+    v.y += chassisOf(v).hi;
+    for (let seat = 0; seat < seatCount(v); seat++) {
+      stand(c, v.x, v.z);
+      Object.assign(c.p, { vehicle: id, seat });
+      v.seats[seat] = c.p.id;
+      c.use = 0;
+      m.useJeep(c);
+      assert.equal(c.p.vehicle, -1, kindName(v) + ' asiento ' + seat);
+      assert.equal(v.seats[seat], null);
+      assert.ok(stuck(m, c.p) < 0.05 && c.p.y >= height(c.p.x, c.p.z) - 0.05);
+    }
+    away(v, id);
   }
 });
