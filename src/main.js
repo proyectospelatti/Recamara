@@ -1,3 +1,4 @@
+import { boardingClearance } from './boarding-camera.js';
 import { makeRecoil } from './recoil.js';
 import {practice} from './practice.js';
 import {obstacleDistance} from './collision.js';
@@ -14,6 +15,7 @@ import { rustleUpdate, stir } from './matas.js';
 import { makeVoices } from './voces.js';
 import { feet, FEET } from './pasto.js';
 import { vehicleDetail, prepare } from './lejos.js';
+import { battleView, shadowInterval, poseTime } from './render-budget.js';
 import { shadowPace, tieShadow, shadowsDrawn } from './ahorro.js';
 import * as T from 'three';
 import { blenderModel } from './modelos.js';
@@ -379,21 +381,36 @@ function setTier(q) {
   world.setTier(q);
   resize();
 }
-const pace = shadowPace(renderer);
+const pace = shadowPace(renderer), shadowStep = shadowInterval(), visibleSet = battleView();
+function renderBattle() {
+  if (!state) return renderer.render(scene, cam);
+  const map = renderer.shadowMap;
+  visibleSet.begin(cam, world.sun, map.enabled && (map.autoUpdate || map.needsUpdate));
+  // Radios conservadores en metros, incluyendo armas largas, torretas y brazos.
+  for (const o of others.values()) visibleSet.check(o.root, 4);
+  for (const vehicle of vehicles) visibleSet.check(vehicle, 10);
+  try {
+    renderer.render(scene, cam);
+  } finally {
+    visibleSet.restore();
+  }
+}
 $('game').classList.toggle('coast', coast);
 const canvasSize = new T.Vector2();
 // La escena, con postproceso en PC desde ALTA.
 function drawScene() {
   if (armory.isOpen) return; // la armería tapa todo: no se gasta la placa dos veces
-  pace(state ? (touch ? (tier > 0 ? 2 : 3) : tier < 2 ? 2 : 1) : 1);
+  const high = state && !touch && tier >= 2;
+  const step = high ? shadowStep(performance.now(), cam, renderer.shadowMap.enabled && world.sun.shadow.map && !me?.trip) : 1;
+  pace(!state ? 1 : high ? step : touch && tier === 0 ? 3 : 2);
   if (state) tieNear();
-  if (touch || tier < 2) return renderer.render(scene, cam), shadowsDrawn(renderer);
+  if (touch || tier < 2) return renderBattle(), shadowsDrawn(renderer);
   post ??= makePost(renderer);
   post.setTier(tier);
   renderer.getDrawingBufferSize(canvasSize);
   post.begin(canvasSize.x, canvasSize.y);
   renderer.clear();
-  renderer.render(scene, cam);
+  renderBattle();
   shadowsDrawn(renderer);
   post.end(cam, world.lightDir);
 }
@@ -634,6 +651,7 @@ function syncLoadout() {
     ws.send(JSON.stringify({ t: 'kit', kit, role: loadout.role, primary: loadout.primary, secondary: loadout.secondary }));
 }
 const armory = buildArmory($('armory'), {
+  onClose: () => deploy.returnFromArmory(),
   get: () => kit,
   getLoadout: () => loadout,
   set(k) {
@@ -717,6 +735,8 @@ function clearSelfBody() {
   deathCam.ready = false;
 }
 const deploy = buildDeploy({
+  customize: (slot) => armory.open(slot),
+  closed: () => { if (armory.isOpen) armory.close(); },
   getLoadout: () => loadout,
   setLoadout(l) {
     loadout = cleanLoadout(l);
@@ -2144,7 +2164,7 @@ function animatePlayers(t, dt) {
       o = own ? ownSoldier(dt) : others.get(p.id);
     if (!o) continue;
     if (own) p = me;
-    const ip = own ? { ...me, x: backAt.x, y: backAt.y, z: backAt.z, yaw: ctl.yaw, pitch: ctl.pitch } : sample('p', p.id, rt) || p;
+    const ip = own ? { ...me, trip: me.trip > 0 ? max(1e-5, me.trip - min(lag, DT)) : 0, x: backAt.x, y: backAt.y, z: backAt.z, yaw: ctl.yaw, pitch: ctl.pitch } : sample('p', p.id, rt) || p;
     let root = o.root,
       v = carState[p.hp > 0 ? ip.vehicle : p.vehicle];
     // Subiendo o bajando: hasta que se sienta se lo dibuja como a pie, sobre su recorrido.
@@ -2277,9 +2297,14 @@ function animatePlayers(t, dt) {
       o.role = p.role || 0;
       root.userData.setRole?.(o.role);
     }
-    root.animate({
+    const urgent = own || trip || v || me.ads || scopeView > 0 || cam.fov < 50 ||
+      p.hp <= 0 || p.ko || p.drag || p.hauled || p.wrap || p.throwing || filling ||
+      o.jolt || o.fire > 0 || o.swap < 1 || tumble || !p.ground || o.lastPoseGun !== p.gun;
+    const poseDt = poseTime(o, dt, Math.min(near, cam.position.distanceTo(root.position)), urgent, p.id);
+    o.lastPoseGun = p.gun;
+    if (poseDt) root.animate({
       t,
-      dt,
+      dt: poseDt,
       // Frenando con envión sigue con las piernas a la velocidad que de verdad lleva.
       speed: trip ? (o.gait = mix(o.gait ?? 0, trip.walk, 1 - Math.exp(-dt * 9))) : (o.gait = p.moving || p.brake > 0 ? min(p.sprint || p.brake > 0 ? RUN : p.prone?.92:p.crouch ? 2.15 : p.ads ? 2.4 : 4.4, (o.spd ?? 9) * 1.05) : 0),
       pitch: v && p.seat === gunSeat(v) ? gunPitch(v) : v && p.seat ? riderPitch : own && !(backK > 0.02) ? ip.pitch * 0.15 : ip.pitch,
@@ -2303,10 +2328,10 @@ function animatePlayers(t, dt) {
       sway: v ? 0 : push.s,
       air: !v && !trip && !p.ground && p.hp > 0 && (o.airT = (o.airT || 0) + dt) > 0.07,
       vy: p.vy || 0,
-      turn: v || !(dt > 0) ? 0 : turnRate(o, ip.yaw, dt),
+      turn: v || !(dt > 0) ? 0 : turnRate(o, ip.yaw, poseDt),
       jolt: o.jolt || null,
-      haul: (o.haul = mix(o.haul || 0, p.drag ? 1 : 0, 1 - Math.exp(-dt * 7))) > 0.01 ? o.haul : 0,
-      wrap: (o.tying = mix(o.tying || 0, p.wrap > 0 ? 1 : 0, 1 - Math.exp(-dt * 9))) > 0.01 ? o.tying : 0,
+      haul: (o.haul = mix(o.haul || 0, p.drag ? 1 : 0, 1 - Math.exp(-poseDt * 7))) > 0.01 ? o.haul : 0,
+      wrap: (o.tying = mix(o.tying || 0, p.wrap > 0 ? 1 : 0, 1 - Math.exp(-poseDt * 9))) > 0.01 ? o.tying : 0,
       wrapMate: !!p.wrapMate,
       wrapU: p.wrap > 0 ? progress('w' + p.id, wrapTime(p.role || 0, p.wrapMate), serverNow()) : 0,
       down: o.lie > 0 ? o.lie : 0,
@@ -2615,7 +2640,9 @@ function match(t, dt) {
     leaving = me.tripOut ? leaving + dt : 0;
     // Al final (o al empezar a bajar) la vista se funde con la de su asiento, que está más atrás.
     // En un blindado, al meterse por la escotilla la vista sale para afuera en vez de cortar.
-    seatK = onBack ? 0 : 1 - T.MathUtils.smoothstep(me.tripOut ? leaving : left, 0, car.kind !== 1 || me.seat === gunSeat(car) ? 0.42 : 0.75);
+    const closed = car.kind === 1 && me.seat !== gunSeat(car);
+    const remaining = me.tripOut ? max(0, me.tripT - left) : left;
+    seatK = 1 - T.MathUtils.smoothstep(remaining, 0, min(me.tripT, closed ? 1.15 : onBack ? 0.82 : 0.42));
     if (!me.tripOut && step.near > 0 && step.u < 0.55) {
       // Junto a la puerta, la vista se va sola hacia donde se mete.
       const k = 1 - Math.exp(-dt * 5 * step.near);
@@ -2836,12 +2863,7 @@ function matchFrame(t, dt) {
     cam.position.y += walk - 0.2 * koTilt - (lying ? 0 : 1.25 * fall) - 0.16 * ragdollK - 0.05 * lunge * (1 - zoom * 0.6);
     cam.position.addScaledVector(V(cos(ctl.yaw), 0, -sin(ctl.yaw)), sway * 0.6);
     cam.position.addScaledVector(V(-sin(ctl.yaw), 0, -cos(ctl.yaw)), 0.07 * lunge);
-    if (seatK && vehicles[me.vehicle]) {
-      const v = state.vehicles[me.vehicle];
-      seatEyes(v, vehicles[v.id], me.seat, seatView);
-      if (v.kind === 1 && me.seat !== gunSeat(v)) (camReach = null), guardCam(tankPivot, seatView, dt, v.id);
-      cam.position.lerp(seatView, seatK);
-    }
+
   }
   // Cámara al hombro a pie. Al apuntar vuelve a los ojos, para usar la mira de verdad.
   const wantBack = onBack && !car && me.hp > 0 && !(koLeft > 0) && !(me.ragdoll > 0) ? 1 - T.MathUtils.smoothstep(zoom, 0.05, 0.7) : 0;
@@ -2861,12 +2883,37 @@ function matchFrame(t, dt) {
     // hasta que haya espacio se ve por los ojos.
     const room = cam.position.distanceTo(eye),
       need = me.prone ? 1.55 : 0.8;
-    tight = room < need + (tight ? 0.3 : 0) && backK > 0.9;
+    // Al trepar, la cámara ya viaja hacia el asiento. No alternar entre
+    // ojos y hombro por pequeñas variaciones del espacio detrás del cuerpo.
+    tight = room < need + (tight ? (trip ? 0.65 : 0.3) : 0) && backK > 0.9;
     if (tight) cam.position.copy(eye);
     // Con margen entre ocultarlo y volver a mostrarlo, para que no aparezca y desaparezca en el límite.
     const least = (me.prone ? 1.1 : 0.55) + (bodyShut ? 0.3 : 0);
-    bodyShut = tight || room <= least;
-    if (backBody) backBody.root.visible &&= !bodyShut;
+    if (!trip) {
+      bodyShut = tight || room <= least;
+      if (backBody) backBody.root.visible &&= !bodyShut;
+    }
+  }
+  // Mezclar una vez calculado el hombro, también en tercera persona.
+  const boardingVehicle = trip && state.vehicles[me.vehicle];
+  if (boardingVehicle && seatK > 0) {
+    const v = boardingVehicle, obj = vehicles[v.id];
+    if (onBack && v.kind !== 1 && me.seat !== gunSeat(v)) {
+      const quad = isQuad(v), h = quad ? 1.2 : 1.55;
+      const pivot = V(0, h, 0).applyQuaternion(obj.quaternion).lerp(V(0, h, 0), 0.7).add(obj.position);
+      seatView.set(sin(ctl.yaw) * cos(ctl.pitch), -sin(ctl.pitch), cos(ctl.yaw) * cos(ctl.pitch))
+        .multiplyScalar(quad ? 4.6 : 6.4).add(pivot);
+      seatView.y = max(seatView.y + (quad ? 0.9 : 1.15), height(seatView.x, seatView.z) + 0.8);
+      camReach = null;
+      guardCam(pivot, seatView, dt, v.id);
+    } else {
+      seatEyes(v, obj, me.seat, seatView);
+      if (v.kind === 1 && me.seat !== gunSeat(v)) {
+        camReach = null;
+        guardCam(tankPivot, seatView, dt, v.id);
+      }
+    }
+    cam.position.lerp(seatView, seatK);
   }
   // De una vista de afuera a otra (subir, bajar, cambiar de asiento) la cámara viaja; nunca salta.
   const view = armored && carObj ? 'tank' : jeepThird && carObj ? 'car3' : !car && backK > 0.5 && !tight ? (trip ? 'trip' : 'foot') : 'eyes';
@@ -2882,6 +2929,23 @@ function matchFrame(t, dt) {
     cam.position.addScaledVector(glide, 1 - T.MathUtils.smoothstep(glideT, 0, 1));
     glideT += dt / glideTime;
     cam.position.y = max(cam.position.y, height(cam.position.x, cam.position.z) + 0.35);
+  }
+  // La transición entre dos vistas seguras también debe librar la torreta.
+  if (boardingVehicle?.kind === 1 && me.seat !== gunSeat(boardingVehicle) && (onBack || seatK > 0)) {
+    const obj = vehicles[boardingVehicle.id];
+    const local = cam.position.clone().sub(obj.position).applyQuaternion(obj.quaternion.clone().invert());
+    const roof = boardingClearance(local.x, local.z, !!boardingVehicle.light);
+    if (local.y < roof) {
+      local.y = roof;
+      cam.position.copy(local.applyQuaternion(obj.quaternion).add(obj.position));
+    }
+  }
+  if (trip && backBody?.root.visible) {
+    // Usar la cámara final, después de la transición y la corrección de la torreta.
+    const local = bodyTo.copy(cam.position).sub(backBody.root.position).applyQuaternion(backBody.root.quaternion.clone().invert());
+    local.y -= T.MathUtils.clamp(local.y, 0.45, 1.7);
+    bodyShut = local.length() < (bodyShut ? 0.72 : 0.42);
+    backBody.root.visible = !bodyShut;
   }
   camWas.copy(cam.position);
   if ((!(armored || jeepThird) || !carObj) && !downFor && !(backK > 0.01)) camReach = null;
@@ -3129,7 +3193,7 @@ function matchFrame(t, dt) {
   fx.update(dt, cam);
   wrecks.update(dt);
   rockets.update(dt, cam);
-  renderer.clear();
+  if (!armory.isOpen) renderer.clear();
   // Arrastrando: las manos van al chaleco del herido más cercano que llevo.
   ownTeam(me.team);
   const load0 = me.drag && me.hp > 0 ? state.players.filter((q) => q.hauled && q.team === me.team).sort((a, b) => dist(a, me) - dist(b, me))[0] : null;
@@ -3142,7 +3206,7 @@ function matchFrame(t, dt) {
   drawScene();
   // Mira 2×: una segunda cámara con el doble de aumento que el punto rojo se dibuja en una
   // textura que se ve solo dentro del ocular. Las sombras ya están calculadas en este cuadro.
-  scopeView = scoped && shoot ? T.MathUtils.smoothstep(zoom, 0.45, 0.92) : 0;
+  scopeView = !armory.isOpen && scoped && shoot ? T.MathUtils.smoothstep(zoom, 0.45, 0.92) : 0;
   drawGun.scope.on = scopeView;
   if (scopeView > 0) {
     scopeCam.position.copy(cam.position);
@@ -3181,7 +3245,7 @@ function matchFrame(t, dt) {
   }
   sunNow = mix(sunNow, sunSeen, 1 - Math.exp(-dt * 7));
   drawGun.sunlight?.(ownDir.copy(world.lightDir).applyQuaternion(sunTurn.copy(cam.quaternion).invert()), sunNow);
-  if ((shoot || mgTies) && !jeepThird && !fromBack())
+  if (!armory.isOpen && (shoot || mgTies) && !jeepThird && !fromBack())
     drawGun(
       renderer,
       aspect,

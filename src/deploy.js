@@ -124,11 +124,17 @@ const CSS = `
 .dpRole .sweep{position:absolute;inset:0;pointer-events:none;background:linear-gradient(105deg,transparent 35%,#ffffff1f 50%,transparent 65%);transform:translateX(-120%)}
 .dpRole.on .sweep{animation:dpSweep 1.1s ease-out .1s}
 .dpKey{position:absolute;right:.55rem;top:.75rem;font:700 .7rem Narrow;color:#ffffff55;border:1px solid #ffffff2a;padding:0 .3rem}
-.dpInfo{min-height:0;display:flex;flex-direction:column;gap:.5rem;overflow:hidden}
+.dpInfo{min-height:0;display:flex;flex-direction:column;gap:.5rem;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
 .dpInfo h2{margin:0;font:800 2.5rem/.9 Narrow;letter-spacing:.04em;display:flex;align-items:baseline;gap:.6rem}
 .dpInfo h2 span{font:700 .82rem Narrow;letter-spacing:.2em;color:var(--tc)}
 .dpInfo p{margin:0;font-size:.92rem;line-height:1.3;color:#cfd4cc}
 .dpInfo .anim{animation:dpSlide .4s ease-out both}
+.dpEdit{display:grid;grid-template-columns:1fr 1fr;gap:.45rem}
+.dpEdit button{display:grid;grid-template-columns:1fr auto;align-items:center;text-align:left;gap:.1rem .25rem;min-height:3rem;padding:.4rem .58rem;background:#efb85c12;color:#fff3d6;border:1px solid #efb85c88}
+.dpEdit button:is(:hover,:focus-visible){background:#efb85c30;border-color:var(--gold)}
+.dpEdit small{font:700 .75rem Narrow;letter-spacing:.1em;color:#dfd8c8}
+.dpEdit b{grid-row:2;font:800 1.17rem Narrow}
+.dpEdit span{white-space:nowrap;grid-row:1/3;grid-column:2;font:800 .88rem Narrow;letter-spacing:.04em;color:var(--gold)}
 .dpGuns{display:grid;grid-template-columns:1fr 1fr;gap:.45rem}
 .dpGuns button{flex-direction:column;align-items:flex-start;padding:.38rem .6rem .42rem;border:1px solid #ffffff26;background:#0f1718cc;text-align:left;position:relative;overflow:hidden}
 .dpGuns button b{font:700 1.08rem Narrow;letter-spacing:.07em}
@@ -301,10 +307,28 @@ export function buildDeploy(deps) {
     return b;
   });
 
+  let editing = null;
+  function editWeapon(slot) {
+    editing = slot;
+    root.inert = true;
+    deps.customize(slot);
+  }
+  function returnFromArmory() {
+    if (!editing) return;
+    root.inert = false;
+    const slot = editing;
+    editing = null;
+    if (root.hidden) return;
+    lastRole = -1;
+    paint();
+    info.querySelector('[data-edit="' + slot + '"]').focus({ preventScroll: true });
+  }
   function pickRole(i) {
     const l = deps.getLoadout();
     if (l.role === i) return;
     const picks = store.get();
+    picks[l.role] = l.primary;
+    store.set(picks);
     deps.click(true);
     deps.setLoadout({ ...l, role: i, primary: picks[i] ?? ROLES[i].primaries[0] });
     paint();
@@ -335,6 +359,7 @@ export function buildDeploy(deps) {
       d = INFO[role];
     cards.forEach((c, i) => c.classList.toggle('on', i === role));
     if (role === lastRole) {
+      info.querySelector('[data-edit="primary"] b').textContent = WEAPONS[l.primary].name;
       for (const b of info.querySelectorAll('.dpGuns button')) b.classList.toggle('on', +b.dataset.g === l.primary);
       return;
     }
@@ -342,6 +367,10 @@ export function buildDeploy(deps) {
     info.innerHTML =
       '<h2 class="anim">' + r.name + '<span>' + d.tag + '</span></h2>' +
       '<p class="anim" style="animation-delay:.04s">' + d.text + '</p>' +
+      '<div class="dpEdit">' +
+      ['primary','secondary'].map((slot) => '<button type="button" data-edit="' + slot + '"><small>' +
+        (slot === 'primary' ? 'PRINCIPAL' : 'SECUNDARIA') + '</small><b>' + WEAPONS[l[slot]].name + '</b><span>MODIFICAR ›</span></button>').join('') +
+      '</div>' +
       '<div class="dpGuns anim" style="animation-delay:.08s">' +
       r.primaries.map((g) => '<button type="button" data-g="' + g + '"' + (g === l.primary ? ' class="on"' : '') + '><b>' + WEAPONS[g].name + '</b><span>' + WEAPON_LINE[g] + '</span></button>').join('') +
       '</div>' +
@@ -349,6 +378,7 @@ export function buildDeploy(deps) {
       d.gear.map(([a, b]) => '<span><b>' + a + '</b>' + b + '</span>').join('') +
       '</div>' +
       '<div class="dpSkill anim" style="animation-delay:.16s"><svg viewBox="0 0 64 64">' + EMBLEM[role] + '</svg><b>' + d.skill[0] + '</b><span>' + d.skill[1] + '</span></div>';
+    for (const b of info.querySelectorAll('[data-edit]')) b.onclick = () => editWeapon(b.dataset.edit);
     for (const b of info.querySelectorAll('.dpGuns button')) b.onclick = () => pickGun(+b.dataset.g);
   }
 
@@ -380,7 +410,8 @@ export function buildDeploy(deps) {
   document.addEventListener(
     'keydown',
     (e) => {
-      if (root.hidden) return;
+      if (root.hidden || editing) return;
+      if (e.code === 'Enter' && e.target.closest?.('button')) return;
       if (e.code === 'Escape' || e.code === 'Enter') {
         e.preventDefault();
         e.stopImmediatePropagation();
@@ -438,7 +469,7 @@ export function buildDeploy(deps) {
     }
     const l = deps.getLoadout(),
       mounted = deps.mounted(),
-      same = (mounted.role ?? 0) === l.role && mounted.primary === l.primary;
+      same = (mounted.role ?? 0) === l.role && mounted.primary === l.primary && mounted.secondary === l.secondary;
     const msg = dead
       ? 'Elegí tu clase mientras esperás.  <b>Reaparecés en la base' + (same ? '' : ' como ' + ROLES[l.role].name) + '.</b>'
       : same
@@ -542,6 +573,7 @@ export function buildDeploy(deps) {
     close,
     frame,
     squadPanel,
+    returnFromArmory,
     toast,
     refresh: () => ((lastRole = -1), paint()),
     get visible() {

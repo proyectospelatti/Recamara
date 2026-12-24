@@ -1306,7 +1306,13 @@ function buildRoleKits(team, chest, face) {
         if (part === 'tube') tube = lod;
       });
   };
-  wear.tube = (on) => tube && (tube.visible = on);
+  wear.tube = (on, tuck) => {
+    if (!tube) return;
+    tube.visible = on;
+    // Ajustar la correa y recoger el tubo contra la mochila al trepar.
+    tube.position.set(-0.08 * tuck, -0.035 * tuck, -0.06 * tuck);
+    tube.rotation.z = -0.29 * tuck;
+  };
   return wear;
 }
 // Material del soldado: una sola pasada para todo el cuerpo, pero cada parte se ve de lo que es.
@@ -2083,7 +2089,7 @@ export function makeSoldier(team, rifle, role = 0) {
     }
     // Lanzacohetes: baja el tubo, trae el cohete y lo mete por la boca, igual que en primera persona.
     tubeLoad = null;
-    kits.tube(slot !== 6);
+    kits.tube(slot !== 6, seated ? 1 : grab?.k || 0);
     if (slot === 6 && reload > 0 && !(fall > 0.05) && !(down > 0) && !mount && stow < 0.5) {
       tubeEye.quaternion.copy(chest.quaternion);
       tubeEye.position.copy(face.position);

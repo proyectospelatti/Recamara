@@ -64,3 +64,20 @@ test('las manos se agarran de algo mientras trepa', () => {
     assert.ok(held / n > 0.25, `${name}: ${held}/${n}`);
   });
 });
+
+test('La cámara libra casco y torreta en ambos sentidos sin escalones en los bordes', async () => {
+  const { boardingClearance } = await import('../src/boarding-camera.js');
+  for (const light of [true, false]) {
+    assert.ok(boardingClearance(0, 0, light) >= 3.2);
+    assert.ok(boardingClearance(0, 2.6, light) >= 2);
+    assert.equal(boardingClearance(0, 8, light), 0);
+    for (let i = 0; i < 16; i++) {
+      let previous = 0;
+      for (let n = -600; n <= 600; n++) {
+        const h = boardingClearance(n * Math.sin(i) / 100, n * Math.cos(i) / 100, light);
+        assert.ok(Math.abs(h - previous) < 0.04);
+        previous = h;
+      }
+    }
+  }
+});
