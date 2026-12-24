@@ -95,7 +95,11 @@ function progress(key, total, now) {
 }
 // Avance de la recarga que se dibuja. Guardar el lanzacohetes es la misma carga, para atrás: la mano saca el
 // cohete por la boca y se lo lleva a la cintura.
-const loading = (p) => (p.bag > 0 ? 1 - 0.92 * progress('b' + p.id, ROCKET.stow, serverNow()) : progress('r' + p.id, weaponOf(p.gun, p.kit).reload, serverNow()));
+const loading = (p) => {
+  if (!(p.bag > 0)) return progress('r' + p.id, weaponOf(p.gun, p.kit).reload, serverNow());
+  const u = progress('b' + p.id, ROCKET.stow, serverNow());
+  return 1 - 0.92 * (u || (p.bag < ROCKET.stow / 2 ? 1 : 0));
+};
 // Posición interpolada de un jugador o vehículo para el momento rt.
 function sample(kind, key, rt) {
   if (!snaps.length) return null;
@@ -2144,9 +2148,9 @@ function animatePlayers(t, dt) {
       }
       fitKit(gun, p.kit);
       equip(gun, o.gun);
-      if (p.gun === 6) {
+      if (o.gun === 6) {
         const w = gun.getObjectByName('warhead');
-        if (w) w.visible = p.bag > 0 ? loading(p) > 0.74 : p.ammo > 0 || (p.reload > 0 && p.reload < 0.9);
+        if (w) w.visible = p.gun !== 6 ? false : p.bag > 0 ? loading(p) > 0.74 : p.ammo > 0 || (p.reload > 0 && p.reload < 0.9);
       }
       const beam = !!(p.kit & (LASER | LIGHT)) && (own || p.beam) && !o.dead && !(v && p.seat === 0) && (own ? fromBack() && ctl.beam : near < 300);
       if (beam !== o.beam || gun.userData.kit !== o.beamKit) {
