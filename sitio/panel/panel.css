@@ -23,7 +23,7 @@
 .medida.alta path{stroke:var(--ambar)}.medida.alta b{color:var(--ambar)}
 .aviso form{display:grid;gap:.45rem}.aviso label{color:var(--gris)}.aviso div{display:flex;gap:.6rem}.aviso input{flex:1;min-width:0}
 .salas{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,23rem),1fr));gap:1rem;align-items:start}
-.sala{position:relative;background:var(--chapa);border:1px solid var(--borde);animation:sube .45s backwards}
+.sala{position:relative;background:var(--chapa);border:1px solid var(--borde)}.sala.nueva{animation:sube .45s backwards}
 .sala.of{border-color:#efb85c66}
 .sala.cerrada{opacity:.7}
 .sala .cara{position:relative;padding:.8rem .9rem .75rem;overflow:hidden;isolation:isolate}

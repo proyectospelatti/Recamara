@@ -8,7 +8,7 @@ import { sha } from './huella.js';
 import { mapId } from './map.js';
 import { SHOT } from './codec.js';
 export const phone = !!globalThis.C17Red || (globalThis.matchMedia?.('(pointer:coarse)').matches ?? false);
-// Cuántas personas por partida. Medido con 8 contra 8: cada jugador le pide al anfitrión unos 100 kb/s de subida (180 en
+// Cuántas personas por partida. Medido con 8 contra 8: cada jugador le pide al anfitrión unos 95 kb/s de subida (175 en
 // el istmo lleno). Un celular mueve además la partida y su propia pantalla.
 export const PEOPLE = phone ? { max: 8, usual: 6 } : { max: 16, usual: 8 };
 const BEAT = 2500, // ms entre latidos: es también lo que espera como mucho el que golpea la puerta

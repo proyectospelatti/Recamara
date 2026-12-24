@@ -27,8 +27,17 @@ function put(id, data, draw) {
   const k = JSON.stringify(data);
   if (seen[id] === k) return;
   seen[id] = k;
-  $(id).replaceChildren(...draw());
+  // El foco del teclado queda en el mismo botón aunque el bloque se dibuje de nuevo.
+  const box = $(id),
+    at = [...box.querySelectorAll('button')].indexOf(document.activeElement);
+  box.replaceChildren(...draw());
+  if (at >= 0) box.querySelectorAll('button')[at]?.focus({ preventScroll: true });
 }
+// Con el dedo o el mouse apretado no se redibuja: el botón no se puede ir de abajo.
+let held = 0;
+addEventListener('pointerdown', () => (held = performance.now()));
+for (const k of ['pointerup', 'pointercancel']) addEventListener(k, () => setTimeout(() => (held = 0), 150));
+const met = new Set(); // salas que ya se vieron: solo las nuevas entran animadas
 const none = (t) => el('p', 'nada', t);
 
 // ---------- Acciones ----------
@@ -99,7 +108,7 @@ function room(s, own, i) {
     face = el('div', 'cara'),
     data = el('div', 'dato'),
     feet = el('div', 'pies');
-  card.style.animationDelay = i * 0.05 + 's';
+  if (!met.has(s.id)) met.add(s.id), card.classList.add('nueva'), (card.style.animationDelay = i * 0.05 + 's');
   face.style.setProperty('--m', 'url(/arte/mapa-' + s.mapa + '.jpg)');
   add(face, el('h3', '', s.nombre), el('p', 'sub', [MAPA[s.mapa], MODO[s.modo], s.tropas ? s.tropas + ' vs ' + s.tropas : ''].filter(Boolean).join(' · ')));
   if (a) {
@@ -282,7 +291,7 @@ async function look() {
       if (!r.ok) throw Error();
       const d = await r.json();
       fails = 0;
-      draw(d);
+      if (!held || performance.now() - held > 5000) draw(d);
     } catch (e) {
       if (++fails > 1) ($('senal').textContent = 'El panel perdió la conexión con el sitio: lo que ves es de hace ' + ago(last ? Date.now() / 1000 - last.ahora : 0) + '.'), ($('senal').className = 'mal');
     }

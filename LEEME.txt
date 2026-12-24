@@ -6,7 +6,9 @@ JUGAR EN PC
 1. Extraé la carpeta completa del ZIP y abrí Jugar-Cota17.cmd con doble clic. No hace falta instalar nada.
    Se abre el juego en el navegador. Dejá abierta la ventana negra mientras juegan.
 2. JUGAR CON BOTS: partida para una sola persona, contra los bots.
-3. MISMO WIFI CON AMIGOS: uno toca CREAR PARTIDA, elige mapa, tropas y dificultad, y los demás la ven en
+3. BUSCAR SERVIDOR: partidas por internet. Se elige una de la lista (las OFICIALES van arriba) o se crea la propia:
+   corre en tu equipo, aparece en la lista para todos y se termina si cerrás el juego.
+4. MISMO WIFI: uno toca CREAR PARTIDA, elige mapa, tropas y dificultad, y los demás la ven en
    su lista. Sirve entre PC y celulares, siempre que todos estén en la misma red y con la misma versión.
 
 Si Windows pregunta por el acceso a la red, permitilo solo en redes privadas.
@@ -113,7 +115,8 @@ PC           WASD para caminar o conducir. Mayús para correr, C para agacharte,
 
 JUGAR DESDE DISTINTAS REDES
 
-El servidor se entrega para alojarlo por cuenta propia. No hay un servicio público activo.
+BUSCAR SERVIDOR no necesita configurar nada (ver arriba). Las salas de otros jugadores conectan los equipos en
+forma directa; con algunos datos móviles no se puede y el juego lo avisa. Los servidores oficiales: servidor/LEEME.md.
 Para una prueba privada por Internet se necesita un servidor accesible que admita WebSocket
 y una dirección wss:// con TLS. Se incluye un Dockerfile y una ruta GET /health.
 En un entorno de pruebas con Docker, dentro de la carpeta extraída, se puede ejecutar

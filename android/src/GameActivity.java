@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.graphics.Rect;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.PowerManager;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
@@ -27,8 +28,12 @@ import java.util.Arrays;
 public final class GameActivity extends Activity {
     private static final String HOME = "file:///android_asset/index.html";
     private static final String REPORTES = "https://romantic-blue-jay-72.hostingersite.com/reportes/enviar.php";
+    private static final String SALAS = "https://romantic-blue-jay-72.hostingersite.com/salas/api.php";
     private WebView game;
     private final Red red = new Red();
+    // Anfitrión de una partida por internet: la página corre la partida para todos.
+    private volatile boolean anfitrion;
+    private PowerManager.WakeLock despierto;
 
     // Lo que ve la página (red.js) para jugar con otros en el mismo wifi.
     private final class Puente {
@@ -37,6 +42,7 @@ public final class GameActivity extends Activity {
         @JavascriptInterface public void cerrar() { red.close(); }
         @JavascriptInterface public void buscar() { red.search(); }
         @JavascriptInterface public String salas() { return red.rooms(); }
+        @JavascriptInterface public void anfitrion(boolean si) { anfitrion = si; if (!si) soltar(); }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -87,8 +93,8 @@ public final class GameActivity extends Activity {
                 // blob: y data: los crea la propia página (el limitador de sonido se carga así).
                 if (HOME.equals(request.getUrl().toString()) || "data".equals(scheme) || "blob".equals(scheme)
                         || "ws".equals(scheme) || "wss".equals(scheme)) return null;
-                // Única salida a internet: el reporte de errores que el jugador decide mandar.
-                if (REPORTES.equals(request.getUrl().toString())) return null;
+                // Únicas salidas a internet: la lista de partidas y el reporte de errores que el jugador decide mandar.
+                if (REPORTES.equals(request.getUrl().toString()) || SALAS.equals(request.getUrl().toString())) return null;
                 return new WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden",
                         null, new ByteArrayInputStream(new byte[0]));
             }
@@ -99,6 +105,8 @@ public final class GameActivity extends Activity {
                 if (view.getParent() instanceof ViewGroup) ((ViewGroup) view.getParent()).removeView(view);
                 view.destroy();
                 red.close();
+                anfitrion = false;
+                soltar();
                 if (!isFinishing()) recreate();
                 return true;
             }
@@ -158,8 +166,24 @@ public final class GameActivity extends Activity {
         if (focused) immerse();
     }
 
+    // Pantalla apagada por accidente: el procesador sigue despierto hasta tres minutos para no cortarles la partida a los
+    // demás. La página cierra la sala sola a los dos si el anfitrión no vuelve (anfitrion.js).
+    private synchronized void sostener() {
+        if (despierto == null) {
+            PowerManager p = (PowerManager) getSystemService(POWER_SERVICE);
+            if (p == null) return;
+            despierto = p.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "cota17:anfitrion");
+            despierto.setReferenceCounted(false);
+        }
+        despierto.acquire(180000);
+    }
+    private synchronized void soltar() {
+        if (despierto != null && despierto.isHeld()) despierto.release();
+    }
+
     @Override protected void onResume() {
         super.onResume();
+        soltar();
         if (game != null) game.onResume();
         immerse();
     }
@@ -167,13 +191,16 @@ public final class GameActivity extends Activity {
     @Override protected void onPause() {
         if (game != null) {
             game.evaluateJavascript("window.dispatchEvent(new Event('blur'))", null);
-            // El anfitrión de una partida por wifi sigue corriendo: los demás están jugando en su celular.
-            if (!red.hosting()) game.onPause();
+            // El anfitrión sigue corriendo: los demás están jugando en su celular.
+            if (red.hosting() || anfitrion) sostener();
+            else game.onPause();
         }
         super.onPause();
     }
 
     @Override protected void onDestroy() {
+        anfitrion = false;
+        soltar();
         red.close();
         if (game != null) {
             if (game.getParent() instanceof ViewGroup) {
