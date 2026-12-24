@@ -77,7 +77,7 @@ try {
             if ($m['a'] === 'chau') pedir('DELETE FROM c17_presentes WHERE yo = ?', [$yo]);
             elseif (pedir('UPDATE c17_presentes SET visto = ? WHERE yo = ?', [time(), $yo])->rowCount() < 1)
                 try { pedir('INSERT INTO c17_presentes (yo, visto) VALUES (?, ?)', [$yo, time()]); } catch (PDOException) { /* dos avisos en el mismo segundo */ }
-            fin(200, ['ok' => true, 'abiertos' => abiertos()]);
+            fin(200, ['ok' => true, 'abiertos' => abiertos(), 'minima' => minima()]);
         case 'oficial':
             // El servidor oficial cuenta cómo está. Va firmado con una clave que solo tienen él y este sitio.
             $clave = (string) (ajustes()['oficial'] ?? '');

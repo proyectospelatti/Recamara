@@ -75,6 +75,14 @@ $('aviso').onsubmit = (e) => {
   const texto = $('texto').value.trim();
   if (texto) confirmThen('¿Mandar este anuncio?', '«' + texto + '» lo van a ver ahora todos los que están jugando por internet.', 'ANUNCIAR', async () => (await act({ acto: 'aviso', texto })) && ($('texto').value = ''));
 };
+$('minima').onsubmit = (e) => {
+  e.preventDefault();
+  const n = Number($('desde').value);
+  if (!Number.isInteger(n) || n < 0) return;
+  const go = async () => (await act({ acto: 'minima', n })) && ($('desde').value = '');
+  if (n) confirmThen('¿Exigir la versión ' + n + '?', 'Quien tenga una anterior no va a poder jugar por internet hasta actualizar. Antes, fijate que la ' + n + ' ya se pueda bajar en Play Store.', 'EXIGIR', go);
+  else confirmThen('¿Dejar de exigir?', 'Se va a poder jugar por internet con cualquier versión compatible.', 'ACEPTAR', go);
+};
 const button = (text, go) => {
   const b = el('button', '', text);
   b.type = 'button';
@@ -267,6 +275,7 @@ function draw(d) {
     own = live.flatMap((o) => o.salas),
     all = [...own, ...d.salas];
   roll('n', d.abiertos);
+  $('desdeya').textContent = d.minima ? 'Ahora se pide la ' + d.minima + ' o más nueva. Con 0 se deja de pedir.' : 'Ahora no se pide ninguna.';
   roll('j', d.conectados[0] + d.conectados[1]);
   $('reparto').textContent = d.conectados[0] + ' en oficiales, ' + d.conectados[1] + ' en salas de jugadores';
   if (main) machine(main);
