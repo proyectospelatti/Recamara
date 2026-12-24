@@ -1,3 +1,4 @@
+import { boardingClearance } from './boarding-camera.js';
 import { makeRecoil } from './recoil.js';
 import {practice} from './practice.js';
 import {obstacleDistance} from './collision.js';
@@ -2588,7 +2589,9 @@ function match(t, dt) {
     leaving = me.tripOut ? leaving + dt : 0;
     // Al final (o al empezar a bajar) la vista se funde con la de su asiento, que está más atrás.
     // En un blindado, al meterse por la escotilla la vista sale para afuera en vez de cortar.
-    seatK = onBack ? 0 : 1 - T.MathUtils.smoothstep(me.tripOut ? leaving : left, 0, car.kind !== 1 || me.seat === gunSeat(car) ? 0.42 : 0.75);
+    const closed = car.kind === 1 && me.seat !== gunSeat(car);
+    const remaining = me.tripOut ? max(0, me.tripT - left) : left;
+    seatK = 1 - T.MathUtils.smoothstep(remaining, 0, min(me.tripT, closed ? 1.15 : onBack ? 0.82 : 0.42));
     if (!me.tripOut && step.near > 0 && step.u < 0.55) {
       // Junto a la puerta, la vista se va sola hacia donde se mete.
       const k = 1 - Math.exp(-dt * 5 * step.near);
@@ -2809,12 +2812,7 @@ function matchFrame(t, dt) {
     cam.position.y += walk - 0.2 * koTilt - (lying ? 0 : 1.25 * fall) - 0.16 * ragdollK - 0.05 * lunge * (1 - zoom * 0.6);
     cam.position.addScaledVector(V(cos(ctl.yaw), 0, -sin(ctl.yaw)), sway * 0.6);
     cam.position.addScaledVector(V(-sin(ctl.yaw), 0, -cos(ctl.yaw)), 0.07 * lunge);
-    if (seatK && vehicles[me.vehicle]) {
-      const v = state.vehicles[me.vehicle];
-      seatEyes(v, vehicles[v.id], me.seat, seatView);
-      if (v.kind === 1 && me.seat !== gunSeat(v)) (camReach = null), guardCam(tankPivot, seatView, dt, v.id);
-      cam.position.lerp(seatView, seatK);
-    }
+
   }
   // Cámara al hombro a pie. Al apuntar vuelve a los ojos, para usar la mira de verdad.
   const wantBack = onBack && !car && me.hp > 0 && !(koLeft > 0) && !(me.ragdoll > 0) ? 1 - T.MathUtils.smoothstep(zoom, 0.05, 0.7) : 0;
@@ -2841,6 +2839,27 @@ function matchFrame(t, dt) {
     bodyShut = tight || room <= least;
     if (backBody) backBody.root.visible &&= !bodyShut;
   }
+  // Mezclar una vez calculado el hombro, también en tercera persona.
+  const boardingVehicle = trip && state.vehicles[me.vehicle];
+  if (boardingVehicle && seatK > 0) {
+    const v = boardingVehicle, obj = vehicles[v.id];
+    if (onBack && v.kind !== 1 && me.seat !== gunSeat(v)) {
+      const quad = isQuad(v), h = quad ? 1.2 : 1.55;
+      const pivot = V(0, h, 0).applyQuaternion(obj.quaternion).lerp(V(0, h, 0), 0.7).add(obj.position);
+      seatView.set(sin(ctl.yaw) * cos(ctl.pitch), -sin(ctl.pitch), cos(ctl.yaw) * cos(ctl.pitch))
+        .multiplyScalar(quad ? 4.6 : 6.4).add(pivot);
+      seatView.y = max(seatView.y + (quad ? 0.9 : 1.15), height(seatView.x, seatView.z) + 0.8);
+      camReach = null;
+      guardCam(pivot, seatView, dt, v.id);
+    } else {
+      seatEyes(v, obj, me.seat, seatView);
+      if (v.kind === 1 && me.seat !== gunSeat(v)) {
+        camReach = null;
+        guardCam(tankPivot, seatView, dt, v.id);
+      }
+    }
+    cam.position.lerp(seatView, seatK);
+  }
   // De una vista de afuera a otra (subir, bajar, cambiar de asiento) la cámara viaja; nunca salta.
   const view = armored && carObj ? 'tank' : jeepThird && carObj ? 'car3' : !car && backK > 0.5 && !tight ? (trip ? 'trip' : 'foot') : 'eyes';
   if (view !== viewWas) {
@@ -2855,6 +2874,16 @@ function matchFrame(t, dt) {
     cam.position.addScaledVector(glide, 1 - T.MathUtils.smoothstep(glideT, 0, 1));
     glideT += dt / glideTime;
     cam.position.y = max(cam.position.y, height(cam.position.x, cam.position.z) + 0.35);
+  }
+  // La transición entre dos vistas seguras también debe librar la torreta.
+  if (boardingVehicle?.kind === 1 && me.seat !== gunSeat(boardingVehicle) && (onBack || seatK > 0)) {
+    const obj = vehicles[boardingVehicle.id];
+    const local = cam.position.clone().sub(obj.position).applyQuaternion(obj.quaternion.clone().invert());
+    const roof = boardingClearance(local.x, local.z, !!boardingVehicle.light);
+    if (local.y < roof) {
+      local.y = roof;
+      cam.position.copy(local.applyQuaternion(obj.quaternion).add(obj.position));
+    }
   }
   camWas.copy(cam.position);
   if ((!(armored || jeepThird) || !carObj) && !downFor && !(backK > 0.01)) camReach = null;
