@@ -11,7 +11,7 @@ if (process.argv[2] === 'servidor') {
   setInterval(() => process.send({ salas: [...s.rooms.values()].map((r) => ({ id: r.id, max: r.spec.max, ...r.info, ahora: undefined })), cpu: process.cpuUsage(), mem: process.memoryUsage().rss, at: Date.now() }), 1000);
 } else {
   const secs = Number(process.argv[2] || 30),
-    spec = process.argv[3] || 'valle:8:1:24,quebrada:8:1:24,istmo:12:1:24',
+    spec = process.argv[3] || 'valle:16:1:32,quebrada:16:1:32,istmo:16:1:32',
     child = fork(fileURLToPath(import.meta.url), ['servidor'], { env: { ...process.env, SALAS: spec, MAX_SALAS: String(spec.split(',').length) } });
   let last = null,
     ports,

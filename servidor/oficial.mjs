@@ -32,7 +32,7 @@ export function start(env = process.env) {
     if (faults.length < 30) faults.push(t);
   };
   // SALAS=mapa:tropas:nivel:personas,…  Tropas 0: solo personas.
-  const wanted = String(env.SALAS || 'valle:8:1:24,quebrada:8:1:24,istmo:12:1:24').split(',').map((s) => {
+  const wanted = String(env.SALAS || 'valle:16:1:32,quebrada:16:1:32,istmo:16:1:32').split(',').map((s) => {
     const [map, n, level, max] = s.trim().split(':');
     if (!TITLES[map]) throw Error('Mapa desconocido en SALAS: ' + map);
     return { map, n: Math.min(16, Math.max(0, n | 0)), level: Math.min(2, Math.max(0, level | 0)), max: Math.min(32, Math.max(2, max | 0 || 24)) };

@@ -71,6 +71,8 @@ setInterval(() => {
   const now = performance.now();
   acc = Math.min(DT * 4, acc + (now - prev) / 1000);
   prev = now;
+  // Sin nadie adentro la partida queda en pausa: el procesador es para las salas con gente.
+  if (!guests.size) (acc = 0), (cost *= 0.99);
   while (acc >= DT) {
     const t = performance.now();
     match.tick();

@@ -1,6 +1,6 @@
 {
   "name": "cota17",
-  "version": "0.1.131",
+  "version": "0.1.132",
   "description": "Valle Norte · Conquista multijugador",
   "scripts": {
     "start": "node src/server.js",
@@ -9,6 +9,7 @@
   },
   "type": "module",
   "dependencies": {
+    "three": "^0.180.0",
     "ws": "^8.23.4"
   },
   "private": true,
@@ -16,7 +17,6 @@
     "node": ">=24"
   },
   "devDependencies": {
-    "esbuild": "^0.25.12",
-    "three": "^0.180.0"
+    "esbuild": "^0.25.12"
   }
 }

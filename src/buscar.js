@@ -247,8 +247,11 @@ function build() {
   };
   for (const b of root.querySelectorAll('.maps button')) b.onclick = () => ((filter.map = b.dataset.map), paint());
   for (const b of root.querySelectorAll('.flags button')) b.onclick = () => ((filter[b.dataset.f] = !filter[b.dataset.f]), paint());
+  if (HOUSE_ONLY) root.querySelector('.flags [data-f=open]').hidden = true;
   buildMake();
 }
+// Por ahora, solo servidores oficiales: ni se crean partidas propias ni se listan las de otros. false: vuelve todo.
+const HOUSE_ONLY = true;
 // ---------- Crear ----------
 const own = { map: mapId, mode: 'juntos', n: 8, level: 1, people: PEOPLE.usual, locked: false };
 function buildMake() {
@@ -300,7 +303,8 @@ const say = (t, bad = false) => {
 function view(which) {
   const make = which === 'make';
   q('h2').textContent = make ? 'CREAR PARTIDA' : 'BUSCAR SERVIDOR';
-  q('.body').hidden = q('.new').hidden = make;
+  q('.body').hidden = make;
+  q('.new').hidden = make || HOUSE_ONLY;
   q('.make').hidden = q('.launch').hidden = !make;
   q('.key').hidden = q('.trip').hidden = true;
   say('');
@@ -382,7 +386,7 @@ function paint() {
     return;
   }
   const people = rooms.reduce((a, r) => a + r.people, 0);
-  sum.innerHTML = rooms.length ? '<b>' + plural(rooms.length, 'partida abierta', 'partidas abiertas') + '</b>  ·  ' + plural(people, 'persona jugando', 'personas jugando') : sour ? 'Sin conexión con la lista' : 'Nadie tiene una partida abierta en este momento';
+  sum.innerHTML = rooms.length ? '<b>' + (HOUSE_ONLY ? plural(rooms.length, 'servidor oficial', 'servidores oficiales') : plural(rooms.length, 'partida abierta', 'partidas abiertas')) + '</b>  ·  ' + plural(people, 'persona jugando', 'personas jugando') : sour ? 'Sin conexión con la lista' : HOUSE_ONLY ? 'Los servidores oficiales no contestan en este momento' : 'Nadie tiene una partida abierta en este momento';
   if (other) sum.innerHTML += '  ·  <b class="gold">' + plural(other, 'más con otra versión del juego', 'más con otra versión del juego') + '</b>';
   for (const [id, b] of rows) if (!now.some((r) => r.id === id)) b.remove(), rows.delete(id);
   if (!now.length) {
@@ -390,10 +394,10 @@ function paint() {
       kind = sour ? 'sour' : rooms.length ? 'cut' : 'empty';
     if (list.firstChild?.kind !== kind) {
       box.kind = kind;
-      box.append(el('b', '', sour ? 'NO PUDIMOS TRAER LA LISTA' : rooms.length ? 'NINGUNA PASA EL FILTRO' : 'SÉ EL PRIMERO EN ABRIR UNA'), sour || (rooms.length ? 'Hay partidas, pero no con lo que elegiste a la izquierda.' : 'La partida corre en tu equipo y aparece acá para todos: los demás tocan y entran. No hay que instalar ni configurar nada.'));
-      const b = el('button', '', sour ? 'REINTENTAR' : rooms.length ? 'VER TODAS' : 'CREAR PARTIDA');
+      box.append(el('b', '', sour ? 'NO PUDIMOS TRAER LA LISTA' : rooms.length ? 'NINGUNA PASA EL FILTRO' : HOUSE_ONLY ? 'SERVIDORES EN MANTENIMIENTO' : 'SÉ EL PRIMERO EN ABRIR UNA'), sour || (rooms.length ? 'Hay partidas, pero no con lo que elegiste a la izquierda.' : HOUSE_ONLY ? 'Vuelven solos en unos minutos. Mientras tanto podés jugar contra los bots desde el menú.' : 'La partida corre en tu equipo y aparece acá para todos: los demás tocan y entran. No hay que instalar ni configurar nada.'));
+      const b = el('button', '', sour ? 'REINTENTAR' : rooms.length ? 'VER TODAS' : HOUSE_ONLY ? 'REINTENTAR' : 'CREAR PARTIDA');
       b.type = 'button';
-      b.onclick = sour ? () => ((sour = ''), (loaded = false), paint(), look()) : rooms.length ? () => (Object.assign(filter, { map: '', room: false, open: false }), paint()) : () => view('make');
+      b.onclick = sour || (HOUSE_ONLY && !rooms.length) ? () => ((sour = ''), (loaded = false), paint(), look()) : rooms.length ? () => (Object.assign(filter, { map: '', room: false, open: false }), paint()) : () => view('make');
       box.append(b);
       list.replaceChildren(box);
     }
@@ -431,7 +435,7 @@ async function look() {
     asking = true;
     try {
       const r = await ask('listar');
-      rooms = [...read(r.oficiales, true), ...read(r.salas)];
+      rooms = [...read(r.oficiales, true), ...(HOUSE_ONLY ? [] : read(r.salas))];
       other = r.otras | 0;
       const list = cleanIce(r.hielo);
       if (list.length) ice = list;

@@ -12,7 +12,9 @@ DOMINIO=${DOMINIO:?Falta DOMINIO=juego.midominio.com}; SITIO=${SITIO:?Falta SITI
 [[ $DOMINIO =~ ^[a-z0-9.-]+\.[a-z]{2,}$ ]] || { echo "DOMINIO no es válido: $DOMINIO"; exit 1; }
 [[ $SITIO =~ ^https://[^\ \'\"]+$ ]] || { echo "SITIO tiene que empezar con https://"; exit 1; }
 REPO=${REPO:-https://github.com/proyectospelatti/recamara}; RAMA=${RAMA:-main}; ZONA=${ZONA:-BR}
-SALAS=${SALAS:-valle:8:1:24,quebrada:8:1:24,istmo:12:1:24}; MAX_SALAS=${MAX_SALAS:-5}
+SALAS=${SALAS:-valle:16:1:32,quebrada:16:1:32,istmo:16:1:32}
+[[ $SALAS == valle:8:1:24,quebrada:8:1:24,istmo:12:1:24 ]] && SALAS=valle:16:1:32,quebrada:16:1:32,istmo:16:1:32 # la lista de la primera versión
+MAX_SALAS=${MAX_SALAS:-5}
 NODO=24
 echo "== Programas"
 export DEBIAN_FRONTEND=noninteractive
