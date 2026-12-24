@@ -153,6 +153,12 @@ function guardarServidores(array $salas): void {
     if (pedir('UPDATE c17_ajustes SET n = n + 1, dato = ? WHERE nombre = ?', [$dato, 'servidores'])->rowCount() < 1)
         pedir('INSERT INTO c17_ajustes (nombre, n, dato) VALUES (?, ?, ?)', ['servidores', 1, $dato]);
 }
+// Desde qué versión (el último número: 135) se puede jugar por internet. 0: todas. La pone el dueño en su panel.
+function minima(): int { return (int) pedir('SELECT n FROM c17_ajustes WHERE nombre = ?', ['minima'])->fetchColumn(); }
+function guardarMinima(int $n): void {
+    if (pedir('UPDATE c17_ajustes SET n = ? WHERE nombre = ?', [$n, 'minima'])->rowCount() < 1 && !pedir("SELECT 1 FROM c17_ajustes WHERE nombre = 'minima'")->fetchColumn())
+        pedir('INSERT INTO c17_ajustes (nombre, n, dato) VALUES (?, ?, ?)', ['minima', $n, '']);
+}
 function entero(mixed $v, int $a, int $b, int $si = 0): int { return is_int($v) || is_float($v) ? (int) max($a, min($b, $v)) : $si; }
 // Cómo va una partida, en limpio: puntaje, minutos que quedan y quiénes juegan.
 function resumen(mixed $d): array {

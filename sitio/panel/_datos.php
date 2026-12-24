@@ -24,7 +24,7 @@ function estado(): array {
     $archivos = glob(datos('/reportes/*.json')) ?: [];
     usort($archivos, fn($a, $b) => filemtime($b) <=> filemtime($a));
     foreach (array_slice($archivos, 0, 6) as $f) if (is_array($r = json_decode((string) file_get_contents($f), true))) $rep[] = ['codigo' => basename($f, '.json'), 'texto' => mb_substr((string) ($r['texto'] ?? ''), 0, 160), 'tipo' => $r['tipo'] ?? '', 'estado' => $r['estado'] ?? 'nuevo', 'fecha' => (int) ($r['fecha'] ?? 0), 'version' => $r['version'] ?? ''];
-    return ['ahora' => $t, 'vinculado' => strlen((string) (ajustes()['oficial'] ?? '')) >= 32, 'conectados' => $con = conectados(), 'abiertos' => max(abiertos(), array_sum($con)), 'oficiales' => $of, 'servidores' => servidores()['salas'], 'maximo' => SERVIDORES, 'salas' => $salas, 'horas' => $horas, 'dias' => array_values(array_map(fn($d) => ['t' => $d['t'], 'v' => $d['v'], 'p' => $d['p']], $dias)), 'reportes' => $rep, 'nuevos' => count(array_filter($rep, fn($r) => $r['estado'] === 'nuevo')),
+    return ['ahora' => $t, 'vinculado' => strlen((string) (ajustes()['oficial'] ?? '')) >= 32, 'conectados' => $con = conectados(), 'abiertos' => max(abiertos(), array_sum($con)), 'oficiales' => $of, 'servidores' => servidores()['salas'], 'maximo' => SERVIDORES, 'minima' => minima(), 'salas' => $salas, 'horas' => $horas, 'dias' => array_values(array_map(fn($d) => ['t' => $d['t'], 'v' => $d['v'], 'p' => $d['p']], $dias)), 'reportes' => $rep, 'nuevos' => count(array_filter($rep, fn($r) => $r['estado'] === 'nuevo')),
         'errores' => pedir('SELECT fecha, texto FROM c17_hechos ORDER BY n DESC LIMIT 8')->fetchAll(),
         'registro' => pedir('SELECT creada, hecha, texto FROM c17_ordenes ORDER BY n DESC LIMIT 14')->fetchAll(),
         'bloqueos' => array_map(fn($b) => ['marca' => trim($b['marca']), 'nombre' => $b['nombre'], 'hasta' => (int) $b['hasta']], pedir('SELECT marca, nombre, hasta FROM c17_bloqueos WHERE hasta > ? ORDER BY creada DESC LIMIT 60', [$t])->fetchAll())];
@@ -70,6 +70,16 @@ function actuar(array $m): string {
         if (!$nombres) throw new DomainException('No hay ninguna sala abierta para avisar.');
         foreach ($nombres as $id => $n) orden((string) $id, 'aviso', $t, "Anuncio en «{$n}»: $t");
         return 'Anuncio mandado a ' . count($nombres) . (count($nombres) === 1 ? ' sala.' : ' salas.');
+    }
+    if ($acto === 'minima') {
+        $n = $m['n'] ?? null;
+        if (!is_int($n) || $n < 0 || $n > 99999) throw new DomainException('Escribí el número de versión, por ejemplo 135.');
+        // Pedir una versión que todavía no salió dejaría a todos afuera.
+        $hay = max([0, ...array_map(fn($o) => (int) substr(strrchr('.' . $o['version'], '.'), 1), oficiales(86400))]);
+        if ($hay && $n > $hay) throw new DomainException("La {$n} todavía no salió: la última es la {$hay}.");
+        guardarMinima($n);
+        orden('', 'minima', '', $n ? "Pediste la versión {$n} o más nueva para jugar por internet" : 'Dejaste jugar por internet con cualquier versión', true);
+        return $n ? "Desde ahora hace falta la versión {$n}." : 'Ya no se exige ninguna versión.';
     }
     if ($acto === 'guardar') {
         $s = servidorLimpio($m['servidor'] ?? null);

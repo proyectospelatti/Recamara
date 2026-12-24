@@ -2,7 +2,10 @@ package com.valle.cota17;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
 import android.graphics.Rect;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.PowerManager;
@@ -44,6 +47,16 @@ public final class GameActivity extends Activity {
         @JavascriptInterface public void cerrar() { red.close(); }
         @JavascriptInterface public void buscar() { red.search(); }
         @JavascriptInterface public String salas() { return red.rooms(); }
+        // Única dirección que el juego puede abrir afuera: su propia ficha en la tienda.
+        @JavascriptInterface public void tienda() {
+            runOnUiThread(() -> {
+                try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + getPackageName()))); }
+                catch (ActivityNotFoundException e) {
+                    try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=" + getPackageName()))); }
+                    catch (ActivityNotFoundException nada) { /* sin tienda ni navegador */ }
+                }
+            });
+        }
         @JavascriptInterface public void anfitrion(boolean si) { anfitrion = si; if (!si) soltar(); }
     }
 

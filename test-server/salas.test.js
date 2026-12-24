@@ -161,6 +161,18 @@ test('Salas por internet', { skip: !hayPhp && 'no hay PHP en esta máquina' }, a
     assert.equal((await act({ acto: 'desbloquear', quien: d.bloqueos[0].marca })).ok, true);
     assert.equal((await pedir('entrar', { id: r.id, sello: SELLO, dato: 'x', marca })).ok, true);
     await pedir('cerrar', { id: r.id, ficha: r.ficha });
+    // Versión mínima: la pone el dueño, viaja con el contador y no se puede pedir una que no salió.
+    const yo = 'c'.repeat(12);
+    assert.equal((await pedir('presente', { yo })).minima, 0);
+    assert.equal((await act({ acto: 'minima', n: 1 })).ok, true);
+    assert.equal((await pedir('presente', { yo })).minima, 1);
+    assert.equal((await act({ acto: 'minima', n: 1 })).ok, true);
+    assert.equal((await see()).minima, 1);
+    assert.ok((await act({ acto: 'minima', n: 99999 })).error);
+    assert.ok((await act({ acto: 'minima', n: '5; DROP' })).error);
+    assert.equal((await act({ acto: 'minima', n: 0 })).ok, true);
+    assert.equal((await pedir('presente', { yo })).minima, 0);
+    await pedir('chau', { yo });
   });
   await t.test('contador: cuenta a cada juego abierto una vez y lo descuenta al cerrar', async () => {
     const [a1, b1] = ['a'.repeat(12), 'b'.repeat(12)];

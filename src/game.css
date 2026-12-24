@@ -3122,18 +3122,35 @@ article p {
   letter-spacing: 0.1em;
   position: relative;
 }
-#tags > div > span:after {
-  content: '';
-  position: absolute;
-  left: 50%;
-  top: 100%;
-  height: 1.6rem;
-  border-left: 1px dashed var(--hair);
+/* Letras de las zonas: rombo fino, sin placa; --k es el tamaño según la distancia. */
+#tags > .zone {
+  transition: opacity 0.22s linear;
 }
-#tags > div > .flag {
-  width: 1.9rem;
-  height: 1.9rem;
-  font-size: 1.15rem;
+#tags > .zone > .flag {
+  width: calc(1.75rem * var(--k, 1));
+  height: calc(1.75rem * var(--k, 1));
+  font-size: calc(1.12rem * var(--k, 1));
+  border-width: 1.5px;
+  background: rgba(8, 13, 12, 0.3);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+}
+#tags > .zone > .flag:before {
+  inset: -4px;
+}
+#tags > .zone > .flag:after {
+  opacity: 0.1;
+}
+#tags > .zone > span {
+  margin-top: 0.22rem;
+  padding: 0;
+  background: none;
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  text-shadow: 0 1px 2px #000, 0 0 4px rgba(0, 0, 0, 0.7);
+  transition: opacity 0.22s linear;
+}
+#tags > .zone.mute > span {
+  opacity: 0;
 }
 #tags > .ally {
   font: 700 0.78rem Narrow;
@@ -4440,7 +4457,6 @@ article p {
 #tags > .dockTag { display: flex; align-items: center; gap: 0.3rem; color: #ffd98a; }
 #tags > .dockTag[hidden] { display: none; }
 #tags > .dockTag span { margin: 0; color: #ffd98a; }
-#tags > .dockTag span:after { display: none; }
 #tags > .dockTag svg { width: 1.25rem; height: 1.25rem; filter: drop-shadow(0 1px 2px #000); }
 #spawnPick { display: flex; flex-direction: column; align-items: center; gap: 0.35rem; margin-top: 0.7rem; pointer-events: auto; animation: veil 0.5s 0.2s both; }
 #spawnPick[hidden] { display: none; }
@@ -4598,3 +4614,22 @@ body.offline #join:has(#onlineOpen:not([hidden]) ~ #lanOpen:not([hidden])) #prac
 /* Lanzacohetes: a la derecha de 3ª P (arriba de ARMA lo tapaba, y más arriba está el radar). */
 #touch:not(.driving) #launcher{left:calc(var(--pad) + 11.3rem);bottom:20.3rem}
 #runLock{bottom:16.1rem}
+
+/* ---------- Versión vieja ---------- */
+#vieja { position: fixed; inset: 0; z-index: 90; display: flex; align-items: center; justify-content: center; padding: 1rem; background: #070c0ddb; animation: viejaVe 0.25s both; }
+#vieja article { width: min(36rem, 100%); padding: 1.5rem 2rem 1.6rem; text-align: center; animation: viejaSube 0.45s cubic-bezier(0.2, 1.2, 0.4, 1) both; }
+#vieja .sube svg { width: 3.4rem; height: 3.4rem; fill: none; stroke: var(--gold); stroke-width: 2; stroke-linecap: square; }
+#vieja .sube path { animation: viejaFlecha 1.5s ease-in-out infinite; }
+#vieja .sube .base { animation: none; opacity: 0.55; }
+#vieja h2 { margin: 0.2rem 0 0.4rem; font: 800 2.1rem/1.05 Narrow; letter-spacing: 0.04em; }
+#vieja .cual { display: flex; align-items: center; justify-content: center; gap: 0.7rem; margin: 0.9rem 0 0; font: 700 1.1rem Narrow; letter-spacing: 0.08em; }
+#vieja .cual span { opacity: 0.65; }
+#vieja .cual b { color: var(--gold); }
+#vieja .cual i { width: 2.2rem; height: 0; background: none; transform: none; border-top: 2px dashed #ffffff66; }
+#vieja .row { display: flex; gap: 0.7rem; margin-top: 1.1rem; }
+#vieja .row button { flex: 1; width: auto; min-height: 3rem; font-size: 1.2rem; cursor: pointer; }
+#vieja .row .no { border: 1px solid #fff5; }
+@keyframes viejaVe { from { opacity: 0; } }
+@keyframes viejaSube { from { opacity: 0; transform: translateY(1.6rem); } }
+@keyframes viejaFlecha { 0%, 100% { transform: translateY(1.5px); } 50% { transform: translateY(-2.5px); } }
+@media (prefers-reduced-motion: reduce) { #vieja, #vieja * { animation: none; } }

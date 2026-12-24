@@ -1,6 +1,7 @@
 import { countdownTick } from './sound.js';
 import { WEAPONS, isShort, weaponOf as built, WOUND, wrapTime } from './shared.js';
 import * as T from 'three';
+import { settings } from './settings.js';
 import { $, touch, ctl, handHeld } from './controls.js';
 import { SUPPLY } from './liberation/suministros.js';
 import { docks, piers, coast, LETTERS, bounds, desert, pointLabels, points, bases, height } from './map.js';
@@ -24,6 +25,12 @@ const color = (i) => tint[i] || white;
 function flag(i) {
   return '<div class="flag" style="--c:' + color(-1) + '"><span>' + LETTERS[i] + '</span></div>';
 }
+// Letras de las zonas en el mundo: último tiro propio, para apagarlas en pleno combate.
+let ammoSeen = 0,
+  gunSeen = -1,
+  shotAt = -1e9,
+  zoneRem = 0;
+const smooth = (x) => ((x = Math.max(0, Math.min(1, x))), x * x * (3 - 2 * x));
 const tags = [],
   labels = [],
   view = new T.Vector3();
@@ -34,6 +41,7 @@ if (coast) {
 for (let i = 0; i < points.length; i++) {
   $('territory').insertAdjacentHTML('beforeend', flag(i));
   tags[i] = document.createElement('div');
+  tags[i].className = 'zone';
   tags[i].innerHTML = flag(i) + '<span></span>';
   $('tags').append(tags[i]);
 }
@@ -935,6 +943,19 @@ export function hud(state, p, cam, ping, ads) {
   cls($('tip'), 'warn', !p.ammo && p.gun !== 5 && !inCar);
   // Zonas: rombo en el mundo, rombo en el marcador y cartel de captura.
   let inZone = -1;
+  // Las letras acompañan sin tapar: chicas de lejos, casi transparentes cerca de la mira, apagadas mientras se tira o
+  // se apunta. Resaltan solo la zona que más importa (la más cercana sin tomar) y las que están en disputa.
+  if (p.ammo < ammoSeen && p.gun === gunSeen) shotAt = t;
+  (ammoSeen = p.ammo), (gunSeen = p.gun);
+  const calm = smooth((t - shotAt - 900) / 900) * 0.65 + 0.35,
+    clear = 1 - smooth(ads / 0.4),
+    wide = innerWidth / innerHeight,
+    rem = innerHeight / 2 / (zoneRem ||= parseFloat(getComputedStyle(document.documentElement).fontSize) || 16);
+  let goal = -1;
+  points.forEach((q, i) => {
+    if (state.points[i].owner !== p.team && (goal < 0 || dist(q, p) < dist(points[goal], p))) goal = i;
+  });
+  const taken = [];
   // Con trece sectores, en el mundo se marcan solo los cuatro más cercanos.
   const reach = coast ? points.map((q) => dist(q, p)).sort((a, b) => a - b)[3] : 1e9;
   points.forEach((pt, i) => {
@@ -958,9 +979,18 @@ export function hud(state, p, cam, ping, ads) {
     }
     txt(el.lastElementChild, Math.round(d) + ' m' + (coast && a.owner === p.team ? '  ■ ' + Math.floor(a.supply || 0) : ''));
     project(el, pt, cam, 8.4);
-    if (d < 13 || d > reach) el.hidden = true;
-    el.style.opacity = ads > 0.4 ? 0 : 0.95;
-    if (Math.abs(view.x) < 0.078 && Math.abs(view.y) < 0.14) el.hidden = true;
+    if (d < 13 || (d > reach && i !== goal) || !settings.marks || clear < 0.02) el.hidden = true;
+    if (!el.hidden) taken.push({ el, d, x: view.x * wide, y: view.y, hot: a.contested ? 2 : i === goal ? 1 : 0, mine: a.owner === p.team });
+  });
+  // Primero las importantes; la que cae encima de otra queda como una sombra, sin número.
+  taken.sort((a, b) => b.hot - a.hot || a.d - b.d);
+  taken.forEach((m, i) => {
+    const off = Math.hypot(m.x, m.y),
+      over = taken.some((o, j) => j < i && Math.abs(o.x - m.x) < 2.6 / rem && Math.abs(o.y - m.y) < 2.8 / rem),
+      base = m.hot ? 0.9 : m.mine ? 0.45 : 0.6;
+    prop(m.el, '--k', ((m.hot ? 1 : 0.8) * (1 - 0.24 * smooth((m.d - 40) / 220))).toFixed(2));
+    m.el.style.opacity = (settings.marks * base * (0.14 + 0.86 * smooth((off - 0.1) / 0.32)) * calm * clear * (over ? 0.3 : 1)).toFixed(2);
+    cls(m.el, 'mute', over || !(m.hot || off < 0.5));
   });
   const cap = $('capture');
   show(cap, inZone >= 0 && live);

@@ -33,6 +33,8 @@ export const defaults = {
   // Tamaño de la mira y del marcador de impacto (1 = normal).
   aimSize: 1,
   hitSize: 1,
+  // Letras de las zonas sobre el terreno: 0 no se ven, 0.55 suaves, 1 normales. Arriba, en el marcador, están siempre.
+  marks: 1,
   // Tamaño de los datos en pantalla (vida, munición, radar, marcador, tanque); los botones van aparte.
   uiSize: 1,
   // Calidad gráfica: -1 automática; -2 MUY BAJA, 0 BAJA, 1 MEDIA, 2 ALTA, 3 ULTRA.
@@ -99,6 +101,7 @@ const groups = [
       { key: 'ownBody', label: 'Ver mi cuerpo en primera persona', type: 'toggle' },
       { key: 'blood', label: 'Sangre y manchas', type: 'toggle' },
       { key: 'uiSize', label: 'Escala de la interfaz', min: 0.6, max: 1.5, step: 0.05, fmt: (v) => Math.round(v * 100) + '%' },
+      { key: 'marks', label: 'Letras de las zonas en el mapa', type: 'choice', options: [[0, 'NO'], [0.55, 'SUAVES'], [1, 'NORMALES']] },
       { key: 'showNet', label: 'Mostrar jugadores y ping', type: 'toggle' },
     ],
   },
@@ -128,7 +131,8 @@ const LEGAL = [
   [
     'PRIVACIDAD',
     [
-      'Cota 17 no pide cuenta, no tiene publicidad y no mide lo que hacés. Solo recibimos información si vos mandás un reporte de errores.',
+      'Cota 17 no pide crear una cuenta, no tiene publicidad y no sigue lo que hacés. Recibimos información si jugás por internet, si mandás un reporte de errores, y un aviso anónimo de que el juego está abierto.',
+      'En Android, si tenés Google Play Juegos, tu progreso se guarda en tu cuenta de Google y se te propone tu nombre de jugador. Nosotros no lo recibimos.',
       'Tu indicativo, tu clase, tus armas y tus ajustes se guardan solo en este equipo. Se borran al desinstalar el juego o al borrar sus datos.',
       'En MISMO WIFI los equipos se hablan directo entre ellos: los demás jugadores de esa red ven tu indicativo y lo que hacés en la partida. Nada de eso pasa por un servidor nuestro ni queda guardado.',
       'Un reporte de errores lleva lo que escribís, la captura (podés sacarla), tu posición dentro del juego y datos técnicos del equipo. Se borra solo a los 90 días, o antes con el código que te damos.',

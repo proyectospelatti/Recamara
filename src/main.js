@@ -45,6 +45,7 @@ import { buildDeploy } from './deploy.js';
 import { openPracticeSetup } from './practice-setup.js';
 import { openLan, lanReady, readyMap, hostRoom } from './red.js';
 import { contarme } from './presencia.js';
+import { vieja, avisar } from './vieja.js';
 import { limpiaNorma, vetada, cumplir, carteles } from './normas.js';
 import { openServers, closeServers, enterRoom, hostOnline, canPlayOnline } from './buscar.js';
 import { deviceMark } from './salas.js';
@@ -1227,6 +1228,7 @@ const roomActs = {
 };
 const browse = (say) => openServers(roomActs, say);
 $('onlineOpen').onclick = () => {
+  if (vieja()) return avisar();
   if (!$('name').value.trim()) { $('status').textContent = 'Escribí un indicativo.'; return; }
   browse();
 };
