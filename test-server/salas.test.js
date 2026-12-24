@@ -1,11 +1,12 @@
 // Salas por internet: el PHP de sitio/salas/ corriendo de verdad (con SQLite, o con MySQL si se pasa C17_MYSQL).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createHash, createHmac } from 'node:crypto';
 import { hayPhp, sitioLocal } from './sitio-local.js';
 const my = process.env.C17_MYSQL; // ['base' => …, 'usuario' => …, 'clave' => …]
-const TURN = "'turn' => ['urls' => ['turn:x.test:3478'], 'secreto' => 'abc'], 'fijos' => [['nombre' => 'Oficial', 'mapa' => 'istmo', 'url' => 'wss://juego.x.test/'], ['nombre' => 'Mala', 'url' => 'javascript:alert(1)']]";
+const KEY = 'k'.repeat(64),
+  TURN = "'turn' => ['urls' => ['turn:x.test:3478'], 'secreto' => 'abc'], 'oficial' => '" + KEY + "'";
 const SELLO = 'aabbccddee',
   sala = { nombre: 'Sala de prueba', mapa: 'quebrada', modo: 'juntos', tropas: 8, nivel: 2, tope: 4, clave: 1, zona: 'AR', equipo: 'pc', version: '0.1.125', sello: SELLO };
 test('Salas por internet', { skip: !hayPhp && 'no hay PHP en esta máquina' }, async (t) => {
@@ -34,13 +35,12 @@ test('Salas por internet', { skip: !hayPhp && 'no hay PHP en esta máquina' }, a
     assert.deepEqual([l.salas.length, l.otras], [0, 1]);
     assert.equal((await pedir('entrar', { id: a.id, sello: 'otrosello1', dato: 'x' })).error, 'version');
   });
-  await t.test('STUN siempre, TURN con permiso que vence, y solo servidores fijos wss', async () => {
+  await t.test('STUN siempre, TURN con permiso que vence, y el secreto no sale', async () => {
     assert.equal(a.hielo[0].urls.length, 2);
     const turn = a.hielo[1];
     assert.ok(Number(turn.username) > Date.now() / 1000 + 3600);
     assert.equal(turn.credential, createHmac('sha1', 'abc').update(turn.username).digest('base64'));
     assert.ok(!JSON.stringify(a).includes('abc"'), 'el secreto no viaja');
-    assert.deepEqual((await pedir('listar', { sello: SELLO })).fijos, [{ nombre: 'Oficial', mapa: 'istmo', url: 'wss://juego.x.test/' }]);
   });
   await t.test('oferta, respuesta y candidatos van y vienen; lo entregado se borra recién cuando se confirma', async () => {
     const v = await pedir('entrar', { id: a.id, sello: SELLO, dato: '{"sdp":"oferta ñ"}' });
@@ -71,7 +71,7 @@ test('Salas por internet', { skip: !hayPhp && 'no hay PHP en esta máquina' }, a
       const r = await fetch(s.base, { method: 'POST', body });
       assert.equal(r.status, 400, body.slice(0, 30));
     }
-    assert.equal((await fetch(s.base, { method: 'POST', body: 'x'.repeat(13000) })).status, 413);
+    assert.equal((await fetch(s.base, { method: 'POST', body: 'x'.repeat(50000) })).status, 413);
     assert.equal((await fetch(s.base)).status, 405);
     assert.equal((await pedir('entrar', { id: a.id, sello: SELLO, dato: 'x'.repeat(8001) })).http, 400);
     assert.equal((await pedir('entrar', { id: a.id, sello: SELLO, dato: { x: 1 } })).http, 400);
@@ -95,14 +95,71 @@ test('Salas por internet', { skip: !hayPhp && 'no hay PHP en esta máquina' }, a
     assert.equal((await pedir('entrar', { id: r.id, sello: SELLO, dato: 'x' })).error, 'llena');
     await pedir('cerrar', { id: r.id, ficha: r.ficha });
   });
-  await t.test('traspaso: solo quien tiene el secreto encuentra la continuación', async () => {
-    const linaje = 'b'.repeat(48);
-    assert.equal((await pedir('heredera', { linaje })).id, null);
-    const r = await pedir('crear', { ...sala, linaje });
-    assert.equal((await pedir('heredera', { linaje })).id, r.id);
-    assert.equal((await pedir('heredera', { linaje: 'c'.repeat(48) })).id, null);
-    assert.equal((await pedir('heredera', {})).id, null);
-    assert.ok(!JSON.stringify(await pedir('listar', { sello: SELLO })).includes(createHash('sha256').update(linaje).digest('hex')));
+  const firmado = (c, hora = Date.now(), clave = KEY) => {
+    const cuerpo = JSON.stringify(c);
+    return pedir('oficial', { hora, cuerpo, firma: createHmac('sha256', clave).update(hora + '|' + cuerpo).digest('hex') });
+  };
+  const parte = { puesto: 'a', version: '0.1.130', sello: SELLO, equipo: { cpu: 12.5 }, errores: ['Se rompió <b>algo</b>'], salas: [{ id: 'of-a-valle1', nombre: 'Valle Norte 1', mapa: 'valle', modo: 'bandos', tropas: 8, nivel: 1, gente: 5, tope: 24, zona: 'BR', url: 'wss://juego.x.test/a/valle1', abierta: 1, paso: 2.1, ahora: { p: [10, 20], r: 300, f: 'playing', j: [['Ana<b>', 'cel', 40, 3, 1, 0, 'a'.repeat(24)]] } }, { id: 'of-a-malo', mapa: 'valle', url: 'javascript:alert(1)' }] };
+  await t.test('oficial: solo con la clave, sin repetir pedidos, y aparece aparte', async () => {
+    assert.equal((await firmado(parte, Date.now(), 'x'.repeat(64))).error, 'firma');
+    assert.equal((await firmado(parte, Date.now() - 200000)).error, 'hora');
+    const hora = Date.now();
+    assert.equal((await firmado(parte, hora)).ok, true);
+    assert.equal((await firmado(parte, hora)).error, 'repetido');
+    const l = await pedir('listar', { sello: SELLO });
+    assert.equal(l.oficiales.length, 1, 'la de dirección mala no entra');
+    assert.deepEqual([l.oficiales[0].nombre, l.oficiales[0].url, l.oficiales[0].gente, l.oficiales[0].ahora], ['Valle Norte 1', 'wss://juego.x.test/a/valle1', 5, undefined]);
+    assert.ok(!l.salas.some((q) => q.nombre === 'Valle Norte 1'));
+    // Un jugador no puede hacer pasar la suya por oficial.
+    const r = await pedir('crear', { ...sala, nombre: 'Trucha', oficial: 1, url: 'wss://x/', id: 'of-a-x' });
+    assert.equal((await pedir('listar', { sello: SELLO })).salas.find((q) => q.nombre === 'Trucha').oficial, undefined);
+    await pedir('cerrar', { id: r.id, ficha: r.ficha });
+  });
+  await t.test('panel: solo con contraseña; ve, ordena, y la orden se cumple y queda escrita', async () => {
+    const web = s.base.replace('salas/api.php', 'panel/');
+    assert.equal((await fetch(web + '?datos')).status, 401);
+    assert.equal((await fetch(web + '_datos.php')).status, 404);
+    // Alta de un solo uso, como en los reportes: en el servidor queda solo el resumen de la llave.
+    writeFileSync(s.datos + '/alta.txt', createHash('sha256').update('llave').digest('hex'));
+    let jar = '';
+    const go = async (path, o = {}) => {
+      const r = await fetch(web + path, { redirect: 'manual', ...o, headers: { ...(jar ? { Cookie: jar } : {}), ...o.headers } });
+      const c = r.headers.get('set-cookie')?.match(/c17dueno=[^;]+/)?.[0];
+      if (c) jar = c;
+      return r;
+    };
+    const ficha = (html) => html.match(/name="ficha" value="(\w+)"/)[1];
+    let html = await (await go('?alta=llave')).text();
+    assert.equal((await go('', { method: 'POST', body: new URLSearchParams({ ficha: ficha(html), alta: 'llave', nueva: 'una-de-prueba' }) })).status, 303);
+    html = await (await go('')).text();
+    assert.ok(html.includes('id="tablero"'));
+    assert.ok(!existsSync(s.datos + '/alta.txt'));
+    const f = html.match(/data-ficha="(\w+)"/)[1],
+      act = async (m, h = f) => (await go('?acto', { method: 'POST', body: JSON.stringify(m), headers: { 'X-Ficha': h } })).json(),
+      see = async () => (await go('?datos')).json();
+    await firmado(parte);
+    let d = await see();
+    assert.deepEqual([d.vinculado, d.conectados[0], d.oficiales[0].salas[0].ahora.j[0][0], d.horas.at(-1).v >= 0], [true, 5, 'Ana', true]);
+    assert.ok(!JSON.stringify(d).includes('127.0.0.1'));
+    assert.equal((await act({ acto: 'aviso', texto: 'hola' }, 'x')).error, 'ficha');
+    assert.equal((await act({ acto: 'aviso', texto: 'Reiniciamos <b>ya</b>' })).ok, true);
+    const o = (await firmado(parte)).ordenes;
+    assert.deepEqual(o.filter((q) => q.sala === 'of-a-valle1').map((q) => [q.tipo, q.dato]), [['aviso', 'Reiniciamos bya/b']]);
+    assert.equal((await firmado({ ...parte, hechas: o.map((q) => q.n) })).ordenes.length, 0);
+    assert.ok(Number((await see()).registro.find((q) => q.texto.includes('Valle Norte 1')).hecha) > 0);
+    // Bloquear: sale, no puede entrar ni crear, y se puede perdonar.
+    const marca = '0'.repeat(32),
+      r = await pedir('crear', sala),
+      v = await pedir('entrar', { id: r.id, sello: SELLO, dato: 'x', marca });
+    assert.equal((await act({ acto: 'bloquear', sala: r.id, quien: v.visita, nombre: 'Pesado', dias: 7 })).ok, true);
+    assert.deepEqual((await pedir('latido', { id: r.id, ficha: r.ficha })).ordenes.map((q) => [q.tipo, q.dato]), [['expulsar', v.visita]]);
+    assert.equal((await pedir('entrar', { id: r.id, sello: SELLO, dato: 'x', marca })).error, 'bloqueado');
+    assert.equal((await pedir('crear', { ...sala, marca })).error, 'bloqueado');
+    d = await see();
+    assert.equal(d.bloqueos[0].nombre, 'Pesado');
+    assert.deepEqual((await firmado(parte)).bloqueos, [d.bloqueos[0].marca]);
+    assert.equal((await act({ acto: 'desbloquear', quien: d.bloqueos[0].marca })).ok, true);
+    assert.equal((await pedir('entrar', { id: r.id, sello: SELLO, dato: 'x', marca })).ok, true);
     await pedir('cerrar', { id: r.id, ficha: r.ficha });
   });
   await t.test('cerrar la saca de la lista; sin latidos se va sola', { timeout: 40000 }, async () => {

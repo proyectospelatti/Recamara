@@ -53,12 +53,12 @@ function base(): PDO {
     if (!is_file($f)) { tablas($db, (bool) $m); @file_put_contents($f, '1'); }
     return $db;
 }
-function marca(): string { return datos('/salas-' . substr(hash('sha256', json_encode(ajustes()['mysql'] ?? '') . '|2'), 0, 12) . '.ok'); }
+function marca(): string { return datos('/salas-' . substr(hash('sha256', json_encode(ajustes()['mysql'] ?? '') . '|3'), 0, 12) . '.ok'); }
 function tablas(PDO $db, bool $mysql): void {
     $fin = $mysql ? ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin' : '';
     $solo = $mysql ? 'BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY' : 'INTEGER PRIMARY KEY AUTOINCREMENT';
     if (!$mysql) $db->exec('PRAGMA journal_mode=WAL');
-    $db->exec("CREATE TABLE IF NOT EXISTS c17_salas (id CHAR(12) NOT NULL PRIMARY KEY, ficha CHAR(64) NOT NULL, duenio CHAR(24) NOT NULL, nombre VARCHAR(40) NOT NULL, mapa VARCHAR(12) NOT NULL, modo VARCHAR(12) NOT NULL, tropas SMALLINT NOT NULL, nivel SMALLINT NOT NULL, gente SMALLINT NOT NULL, tope SMALLINT NOT NULL, clave SMALLINT NOT NULL, zona VARCHAR(8) NOT NULL, equipo VARCHAR(4) NOT NULL, version VARCHAR(16) NOT NULL, sello VARCHAR(16) NOT NULL, detalle TEXT NOT NULL, creada INT NOT NULL, visto INT NOT NULL)$fin");
+    $db->exec("CREATE TABLE IF NOT EXISTS c17_salas (id CHAR(12) NOT NULL PRIMARY KEY, ficha CHAR(64) NOT NULL, duenio CHAR(24) NOT NULL, nombre VARCHAR(40) NOT NULL, mapa VARCHAR(12) NOT NULL, modo VARCHAR(12) NOT NULL, tropas SMALLINT NOT NULL, nivel SMALLINT NOT NULL, gente SMALLINT NOT NULL, tope SMALLINT NOT NULL, clave SMALLINT NOT NULL, zona VARCHAR(8) NOT NULL, equipo VARCHAR(4) NOT NULL, version VARCHAR(16) NOT NULL, sello VARCHAR(16) NOT NULL, detalle TEXT NOT NULL, marca CHAR(24) NOT NULL, creada INT NOT NULL, visto INT NOT NULL)$fin");
     $db->exec("CREATE TABLE IF NOT EXISTS c17_visitas (id CHAR(12) NOT NULL PRIMARY KEY, sala CHAR(12) NOT NULL, ficha CHAR(64) NOT NULL, marca CHAR(24) NOT NULL, creada INT NOT NULL)$fin");
     $db->exec("CREATE TABLE IF NOT EXISTS c17_cartas (n $solo, sala CHAR(12) NOT NULL, para CHAR(12) NOT NULL, de CHAR(12) NOT NULL, tipo VARCHAR(12) NOT NULL, dato TEXT NOT NULL, creada INT NOT NULL)$fin");
     $db->exec("CREATE TABLE IF NOT EXISTS c17_limites (huella CHAR(24) NOT NULL PRIMARY KEY, n INT NOT NULL, hasta INT NOT NULL)$fin");

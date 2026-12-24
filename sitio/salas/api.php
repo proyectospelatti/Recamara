@@ -54,7 +54,7 @@ try {
             $cupo('listar', 900, 60);
             $sello = $cod('sello', '/\A\w{4,16}\z/');
             $hace = time() - VIVA;
-            $q = pedir('SELECT id, nombre, mapa, modo, tropas, nivel, gente, tope, clave, zona, equipo, version FROM c17_salas WHERE sello = ? AND visto >= ? ORDER BY (gente < tope) DESC, gente DESC, creada DESC LIMIT 100', [$sello, $hace])->fetchAll();
+            $q = pedir('SELECT id, nombre, mapa, modo, tropas, nivel, gente, tope, clave, zona, equipo, version FROM c17_salas WHERE sello = ? AND visto >= ? AND marca NOT IN (SELECT marca FROM c17_bloqueos WHERE hasta > ?) ORDER BY (gente < tope) DESC, gente DESC, creada DESC LIMIT 100', [$sello, $hace, time()])->fetchAll();
             foreach ($q as &$s) foreach (['tropas', 'nivel', 'gente', 'tope', 'clave'] as $k) $s[$k] = (int) $s[$k];
             unset($s);
             $otras = (int) pedir('SELECT COUNT(*) FROM c17_salas WHERE sello <> ? AND visto >= ?', [$sello, $hace])->fetchColumn();
@@ -102,7 +102,7 @@ try {
             limpiar();
             $sello = $cod('sello', '/\A\w{4,16}\z/');
             if ($sello === '') fin(400, ['error' => 'formato']);
-            if (bloqueada(marcaDe($m['marca'] ?? null))) fin(403, ['error' => 'bloqueado']);
+            if (bloqueada($marca = marcaDe($m['marca'] ?? null))) fin(403, ['error' => 'bloqueado']);
             $duenio = huella('sala');
             if ((int) pedir('SELECT COUNT(*) FROM c17_salas WHERE duenio = ?', [$duenio])->fetchColumn() >= 12) fin(429, ['error' => 'muchos']);
             if ((int) pedir('SELECT COUNT(*) FROM c17_salas')->fetchColumn() >= SALAS) fin(503, ['error' => 'lleno']);
@@ -113,8 +113,8 @@ try {
             $id = azar(12);
             $ficha = bin2hex(random_bytes(24));
             $tope = $ent('tope', 2, 16, 8);
-            pedir('INSERT INTO c17_salas (id, ficha, duenio, nombre, mapa, modo, tropas, nivel, gente, tope, clave, zona, equipo, version, sello, detalle, creada, visto) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-                [$id, hash('sha256', $ficha), $duenio, $nombre, $mapa, $uno('modo', MODOS), $ent('tropas', 0, 16), $ent('nivel', 0, 2, 1), $ent('gente', 1, $tope, 1), $tope, $ent('clave', 0, 1), $cod('zona', '/\A[A-Z]{2}(-[A-Z]{1,3})?\z/'), $uno('equipo', ['pc', 'cel']), $cod('version', '/\A[\w.]{1,16}\z/'), $sello, '', time(), time()]);
+            pedir('INSERT INTO c17_salas (id, ficha, duenio, nombre, mapa, modo, tropas, nivel, gente, tope, clave, zona, equipo, version, sello, detalle, marca, creada, visto) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                [$id, hash('sha256', $ficha), $duenio, $nombre, $mapa, $uno('modo', MODOS), $ent('tropas', 0, 16), $ent('nivel', 0, 2, 1), $ent('gente', 1, $tope, 1), $tope, $ent('clave', 0, 1), $cod('zona', '/\A[A-Z]{2}(-[A-Z]{1,3})?\z/'), $uno('equipo', ['pc', 'cel']), $cod('version', '/\A[\w.]{1,16}\z/'), $sello, '', $marca, time(), time()]);
             fin(200, ['ok' => true, 'id' => $id, 'ficha' => $ficha, 'nombre' => $nombre, 'cambio' => $cambio, 'hielo' => hielo()]);
         case 'latido':
             $cupo('latido', 1200, 60);
