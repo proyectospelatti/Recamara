@@ -4,6 +4,7 @@ import * as T from 'three';
 import { desert, height, ground as field, rooms, roadDistance, roofOf, roofTopAt, chimneyOf } from './map.js';
 import { kindOf, nearby } from './shared.js';
 import { leavesOnRay } from './matorrales.js';
+import { stir } from './matas.js';
 import { surfaceAt, rockTop } from './collision.js';
 import { makeBlood } from './sangre.js';
 import { touch } from './controls.js';
@@ -1241,7 +1242,7 @@ export function makeFx(scene) {
       }
       if (dist < 90 || b.distanceTo(cam.position) < 60)
         for (const q of leavesOnRay(m.x, m.y, m.z, m.tx, m.ty, m.tz))
-          if (Math.hypot(q.x - cam.position.x, q.z - cam.position.z) < 70) pending.push({ at: Math.hypot(q.x - m.x, q.z - m.z) / (m.speed || 850), run: () => this.leaves(q, dir, many(5)) });
+          if (Math.hypot(q.x - cam.position.x, q.z - cam.position.z) < 70) pending.push({ at: Math.hypot(q.x - m.x, q.z - m.z) / (m.speed || 850), run: () => (this.leaves(q, dir, many(5)), stir(q.b.x, q.b.z, 0.55, q.b.r, 5)) });
       const range = V(m.x, m.y, m.z).distanceTo(b);
       if (range > 515) return;
       const hit = surface(b, dir, players, vehicles);

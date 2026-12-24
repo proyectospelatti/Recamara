@@ -114,6 +114,12 @@ export function leavesBetween(x, y, z, tx, ty, tz) {
   }
   return sum;
 }
+// Matas a menos de r metros (y alguna de más: por celdas).
+export function bushesNear(x, z, r) {
+  const out = [];
+  for (let i = floor((x - r) / GRID); i <= floor((x + r) / GRID); i++) for (let j = floor((z - r) / GRID); j <= floor((z + r) / GRID); j++) out.push(...(cells.get(key(i, j)) || []));
+  return out;
+}
 // Mata en la que está metido alguien (o nada).
 export function bushAt(x, z, pad = 0) {
   const ci = floor(x / GRID),

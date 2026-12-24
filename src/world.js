@@ -3,6 +3,7 @@ import * as T from 'three';
 import { trunk, palm, broadCrown, pineCrown, cypressCrown, shrub, thicket, foliage, leafPhoto, broadleaf, needles, scales } from './trees.js';
 import { photosReady } from './fotos.js';
 import { bushes } from './matorrales.js';
+import { closeBushes, rustling } from './matas.js';
 import { life } from './vida.js';
 import { height, smoothHeight, objects, solids, points, bases, vehicles, road, flank, outer, roadDistance, laneDistance, seeded, desert, coast, LETTERS, bounds, inside, soil, MILL, millHole, millOpen, library } from './map.js';
 import { flags } from './banderas.js';
@@ -683,7 +684,8 @@ export function makeWorld(scene, renderer, quality = 2) {
       shoreline?.update(t, dt, camera);
       furniture.update(t, dt, camera);
       alive(t, dt, camera);
-      grass(t, camera.position);
+      camera.getWorldDirection(look);
+      grass(t, camera.position, Math.atan2(-look.x, -look.z), min(3, max(1, 60 / max(12, camera.fov))));
     },
   };
 }
@@ -2290,7 +2292,7 @@ function vegetation(scene, mobile) {
       }
     }
   }
-  if (!coast) for (const b of bushes) groups[6].push({ x: b.x, z: b.z, h: b.h * 1.12, r: b.r, y: b.y - 0.12 });
+  if (!coast) for (const b of bushes) groups[6].push({ x: b.x, z: b.z, h: b.h * 1.12, r: b.r, y: b.y - 0.12, bush: b });
   const time = { value: 0 };
   // De cerca, tres abanicos volcados hacia afuera: mirada desde arriba la mata se ve redonda y no como una cruz.
   const fan = cards(3, 'fan');
@@ -2314,7 +2316,8 @@ function vegetation(scene, mobile) {
     const palms = desert && k === 0;
     const [shape, tex, color] = kinds[k]?.() || [{ leaves: low }, leafPhoto('pino_lejos', () => leaves(1))];
     // Árboles y arbustos cercanos se mecen; el cinturón lejano de bosque queda quieto (más barato).
-    const mat = k === 4 ? plants(tex, time) : skin(foliage(tex, time, palms ? 0.02 : [0.035, 0.022, 0.035, 0.05, 0, 0.035, 0.045][k], color), 'copa');
+    const mat = k === 4 ? plants(tex, time) : skin(foliage(tex, time, palms ? 0.02 : [0.035, 0.022, 0.035, 0.05, 0, 0.035, 0.012][k], color), 'copa');
+    if (k === 6) rustling(mat, time, false);
     const thinned = shape.wood || k === 3 || k === 6,
       sparse = thinned ? new T.BufferGeometry() : null;
     if (thinned) {
@@ -2357,6 +2360,8 @@ function vegetation(scene, mobile) {
         tint.setRGB(shade * (0.86 + rnd() * 0.24), shade, shade * (0.78 + rnd() * 0.24));
         if (desert && k === 3) tint.setRGB(shade * 1.5, shade * 1.22, shade * 0.86);
         stand.setColorAt(i, tint);
+        // El de cerca (matas.js) sale con el mismo giro y el mismo tono.
+        if (tree.bush) (tree.bush.cry = cry), (tree.bush.tint = tint.toArray());
       });
       stand.userData.fixed = k < 3 || k > 4;
       stand.castShadow = k < 3 || k > 4;
@@ -2462,9 +2467,11 @@ function vegetation(scene, mobile) {
     _ts = new T.Vector3(),
     _tBase = new T.Matrix4(),
     _tTilt = new T.Matrix4();
+  const thickets = closeBushes(scene, { time, mobile, skin, color: desert ? 0xffffff : 0xdcd4dc });
   let lastT = 0,
     started = false;
-  const update = (t, p) => {
+  const update = (t, p, yaw = 0, zoom = 1) => {
+    thickets.update(p, yaw, zoom);
     const dt = lastT ? min(0.1, max(0, t - lastT)) : 0.016;
     lastT = t;
     time.value = t;
@@ -2550,7 +2557,7 @@ function vegetation(scene, mobile) {
   let lean = 1,
     near = 1, // distancia del detalle fino
     tierNow = 0;
-  update.reach = (k) => (near = k);
+  update.reach = (k) => ((near = k), thickets.reach(k));
   // Cuánto del alcance del pasto se usa: baja cuando el teléfono no llega.
   update.lean = (k) => {
     if (k === lean) return;
@@ -2558,6 +2565,7 @@ function vegetation(scene, mobile) {
     update.setTier(tierNow);
   };
   update.setTier = (q) => {
+    thickets.setTier(q);
     for (const [g, sparse] of crowns) {
       const n = (k) => 6 * Math.floor((g.index.count * k) / 6);
       g.setDrawRange(0, n([0.6, 0.85, 1, 1][q]));

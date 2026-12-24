@@ -8,6 +8,7 @@ import { SUPPLY } from './suministros.js';
 import { SIZE, HALF, CELL, lakes, LAKE_Y, roadLines, roadNear, paved, waterAt, wild, forest, sectors, shore } from './terreno.js';
 import { broadleaf, needles, scales, broadCrown, pineCrown, cypressCrown, shrub, thicket, foliage, leafPhoto, trunk } from '../trees.js';
 import { bushes } from '../matorrales.js';
+import { rustling } from '../matas.js';
 import { abrirGrupo, abrirCalcos, LoteLib, moldeLib, materialLib } from '../props-liberation-mallas.js';
 import { PROPS } from '../props-liberation.js';
 import base from './base.bin';
@@ -389,7 +390,7 @@ export function landscape(scene, H, mobile) {
     return m;
   };
   const sets = kinds.map(([shape, tex, sway, , , color], k) => {
-    const mat = skin(foliage(tex, time, sway, color), 'copa'),
+    const mat = k === 5 ? rustling(skin(foliage(tex, time, 0.012, color), 'copa'), time, false) : skin(foliage(tex, time, sway, color), 'copa'),
       sparse = new T.BufferGeometry();
     for (const n in shape.leaves.attributes) sparse.setAttribute(n, shape.leaves.attributes[n]);
     sparse.setIndex(shape.leaves.index);
@@ -411,13 +412,14 @@ export function landscape(scene, H, mobile) {
     t.cry = rnd() * 6.283;
     const shade = rnd() * 0.24 + 0.79;
     t.c = [shade * (0.86 + rnd() * 0.24), shade, shade * (0.78 + rnd() * 0.24)];
+    if (t.bush) (t.bush.cry = t.cry), (t.bush.tint = t.c);
     const key = floor((t.x + HALF) / GRID) * 100 + floor((t.z + HALF) / GRID);
     if (!cells.has(key)) cells.set(key, []);
     cells.get(key).push(t);
     list.push(t);
   };
   for (const o of solids) if (o.kind === 'tree') plant({ x: o.x, z: o.z, y: o.y, h: o.h, w: o.w, k: o.variant === 0 && o.phase > 0.5 ? 4 : o.variant, solid: o, ry: o.phase * 3, fall: 0 });
-  for (const b of bushes) plant({ x: b.x, z: b.z, y: b.y - 0.12, h: b.h * 1.12, r: b.r, w: 0, k: 5 });
+  for (const b of bushes) plant({ x: b.x, z: b.z, y: b.y - 0.12, h: b.h * 1.12, r: b.r, w: 0, k: 5, bush: b });
   const trees = list.length;
   // Arbustos: orillas del bosque, banquinas y campo.
   for (let i = 0; i < (mobile ? 6000 : 12000); i++) {

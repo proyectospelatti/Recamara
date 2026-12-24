@@ -37,6 +37,8 @@ import m25 from './texturas/mundo_25.webp';
 import h_copa from './texturas/hoja_copa.webp';
 import h_pino from './texturas/hoja_pino.webp';
 import h_matorral from './texturas/hoja_matorral.webp';
+import h_ramitas from './texturas/hoja_ramitas.webp';
+import h_ramitas_secas from './texturas/hoja_ramitas_secas.webp';
 import h_pasto from './texturas/hoja_pasto.webp';
 import h_roble_lejos from './texturas/hoja_roble_lejos.webp';
 import h_pino_lejos from './texturas/hoja_pino_lejos.webp';
@@ -44,7 +46,7 @@ import h_seco from './texturas/hoja_seco.webp';
 import h_cipres from './texturas/hoja_cipres.webp';
 
 // Hojas, ramas y plantas enteras (hechas con Gemini y recortadas): color arriba y silueta abajo.
-export const LEAF_PHOTO = { copa: h_copa, pino: h_pino, matorral: h_matorral, pasto: h_pasto, roble_lejos: h_roble_lejos, pino_lejos: h_pino_lejos, seco: h_seco, cipres: h_cipres };
+export const LEAF_PHOTO = { copa: h_copa, pino: h_pino, matorral: h_matorral, pasto: h_pasto, roble_lejos: h_roble_lejos, pino_lejos: h_pino_lejos, seco: h_seco, cipres: h_cipres, ramitas: h_ramitas, ramitas_secas: h_ramitas_secas };
 // Mundo: color arriba y relieve abajo. La lona (22) va primero: otras capas usan su trama.
 export const LAYER_PHOTO = { 22: m22, 0: m00, 1: m01, 2: m02, 3: m03, 4: m04, 5: m05, 6: m06, 7: m07, 8: m08, 9: m09, 10: m10, 11: m11, 12: m12, 13: m13, 15: m15, 16: m16, 17: m17, 19: m19, 20: m20, 21: m21, 23: m23, 24: m24, 25: m25 };
 // Armas, vehículos y equipo: color, rugosidad y relieve, uno al lado del otro.

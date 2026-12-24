@@ -10,6 +10,7 @@ import {soldierHit,vehicleHit} from './targets.js';
 import { dentsOf } from './abolladuras.js';
 import {equip} from './variants.js';
 import { bushAt } from './matorrales.js';
+import { rustleUpdate, stir } from './matas.js';
 import { feet, FEET } from './pasto.js';
 import { vehicleDetail, prepare } from './lejos.js';
 import { shadowPace, tieShadow, shadowsDrawn } from './ahorro.js';
@@ -403,7 +404,8 @@ function tieNear() {
   for (const v of vehicles) if (v?.visible && v.position.distanceToSquared(cam.position) < 625) tieShadow(v);
 }
 // El pasto se abre al paso de los que están cerca de la cámara: el propio jugador, soldados y vehículos.
-const steps = [];
+const steps = [],
+  walkers = [];
 function treadGrass() {
   steps.length = 0;
   const add = (x, y, z, r, k) => {
@@ -415,7 +417,7 @@ function treadGrass() {
   for (const v of vehicles) if (v?.visible) add(v.position.x, v.position.y, v.position.z, 2.3, 1);
   // Onda de una explosión: acuesta el pasto en un instante y lo suelta de a poco; a las banderas las sacude.
   for (const q of fx.boom.shocks) {
-    if (!q.told) (q.told = true), world.flags.blast(q.x, q.y, q.z, 0.75 + 0.35 * q.k);
+    if (!q.told) (q.told = true), world.flags.blast(q.x, q.y, q.z, 0.75 + 0.35 * q.k), stir(q.x, q.z, 1.6 + q.k, q.r * 1.5, 2.6);
     const far = (q.x - cam.position.x) ** 2 + (q.z - cam.position.z) ** 2;
     if (far < 2500 && q.y - height(q.x, q.z) < 2.5) steps.push([far * 0.2, q.x, q.z, q.r * (1 - (1 - min(1, q.age / 0.22)) ** 2), 1 - T.MathUtils.smoothstep(q.age, 0.12, 0.9)]);
   }
@@ -2916,6 +2918,10 @@ function matchFrame(t, dt) {
     cam.position.copy(deathCam.pos);
     cam.lookAt(deathCam.look);
   }
+  // Las matas se sacuden donde alguien se mueve, y se ve de lejos; quieto adentro no se nota.
+  walkers.length = 0;
+  for (const q of state.players) if (q.hp > 0 && !(q.vehicle >= 0)) walkers.push(q.id === id ? { id, x: actual.x, z: actual.z, moving: q.moving, sprint: q.sprint, crouch: q.crouch, prone: q.prone } : q);
+  rustleUpdate(dt, cam.position, walkers);
   // Entre las matas: las hojas rozan la ropa y alguna se suelta. Quieto no hace ruido.
   for (const q of state.players) {
     if (q.hp <= 0 || q.vehicle >= 0 || !q.moving || dist(q, me) > 24) continue;

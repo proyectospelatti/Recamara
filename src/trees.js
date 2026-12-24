@@ -43,10 +43,9 @@ function cutout(w, h, draw) {
 // Follaje sacado de una foto recortada. Una sola textura por especie, compartida por todos los que la usan.
 // Mientras se abre no se ve nada; si el aparato no puede abrirla, queda la dibujada por código.
 const photos = new Map();
-export function leafPhoto(name, drawn) {
+export function leafPhoto(name, drawn, S = 512) {
   if (photos.has(name)) return photos.get(name);
-  const S = 512,
-    t = new T.DataTexture(new Uint8Array(S * S * 4), S, S);
+  const t = new T.DataTexture(new Uint8Array(S * S * 4), S, S);
   t.colorSpace = T.SRGBColorSpace;
   t.wrapS = t.wrapT = T.ClampToEdgeWrapping;
   t.magFilter = T.LinearFilter;
