@@ -54,7 +54,7 @@ function base(): PDO {
     if (!is_file($f)) { tablas($db, (bool) $m); @file_put_contents($f, '1'); }
     return $db;
 }
-function marca(): string { return datos('/salas-' . substr(hash('sha256', json_encode(ajustes()['mysql'] ?? '') . '|8'), 0, 12) . '.ok'); }
+function marca(): string { return datos('/salas-' . substr(hash('sha256', json_encode(ajustes()['mysql'] ?? '') . '|9'), 0, 12) . '.ok'); }
 function tablas(PDO $db, bool $mysql): void {
     $fin = $mysql ? ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin' : '';
     $solo = $mysql ? 'BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY' : 'INTEGER PRIMARY KEY AUTOINCREMENT';
@@ -83,6 +83,8 @@ function tablas(PDO $db, bool $mysql): void {
     $db->exec("CREATE TABLE IF NOT EXISTS c17_vinculos (codigo CHAR(64) NOT NULL PRIMARY KEY, llave CHAR(64) NOT NULL, sobre VARCHAR(200) NOT NULL, hasta INT NOT NULL)$fin");
     // Cuántos entraron a los servidores oficiales y cuántos no, por día y motivo. Son sumas: no dicen quién.
     $db->exec("CREATE TABLE IF NOT EXISTS c17_entradas (dia INT NOT NULL, que VARCHAR(12) NOT NULL, red VARCHAR(8) NOT NULL, equipo VARCHAR(4) NOT NULL, n INT NOT NULL, PRIMARY KEY (dia, que, red, equipo))$fin");
+    // Cada intento de entrar que no salió, para que el dueño sepa por qué y pueda ayudar. Se borra a los 14 días.
+    $db->exec("CREATE TABLE IF NOT EXISTS c17_fallas (n $solo, fecha INT NOT NULL, que VARCHAR(12) NOT NULL, red VARCHAR(8) NOT NULL, equipo VARCHAR(4) NOT NULL, version VARCHAR(16) NOT NULL, nombre VARCHAR(40) NOT NULL, sala VARCHAR(40) NOT NULL, propia SMALLINT NOT NULL, texto VARCHAR(200) NOT NULL, ms INT NOT NULL, pais VARCHAR(8) NOT NULL)$fin");
     foreach (['nombres_llave ON c17_nombres (llave)', 'salas_visto ON c17_salas (visto)', 'ordenes_sala ON c17_ordenes (sala, hecha)', 'visitas_sala ON c17_visitas (sala)', 'cartas_para ON c17_cartas (sala, para)', 'limites_hasta ON c17_limites (hasta)'] as $i)
         try { $db->exec("CREATE INDEX c17_$i"); } catch (PDOException) { /* ya estaba */ }
 }
@@ -117,6 +119,7 @@ function limpiar(): void {
     respaldar();
     pedir('DELETE FROM c17_presentes WHERE visto < ?', [$t - ATENTO]);
     pedir('DELETE FROM c17_entradas WHERE dia < ?', [intdiv($t, 86400) - 60]);
+    pedir('DELETE FROM c17_fallas WHERE fecha < ? OR n < (SELECT m FROM (SELECT MAX(n) - 600 AS m FROM c17_fallas) AS x)', [$t - 14 * 86400]);
     pedir('DELETE FROM c17_minutos WHERE minuto < ?', [intdiv($t, 60) - 5]);
     pedir('DELETE FROM c17_horas WHERE hora < ?', [intdiv($t, 3600) - 400 * 24]);
 }

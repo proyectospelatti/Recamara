@@ -9,7 +9,9 @@ export function insist(make, onRetry = () => {}, waits = WAITS) {
     tries = 0,
     wait,
     opened = false,
-    over = false;
+    over = false,
+    first = 0; // ms que tardó en fallar el primer intento
+  const from = performance.now();
   const out = {
     online: true,
     official: true,
@@ -19,6 +21,9 @@ export function insist(make, onRetry = () => {}, waits = WAITS) {
     // Llegó a abrirse alguna vez: distingue «no llega» de «lo cortaron».
     get opened() {
       return opened;
+    },
+    get first() {
+      return first;
     },
     get bufferedAmount() {
       return ws.bufferedAmount;
@@ -37,6 +42,7 @@ export function insist(make, onRetry = () => {}, waits = WAITS) {
     ws.onmessage = (e) => ((heard = true), out.onmessage?.(e));
     ws.onclose = (why) => {
       if (over) return;
+      first ||= performance.now() - from;
       if (!opened && !heard && tries < waits.length) {
         wait = setTimeout(go, waits[tries++]);
         return onRetry(tries);

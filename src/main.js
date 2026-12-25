@@ -1481,7 +1481,7 @@ function connect(solo,bots,lan){
     // Se vuelve a la lista con el motivo a la vista.
     ws.onclose = (why) => {
       const text = error || (typeof why === 'string' && why) || 'Se cortó la conexión con el anfitrión.';
-      if (far && !inside) missed(far, { opened: !!ws?.opened, late, said: !!text && !/^Se cortó/.test(text) });
+      if (web.visit && !inside) missed(far, { opened: !!ws?.opened, late, said: !!text && !/^Se cortó/.test(text), text, room: web.visit.name, ms: ws?.first || 0 });
       leave();
       browse(text);
     };

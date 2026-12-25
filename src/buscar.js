@@ -9,6 +9,7 @@ import { reach, dial, online, STUN } from './enlace.js';
 import { insist } from './insistir.js';
 import { abiertos } from './presencia.js';
 import { openRoom, proof, phone, PEOPLE } from './anfitrion.js';
+import { CSS as CSS_REGLAS, cuantas, dibujar, normaPropia, vacias } from './reglas.js';
 const LEVEL = ['RECLUTA', 'SOLDADO', 'VETERANO'],
   SHORT = { juntos: 'COOPERATIVO', bandos: 'DOS BANDOS', personas: 'SOLO PERSONAS' },
   MODES = {
@@ -217,7 +218,7 @@ const bars = (ms) => {
 };
 function build() {
   const style = el('style');
-  style.textContent = CSS;
+  style.textContent = CSS + CSS_REGLAS;
   document.head.append(style);
   root = el('section');
   root.id = 'srv';
@@ -225,12 +226,12 @@ function build() {
   root.setAttribute('role', 'dialog');
   root.setAttribute('aria-label', 'Buscar servidor');
   root.innerHTML =
-    '<div class="card"><div class="top"><h2></h2><div class="sum" aria-live="polite"></div><button type="button" class="new"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>CREAR PARTIDA</button></div>' +
+    '<div class="card"><div class="top"><h2></h2><div class="sum" aria-live="polite"></div><div class="tabs" role="tablist" hidden><button type="button" data-t="">PARTIDA</button><button type="button" data-t="1">REGLAS<small></small></button></div><button type="button" class="new"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>CREAR PARTIDA</button></div>' +
     '<div class="body"><aside><div class="radar" aria-hidden="true"><i></i><i></i><u></u><small style="top:33.500%">60</small><small style="top:17%">120 ms</small><div class="me"></div></div>' +
     '<div class="cap">MAPA</div><div class="maps">' + [['', 'TODOS'], ['valle', 'VALLE'], ['quebrada', 'QUEBRADA'], ['istmo', 'ISTMO']].map(([k, n]) => '<button type="button" data-map="' + k + '">' + n + '</button>').join('') + '</div>' +
     '<div class="flags"><button type="button" data-f="room">CON LUGAR</button><button type="button" data-f="open">SIN CLAVE</button></div></aside><div class="list"></div></div>' +
     '<div class="make" hidden><div class="land">' + Object.keys(MAPS).map((k, i) => '<button type="button" data-map="' + k + '" style="--w:' + i * 0.06 + 's">' + ART[k].replace(/id="a/g, 'id="s').replace(/url\(#a/g, 'url(#s') + '<b>' + MAPS[k].title + '</b></button>').join('') + '</div>' +
-    '<div class="form"><div><div class="cap">NOMBRE DEL SERVIDOR</div><input class="nm" maxlength="24" autocomplete="off" spellcheck="false" aria-label="Nombre del servidor"></div>' +
+    '<div class="law" hidden></div><div class="form"><div><div class="cap">NOMBRE DEL SERVIDOR</div><input class="nm" maxlength="24" autocomplete="off" spellcheck="false" aria-label="Nombre del servidor"></div>' +
     '<div style="--w:.1s"><div class="cap">MODO</div><div class="modes">' + Object.entries(MODES).map(([k, [n, t, d]]) => '<button type="button" data-mode="' + k + '"><svg viewBox="0 0 46 22" aria-hidden="true">' + d + '</svg><b>' + n + '</b><small>' + t + '</small></button>').join('') + '</div></div>' +
     '<div class="pair force" style="--w:.15s"><div><div class="cap">TROPAS POR BANDO</div><div class="opts" data-k="n">' + [4, 8, 12, 16].map((n) => '<button type="button" data-v="' + n + '">' + n + ' VS ' + n + '</button>').join('') + '</div></div>' +
     '<div><div class="cap">BOTS</div><div class="opts" data-k="level">' + LEVEL.map((n, i) => '<button type="button" data-v="' + i + '">' + n + '</button>').join('') + '</div></div></div>' +
@@ -260,16 +261,26 @@ function build() {
   if (HOUSE_ONLY) root.querySelector('.flags [data-f=open]').hidden = true;
   buildMake();
 }
-// Por ahora, solo servidores oficiales: ni se crean partidas propias ni se listan las de otros. false: vuelve todo.
-const HOUSE_ONLY = true;
+// true: solo servidores oficiales, ni se crean partidas propias ni se listan las de otros.
+const HOUSE_ONLY = false;
 // ---------- Crear ----------
-const own = { map: mapId, mode: 'juntos', n: 8, level: 1, people: PEOPLE.usual, locked: false };
+const own = { map: mapId, mode: 'juntos', n: 8, level: 1, people: PEOPLE.usual, locked: false, laws: false, norma: vacias(), garage: cleanGarage() };
 function buildMake() {
   own.mode = MODES[recall('srvModo')] ? recall('srvModo') : 'juntos';
   own.n = [4, 8, 12, 16].includes(+recall('srvTropas')) ? +recall('srvTropas') : 8;
   own.level = Math.min(2, Math.max(0, recall('srvNivel', 1) | 0));
   own.people = Math.min(PEOPLE.max, Math.max(2, recall('srvGente', PEOPLE.usual) | 0));
-  for (const b of root.querySelectorAll('.land button')) b.onclick = () => ((own.map = b.dataset.map), paintMake());
+  try {
+    Object.assign(own.norma, normaPropia(JSON.parse(recall('srvNorma', 'null'))) || {});
+    own.garage = cleanGarage(JSON.parse(recall('srvVehiculos', '{}')));
+  } catch {}
+  for (const b of root.querySelectorAll('.tabs button'))
+    b.onclick = () => {
+      own.laws = !!b.dataset.t;
+      if (own.laws) laws();
+      paintMake();
+    };
+  for (const b of root.querySelectorAll('.land button')) b.onclick = () => ((own.map = b.dataset.map), own.laws && laws(), paintMake());
   for (const b of root.querySelectorAll('.modes button')) b.onclick = () => ((own.mode = b.dataset.mode), paintMake());
   for (const s of root.querySelectorAll('.opts')) for (const b of s.children) b.onclick = () => ((own[s.dataset.k] = +b.dataset.v), paintMake());
   for (const b of root.querySelectorAll('.step button')) b.onclick = () => ((own.people = Math.min(PEOPLE.max, Math.max(2, own.people + +b.dataset.d))), paintMake());
@@ -280,7 +291,15 @@ function buildMake() {
   };
   q('.launch').onclick = launch;
 }
+const laws = () => {
+  dibujar(q('.law'), own.norma, own.garage, own.map, paintMake);
+  q('.law').scrollTop = 0;
+};
 function paintMake() {
+  for (const b of root.querySelectorAll('.tabs button')) b.classList.toggle('on', !!b.dataset.t === own.laws), b.setAttribute('aria-selected', !!b.dataset.t === own.laws);
+  q('.tabs small').textContent = cuantas(own.norma, own.garage) || '';
+  q('.law').hidden = !own.laws;
+  q('.form').hidden = own.laws;
   for (const b of root.querySelectorAll('.land button')) b.classList.toggle('on', b.dataset.map === own.map), b.setAttribute('aria-pressed', b.dataset.map === own.map);
   for (const b of root.querySelectorAll('.modes button')) b.classList.toggle('on', b.dataset.mode === own.mode), b.setAttribute('aria-pressed', b.dataset.mode === own.mode);
   for (const s of root.querySelectorAll('.opts')) for (const b of s.children) b.classList.toggle('on', own[s.dataset.k] === +b.dataset.v);
@@ -296,13 +315,11 @@ function launch() {
   if (own.locked && key.length < 3) return say('Escribí una contraseña de 3 letras o más, o sacala.', true), void q('.pass input').focus();
   const name = q('.nm').value.trim();
   for (const [k, v] of [['srvNombre', name], ['srvModo', own.mode], ['srvTropas', own.n], ['srvNivel', own.level], ['srvGente', own.people]]) keep(k, v);
-  let garage;
-  try {
-    garage = cleanGarage(JSON.parse(recall('vehiculos', '{}')));
-  } catch {
-    garage = cleanGarage();
-  }
-  acts.create({ map: own.map, name, mode: own.mode, people: own.people, key, bots: { n: own.mode === 'personas' ? 0 : own.n, level: own.level, together: own.mode === 'juntos', garage } });
+  const norma = normaPropia(own.norma),
+    garage = cleanGarage(own.garage);
+  keep('srvNorma', JSON.stringify(norma));
+  keep('srvVehiculos', JSON.stringify(garage));
+  acts.create({ map: own.map, name, mode: own.mode, people: own.people, key, bots: { n: own.mode === 'personas' ? 0 : own.n, level: own.level, together: own.mode === 'juntos', garage, ...(norma ? { norma } : {}) } });
 }
 // ---------- Lista ----------
 const say = (t, bad = false) => {
@@ -315,10 +332,12 @@ function view(which) {
   q('h2').textContent = make ? 'CREAR PARTIDA' : 'BUSCAR SERVIDOR';
   q('.body').hidden = make;
   q('.new').hidden = make || HOUSE_ONLY;
-  q('.make').hidden = q('.launch').hidden = !make;
+  q('.make').hidden = q('.launch').hidden = q('.tabs').hidden = !make;
+  q('.sum').hidden = make;
   q('.key').hidden = q('.trip').hidden = true;
   say('');
   if (make) {
+    own.laws = false;
     q('.nm').value = recall('srvNombre', '') || 'Sala de ' + (recall('name', '') || 'Lince');
     q('.sum').textContent = 'Va a aparecer en la lista para que cualquiera pueda unirse.';
     paintMake();

@@ -35,6 +35,12 @@ test('Salas por internet', { skip: !hayPhp && 'no hay PHP en esta máquina' }, a
     assert.equal((await pedir('entrada', { que: 'entro', red: 'wifi', equipo: 'pc' })).ok, true);
     for (const mal of [{ que: 'otro', red: 'wifi', equipo: 'pc' }, { que: 'entro', red: '<b>', equipo: 'pc' }, { que: 'entro', red: 'wifi' }]) assert.equal((await pedir('entrada', mal)).http, 400);
   });
+  await t.test('quien no pudo entrar queda anotado con el motivo, en limpio', async () => {
+    const f = { que: 'lejos', red: 'wifi', equipo: 'pc', version: '0.1.141', nombre: 'Lucas <b>', sala: 'Valle Norte 1', texto: 'No se pudo llegar al servidor.', ms: 320, pais: 'AR', hace: 0 };
+    assert.equal((await pedir('falla', f)).ok, true);
+    assert.equal((await pedir('falla', { que: 'cortada', propia: true, nombre: 7, ms: 'x', pais: '<script>' })).ok, true);
+    for (const que of ['entro', 'otra', 1, undefined]) assert.equal((await pedir('falla', { ...f, que })).http, 400);
+  });
   await t.test('otra versión no la ve, pero se entera de que hay', async () => {
     const l = await pedir('listar', { sello: 'otrosello1' });
     assert.deepEqual([l.salas.length, l.otras], [0, 1]);

@@ -324,6 +324,24 @@ function draw(d) {
       return [row];
     });
   });
+  // Uno por uno: a quién le pasó, qué fue y qué conviene decirle.
+  const CAUSA = {
+    lejos: (f) => (f.ms && f.ms < 1500 ? ['Su red le bloquea la dirección del servidor', 'Que pruebe con otra red, o que apague el bloqueador de anuncios, el antivirus o la VPN.'] : ['El servidor no le contesta', 'Su red no llega al servidor. Que pruebe con otra red o con datos móviles.']),
+    bloqueado: () => ['Llega al servidor, pero le cortan la conexión del juego', 'Suele ser una red de trabajo o de escuela, un antivirus o una VPN.'],
+    tiempo: () => ['Tardó demasiado', 'Conexión muy lenta o inestable.'],
+    cortada: (f) => [f.propia ? 'No pudo conectarse con quien creó la partida' : 'Se le cortó al entrar', f.propia ? 'Alguna de las dos redes no deja la conexión directa. Los servidores oficiales no tienen ese problema.' : 'Si se repite, mirá los errores del servidor.'],
+    rechazo: (f) => ['El servidor no lo dejó entrar', f.texto],
+  };
+  put('fallas', d.fallas, () =>
+    d.fallas.length
+      ? d.fallas.map((f) => {
+          const [que, consejo] = (CAUSA[f.que] || CAUSA.cortada)(f),
+            r = add(el('div', 'renglon'), el('span', '', (f.nombre || 'Sin registrar') + ': ' + que), el('small', '', when(f.fecha)));
+          r.append(el('small', 'porque', [consejo, f.sala && 'Quiso entrar a «' + f.sala + '»', f.equipo === 'cel' ? 'celular' : 'PC', { wifi: 'wifi', datos: 'datos móviles' }[f.red], f.version && 'versión ' + f.version, f.pais].filter(Boolean).join(' · ')));
+          return r;
+        })
+      : [none('Nadie tuvo problemas. Acá aparece cada persona que no pudo entrar, con el motivo (desde la versión 141).')],
+  );
   put('errores', [d.errores, live.length > 0], () => (d.errores.length ? d.errores.map((e) => add(el('div', 'renglon'), el('small', '', when(e.fecha)), el('pre', '', e.texto))) : [none(live.length ? 'Ninguno en los últimos 3 días.' : 'Sin errores guardados. Ojo: el servidor no está reportando.')]));
   put('registro', [d.registro, d.registro.map((r) => !+r.hecha && d.ahora - r.creada > 60)], () => (d.registro.length ? d.registro.map((r) => line(r.texto, +r.hecha ? when(r.creada) + ' · cumplida' : d.ahora - r.creada > 60 ? when(r.creada) + ' · la sala no contestó' : 'esperando a la sala…', +r.hecha ? '' : d.ahora - r.creada > 60 ? 'falla' : 'espera')) : [none('Todavía no hiciste ninguna acción.')]));
   put('bloqueos', d.bloqueos, () => (d.bloqueos.length ? d.bloqueos.map((b) => { const r = line(b.nombre, 'hasta el ' + new Date(b.hasta * 1000).toLocaleDateString('es-AR')); r.lastChild.after(button('Desbloquear', () => confirmThen('¿Desbloquear a ' + b.nombre + '?', 'Va a poder entrar otra vez.', 'DESBLOQUEAR', () => act({ acto: 'desbloquear', quien: b.marca })))); r.style.gridTemplateColumns = 'minmax(0,1fr) auto auto'; return r; }) : [none('Nadie está bloqueado.')]));

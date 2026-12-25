@@ -3,6 +3,7 @@
 import { Match } from './match.js';
 import { DT } from './shared.js';
 import { attend, card } from './portero.js';
+import { normaPropia } from './reglas.js';
 const enc = new TextEncoder(),
   dec = new TextDecoder();
 // Con el juego en segundo plano (una llamada, un mensaje) los relojes de la página van a un paso por segundo
@@ -27,6 +28,7 @@ export function runHall({ bots, shut, every = () => {} }) {
   const match = new Match();
   match.setRoom(bots);
   match.setGarage(bots?.garage);
+  if (bots?.norma) match.setNorma(normaPropia(bots.norma));
   // El anfitrión juega por la misma puerta que los demás, sin salir de la página.
   const mine = {
       readyState: 1,
