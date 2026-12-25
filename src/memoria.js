@@ -21,6 +21,20 @@ export function unaVez(tex) {
   };
   return tex;
 }
+// Datos de una malla que nadie vuelve a leer: apenas los tiene la placa, se suelta la copia.
+export function enPlaca(attr) {
+  attr.onUpload(function () {
+    this.array = null;
+  });
+  return attr;
+}
+// Una malla entera que solo se dibuja: se mide y se suelta toda.
+export function soltar(geo) {
+  if (!geo.boundingSphere) geo.computeBoundingSphere();
+  for (const k in geo.attributes) enPlaca(geo.attributes[k]);
+  if (geo.index) enPlaca(geo.index);
+  return geo;
+}
 // Archivo comprimido que ya se abrió y no se vuelve a leer: se vacía.
 export function gastar(bytes) {
   try {

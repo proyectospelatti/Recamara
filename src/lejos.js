@@ -107,11 +107,18 @@ function average(map) {
   return out;
 }
 const eased = new WeakMap(); // en el celular, las ruedas todavía más simples
+// Las piezas pueden ser las mismas en los dos bandos, pero no la pintura.
+function porMaterial(cache, key, list) {
+  let of = cache.get(key);
+  if (!of) cache.set(key, (of = new Map()));
+  const paint = list.map((m) => [].concat(m.material).map((q) => q.uuid).join()).join('|');
+  if (!of.has(paint)) of.set(paint, []);
+  return of.get(paint);
+}
 function slim(list, level = 1) {
   const key = list[0].userData.fullGeo ?? list[0].geometry;
-  let out = slims.get(key);
-  if (!out) slims.set(key, (out = []));
-  return (out[level] ??= merge(list, level));
+  const of = porMaterial(slims, key, list);
+  return (of[level] ??= merge(list, level));
 }
 function merge(list, level, where) {
   const P = [], N = [], C = [];
@@ -175,8 +182,8 @@ function bunches(root) {
   const lit = root.children.filter((o) => o.name !== 'inside' && o.name !== 'loose' && solid(o) && !Array.isArray(o.material) && !o.material.map && o.material.roughness < 0.3 && o.material.metalness < 0.5);
   if (lit.length > 1) {
     const key = lit[0].userData.fullGeo ?? lit[0].geometry,
-      sheets = lamps.get(key) ?? [null, merge(lit, 1), merge(lit, 2)];
-    lamps.set(key, sheets);
+      sheets = porMaterial(lamps, key, lit);
+    if (!sheets.length) sheets.push(null, merge(lit, 1), merge(lit, 2));
     const m = new T.Mesh(sheets[1], gloss);
     m.name = 'slim';
     m.layers.mask = 0;
@@ -261,10 +268,32 @@ function remote(root) {
   }
   return out;
 }
+// Los vehículos de cada bando y tipo se arman por separado, pero casi todas sus piezas son iguales punto por punto: se
+// comparten. Es la mitad de la memoria de la flota, y las versiones livianas se calculan una sola vez.
+const iguales = new Map();
+function comun(geo) {
+  const parts = Object.entries(geo.attributes);
+  if (parts.some(([, a]) => a.isInterleavedBufferAttribute || !a.array)) return geo;
+  let key = parts.map(([k, a]) => k + a.itemSize + a.array.constructor.name + a.count).join() + '|' + (geo.index?.count ?? 0) + JSON.stringify(geo.groups);
+  // Una suma de control por lista; si coinciden, se comparan enteras.
+  const all = parts.map(([, a]) => a.array);
+  if (geo.index) all.push(geo.index.array);
+  for (const a of all) {
+    let h = 0;
+    const w = new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
+    for (let i = 0; i < w.length; i += 7) h = (Math.imul(h, 31) + w[i]) | 0;
+    key += '|' + h;
+  }
+  const same = iguales.get(key);
+  if (!same) return iguales.set(key, geo), geo;
+  const other = [...Object.values(same.attributes).map((a) => a.array), ...(same.index ? [same.index.array] : [])];
+  return all.every((a, k) => a.length === other[k].length && a.every((v, i) => v === other[k][i])) ? same : geo;
+}
 // Deja listo al cargar lo que si no se armaría en plena partida, con un tirón.
 export function prepare(root) {
   root.traverse((o) => {
     if (!o.isMesh || o.isSkinnedMesh || !o.geometry?.attributes.position) return;
+    if (!o.userData.fullGeo || o.userData.fullGeo === o.geometry) o.geometry = o.userData.fullGeo = comun(o.geometry);
     const full = (o.userData.fullGeo ??= o.geometry);
     levels(full, 1);
     levels(full, 2);

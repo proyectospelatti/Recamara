@@ -224,10 +224,9 @@ export function nearestFree(x, z, reach = 6, mode = 0) {
 
 // A* sobre la grilla. Los obstáculos bajos se pueden saltar pero cuestan más. La base rival
 // (team) queda prohibida: la física empuja hacia afuera a quien entra.
-const gScore = new Float32Array(N),
-  parent = new Int32Array(N),
-  stamp = new Uint32Array(N),
-  shut = new Uint32Array(N);
+// Se piden recién con el primer camino: en El Istmo son 16 MB, y quien juega en un servidor (o contra bots, que piensan
+// en otro hilo) no los usa nunca.
+let gScore, parent, stamp, shut;
 let round = 0;
 let heapNode = new Int32Array(4096),
   heapKey = new Float32Array(4096),
@@ -348,6 +347,7 @@ export function findPath(ax, az, bx, bz, team = -1, limit = 26000, mode = 0) {
     goal = cellOf(to.x, to.z);
   const foe = team >= 0 ? bases[1 - team] : null,
     foeR = (BASE_RADIUS + (mode ? 6 : 2)) ** 2;
+  if (!gScore) (gScore = new Float32Array(N)), (parent = new Int32Array(N)), (stamp = new Uint32Array(N)), (shut = new Uint32Array(N));
   round++;
   heapSize = 0;
   stamp[start] = round;

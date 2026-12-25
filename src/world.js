@@ -2,7 +2,7 @@ import {stoneVertices} from './stone.js';
 import * as T from 'three';
 import { trunk, palm, broadCrown, pineCrown, cypressCrown, shrub, thicket, foliage, leafPhoto, broadleaf, needles, scales } from './trees.js';
 import { photosReady } from './fotos.js';
-import { unaVez } from './memoria.js';
+import { unaVez, enPlaca } from './memoria.js';
 import { bushes } from './matorrales.js';
 import { closeBushes, rustling, FLAT_TRIM } from './matas.js';
 import { noise, field, hillPoint, AROUND, RINGS } from './cerros.js';
@@ -1274,14 +1274,47 @@ function houseFloorMat(variant, fw, fd) {
 
 // Static scenery is submitted as indexed faces, with per-face material tile
 // coordinates. No JS objects or per-building transforms remain at draw time.
+class Tira {
+  constructor(Tipo) {
+    this.a = new Tipo(6144);
+    this.length = 0;
+  }
+  lugar(n) {
+    if (this.length + n <= this.a.length) return;
+    const b = new this.a.constructor(Math.ceil(this.a.length * 1.6));
+    b.set(this.a);
+    this.a = b;
+  }
+  dos(x, y) {
+    this.lugar(2);
+    this.a[this.length++] = x;
+    this.a[this.length++] = y;
+  }
+  tres(x, y, z) {
+    this.lugar(3);
+    this.a[this.length++] = x;
+    this.a[this.length++] = y;
+    this.a[this.length++] = z;
+  }
+  // Justo del tamaño que quedó, y se suelta lo que sobró.
+  fin() {
+    const out = this.a.slice(0, this.length);
+    this.a = null;
+    return out;
+  }
+}
 function batch(material) {
-  const pos = [],
-    col = [],
-    index = [],
-    uv = [],
-    skinA = [],
+  // Un sector de El Istmo son 260.000 vértices. En listas comunes ocupaban el triple mientras se armaban, y después
+  // cada número iba de a cuatro bytes: el color y el lugar en la lámina entran en dos sin que cambie nada a la vista.
+  const pos = new Tira(Float32Array),
+    col = new Tira(Uint16Array),
+    index = new Tira(Uint32Array),
+    uv = new Tira(Int16Array),
+    skinA = new Tira(Float32Array),
     crates = [],
-    color = new T.Color();
+    color = new T.Color(),
+    lugar = (v) => Math.round(v * 32767),
+    tono = (v) => Math.round(Math.min(1, v) * 65535);
   let floorY = 0;
   // Tapas y vigas toman el material del cuerpo en vez de quedar lisas.
   const WHOLE = new Set([1, 3, 5, 9, 16, 17, 18, 22]);
@@ -1291,17 +1324,16 @@ function batch(material) {
       l = (t % 4) * 0.25 + 0.004,
       bottom = 0.754 - floor(t / 4) * 0.25;
     color.set(tint);
-    pos.push(...a, ...b, ...c);
-    uv.push(l, bottom, l + 0.242, bottom, l + (d ? 0.242 : 0.121), bottom + 0.242);
-    for (let j = 0; j < (d ? 4 : 3); j++) {
-      col.push(color.r, color.g, color.b);
-      skinA.push(LAYER_OF[t] ?? -1, floorY);
-    }
-    index.push(i, i + 1, i + 2);
+    pos.tres(a[0], a[1], a[2]), pos.tres(b[0], b[1], b[2]), pos.tres(c[0], c[1], c[2]);
+    const U = lugar(l), V = lugar(bottom), W = lugar(bottom + 0.242);
+    uv.dos(U, V), uv.dos(lugar(l + 0.242), V), uv.dos(lugar(l + (d ? 0.242 : 0.121)), W);
+    const cr = tono(color.r), cg = tono(color.g), cb = tono(color.b), capa = LAYER_OF[t] ?? -1;
+    for (let j = 0; j < (d ? 4 : 3); j++) col.tres(cr, cg, cb), skinA.dos(capa, floorY);
+    index.tres(i, i + 1, i + 2);
     if (d) {
-      pos.push(...d);
-      uv.push(l, bottom + 0.242);
-      index.push(i, i + 2, i + 3);
+      pos.tres(d[0], d[1], d[2]);
+      uv.dos(U, W);
+      index.tres(i, i + 2, i + 3);
     }
   }
   function box(x, y, z, w, h, d, tint, t = 0, top = 0, end = t) {
@@ -1347,12 +1379,16 @@ function batch(material) {
   }
   function mesh() {
     const g = new T.BufferGeometry();
-    g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
-    g.setAttribute('color', new T.Float32BufferAttribute(col, 3));
-    g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
-    g.setAttribute('aSkin', new T.Float32BufferAttribute(skinA, 2));
-    g.setIndex(index);
+    g.setAttribute('position', new T.BufferAttribute(pos.fin(), 3));
+    g.setAttribute('color', enPlaca(new T.BufferAttribute(col.fin(), 3, true)));
+    g.setAttribute('uv', enPlaca(new T.BufferAttribute(uv.fin(), 2, true)));
+    g.setAttribute('aSkin', enPlaca(new T.BufferAttribute(skinA.fin(), 2)));
+    g.setIndex(enPlaca(new T.BufferAttribute(index.fin(), 1)));
     g.computeVertexNormals();
+    // Hacia dónde mira cada cara: con dos bytes sobra (un error de dos milésimas de grado).
+    const n = g.attributes.normal.array, corta = new Int16Array((n.length / 3) * 4);
+    for (let i = 0, k = 0; i < n.length; i += 3, k += 4) (corta[k] = Math.round(n[i] * 32767)), (corta[k + 1] = Math.round(n[i + 1] * 32767)), (corta[k + 2] = Math.round(n[i + 2] * 32767));
+    g.setAttribute('normal', enPlaca(new T.BufferAttribute(corta, 4, true)));
     const m = new T.Mesh(g, material);
     m.userData.fixed = true;
     m.userData.crates = crates;
@@ -1856,7 +1892,7 @@ function buildVillage(scene) {
     }
     const lite = new T.BufferGeometry();
     for (const n in g.attributes) lite.setAttribute(n, g.attributes[n]);
-    lite.setIndex(big);
+    lite.setIndex(enPlaca(new T.BufferAttribute(new Uint32Array(big), 1)));
     g.computeBoundingSphere();
     lite.boundingSphere = g.boundingSphere;
     lite.boundingBox = g.boundingBox;

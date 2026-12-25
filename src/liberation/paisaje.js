@@ -12,6 +12,7 @@ import { rustling, FLAT_TRIM } from '../matas.js';
 import { rankLeaves, thinning, arriving, parte } from '../fundido.js';
 import { abrirGrupo, abrirCalcos, LoteLib, moldeLib, materialLib } from '../props-liberation-mallas.js';
 import { PROPS } from '../props-liberation.js';
+import { soltar } from '../memoria.js';
 import base from './base.bin';
 import costa from './costa.bin';
 import ciudad from './ciudad.bin';
@@ -129,7 +130,7 @@ export function landscape(scene, H, mobile) {
     g.setAttribute('normal', new T.Float32BufferAttribute(nor, 3));
     g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
     g.setIndex(ind);
-    return g;
+    return soltar(g);
   }
   for (let x = -HALF; x < HALF; x += PATCH)
     for (let z = -HALF; z < HALF; z += PATCH) {
