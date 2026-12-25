@@ -1,0 +1,9 @@
+Options -Indexes
+<FilesMatch "\.bin$">
+ForceType application/octet-stream
+Header set Cache-Control "public, max-age=2592000, immutable"
+Header set X-Content-Type-Options "nosniff"
+</FilesMatch>
+<FilesMatch "^(candado|.*\.json|.*\.nuevo)$">
+Require all denied
+</FilesMatch>

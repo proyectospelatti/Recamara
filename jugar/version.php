@@ -1,0 +1,50 @@
+<?php
+// La versión del juego que se sirve en /jugar/. Mira la rama main del repositorio (a lo sumo una vez por minuto) y,
+// si hay una nueva, la baja y la deja comprimida en v/. Si algo falla, sigue la que estaba.
+header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: no-store');
+const FUENTE = 'https://raw.githubusercontent.com/proyectospelatti/Recamara/main/';
+$dir = __DIR__ . '/v';
+@mkdir($dir, 0755, true);
+$ficha = "$dir/version.json";
+$lee = fn() => is_file($ficha) && ($e = json_decode((string) @file_get_contents($ficha), true)) && is_file("$dir/{$e['archivo']}") ? $e : null;
+$da = function ($e) { http_response_code($e ? 200 : 503); exit(json_encode($e ? ['v' => $e['v'], 'archivo' => 'v/' . $e['archivo'], 'bytes' => $e['bytes']] : ['error' => 'sin-juego'])); };
+$hay = $lee();
+if ($hay && time() - $hay['mirado'] < 60) $da($hay);
+set_time_limit(120);
+$candado = fopen("$dir/candado", 'c');
+// Otro visitante ya la está bajando: el que tiene una para jugar no espera.
+if (!flock($candado, $hay ? LOCK_EX | LOCK_NB : LOCK_EX)) $da($hay);
+$hay = $lee();
+if ($hay && time() - $hay['mirado'] < 60) $da($hay);
+$guarda = function ($e) use ($ficha) { $e['mirado'] = time(); file_put_contents("$ficha.nuevo", json_encode($e)); rename("$ficha.nuevo", $ficha); return $e; };
+$pide = function ($url, $a = null, $seg = 8) {
+    $c = curl_init($url);
+    curl_setopt_array($c, [CURLOPT_FAILONERROR => true, CURLOPT_FOLLOWLOCATION => true, CURLOPT_CONNECTTIMEOUT => 5, CURLOPT_TIMEOUT => $seg, CURLOPT_ENCODING => '', $a ? CURLOPT_FILE : CURLOPT_RETURNTRANSFER => $a ?: true]);
+    $r = curl_exec($c);
+    curl_close($c);
+    return $r;
+};
+$nueva = json_decode((string) $pide(FUENTE . 'package.json'), true)['version'] ?? '';
+if (!preg_match('/^\d+\.\d+\.\d+$/', $nueva) || ($hay && $nueva === $hay['v'])) $da($hay ? $guarda($hay) : null);
+$crudo = tempnam(sys_get_temp_dir(), 'c17');
+$f = fopen($crudo, 'w');
+$ok = $pide(FUENTE . 'public/index.html', $f, 90);
+fclose($f);
+$inicio = (string) file_get_contents($crudo, false, null, 0, 400);
+$fin = trim((string) @file_get_contents($crudo, false, null, max(0, filesize($crudo) - 40)));
+if ($ok && str_contains($inicio, 'data-v="' . $nueva . '"') && str_ends_with($fin, '-->')) {
+    $archivo = "cota17-$nueva.bin";
+    $e = fopen($crudo, 'r');
+    $s = gzopen("$dir/$archivo.nuevo", 'wb6');
+    while (!feof($e)) gzwrite($s, fread($e, 1 << 19));
+    fclose($e);
+    gzclose($s);
+    rename("$dir/$archivo.nuevo", "$dir/$archivo");
+    $antes = $hay['archivo'] ?? '';
+    $hay = $guarda(['v' => $nueva, 'archivo' => $archivo, 'bytes' => filesize("$dir/$archivo")]);
+    // Queda también la anterior, por si alguien la está bajando.
+    foreach (glob("$dir/cota17-*") as $x) if (!in_array(basename($x), [$archivo, $antes], true)) @unlink($x);
+}
+@unlink($crudo);
+$da($hay);
