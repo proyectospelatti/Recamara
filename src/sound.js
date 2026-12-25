@@ -538,7 +538,7 @@ export function bootSound() {
     }
     // 'balanced': un poco más de colchón para el hilo de audio (menos cortes en tiroteos).
     try {
-      a = new AudioContext({ latencyHint: 'balanced' });
+      a = new AudioContext({ latencyHint: 'balanced', ...(muestras ? { sampleRate: muestras } : {}) });
     } catch {
       a = new AudioContext();
     }
@@ -754,7 +754,8 @@ function trim(buf, lead = 0.02) {
 // Los ruidos del equipo son bucles (0 trotar, 1 correr): se usan enteros, sin recortar.
 // El mp3 puede traer unas muestras de relleno al principio; el bucle salta esas y dura lo
 // que dura la grabación.
-const GEAR_LEN = [10.5, 6.8];
+const GEAR_LEN = [10.5, 6.8],
+  RELLENO = 1105 / 44100; // segundos
 function loadSamples() {
   const hits = [tierra1, tierra2, tierra3, pared1, pared2, pared3, pared4];
   hits.push(casquillo1, casquillo2, casquillo3, casquillo4, concreto1, concreto2, concreto3, concreto4);
@@ -785,8 +786,8 @@ function loadSamples() {
         bytes.slice().buffer,
         (buf) => {
           const n = Math.round(GEAR_LEN[i] * buf.sampleRate),
-            skip = buf.length - n >= 1105 ? 1105 : 0;
-          gearLoops[i] = { buf, start: skip / buf.sampleRate, len: GEAR_LEN[i] };
+            skip = (buf.length - n) / buf.sampleRate >= RELLENO * 0.9 ? RELLENO : 0;
+          gearLoops[i] = { buf, start: skip, len: GEAR_LEN[i] };
         },
         () => {},
       );
@@ -1983,6 +1984,7 @@ import coaxMp3 from './sonidos/disparo-coaxial.mp3';
 import heavy1Mp3 from './sonidos/disparo-pesada-1.mp3';
 import heavy2Mp3 from './sonidos/disparo-pesada-2.mp3';
 import heavy3Mp3 from './sonidos/disparo-pesada-3.mp3';
+import { muestras } from './memoria.js';
 import swapMp3 from './sonidos/cambio-arma.mp3';
 import horn0Mp3 from './sonidos/bocina-auto.mp3';
 import horn1Mp3 from './sonidos/bocina-camion.mp3';
@@ -2029,7 +2031,7 @@ function take(base, n) {
 // traer unas muestras de relleno al principio, que se saltean.
 const FIRE_LEN = 4.577;
 function whole(buf, secs) {
-  const pad = buf.length - Math.round(secs * buf.sampleRate) >= 1105 ? 1105 / buf.sampleRate : 0;
+  const pad = buf.duration - secs >= RELLENO * 0.9 ? RELLENO : 0;
   return { buf, start: pad, dur: min(secs, buf.duration - pad), gain: 1 };
 }
 const lastSil = [];

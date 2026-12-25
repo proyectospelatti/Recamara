@@ -3,6 +3,7 @@
 // (metros por repetición), así una pared larga no estira el dibujo.
 import * as T from 'three';
 import { LAYER_PHOTO, openPhoto, track } from './fotos.js';
+import { gastar } from './memoria.js';
 
 // Orden de las capas y cuántos metros mide cada repetición.
 export const LAYERS = {
@@ -196,6 +197,7 @@ async function photographs(renderer, rt, quad, scene, cam, mat) {
     tex.needsUpdate = true;
     put(l === 22 ? [22, 14, 18] : [l], i === todo.length - 1);
     image.close?.();
+    gastar(LAYER_PHOTO[l]);
     await new Promise((ok) => setTimeout(ok, 8));
   }
   tex.dispose();

@@ -3,6 +3,7 @@
 import * as T from 'three';
 import { unzlibSync } from 'three/addons/libs/fflate.module.js';
 import raw from './modelos/soldado.bin';
+import { gastar } from './memoria.js';
 
 let head = null,
   data = null;
@@ -12,6 +13,7 @@ function open() {
     n = new DataView(bytes.buffer, bytes.byteOffset).getUint32(0, true);
   head = JSON.parse(new TextDecoder().decode(bytes.subarray(4, 4 + n)));
   data = bytes.slice(4 + n).buffer;
+  gastar(raw);
 }
 // Colores por bando: [oliva, árido].
 const DYE = {

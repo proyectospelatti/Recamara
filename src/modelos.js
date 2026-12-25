@@ -3,6 +3,7 @@
 import * as T from 'three';
 import { unzlibSync } from 'three/addons/libs/fflate.module.js';
 import raw from './modelos/armas.bin';
+import { gastar } from './memoria.js';
 import { materialFor } from './parts.js';
 
 let head = null,
@@ -16,6 +17,7 @@ function open(file = raw) {
   head = JSON.parse(new TextDecoder().decode(bytes.subarray(4, 4 + n)));
   // slice: así los datos arrancan alineados y se pueden leer como enteros de 16 bits.
   data = bytes.slice(4 + n).buffer;
+  gastar(file); // blenderParts guarda lo suyo ya abierto
   tint = head.paleta.map(([r, g, b]) => new T.Color(r / 255, g / 255, b / 255).convertSRGBToLinear());
 }
 // Repetición de la textura por metro, según el material.

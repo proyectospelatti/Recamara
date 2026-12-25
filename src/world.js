@@ -2,6 +2,7 @@ import {stoneVertices} from './stone.js';
 import * as T from 'three';
 import { trunk, palm, broadCrown, pineCrown, cypressCrown, shrub, thicket, foliage, leafPhoto, broadleaf, needles, scales } from './trees.js';
 import { photosReady } from './fotos.js';
+import { unaVez } from './memoria.js';
 import { bushes } from './matorrales.js';
 import { closeBushes, rustling, FLAT_TRIM } from './matas.js';
 import { noise, field, hillPoint, AROUND, RINGS } from './cerros.js';
@@ -138,7 +139,7 @@ function dataTexture(data, w, h, tile = true) {
   tex.generateMipmaps = true;
   if (tile) tex.wrapS = tex.wrapT = T.RepeatWrapping;
   tex.needsUpdate = true;
-  return tex;
+  return unaVez(tex);
 }
 function cloudNoise() {
   const n = 256,

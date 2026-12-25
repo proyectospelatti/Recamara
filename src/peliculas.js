@@ -2,6 +2,7 @@
 // humo, cuánta luz le llega de cada lado, el fuego y hacia dónde se mueve cada punto. Acá se la reproduce en un solo
 // cartel que mira a la cámara: entre cuadro y cuadro el humo se corre siguiendo su movimiento, el sol lo ilumina desde
 // donde está en el mapa y el fuego lo alumbra por dentro. Todas van en una sola llamada de dibujo.
+import { unaVez, gastar, justito } from './memoria.js';
 import * as T from 'three';
 import { track, openPhoto } from './fotos.js';
 import { windAt } from './banderas.js';
@@ -35,6 +36,7 @@ async function unpack(side) {
       const im = await openPhoto(files[f]);
       g.drawImage(im, 0, 0, side * 2, side * 2);
       im.close?.();
+      gastar(files[f]);
       // Cuatro planos grises, dos arriba y dos abajo: uno por canal.
       for (let q = 0; q < 4; q++) {
         const src = g.getImageData((q & 1) * side, (q >> 1) * side, side, side).data;
@@ -49,7 +51,7 @@ async function unpack(side) {
   t.magFilter = T.LinearFilter;
   t.generateMipmaps = true;
   t.needsUpdate = true;
-  return t;
+  return unaVez(t);
 }
 
 const vertex = /* glsl */ `
@@ -145,6 +147,9 @@ void main() {
   gl_FragColor = vec4(c, max(al, hot * vNear * vPlay.w));
 }`;
 
+// alListo: para mandar la película a la placa enseguida y no guardarla dos veces hasta la primera explosión.
+let alListo = null;
+export const alAbrirPelicula = (f) => (alListo = f);
 export function makeFilms(scene, touch, grain, sunDir) {
   const most = touch ? 5 : 9,
     geo = new T.InstancedBufferGeometry();
@@ -174,9 +179,10 @@ export function makeFilms(scene, touch, grain, sunDir) {
   let list = [],
     ready = false;
   track(
-    unpack(touch ? 1024 : 1536).then((t) => {
+    unpack(justito ? 512 : touch ? 1024 : 1536).then((t) => {
       mat.uniforms.film.value = t;
       ready = true;
+      alListo?.(t);
     }),
   );
   const wind = {},

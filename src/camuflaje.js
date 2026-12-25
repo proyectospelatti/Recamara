@@ -1,4 +1,5 @@
 // Tela camuflada de cada bando: la usan el uniforme y las mangas en primera persona.
+import { unaVez } from './memoria.js';
 import * as T from 'three';
 const { sqrt, max, min, sin, cos } = Math,
   tau = Math.PI * 2;
@@ -61,6 +62,6 @@ function weave(team) {
   tex.minFilter = T.LinearMipmapLinearFilter;
   tex.generateMipmaps = true;
   tex.needsUpdate = true;
-  return tex;
+  return unaVez(tex);
 }
 

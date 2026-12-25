@@ -4,6 +4,7 @@
 import * as T from 'three';
 import { unzlibSync } from 'three/addons/libs/fflate.module.js';
 import raw from './modelos/campo.bin';
+import { gastar } from './memoria.js';
 
 const SCALE = 2500;
 let rows = null,
@@ -15,6 +16,7 @@ function open() {
     n = new DataView(bytes.buffer, bytes.byteOffset).getUint32(0, true),
     head = JSON.parse(new TextDecoder().decode(bytes.subarray(4, 4 + n)));
   data = bytes.slice(4 + n).buffer;
+  gastar(raw);
   rows = new Map(head.tabla.map((r) => [r[0], r]));
   tint = head.paleta.map(([r, g, b]) => new T.Color(r / 255, g / 255, b / 255).convertSRGBToLinear());
 }

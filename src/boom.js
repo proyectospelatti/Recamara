@@ -5,6 +5,7 @@
 //    humo negro: el fuego y su humo son la misma bocanada, no dos capas.
 // Se dibuja todo en una llamada, ordenado de atrás hacia adelante y mezclado con alfa
 // premultiplicado: el fuego suma luz y el humo tapa, en el mismo material.
+import { unaVez } from './memoria.js';
 import * as T from 'three';
 import { height } from './map.js';
 import { makeFilms } from './peliculas.js';
@@ -88,7 +89,7 @@ function puffs(cell) {
   tex.generateMipmaps = true;
   tex.wrapS = tex.wrapT = T.MirroredRepeatWrapping; // las películas usan su detalle fino repetido
   tex.needsUpdate = true;
-  return tex;
+  return unaVez(tex);
 }
 
 const vertex = /* glsl */ `

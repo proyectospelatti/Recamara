@@ -70,11 +70,13 @@ export function ingresar() {
         otra?.();
       }
     }
+    let vueltas = 0;
     async function telefono() {
       decir('mira', 'Elegí tu cuenta…');
       const m = await nube.google(ID);
       if (m.credencial) return con(m.credencial, pedir);
-      if (m.error === 'cancelado') decir('', 'Tocá el botón cuando quieras entrar.');
+      // Android avisa «cancelado» también cuando Google rechaza el ingreso después de elegir la cuenta.
+      if (m.error === 'cancelado') decir('', ++vueltas > 1 ? '¿Elegiste tu cuenta y volvió acá? Actualizá el juego desde Google Play y probá en un rato.' : 'Tocá el botón cuando quieras entrar.');
       else decir('mal', m.error === 'sincuenta' ? 'Este teléfono no tiene una cuenta de Google. Agregala en los ajustes y volvé.' : 'No se pudo abrir el ingreso. Revisá tu internet y probá otra vez.');
       pedir();
     }

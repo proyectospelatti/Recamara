@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { LEAF_PHOTO, openPhoto, track } from './fotos.js';
+import { unaVez, gastar } from './memoria.js';
 // Árboles con volumen: ramas que salen del tronco y, en las puntas, ramilletes de hojas que miran
 // para todos lados. Cada copa es una sola malla repetida; las medidas van de 0 a 1 (ancho y alto) y
 // "ratio" es cuánto más angosta que alta queda en el mundo, para que las hojas no salgan estiradas.
@@ -73,7 +74,9 @@ export function leafPhoto(name, drawn, S = 512) {
             out[to + i + 3] = src[m + i];
           }
         }
-        t.needsUpdate = true;
+        c.width = c.height = 0;
+        gastar(LEAF_PHOTO[name]);
+        unaVez(t).needsUpdate = true;
       })
       .catch((e) => {
         const d = drawn?.();

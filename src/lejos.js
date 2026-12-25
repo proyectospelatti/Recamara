@@ -88,7 +88,7 @@ function average(map) {
       c = document.createElement('canvas'),
       g = c.getContext('2d');
     c.width = c.height = 16;
-    let data = img.data,
+    let data = img.data || map.userData?.puntos,
       step = 4;
     if (data) step = 4 * Math.max(1, Math.floor(data.length / 4 / 256));
     else g.drawImage(img, 0, 0, 16, 16), (data = g.getImageData(0, 0, 16, 16).data);

@@ -58,6 +58,7 @@ import { sane, saneRoster } from './sanear.js';
 import { ROLES, isShort, MEDIC, seatAt, SNIPER } from './shared.js';
 import * as audio from './sound.js';
 import { makeFx } from './fx.js';
+import { alAbrirPelicula } from './peliculas.js';
 import { armorEffects } from './armorfx.js';
 import { tankScreen } from './tankhud.js';
 import { makeWrecks } from './wreck.js';
@@ -224,6 +225,7 @@ let tier = wanted();
 const world = makeWorld(scene, renderer, tier);
 let post = null;
 applyEnv(scene, renderer, false);
+alAbrirPelicula((t) => renderer.initTexture(t));
 const fx = makeFx(scene);
 const onPlate = armorEffects(fx, () => ({ id, car }));
 const wrecks = makeWrecks(scene, fx),
@@ -414,6 +416,7 @@ let aspect = 2,
 // recién ahí la calidad. Cuando sobra, se desanda el camino: un tirón al cargar no deja borrosa toda la partida.
 // El último escalón es MUY BAJA: sin sombras y con el mapa más despejado.
 const RELIEF = [[1, 1, 0], [1, 0.7, 0], [0.86, 0.7, 0], [0.86, 0.6, 1], [0.74, 0.55, 1], [0.64, 0.5, 1], [0.72, 0.45, 1, 1], [0.6, 0.4, 1, 1]];
+let cambio = null; // ajuste de calidad que espera al próximo cuadro
 function setRelief(n) {
   relief = max(0, min(RELIEF.length - 1, n));
   const [sharp] = RELIEF[relief];
@@ -3782,6 +3785,8 @@ function frame(now) {
   lastTime = now;
   dev.frame(now);
   mark(now, state && me);
+  // Cambiar la definición borra la pantalla: va antes de dibujar. Al final del cuadro se veía un pestañazo negro.
+  if (cambio) cambio(), (cambio = null);
   if (state) match(t, dt);
   else if (!armory.isOpen) menuScene(t, dt);
   $('boot').hidden = true;
@@ -3793,7 +3798,7 @@ function frame(now) {
   if (touch && state) {
     if (!matchAt) (matchAt = t), alivio.empieza(t);
     const va = alivio.cuadro(t, performance.now() - now0, relief, settings.fpsCap ? min(60, settings.fpsCap) : 60);
-    if (va !== relief && settings.autoRes) setRelief(va);
+    if (va !== relief && settings.autoRes) cambio = () => setRelief(va);
   } else if (!touch && state && settings.quality === -1 && autoTier > 0 && document.hasFocus()) {
     // Calidad automática en PC: si dos tramos seguidos no llegan a 40 cuadros, baja un nivel.
     if (!since) since = t;
@@ -3803,7 +3808,7 @@ function frame(now) {
       if (slow >= 2) {
         slow = 0;
         --autoTier;
-        applyGraphics();
+        cambio = applyGraphics;
         write('auto', JSON.stringify({ tier: autoTier, relief: 0 }));
       }
       frames = 0;

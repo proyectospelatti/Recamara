@@ -2,6 +2,7 @@ import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { GEAR_PHOTO, openPhoto, track } from './fotos.js';
+import { unaVez } from './memoria.js';
 export const V = (...p) => new T.Vector3(...p),
   rad = Math.PI / 2,
   group = () => new T.Group();
@@ -450,7 +451,7 @@ function camoTexture(team) {
   tex.generateMipmaps = true;
   tex.anisotropy = 4;
   tex.needsUpdate = true;
-  return (camoTex[team] = tex);
+  return (camoTex[team] = unaVez(tex));
 }
 // floor: altura del suelo respecto de la pieza (la torreta tiene su propio cero, más arriba).
 export function camoFor(style, team, floor = 0, dusty = 1) {
