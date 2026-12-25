@@ -1,7 +1,7 @@
 <?php
 // Salas por internet. Un solo pedido: POST con JSON {a: acción, …}. Va como texto simple para que el navegador no haga
 // una consulta previa (en la app el origen es un archivo). Acciones: listar, crear, latido, cerrar, entrar, carta,
-// buzon y oficial.
+// buzon, oficial y los nombres de jugador.
 declare(strict_types=1);
 require __DIR__ . '/_base.php';
 header('Access-Control-Allow-Origin: *');
@@ -78,6 +78,42 @@ try {
             elseif (pedir('UPDATE c17_presentes SET visto = ? WHERE yo = ?', [time(), $yo])->rowCount() < 1)
                 try { pedir('INSERT INTO c17_presentes (yo, visto) VALUES (?, ?)', [$yo, time()]); } catch (PDOException) { /* dos avisos en el mismo segundo */ }
             fin(200, ['ok' => true, 'abiertos' => abiertos(), 'minima' => minima()]);
+        case 'nombre-ver':
+        case 'nombre-pedir':
+        case 'nombre-mio':
+        case 'nombre-soltar':
+            $ver = $m['a'] === 'nombre-ver';
+            $cupo($ver ? 'nombrever' : 'nombre', $ver ? 240 : 60, 60);
+            $llave = ($s = $cod('llave', '/\A[a-f0-9]{32}\z/')) === '' ? '' : hash('sha256', 'c17nombre|' . $s);
+            if (!$ver && $llave === '') fin(400, ['error' => 'formato']);
+            if ($m['a'] === 'nombre-soltar') { pedir('DELETE FROM c17_nombres WHERE llave = ?', [$llave]); fin(200, ['ok' => true]); }
+            $mio = $llave === '' ? false : pedir('SELECT canon, nombre FROM c17_nombres WHERE llave = ? AND hasta = 0', [$llave])->fetch();
+            if ($m['a'] === 'nombre-mio') {
+                if (!$mio) fin(404, ['error' => 'nadie']);
+                pedir('UPDATE c17_nombres SET visto = ? WHERE canon = ?', [time(), $mio['canon']]);
+                fin(200, ['ok' => true, 'nombre' => $mio['nombre'], 'pase' => paseNombre($mio['nombre'])]);
+            }
+            $n = is_string($m['nombre'] ?? null) && mb_check_encoding($m['nombre'], 'UTF-8') ? trim(mb_substr($m['nombre'], 0, 40)) : '';
+            if (($mal = nombreMal($n)) !== '') fin($ver ? 200 : 400, $ver ? ['ok' => true, 'libre' => false, 'motivo' => $mal] : ['error' => $mal]);
+            if ($ver) fin(200, ['ok' => true] + (nombreLibre($n, $llave) ? ['libre' => true] : ['libre' => false, 'motivo' => 'ocupado', 'ideas' => nombreIdeas($n)]));
+            $c = canon($n);
+            $t = time();
+            if ($mio && $mio['canon'] === $c) pedir('UPDATE c17_nombres SET nombre = ?, visto = ? WHERE canon = ?', [$n, $t, $c]);
+            else {
+                pedir('DELETE FROM c17_nombres WHERE canon = ? AND hasta > 0 AND hasta < ?', [$c, $t]);
+                // Volver a uno propio que quedó guardado no cuenta como cambio.
+                $vuelve = pedir('SELECT 1 FROM c17_nombres WHERE canon = ? AND llave = ?', [$c, $llave])->fetchColumn();
+                if (!$vuelve) {
+                    if (!nombreLibre($n)) fin(409, ['error' => 'ocupado', 'ideas' => nombreIdeas($n)]);
+                    if ($mio && ($g = pedir('SELECT COUNT(*) AS n, MIN(hasta) AS h FROM c17_nombres WHERE llave = ? AND hasta > ?', [$llave, $t])->fetch()) && (int) $g['n'] >= CAMBIOS) fin(429, ['error' => 'espera', 'dias' => max(1, (int) ceil(((int) $g['h'] - $t) / 86400))]);
+                    $mio || $cupo('nombrenuevo', 40, 3600);
+                    // Dos personas a la vez: la clave de la tabla deja pasar a una sola.
+                    try { pedir('INSERT INTO c17_nombres (canon, nombre, llave, creado, visto, hasta) VALUES (?, ?, ?, ?, ?, 0)', [$c, $n, $llave, $t, $t]); }
+                    catch (PDOException) { fin(409, ['error' => 'ocupado', 'ideas' => nombreIdeas($n)]); }
+                } else pedir('UPDATE c17_nombres SET nombre = ?, visto = ?, hasta = 0 WHERE canon = ?', [$n, $t, $c]);
+                if ($mio) pedir('UPDATE c17_nombres SET hasta = ? WHERE canon = ?', [$t + GUARDADO, $mio['canon']]);
+            }
+            fin(200, ['ok' => true, 'nombre' => $n, 'pase' => paseNombre($n)]);
         case 'oficial':
             // El servidor oficial cuenta cómo está. Va firmado con una clave que solo tienen él y este sitio.
             $clave = (string) (ajustes()['oficial'] ?? '');
