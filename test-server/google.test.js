@@ -36,14 +36,14 @@ test('Entrar con Google', { skip: !hayPhp && 'no hay PHP en esta máquina' }, as
     await s.pedir('prog-guardar', { llave: A, dato: empacar(p), base: '' });
     assert.equal((await entra(cred(), A)).llave, A);
     const pc = await entra(cred(), 'b'.repeat(32));
-    assert.deepEqual([pc.llave, pc.nombre, expDe(desempacar(pc.dato))], [A, 'Lucas', 700]);
+    assert.deepEqual([pc.ajena, pc.llave, pc.nombre, expDe(desempacar(pc.dato))], [false, A, 'Lucas', 700]);
     assert.ok(pc.pase);
   });
   await t.test('otra persona en el mismo equipo no se lleva esa cuenta', async () => {
     const r = await entra(cred({ sub: '222222222' }), A);
     assert.notEqual(r.llave, A);
     assert.match(r.llave, /^[a-f0-9]{32}$/);
-    assert.deepEqual([r.nombre, r.dato], ['', '']);
+    assert.deepEqual([r.ajena, r.nombre, r.dato], [true, '', '']);
     assert.equal((await entra(cred({ sub: '222222222' }))).llave, r.llave);
   });
   await t.test('no queda ni el correo, ni el número de cuenta, ni el secreto', () => {

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0a1112">
+<title>Borrar mi cuenta de Cota 17</title><meta name="description" content="Borrá tu cuenta de Cota 17: tu nombre de jugador y tu progreso."><link rel="icon" href="/arte/icono.png"><link rel="stylesheet" href="/arte/sitio.css?v=2">
+<style>.caja{margin-top:1.6rem;max-width:34rem}#dice{min-height:1.6em;margin-top:1rem!important}[hidden]{display:none!important}#g{min-height:44px;color-scheme:light}</style></head>
+<body><main class="portada"><img src="/arte/portada.jpg" alt="">
+<h1>BORRAR <span>MI CUENTA</span></h1>
+<p>Se borran de nuestro servidor tu nombre de jugador, tu rango, tu experiencia, tus logros y la unión con tu cuenta de Google. No se puede deshacer. Tu cuenta de Google no cambia. Las copias de respaldo se eliminan en siete días.</p>
+<p>También podés hacerlo desde el juego: tocá <b>CAMBIAR</b> junto a tu nombre y después <b>Borrar mi cuenta</b>.</p>
+<div class="caja"><div id="g"></div><button id="si" class="boton" hidden></button><p id="dice" role="status">Entrá con la cuenta de Google que usás en el juego.</p></div>
+</main>
+<script>
+const ID = '167362430914-kn8ojuptf2ugt8rhsoi5e2co5suhvtft.apps.googleusercontent.com', $ = (n) => document.getElementById(n);
+const pedir = async (a, m) => (await fetch('/salas/api.php', { method: 'POST', body: JSON.stringify({ cota17: 1, a, ...m }), headers: { 'Content-Type': 'text/plain;charset=UTF-8' }, credentials: 'omit' })).json();
+async function entro(r) {
+  $('dice').textContent = 'Buscando tu cuenta…';
+  try {
+    const c = await pedir('google-entrar', { credencial: r.credential, solo: 1 });
+    if (!c.ok) return void ($('dice').textContent = c.error === 'nadie' ? 'Esa cuenta de Google no tiene nada guardado en el juego.' : 'Google no confirmó la cuenta. Probá otra vez.');
+    $('g').hidden = true;
+    $('si').hidden = false;
+    $('si').textContent = 'BORRAR ' + (c.nombre ? '«' + c.nombre + '»' : 'MI CUENTA');
+    $('dice').textContent = 'Es definitivo: tu nombre queda libre y tu progreso se pierde.';
+    $('si').onclick = async () => {
+      $('si').disabled = true;
+      const x = await pedir('nombre-soltar', { llave: c.llave }).catch(() => ({}));
+      $('si').hidden = !!x.ok;
+      $('si').disabled = false;
+      $('dice').textContent = x.ok ? 'Listo. Tu cuenta se borró.' : 'No se pudo. Probá otra vez en un minuto.';
+    };
+  } catch { $('dice').textContent = 'No hay conexión. Probá otra vez.'; }
+}
+const s = document.createElement('script');
+s.src = 'https://accounts.google.com/gsi/client';
+s.onload = () => { google.accounts.id.initialize({ client_id: ID, callback: entro }); google.accounts.id.renderButton($('g'), { theme: 'filled_black', size: 'large', text: 'signin_with', locale: 'es-419', width: 300 }); };
+s.onerror = () => ($('dice').textContent = 'No se pudo conectar con Google. Si usás un bloqueador de anuncios, apagalo acá.');
+document.head.append(s);
+</script></body></html>

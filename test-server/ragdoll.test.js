@@ -1,3 +1,4 @@
+import { Group } from 'three';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Match } from '../src/match.js';
@@ -211,4 +212,21 @@ test('Ragdoll: choca contra un vehículo en vez de atravesarlo', () => {
   }
   assert.equal(inside, 0);
   drop(r);
+});
+test('Ragdoll: el arma cae con el cuerpo, colgada de la correa', () => {
+  for (let seed = 1; seed < 9; seed++) {
+    const gun = new Group(),
+      root = makeSoldier(0, gun, 0);
+    root.position.set(10, height(10, -60), -60);
+    root.animate({ t: 1, dt: 1 / 60, speed: 3, pitch: 0, low: 0, crouch: 0, prone: 0, reload: 0, swap: 1, fire: 0, dead: 0, strafe: 0, seated: false, slot: 0 });
+    root.updateMatrixWorld(true);
+    const body = fling(root, 10.6, root.position.y + 0.2, -59.2, 1.1, seed * 977);
+    let far = 0;
+    for (let i = 0; i < 60 * 6 && !body.asleep; i++) {
+      updateRagdolls(1 / 60);
+      far = Math.max(far, gun.position.distanceTo(root.userData.bones[1].position));
+    }
+    drop(root);
+    assert.ok(far < 0.95, `semilla ${seed}: el arma se alejó ${far.toFixed(2)} m`);
+  }
 });

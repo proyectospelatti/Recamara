@@ -6,6 +6,7 @@ import { insignia, ficha, emblema } from './insignias.js';
 import { MAPS } from './map.js';
 import { WEAPONS } from './shared.js';
 import { muestra } from './pinturas.js';
+import { salir } from './ingreso.js';
 
 const mil = (n) => Math.round(n).toLocaleString('es-AR');
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
@@ -625,71 +626,25 @@ export function buildProgreso(deps) {
           ? luz(1, 'También en un archivo del juego en esta PC.')
           : '') +
       '<div class="fila">' + (nom ? '<button type="button" data-a="sync">SINCRONIZAR AHORA</button>' : '') + (n.tipo === 'play' ? (e.sesion ? (e.logros ? '<button type="button" data-a="logros">LOGROS</button>' : '') + (e.tabla ? '<button type="button" data-a="tabla">POSICIONES</button>' : '') : '<button type="button" class="si" data-a="entrar">CONECTAR</button>') : '') + '</div><output aria-live="polite"></output></div>' +
-      '<div class="pgSec">' +
-      (nom
-        ? '<h4>USAR EN OTRO EQUIPO</h4><p>Pedí un código acá y escribilo en el otro, en <b>Ya juego en otro equipo</b> o en esta misma pantalla. Se juntan los dos progresos.</p><div class="pgClave" hidden><b></b><small></small></div><div class="fila"><button type="button" class="si" data-a="codigo">MOSTRAR CÓDIGO</button></div>'
-        : '<h4>PASAR EL PROGRESO A OTRO EQUIPO</h4><p>Copiá este código y pegalo en el otro. No se pierde nada y repetirlo no suma de más.</p><textarea class="mio" readonly spellcheck="false" aria-label="Tu código"></textarea><div class="fila"><button type="button" class="si" data-a="copiar">COPIAR CÓDIGO</button></div>') +
-      '<output aria-live="polite"></output><h4 style="margin-top:.8rem">TRAER DE OTRO EQUIPO</h4><textarea class="otro" spellcheck="false" autocomplete="off" autocapitalize="characters" placeholder="Escribí o pegá acá el código" aria-label="Código del otro equipo"></textarea><div class="fila"><button type="button" data-a="traer">TRAER PROGRESO</button></div><output aria-live="polite"></output></div>';
+      '<div class="pgSec"><h4>TU CUENTA</h4><p>Entraste con Google' + (nom ? ' y jugás como <b>' + esc(nom.n) + '</b>' : '') + '. Para seguir en otro equipo, entrá ahí con la misma cuenta: aparece todo.</p><div class="fila"><button type="button" data-a="salir">CAMBIAR DE CUENTA</button></div><output aria-live="polite"></output>' +
+      '<h4 style="margin-top:.8rem">SUMAR LO DE UNA VERSIÓN VIEJA</h4><textarea class="otro" spellcheck="false" autocomplete="off" autocapitalize="characters" placeholder="Pegá acá el código que te daba el juego" aria-label="Código de una versión vieja"></textarea><div class="fila"><button type="button" data-a="traer">SUMAR PROGRESO</button></div><output aria-live="polite"></output></div>';
     const [out1, out2, out3] = box.querySelectorAll('output'),
-      mio = box.querySelector('.mio'),
       di = (o, t, mal) => ((o.textContent = t), o.classList.toggle('mal', !!mal));
-    if (mio) (mio.value = P.codigo()), (mio.onfocus = () => mio.select());
     box.onclick = async (ev) => {
       const boton = ev.target.closest('[data-a]'),
         a = boton?.dataset.a;
       if (!a) return;
       audio.uiClick();
-      if (a === 'copiar') {
-        let ok = false;
-        try {
-          await navigator.clipboard.writeText(mio.value);
-          ok = true;
-        } catch {
-          mio.focus();
-          mio.select();
-          try {
-            ok = document.execCommand('copy');
-          } catch {}
-        }
-        di(out2, ok ? 'Copiado. Pegalo en el otro equipo.' : 'Mantené apretado el código para copiarlo.', !ok);
-      } else if (a === 'codigo') {
-        const clave = box.querySelector('.pgClave');
+      if (a === 'salir') {
+        if (boton.dataset.va !== '1') return (boton.dataset.va = '1'), (boton.textContent = '¿SEGURO? TOCÁ OTRA VEZ'), di(out2, 'Tu progreso queda guardado en tu cuenta. Este equipo queda libre para otra persona.');
         boton.disabled = true;
-        di(out2, 'Pidiendo el código…');
-        try {
-          // Primero sube lo último: el otro equipo tiene que encontrar todo.
-          await P.alServidor();
-          const r = await P.cuenta.codigo(nom.k),
-            c = r.codigo.toUpperCase();
-          clave.firstChild.textContent = c.slice(0, 4) + '-' + c.slice(4);
-          clave.lastChild.textContent = 'SIRVE UNA VEZ, POR 10 MINUTOS. NO SE LO PASES A NADIE.';
-          clave.hidden = false;
-          boton.textContent = 'OTRO CÓDIGO';
-          di(out2, '');
-        } catch (x) {
-          di(out2, x.message, true);
-        }
-        boton.disabled = false;
+        di(out2, 'Guardando…');
+        if (!(await salir())) (boton.disabled = false), di(out2, 'Sin conexión no se puede: tu último progreso todavía no está guardado en tu cuenta.', true);
       } else if (a === 'traer') {
-        const text = box.querySelector('.otro').value,
-          corto = P.cuenta.limpio(text);
-        if (corto) {
-          boton.disabled = true;
-          di(out3, 'Buscando tu cuenta…');
-          try {
-            const r = await P.vincular(corto);
-            aviso('Este equipo ya usa la cuenta de <b>' + esc(r.nombre) + '</b>' + (r.suma > 0 ? ': sumaste ' + mil(r.suma) + ' de experiencia.' : '.'));
-            pagina();
-          } catch (x) {
-            di(out3, x.message, true);
-            boton.disabled = false;
-          }
-          return;
-        }
+        const text = box.querySelector('.otro').value;
         const r = P.importar(text);
         if (r.error) return di(out3, r.error, true);
         di(out3, r.suma ? 'Listo: sumaste ' + mil(r.suma) + ' de experiencia.' : 'Listo: ya tenías todo lo de ese equipo.');
-        if (mio) mio.value = P.codigo();
       } else if (a === 'entrar') {
         di(out1, 'Conectando…');
         const r = await n.entrar();

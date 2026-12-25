@@ -45,6 +45,14 @@ export const nube = {
       return { sesion: false };
     }
   },
+  // El ingreso con Google de la app de Play: { credencial } o { error: 'cancelado' | 'sincuenta' | … }.
+  conGoogle: typeof play?.google === 'function',
+  google: (id) => pedir((n) => play.google(n, id), 180000),
+  olvidarGoogle() {
+    try {
+      play?.olvidar?.();
+    } catch {}
+  },
   entrar: () => (play ? pedir((n) => play.entrar(n), 120000) : Promise.resolve({ error: 'no' })),
   async leer() {
     if (play) {

@@ -2,8 +2,22 @@ package com.valle.cota17;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.os.CancellationSignal;
+import android.os.Handler;
+import android.os.Looper;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
+import androidx.credentials.ClearCredentialStateRequest;
+import androidx.credentials.Credential;
+import androidx.credentials.CredentialManager;
+import androidx.credentials.CredentialManagerCallback;
+import androidx.credentials.CustomCredential;
+import androidx.credentials.GetCredentialRequest;
+import androidx.credentials.GetCredentialResponse;
+import androidx.credentials.exceptions.ClearCredentialException;
+import androidx.credentials.exceptions.GetCredentialCancellationException;
+import androidx.credentials.exceptions.GetCredentialException;
+import androidx.credentials.exceptions.NoCredentialException;
 import com.google.android.gms.games.AuthenticationResult;
 import com.google.android.gms.games.PlayGames;
 import com.google.android.gms.games.Player;
@@ -13,10 +27,13 @@ import com.google.android.gms.games.snapshot.SnapshotMetadataChange;
 import com.google.android.gms.tasks.OnCompleteListener;
 import com.google.android.gms.tasks.OnSuccessListener;
 import com.google.android.gms.tasks.Task;
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption;
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.concurrent.Executor;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -71,6 +88,45 @@ public final class Juegos {
             PlayGames.getGamesSignInClient(app).signIn().addOnCompleteListener(new OnCompleteListener<AuthenticationResult>() {
                 @Override public void onComplete(Task<AuthenticationResult> t) { entro(t, n); }
             });
+        } });
+    }
+
+    // ---------- Entrar con Google ----------
+    // Abre el selector de cuentas del teléfono y le pasa a la página la credencial firmada por Google, que comprueba el
+    // sitio. cliente: identificador público de la web (el de Android lo pone el teléfono con la firma de la app).
+    private final Executor pantalla = new Executor() {
+        private final Handler h = new Handler(Looper.getMainLooper());
+        @Override public void execute(Runnable r) { h.post(r); }
+    };
+    @JavascriptInterface public void google(final int n, final String cliente) {
+        if (cliente == null || !cliente.matches("[a-z0-9-]{20,90}\\.apps\\.googleusercontent\\.com")) { decir(falla(n, "formato")); return; }
+        app.runOnUiThread(new Runnable() { @Override public void run() {
+            try {
+                GetCredentialRequest pedido = new GetCredentialRequest.Builder()
+                    .addCredentialOption(new GetSignInWithGoogleOption.Builder(cliente).build()).build();
+                CredentialManager.create(app).getCredentialAsync(app, pedido, new CancellationSignal(), pantalla,
+                    new CredentialManagerCallback<GetCredentialResponse, GetCredentialException>() {
+                        @Override public void onResult(GetCredentialResponse r) {
+                            Credential c = r.getCredential();
+                            if (!(c instanceof CustomCredential) || !GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL.equals(c.getType())) { decir(falla(n, "formato")); return; }
+                            try { decir(poner(nuevo(n), "credencial", GoogleIdTokenCredential.createFrom(c.getData()).getIdToken())); }
+                            catch (RuntimeException e) { decir(falla(n, "formato")); }
+                        }
+                        @Override public void onError(GetCredentialException e) {
+                            decir(falla(n, e instanceof GetCredentialCancellationException ? "cancelado" : e instanceof NoCredentialException ? "sincuenta" : e.getType() + " " + e.getMessage()));
+                        }
+                    });
+            } catch (RuntimeException e) { decir(falla(n, motivo(e))); }
+        } });
+    }
+    // Al cambiar de cuenta, que la próxima vez vuelva a preguntar cuál.
+    @JavascriptInterface public void olvidar() {
+        app.runOnUiThread(new Runnable() { @Override public void run() {
+            CredentialManager.create(app).clearCredentialStateAsync(new ClearCredentialStateRequest(), null, pantalla,
+                new CredentialManagerCallback<Void, ClearCredentialException>() {
+                    @Override public void onResult(Void v) { /* listo */ }
+                    @Override public void onError(ClearCredentialException e) { /* no cambia nada: la página ya se vació */ }
+                });
         } });
     }
 

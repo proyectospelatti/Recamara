@@ -8,7 +8,8 @@ import { ask } from './salas.js';
 
 const CLAVE = 'c17.progreso',
   COPIA = 'c17.progreso.copia',
-  ROTO = 'c17.progreso.roto';
+  ROTO = 'c17.progreso.roto',
+  GOOGLE = 'c17.google'; // secreto de la cuenta unida a Google
 const lee = (k) => {
   try {
     return localStorage.getItem(k);
@@ -120,11 +121,15 @@ let listo = !nube.tipo;
 // Suma copias al perfil. Devuelve si se entendieron todas.
 function juntar(copias) {
   let bien = true;
+  const nom = perfil.nom;
   for (const text of copias) {
     const otro = text && desempacar(text);
     if (otro) perfil = fusionar(perfil, otro);
     else if (text) bien = false;
   }
+  // El nombre es el de la cuenta de Google de este equipo, aunque una copia de afuera traiga otro.
+  const g = progreso.google;
+  if (g && perfil.nom && perfil.nom.k !== g) nom?.k === g ? (perfil.nom = nom) : delete perfil.nom;
   return bien;
 }
 // Trae lo guardado afuera y lo junta. Se llama al abrir y cuando se inicia sesión en Play Juegos.
@@ -270,18 +275,34 @@ export const progreso = {
   // ---------- La cuenta: el mismo progreso en todos los equipos ----------
   cuenta,
   alServidor,
-  // Usa en este equipo la cuenta de otro, con el código que muestra. Se juntan los dos progresos.
-  async vincular(codigo) {
-    const r = await cuenta.usar(codigo),
-      era = perfil.nom?.k,
-      antes = expDe(perfil);
-    if (r.dato && !juntar([r.dato])) throw Error('Ese progreso es de una versión más nueva. Actualizá el juego.');
+  // La cuenta unida a Google en este equipo, o ''.
+  get google() {
+    const k = lee(GOOGLE);
+    return /^[a-f0-9]{32}$/.test(k) ? k : '';
+  },
+  // Con lo que da Google: une la cuenta de este equipo, o trae la que esa persona ya tenía y junta los dos progresos.
+  async entrarGoogle(credencial) {
+    const era = perfil.nom?.k,
+      r = await cuenta.google(credencial, era);
+    // Lo que hay acá es de otra persona: no se le suma a la que entra.
+    if (r.ajena) (perfil = vacio()), pone(CLAVE, (escrito = empacar(perfil))), pone(COPIA, escrito);
+    if (r.dato && !juntar([r.dato])) throw Error('Tu progreso es de una versión más nueva. Actualizá el juego.');
     cuentaDe = r.llave;
-    this.nombrar({ n: r.nombre, k: r.llave });
-    // El nombre que tenía este equipo queda libre: su progreso ya está sumado.
-    if (era && era !== r.llave && (await alServidor())) ask('nombre-soltar', { llave: era }).catch(() => {});
+    cuentaTexto = '';
+    pone(GOOGLE, r.llave);
+    if (r.nombre) this.nombrar({ n: r.nombre, k: r.llave });
+    // La cuenta es la de Google y todavía no tiene nombre: el que había acá se registra con ella.
+    else if (era !== r.llave) this.nombrar(null);
+    if (!r.ajena && era && era !== r.llave && r.nombre && (await alServidor())) ask('nombre-soltar', { llave: era }).catch(() => {});
     avisar('cambio');
-    return { nombre: r.nombre, suma: expDe(perfil) - antes, pase: r.pase };
+    return r;
+  },
+  // Este equipo queda como recién instalado.
+  vaciar() {
+    clearTimeout(reloj);
+    perfil = vacio();
+    sucio = false;
+    for (const k of [CLAVE, COPIA, ROTO, GOOGLE, 'c17.name']) localStorage.removeItem(k);
   },
   // ---------- Llevar a otro equipo ----------
   codigo: () => codigoDe(perfil),

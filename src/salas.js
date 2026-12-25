@@ -27,6 +27,7 @@ const WHY = {
   bloqueado: 'El dueño del juego bloqueó este equipo en las partidas por internet.',
   codigo: 'Ese código no existe o ya venció. Pedí uno nuevo en el otro equipo.',
   nadie: 'Primero registrá tu nombre.',
+  google: 'Google no confirmó la cuenta. Probá otra vez.',
   lleno: 'No entran más partidas en la lista. Probá en un rato.',
 };
 export async function ask(what, m = {}, ms = 9000) {

@@ -227,6 +227,9 @@ class Body {
     this.limit(FT, FT + 1, 0.14, 9, true);
     this.limit(EL, EL + 1, 0.2, 9, true);
     this.rod(BUTT, MUZZLE);
+    // La correa: el arma se suelta de las manos pero sigue colgada del cuerpo. Sin esto salía volando antes que él y por
+    // un momento se la veía sola en el aire.
+    for (const [a, b, mas] of [[BUTT, SH + 1, 0.12], [MUZZLE, PELVIS, 0.16], [MUZZLE, NECK, 0.16]]) this.links.push({ a, b, lo: 0, hi: this.p[a].distanceTo(this.p[b]) + mas, k: 1 });
     for (const [b, a, z] of this.limbs()) this.dirs0[b] = v1.subVectors(this.p[z], this.p[a]).clone();
   }
   // Segmentos que mueven un hueso de brazo o pierna: [hueso, articulación de arriba, de abajo].

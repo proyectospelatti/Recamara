@@ -17,15 +17,9 @@ export const cuenta = {
     this.hora = Date.now();
     return '';
   },
-  codigo: (llave) => ask('vinculo-crear', { llave }),
-  async usar(codigo) {
-    const r = await ask('vinculo-usar', { codigo });
+  async google(credencial, llave) {
+    const r = await ask('google-entrar', { credencial, ...(llave ? { llave } : {}) }, 20000);
     marca = r.marca;
     return r;
-  },
-  // Lo que escribió la persona, en limpio. '' si no puede ser un código.
-  limpio(t) {
-    const c = String(t || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-    return /^[a-z2-9]{8}$/.test(c) ? c : '';
   },
 };
