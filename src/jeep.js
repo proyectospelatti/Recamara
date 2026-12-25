@@ -1,6 +1,6 @@
 import { bend as buckle } from './abolladuras.js';
 import { part } from './ahorro.js';
-import { reshaped } from './lejos.js';
+import { reshaped, relevel } from './lejos.js';
 import * as T from 'three';
 import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { parts, group, rad, shadow, label, camoFor } from './parts.js';
@@ -735,38 +735,62 @@ export function updateJeep(obj, v, dt, steer = 0) {
 // dents = [frente, cola, izquierda, derecha], de 0 a 1.
 const scratch = new T.Color(0x2e2c27),
   bare = new T.Color(0x8d8c84);
+// Recalcular la chapa entera de un golpe trababa el cuadro (0,2 s en un teléfono modesto, justo en la explosión): se hace
+// de a poco, unos milisegundos por cuadro, y cada pieza cambia de forma recién cuando está terminada.
+const golpes = new Map();
 export function deformJeep(obj, dents) {
   if (!obj || !dents) return;
   const key = dents.map((d) => Math.round(d * 24)).join(',');
   if (obj.userData.dentKey === key) return;
   obj.userData.dentKey = key;
   // La carrocería, las puertas y las piezas chicas se hunden juntas.
-  obj.traverse((m) => m.userData.dents && dent(m, dents));
-  obj.userData.detailNow = -1;
+  golpes.set(obj, denting(obj, [...dents]));
 }
-function dent(body, dents) {
-  if (body?.userData.fullGeo) body.geometry = body.userData.fullGeo;
-  if (!body?.geometry?.attributes?.position || !body?.geometry?.attributes?.color) return;
+export function golpear(ms) {
+  if (!golpes.size) return;
+  const hasta = performance.now() + ms;
+  for (const [obj, job] of golpes) {
+    do if (job.next().done) { golpes.delete(obj); break; } while (performance.now() < hasta);
+    if (performance.now() >= hasta) return;
+  }
+}
+function* denting(obj, dents) {
+  const list = [];
+  obj.traverse((m) => m.userData.dents && list.push(m));
+  // De mayor a menor: lo que más se ve, primero.
+  const size = (m) => (m.userData.fullGeo ?? m.geometry)?.attributes?.position?.count || 0;
+  for (const m of list.sort((a, b) => size(b) - size(a))) {
+    yield* dent(m, dents);
+    relevel(obj, m);
+    yield;
+  }
+}
+const TANDA = 700; // puntos por vez
+function* dent(body, dents) {
+  const u = body.userData,
+    from = u.fullGeo ?? body.geometry;
+  if (!from?.attributes?.position || !from.attributes.color) return;
   // Sano: se dibuja la pieza original, compartida, con sus normales exactas.
   if (!dents.some((d) => d > 0.004)) {
-    if (body.userData.whole) (body.geometry = body.userData.fullGeo = body.userData.whole);
+    if (u.whole) u.fullGeo = u.whole;
     return;
   }
-  if (body.userData.bent) body.geometry = body.userData.bent;
-  if (!body.userData.base) {
+  if (!u.base) {
     // Cada vehículo necesita su propia copia para deformarse por separado. Las normales del modelo
     // vienen comprimidas en bytes: recalcularlas ahí adentro daba cero y la chapa salía blanca.
-    body.userData.whole = body.geometry;
-    body.geometry = body.userData.bent = body.geometry.clone();
-    body.geometry.setAttribute('normal', new T.BufferAttribute(new Float32Array(body.geometry.attributes.position.count * 3), 3));
-    body.userData.base = {
-      pos: Float32Array.from(body.geometry.attributes.position.array),
-      col: Float32Array.from(body.geometry.attributes.color.array),
+    u.whole = from;
+    u.bent = from.clone();
+    u.bent.setAttribute('normal', new T.BufferAttribute(new Float32Array(from.attributes.position.count * 3), 3));
+    u.base = {
+      pos: Float32Array.from(from.attributes.position.array),
+      col: Float32Array.from(from.attributes.color.array),
     };
+    yield;
   }
-  const P = body.geometry.attributes.position,
-    C = body.geometry.attributes.color,
-    { pos, col } = body.userData.base,
+  const geo = u.bent,
+    P = geo.attributes.position,
+    C = geo.attributes.color,
+    { pos, col } = u.base,
     c = new T.Color();
   for (let i = 0; i < P.count; i++) {
     const { x, y, z, n, n2, wear } = buckle(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2], dents);
@@ -777,18 +801,38 @@ function dent(body, dents) {
     else if (n < -0.3) c.lerp(scratch, 0.8 * wear);
     else c.lerp(scratch, 0.3 * wear);
     C.setXYZ(i, c.r, c.g, c.b);
+    if (i % TANDA === TANDA - 1) yield;
   }
-  P.needsUpdate = C.needsUpdate = true;
-  body.geometry.computeVertexNormals();
+  geo.computeVertexNormals();
   // Puntos sueltos o triángulos aplastados: conservan la normal del modelo.
-  const N = body.geometry.attributes.normal,
-    was = body.userData.whole.attributes.normal;
+  const N = geo.attributes.normal,
+    was = u.whole.attributes.normal;
   for (let i = 0; i < N.count; i++) if (!(N.getX(i) ** 2 + N.getY(i) ** 2 + N.getZ(i) ** 2 > 0.25)) N.setXYZ(i, was.getX(i), was.getY(i), was.getZ(i));
+  P.needsUpdate = C.needsUpdate = N.needsUpdate = true;
+  geo.boundingSphere = null;
+  body.geometry = geo;
   reshaped(body);
+  yield;
 }
 
 // Restos quemados: oscurece el material de cada pieza (sin tocar los colores de las abolladuras),
 // esconde los vidrios y apoya el casco sobre las llantas reventadas.
+// Un material quemado por cada material sano, el mismo para todos los vehículos: antes cada pieza de cada resto tenía
+// el suyo (cincuenta por vehículo) y la placa tenía que prepararlos todos en el cuadro de la explosión.
+const burnt = new WeakMap(),
+  sound = new WeakMap();
+function charred(from) {
+  let m = burnt.get(from);
+  if (m) return m;
+  m = from.clone();
+  // clone() no copia el camuflaje, que vive en el sombreador.
+  m.onBeforeCompile = from.onBeforeCompile;
+  m.customProgramCacheKey = from.customProgramCacheKey;
+  m.color.setHex(0x2b2723);
+  if (m.roughness !== undefined) m.roughness = 1;
+  burnt.set(from, m);
+  return m;
+}
 export function char(obj, on) {
   if (!!obj.userData.burnt === on) return;
   obj.userData.burnt = on;
@@ -798,18 +842,11 @@ export function char(obj, on) {
       m.visible = !on;
       return;
     }
-    if (!m.material?.color) return;
-    if (!m.userData.ownMat) {
-      const from = m.material;
-      m.material = from.clone();
-      // clone() no copia el camuflaje, que vive en el sombreador.
-      m.material.onBeforeCompile = from.onBeforeCompile;
-      m.material.customProgramCacheKey = from.customProgramCacheKey;
-      m.userData.ownMat = true;
-      m.userData.tint = m.material.color.getHex();
-    }
-    m.material.color.setHex(on ? 0x2b2723 : m.userData.tint);
-    if (on && m.material.roughness !== undefined) m.material.roughness = 1;
+    if (on) {
+      if (!m.material?.color) return;
+      sound.set(m, m.material);
+      m.material = charred(m.material);
+    } else if (sound.has(m)) m.material = sound.get(m);
   });
 }
 

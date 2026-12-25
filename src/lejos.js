@@ -72,9 +72,16 @@ export function reshaped(o) {
   cache.delete(o.geometry);
   o.userData.fullGeo = o.geometry;
 }
+// Pone en una pieza recién cambiada la versión que le toca a su vehículo a la distancia a la que está.
+export function relevel(root, o) {
+  const n = root.userData.detailLevel ?? 0;
+  if (n < 3 && o.geometry !== NOTHING) o.geometry = levels(o.userData.fullGeo ?? o.geometry, n);
+}
 // Muchas piezas chicas de materiales distintos (una rueda son siete, el interior quince) hechas una sola malla,
 // con el color de cada una en los vértices. De lejos no se distingue y es un solo dibujo.
 const slims = new WeakMap(),
+  lamps = new WeakMap(),
+  gloss = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.18, metalness: 0.12 }),
   plain = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0.12 }),
   tone = new T.Color();
 const means = new WeakMap(),
@@ -164,6 +171,20 @@ function bunches(root) {
   root.traverse((o) => o.name === 'wheel' && o.children.length && wheels.push(o));
   for (const w of wheels.splice(0)) add(w, w.children.filter(solid));
   add(root, root.children.filter((o) => o.name === 'inside' && solid(o)));
+  // Faros, guiños y luces de cola: cuatro materiales lustrosos sin textura que de lejos son unos puntos de color. Una sola malla.
+  const lit = root.children.filter((o) => o.name !== 'inside' && o.name !== 'loose' && solid(o) && !Array.isArray(o.material) && !o.material.map && o.material.roughness < 0.3 && o.material.metalness < 0.5);
+  if (lit.length > 1) {
+    const key = lit[0].userData.fullGeo ?? lit[0].geometry,
+      sheets = lamps.get(key) ?? [null, merge(lit, 1), merge(lit, 2)];
+    lamps.set(key, sheets);
+    const m = new T.Mesh(sheets[1], gloss);
+    m.name = 'slim';
+    m.layers.mask = 0;
+    m.userData.levels = sheets;
+    m.userData.slim = true;
+    root.add(m);
+    out.push({ m, list: lit });
+  }
   return out;
 }
 const wheels = [],
@@ -285,12 +306,14 @@ export function vehicleDetail(root, far, k, intact = true) {
     // Menos de un par de píxeles en pantalla: no se dibuja.
     const tiny = level && full.boundingSphere.radius * 2 < far * (k < 0.5 ? 0.0045 : 0.0016) && !o.isInstancedMesh;
     o.geometry = tiny ? NOTHING : levels(full, level);
+    // Vacía igual pasaba por todo el trabajo previo al dibujo.
+    o.layers.mask = o.geometry === NOTHING ? 0 : 1;
   });
   // Abollado o quemado cada pieza tiene lo suyo: ahí no se juntan.
   const join = level > 0 && intact;
   for (const { m, list } of (root.userData.bunches ??= bunches(root))) {
     m.layers.mask = join ? 1 : 0;
     if (join) m.geometry = m.userData.levels[level];
-    for (const o of list) o.layers.mask = join ? 0 : 1;
+    for (const o of list) o.layers.mask = join || o.geometry === NOTHING ? 0 : 1;
   }
 }

@@ -1,3 +1,4 @@
+import { pantalla } from './pantalla.js';
 import { carga } from './alivio.js';
 import { countdownTick } from './sound.js';
 import { WEAPONS, isShort, weaponOf as built, WOUND, wrapTime } from './shared.js';
@@ -249,8 +250,8 @@ function project(el, target, cam, h) {
   if (view.z > 1 || view.z < 0 || Math.abs(view.x) > 1.06 || Math.abs(view.y) > 1) return false;
   // Se corre con translate: moverlo así no vuelve a acomodar ni a pintar la página.
   const s = sign(el),
-    x = ((view.x + 1) * innerWidth) / 2,
-    y = ((1 - view.y) * innerHeight) / 2;
+    x = ((view.x + 1) * pantalla.w) / 2,
+    y = ((1 - view.y) * pantalla.h) / 2;
   if (Math.abs(x - s.x) > 0.25 || Math.abs(y - s.y) > 0.25) el.style.translate = (s.x = +x.toFixed(1)) + 'px ' + (s.y = +y.toFixed(1)) + 'px';
   return true;
 }
@@ -979,8 +980,8 @@ export function hud(state, p, cam, ping, ads) {
   (ammoSeen = p.ammo), (gunSeen = p.gun);
   const calm = smooth((t - shotAt - 900) / 900) * 0.65 + 0.35,
     clear = 1 - smooth(ads / 0.4),
-    wide = innerWidth / innerHeight,
-    rem = innerHeight / 2 / (zoneRem ||= parseFloat(getComputedStyle(document.documentElement).fontSize) || 16);
+    wide = pantalla.w / pantalla.h,
+    rem = pantalla.h / 2 / (zoneRem ||= parseFloat(getComputedStyle(document.documentElement).fontSize) || 16);
   let goal = -1;
   points.forEach((q, i) => {
     if (state.points[i].owner !== p.team && (goal < 0 || dist(q, p) < dist(points[goal], p))) goal = i;

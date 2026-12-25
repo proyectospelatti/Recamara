@@ -366,6 +366,27 @@ function buildThrow(material) {
     },
   };
 }
+// El arma en la mano se dibuja con otras luces que el mundo. Compartiendo material con las armas y los vehículos de
+// afuera, three rehacía sus programas dos veces por cuadro: acá cada material tiene su gemelo, igual en todo.
+const gemelos = new WeakMap(),
+  propios = new WeakSet();
+function aparte(root) {
+  root.traverse((o) => {
+    const m = o.material;
+    if (!o.isMesh || !m?.isMeshStandardMaterial || propios.has(m)) return;
+    // La manga de tela y la piel del brazo comparten material y se arman distinto: uno para cada una.
+    const k = o.isSkinnedMesh ? 1 : o.isInstancedMesh ? 2 : 0;
+    let all = gemelos.get(m);
+    if (!all) gemelos.set(m, (all = []));
+    if (!all[k]) {
+      const t = (all[k] = m.clone());
+      t.onBeforeCompile = m.onBeforeCompile;
+      t.customProgramCacheKey = m.customProgramCacheKey;
+      propios.add(t);
+    }
+    o.material = all[k];
+  });
+}
 export function firstPerson() {
   let scene = new T.Scene(),
     cam = new T.PerspectiveCamera(60, 2, 0.01, 4),
@@ -1014,6 +1035,7 @@ export function firstPerson() {
     for (const o of gun.children) if (o.visible || (slot === 6 && o.name === 'reloadRocket')) show(o);
     show(throwing.root);
     show(wrapping.root);
+    aparte(scene);
     const loose = [];
     scene.traverse((o) => o.isMesh && o.frustumCulled && (loose.push(o), (o.frustumCulled = false)));
     renderer.setRenderTarget(target);

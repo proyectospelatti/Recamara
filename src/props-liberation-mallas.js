@@ -292,7 +292,8 @@ const _m = new T.Matrix4(),
   _p = new T.Vector3(),
   _s = new T.Vector3(),
   _e = new T.Euler(),
-  _c = new T.Color();
+  _c = new T.Color(),
+  _b = new T.Sphere();
 // Muchas copias de muchos objetos: por cada objeto y nivel, una sola malla instanciada.
 // lista: [{ k, x, y, z, giro, esc, color, m }] (m: matriz propia, si no alcanza con girar).
 export class LoteLib {
@@ -309,7 +310,7 @@ export class LoteLib {
           const m = new T.InstancedMesh(bandGeometry(moldeLib(k, nivel)), materialLib(), n);
           m.setColorAt(0, _c.set(0xffffff));
           m.count = 0;
-          m.frustumCulled = false;
+          m.boundingSphere = new T.Sphere();
           m.castShadow = nivel < sombras;
           m.receiveShadow = true;
           if (m.geometry.groups.some((g) => g.materialIndex === 1)) m.customDepthMaterial = sombraCalada();
@@ -332,6 +333,7 @@ export class LoteLib {
     for (const { lod, mallas, copias } of this.tipos) {
       const n = [0, 0, 0],
         L = lod.map((d) => d * this.alcance);
+      for (const m of mallas) m.boundingSphere.makeEmpty();
       mallas.forEach((m, v) => setBand(m, v ? L[v - 1] : 0, L[v]));
       for (const o of copias) {
         const d = (o.x - ojo.x) ** 2 + (o.z - ojo.z) ** 2,
@@ -340,6 +342,8 @@ export class LoteLib {
         for (let v = 0; v < 3; v++) {
           if (e > L[v] + 2 || (v && e < L[v - 1] * (1 - CRUCE) - 2)) continue;
           mallas[v].setMatrixAt(n[v], o.m);
+          // Dónde están las copias a la vista: si quedan todas a la espalda, no se las dibuja.
+          mallas[v].boundingSphere.union(_b.copy((mallas[v].geometry.boundingSphere ?? (mallas[v].geometry.computeBoundingSphere(), mallas[v].geometry.boundingSphere))).applyMatrix4(o.m));
           mallas[v].setColorAt(n[v]++, o.c);
         }
       }

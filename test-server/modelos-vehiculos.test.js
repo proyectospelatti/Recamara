@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import './sin-pantalla.js';
-const { jeep, deformJeep } = await import('../src/jeep.js'),
+const { jeep, deformJeep: golpe, golpear } = await import('../src/jeep.js'),
   { truck } = await import('../src/truck.js'),
   { quad } = await import('../src/quad.js'),
   { armor } = await import('../src/armor.js');
@@ -26,6 +26,8 @@ function check(o, label) {
 test('Todos los vehículos tienen normales y colores válidos', () => {
   for (const k in MAKE) check(MAKE[k](), k);
 });
+// En el juego la chapa se deforma de a poco, unos milisegundos por cuadro: acá, hasta terminar.
+const deformJeep = (v, d) => (golpe(v, d), golpear(1e9));
 test('Abollado, muy abollado y reparado: la chapa nunca queda sin normales', () => {
   for (const k of ['jeep', 'truck']) {
     const v = MAKE[k](),
@@ -38,6 +40,12 @@ test('Abollado, muy abollado y reparado: la chapa nunca queda sin normales', () 
     assert.notEqual(body.geometry, whole);
     deformJeep(v, [0, 0, 0, 0]);
     assert.equal(body.geometry, whole, 'reparado vuelve a la original');
+    // Un golpe tras otro, sin que llegue a terminar el primero: queda el último, entero.
+    golpe(v, [1, 0, 0, 0]);
+    for (let i = 0; i < 4; i++) golpear(0), check(v, k + ' a medio golpe');
+    deformJeep(v, [0, 0.6, 0, 0]);
+    check(v, k + ' segundo golpe');
+    assert.notEqual(body.geometry, whole);
   }
 });
 test('Cada vehículo tiene las piezas que se abren', () => {

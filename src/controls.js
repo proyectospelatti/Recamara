@@ -1,3 +1,4 @@
+import { pantalla } from './pantalla.js';
 import { settings } from './settings.js';
 export const $ = (id) => document.getElementById(id),
   touch = matchMedia('(pointer:coarse)').matches;
@@ -48,7 +49,7 @@ function armRun(on, k = 0) {
 }
 const allow = () => !document.body.classList.contains('devOpen') && !$('game').hidden && $('dialog').hidden && $('mapPanel').hidden && $('settings').hidden && $('deploy')?.hidden !== false;
 function look(dx, dy) {
-  let sensitivity = (touch ? 3.35 / innerWidth : 0.00235) * settings.sens * (ctl.tank && ctl.gunner ? 1.15 / SIGHTS[ctl.sight] : ctl.ads && !ctl.tank ? settings.adsSens * ctl.zoomSens : 1);
+  let sensitivity = (touch ? 3.35 / pantalla.w : 0.00235) * settings.sens * (ctl.tank && ctl.gunner ? 1.15 / SIGHTS[ctl.sight] : ctl.ads && !ctl.tank ? settings.adsSens * ctl.zoomSens : 1);
   ctl.yaw -= dx * sensitivity;
   ctl.look -= dx * sensitivity;
   const pitch = Math.max(-1.38, Math.min(1.38, ctl.pitch - dy * sensitivity * (settings.invert ? -1 : 1)));

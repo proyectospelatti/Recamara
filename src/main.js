@@ -19,6 +19,7 @@ import { rustleUpdate, stir } from './matas.js';
 import { makeVoices } from './voces.js';
 import { feet, FEET } from './pasto.js';
 import { vehicleDetail, prepare } from './lejos.js';
+import { pantalla } from './pantalla.js';
 import { battleView, shadowInterval, poseTime } from './render-budget.js';
 import { ajuste, carga } from './alivio.js';
 import { part, plateShadows, shadowPace, tieShadow, shadowsDrawn } from './ahorro.js';
@@ -38,7 +39,7 @@ import { rifle, firstPerson } from './rifle.js';
 import { truck, updateTruck, kickTruck, gunnerHands } from './truck.js';
 import { showCabin, hideCabin, barArms, readyCabins } from './cabin.js';
 import { cloth, ownTeam } from './gloves.js';
-import { jeep, drivingHands, hideHands, handsShown, wheelArms, updateJeep, deformJeep, trimDetail } from './jeep.js';
+import { jeep, drivingHands, hideHands, handsShown, wheelArms, updateJeep, deformJeep, golpear, trimDetail } from './jeep.js';
 import { quad, updateQuad } from './quad.js';
 import { armor, updateArmor, fireArmor } from './armor.js';
 import { devPanel, acts, online, unlocked } from './dev.js';
@@ -473,6 +474,7 @@ function renderBattle() {
   for (const vehicle of vehicles) visibleSet.check(vehicle, 10);
   try {
     renderer.render(scene, cam);
+    ritmo.dibujos = renderer.info.render.calls;
   } finally {
     visibleSet.restore();
   }
@@ -1035,11 +1037,14 @@ function snapshot() {
     return noteError(e.stack || e), '';
   }
 }
+const ritmo = { cpu: 0, cuadro: 0, peor: 0, dibujos: 0 };
 function reportInfo() {
   const gl = renderer.getContext(),
     dbg = gl.getExtension('WEBGL_debug_renderer_info'),
     out = { video: String(gl.getParameter(dbg ? dbg.UNMASKED_RENDERER_WEBGL : gl.RENDERER)), calidad: (scant() ? 'MUY BAJA' : ['BAJA', 'MEDIA', 'ALTA', 'ULTRA'][tier]) + (settings.quality === -1 ? ' (auto, alivio ' + relief + ')' : ''), mapa: mapId, modo: 'Menú' };
   if (!state || !me) return out;
+  // Cuánto del cuadro se va en el procesador: dice si hay que aliviar cuentas o píxeles en ese teléfono.
+  if (ritmo.cuadro) out.ritmo = 'procesador ' + ritmo.cpu.toFixed(0) + ' de ' + ritmo.cuadro.toFixed(0) + ' ms, ' + ritmo.dibujos + ' dibujos, peor ' + ritmo.peor.toFixed(0);
   const [mm, ss] = $('clock').textContent.split(':').map(Number);
   return {
     ...out,
@@ -2471,6 +2476,7 @@ function animatePlayers(t, dt) {
       }
     }
   }
+  golpear(touch ? 2.5 : 4);
   bodies.most = touch ? 3 + 2 * tier : 8 + 4 * tier;
   bodies.update(dt, cam.position, tier < 1 ? 120 : 260);
   for (let p of state.players) {
@@ -3363,7 +3369,7 @@ function matchFrame(t, dt) {
       raycastLaser(ownEye.set(me.x, me.y + eyeHeight(me), me.z), ownDir.set(-sin(ctl.yaw) * cos(p), sin(p), -cos(ctl.yaw) * cos(p)), me.id, -1, aimAt);
       cam.updateMatrixWorld();
       aimAt.project(cam);
-      cross.style.translate = ((aimAt.x * innerWidth) / 2).toFixed(1) + 'px ' + ((-aimAt.y * innerHeight) / 2).toFixed(1) + 'px';
+      cross.style.translate = ((aimAt.x * pantalla.w) / 2).toFixed(1) + 'px ' + ((-aimAt.y * pantalla.h) / 2).toFixed(1) + 'px';
     } else if (cross.style.translate) cross.style.translate = '';
   }
   // Marca donde apunta de verdad el cañón (la torreta llega con retraso).
@@ -3692,7 +3698,7 @@ function matchFrame(t, dt) {
       if (car?.id === s.id) shake = max(shake, 0.6 + power);
     }
     if (s.hp > 0) {
-      knockTrees({ ...d, kind: s.kind, speed: d.speed });
+      if (Math.abs(d.speed || 0) >= 0.5 || Math.abs(d.steer || 0) >= 0.05) knockTrees({ ...d, kind: s.kind, speed: d.speed });
       // Alambrados y troncos al piso, y sembrados aplastados bajo las ruedas.
       const down = felled.splice(0),
         trunks = down.filter((b) => b.kind === 'tree'),
@@ -3794,6 +3800,12 @@ function frame(now) {
     arranque.listo(), (arranque.fin = true);
     if (arranque.n >= 2) sinCargar(arranque.n, reportInfo().video);
     if (liviano) deploy.toast('CALIDAD MUY BAJA, PARA QUE EL JUEGO ABRA BIEN  ·  SE CAMBIA EN AJUSTES', 'rev');
+  }
+  if (state) {
+    const k = ritmo.cuadro ? 0.02 : 1;
+    ritmo.cpu += (performance.now() - now0 - ritmo.cpu) * k;
+    ritmo.cuadro += (dt * 1000 - ritmo.cuadro) * k;
+    ritmo.peor = max(ritmo.peor * 0.998, dt * 1000);
   }
   if (touch && state) {
     if (!matchAt) (matchAt = t), alivio.empieza(t);

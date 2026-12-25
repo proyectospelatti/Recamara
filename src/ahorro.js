@@ -4,15 +4,37 @@ import * as T from 'three';
 // no recalcula dónde está. Al volver a verse, se pone al día junto con todo lo que cuelga de él.
 const update = T.Object3D.prototype.updateMatrixWorld;
 T.Object3D.prototype.updateMatrixWorld = function (force) {
-  if (!this.visible && this.parent) {
+  // El nivel de detalle se elige recién al dibujar: el que se estrena tiene que estar en su lugar, o el soldado aparecía
+  // un cuadro donde estaba la última vez que se lo vio así.
+  if (!this.visible && this.parent && !this.parent.isLOD) {
     // Un hueso escondido (la cabeza y las manos propias en primera persona) sigue moviendo la malla y su sombra: si se
     // queda quieto, la manga se estira hasta el centro del mapa y su sombra sigue al jugador a todos lados.
     if (this.isBone) this.updateMatrix(), this.matrixWorld.multiplyMatrices(this.parent.matrixWorld, this.matrix);
     return void (this.dormant = true);
   }
   if (this.dormant) (this.dormant = false), (force = true);
+  // Lo que está donde estaba no se vuelve a calcular: three rehace todas las piezas de todos los vehículos en cada
+  // cuadro, y casi todas están quietas respecto de lo que las lleva.
+  const p = this.position, q = this.quaternion, s = this.scale, w = (this.puesto ??= new Float64Array(10).fill(NaN));
+  if (!force && this.matrixAutoUpdate && !this.matrixWorldNeedsUpdate && this.llevado === this.parent && w[0] === p.x && w[1] === p.y && w[2] === p.z && w[3] === q._x && w[4] === q._y && w[5] === q._z && w[6] === q._w && w[7] === s.x && w[8] === s.y && w[9] === s.z) {
+    const hijos = this.children;
+    for (let i = 0, n = hijos.length; i < n; i++) hijos[i].updateMatrixWorld(false);
+    return;
+  }
   update.call(this, force);
+  if (!this.matrixAutoUpdate) return;
+  (w[0] = p.x), (w[1] = p.y), (w[2] = p.z), (w[3] = q._x), (w[4] = q._y), (w[5] = q._z), (w[6] = q._w), (w[7] = s.x), (w[8] = s.y), (w[9] = s.z);
+  this.llevado = this.parent;
 };
+// Quien la ponga al día por su lado (para preguntar dónde está algo a mitad de un movimiento) anula lo guardado.
+const poner = T.Object3D.prototype.updateMatrix;
+T.Object3D.prototype.updateMatrix = function () {
+  if (this.puesto) this.puesto[0] = NaN;
+  poner.call(this);
+};
+// Un vidrio de dos caras three lo dibuja dos veces (atrás y adelante) y rehace su programa en cada una. Son láminas
+// que no tapan: en una sola pasada se ven igual.
+Object.defineProperty(T.Material.prototype, 'forceSinglePass', { get: () => true, set() {} });
 // Una pieza por su nombre. La primera vez se busca en todo el modelo; después se recuerda mientras siga colgada de él.
 const known = new WeakMap();
 export function part(root, name) {
