@@ -40,7 +40,7 @@ const CSS = `
 .psSize b{font:800 1.45rem/1 Narrow;letter-spacing:.05em;white-space:nowrap}
 .psSize small{font-size:.7rem;letter-spacing:.08em;color:#a9b2a8;white-space:nowrap}
 .psSize .army{display:flex;align-items:center;gap:.35rem;height:1.1rem;margin-top:.15rem}
-.psSize .side{display:flex;flex-wrap:wrap;gap:2px;width:2.7rem}
+.psSize .side{display:flex;flex-wrap:wrap;gap:2px;width:3.3rem}
 .psSize .side i{width:.34rem;height:.34rem;transform:scale(0);transition:transform .25s cubic-bezier(.2,1.6,.4,1)}
 .psSize .side.a i{background:#84d5fa}.psSize .side.b i{background:#ff9e71}
 .psSize .vs{font:700 .6rem Narrow;color:#ffffff55}
@@ -99,12 +99,14 @@ const CSS = `
 .psHint b{color:var(--gold);font-weight:600}
 .psBack{height:3rem;padding:0 1.2rem;border:1px solid #ffffff30;background:#0f1718;color:#dfe2d8;font:700 1rem Narrow;letter-spacing:.18em;cursor:pointer}
 .psBack:hover{background:#1c2829}
-.psGo{position:relative;min-width:14rem;height:3rem;display:flex;align-items:center;justify-content:center;gap:.7rem;padding:0 1.4rem;border:0;cursor:pointer;
+.psGo{position:relative;margin-left:auto;min-width:14rem;height:3rem;display:flex;align-items:center;justify-content:center;gap:.7rem;padding:0 1.4rem;border:0;cursor:pointer;
  font:800 1.25rem Narrow;letter-spacing:.2em;color:#16130b;overflow:hidden;background:linear-gradient(90deg,#efb85c,#f4cf86);
  clip-path:polygon(.8rem 0,100% 0,calc(100% - .8rem) 100%,0 100%)}
 .psGo:before{content:'';position:absolute;inset:0;background:linear-gradient(105deg,transparent 30%,#ffffff70 50%,transparent 70%);transform:translateX(-120%);animation:psSweep 2.4s ease-in-out .8s infinite}
 .psGo svg{width:1.4rem;height:1.4rem;stroke:#16130b;stroke-width:2.6;fill:none;transition:transform .2s}
 .psGo:hover svg{transform:translateX(.3rem)}
+/* Teléfonos chicos: el pie entra en un solo renglón. */
+@media (max-width:640px){.psFoot{gap:.45rem}.psHint{min-width:0;font-size:.7rem}.psBack{padding:0 .7rem;letter-spacing:.08em}.psGo{min-width:9.5rem;padding:0 .9rem;letter-spacing:.1em}}
 .psMaps{display:grid;grid-template-columns:1fr 1fr;gap:.5rem}
 .psMap{position:relative;display:grid;grid-template-columns:auto 1fr;align-items:end;gap:.1rem .7rem;height:6.2rem;padding:.55rem .8rem;text-align:left;overflow:hidden;
  border:1px solid #ffffff22;background:#0f1718;color:#f6f5ec;cursor:pointer;transition:border-color .25s,transform .18s}

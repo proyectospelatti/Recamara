@@ -1893,7 +1893,8 @@ article p {
 @media (max-width: 760px) {
   .amTop { gap: 0.4rem; }
   .amStat { padding: 0 0.3rem; }
-  .amStat span { font-size: 10px; letter-spacing: -0.02em; }
+  .amStat { flex-grow: 1; flex-basis: auto; }
+  .amStat span { font-size: 9.5px; letter-spacing: -0.03em; }
   #armoryDone { min-width: 60px; padding: 0 0.6rem; }
 }
 @keyframes amBump {

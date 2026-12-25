@@ -22,10 +22,10 @@ const G = 9.81,
 // lo, hi: alto de la panza y del techo, para cuando la carrocería toca el piso.
 export const CHASSIS = {
   jeep: { m: 2300, push: 6.4, power: 66, top: 26, back: 7.5, brake: 10, sag: 0.1, travel: 0.15, zeta: 0.34, cg: 0.62, gyr: [1.7, 1.8, 0.6], turn: 0.6, wheels: pairs(0.86, -1.4, 1.4), lo: 0.42, hi: 1.75, roll: 0.35 },
-  quad: { m: 420, push: 7.8, power: 92, top: 31, back: 8, brake: 11, sag: 0.09, travel: 0.17, zeta: 0.4, cg: 0.4, gyr: [0.55, 0.6, 0.34], turn: 0.66, wheels: pairs(0.5, -0.71, 0.71), lo: 0.34, hi: 1.12, roll: 0.45 },
+  quad: { m: 420, push: 7.8, power: 92, top: 31, back: 8, brake: 11, sag: 0.09, travel: 0.17, zeta: 0.4, cg: 0.33, gyr: [0.55, 0.6, 0.34], turn: 0.66, wheels: pairs(0.5, -0.71, 0.71), lo: 0.34, hi: 1.12, roll: 0.45 },
   truck: { m: 3100, push: 5.9, power: 62, top: 27, back: 7.5, brake: 9.5, sag: 0.1, travel: 0.15, zeta: 0.36, cg: 0.7, gyr: [2.5, 2.6, 0.65], turn: 0.6, wheels: pairs(0.86, -1.575, 1.575), lo: 0.42, hi: 1.95, roll: 0.45 },
   cargo: { m: 7200, push: 4, power: 36, top: 22, back: 6, brake: 8, sag: 0.085, travel: 0.13, zeta: 0.42, cg: 0.88, gyr: [3, 3.1, 0.8], turn: 0.58, wheels: pairs(0.88, -1.575, 1.575, 2.62), lo: 0.5, hi: 2.4, roll: 0.6 },
-  ifv: { m: 14000, push: 4.4, power: 34, top: 18, back: 5, brake: 9, sag: 0.09, travel: 0.13, zeta: 0.5, cg: 0.85, gyr: [2.9, 3.1, 1.05], tracks: 0.95, wheels: pairs(1.12, -1.85, -0.2, 1.7), lo: 0.4, hi: 2, roll: 0.3 },
+  ifv: { m: 14000, push: 4.4, power: 34, top: 18, back: 5, brake: 9, sag: 0.09, travel: 0.13, zeta: 0.5, cg: 0.7, gyr: [2.9, 3.1, 1.05], tracks: 0.95, wheels: pairs(1.12, -1.85, -0.2, 1.7), lo: 0.4, hi: 2, roll: 0.3 },
   tank: { m: 54000, push: 3.4, power: 25, top: 13, back: 5, brake: 8, sag: 0.1, travel: 0.13, zeta: 0.55, cg: 1.05, gyr: [4.6, 5, 1.5], tracks: 0.82, wheels: pairs(1.32, -2.3, 0, 2.3), lo: 0.45, hi: 2.3, roll: 0.3 },
 };
 function pairs(x, ...zs) {

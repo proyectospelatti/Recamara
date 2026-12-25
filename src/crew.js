@@ -194,18 +194,21 @@ export const crewBrain = {
     }
     // Trabado contra algo: al revés de como venía y con el volante cambiado.
     if (time - b.carStuckAt > 1.4) {
-      const moved = hypot(v.x - b.carX, v.z - b.carZ);
-      if (moved < 0.8 && want > 2.5) {
+      const moved = hypot(v.x - b.carX, v.z - b.carZ),
+        // Un blindado que quiere girar sobre sí y no gira: quedó montado en una roca. Sale derecho para atrás.
+        perched = armor && want <= 2.5 && abs(out.s) > 0.6 && abs(wrap(v.yaw - (b.carYaw ?? 9))) < 0.12;
+      if (moved < 0.8 && (want > 2.5 || perched)) {
         b.carStuck++;
-        b.revUntil = time + rand(1.1, 1.6);
+        b.revUntil = time + (perched ? rand(2, 3.2) : rand(1.1, 1.6));
         b.revF = back ? 1 : -1;
-        b.revS = -sign(out.s || (random() < 0.5 ? 1 : -1));
+        b.revS = perched && b.carStuck % 2 ? 0 : -sign(out.s || (random() < 0.5 ? 1 : -1));
         if (b.carStuck % 3 === 0) b.carPathAt = -99;
         if (b.carStuck > 4 && armor) (b.nest = null), (b.carStuck = 0);
       } else if (moved > 3) b.carStuck = 0;
       b.carStuckAt = time;
       b.carX = v.x;
       b.carZ = v.z;
+      b.carYaw = v.yaw;
     }
   },
   // Chofer o comandante.

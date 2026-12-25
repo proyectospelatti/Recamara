@@ -6,6 +6,7 @@ import { cleanGarage } from './shared.js';
 import { ART } from './practice-setup.js';
 import { ask, knock, cleanIce, guessPing, zone, zoneName, zoneSide, seal, local } from './salas.js';
 import { reach, dial, online, STUN } from './enlace.js';
+import { insist } from './insistir.js';
 import { openRoom, proof, phone, PEOPLE } from './anfitrion.js';
 const LEVEL = ['RECLUTA', 'SOLDADO', 'VETERANO'],
   SHORT = { juntos: 'COOPERATIVO', bandos: 'DOS BANDOS', personas: 'SOLO PERSONAS' },
@@ -487,7 +488,7 @@ function stage(n, text) {
 }
 export function enterRoom({ id, url, name, key, ice: servers }) {
   trip(String(name || 'PARTIDA').toUpperCase(), url ? 3 : 0);
-  if (url) return dial(url);
+  if (url) return insist(() => dial(url), (n) => stage(3, 'Tarda en contestar. Probando de nuevo (' + (n + 1) + ' de 3)…'));
   return reach({
     ice: cleanIce(servers).length ? cleanIce(servers) : ice,
     onStage: (n) => stage(n),

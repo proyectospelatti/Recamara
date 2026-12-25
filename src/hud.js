@@ -505,7 +505,7 @@ function supplyHud(state, p, vehicle, driver, cam, ads) {
   txt(bar.children[2], wait <= 32 ? 'BARCO LLEGANDO' : 'BARCO ' + Math.floor(wait / 60) + ':' + String(wait % 60).padStart(2, '0'));
   cls(bar, 'near', wait <= 32);
   const box = $('cargoBox'),
-    mine = isCargo(vehicle);
+    mine = isCargo(vehicle) && p.seat === 0; // al acompañante se le pisaba con BAJAR
   show(box, mine);
   if (!dockTag.parentElement) $('tags').append(dockTag);
   if (!mine) return;
