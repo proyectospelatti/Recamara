@@ -1019,7 +1019,7 @@ export function hud(state, p, cam, ping, ads) {
       base = m.hot ? 0.9 : m.mine ? 0.45 : 0.6;
     prop(m.el, '--k', ((m.hot ? 1 : 0.8) * (1 - 0.24 * smooth((m.d - 40) / 220))).toFixed(2));
     fade(m.el, settings.marks * base * (0.14 + 0.86 * smooth((off - 0.1) / 0.32)) * calm * clear * (over ? 0.3 : 1));
-    cls(m.el, 'mute', over || !(m.hot || off < 0.5));
+    cls(m.el, 'lejana', over || !(m.hot || off < 0.5));
   });
   const cap = $('capture');
   show(cap, inZone >= 0 && live);

@@ -3153,7 +3153,7 @@ article p {
   text-shadow: 0 1px 2px #000, 0 0 4px rgba(0, 0, 0, 0.7);
   transition: opacity 0.22s linear;
 }
-#tags > .zone.mute > span {
+#tags > .zone.lejana > span {
   opacity: 0;
 }
 #tags > .ally {

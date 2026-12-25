@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0a1112">
+<title>Jugar Cota 17</title><meta name="description" content="Jugá Cota 17 gratis desde el navegador, sin instalar nada.">
+<meta property="og:title" content="Jugá Cota 17 en el navegador"><meta property="og:image" content="/arte/portada.jpg"><link rel="icon" href="/arte/icono.png"><link rel="stylesheet" href="/arte/sitio.css?v=2">
+<style>
+.carga{margin-top:1.8rem;max-width:34rem;animation:sube .8s .3s backwards}
+.via{height:.55rem;background:#ffffff1c;clip-path:polygon(0 0,100% 0,calc(100% - .55rem) 100%,0 100%);overflow:hidden}
+.via i{display:block;height:100%;width:100%;transform:scaleX(var(--p,0));transform-origin:0 0;background:var(--oro);transition:transform .25s linear}
+.via.busca i{transform:none;background:linear-gradient(90deg,transparent,var(--oro),transparent);animation:barre 1.1s linear infinite}
+@keyframes barre{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+.dato{display:flex;justify-content:space-between;gap:1rem;margin:.6rem 0 0!important;font:800 1.15rem Narrow,sans-serif!important;letter-spacing:.06em;color:var(--tinta);animation:none!important}
+.dato span:last-child{color:var(--oro);font-variant-numeric:tabular-nums}
+#otra{margin-top:1rem}[hidden]{display:none!important}
+</style></head>
+<body><main class="portada"><img src="/arte/portada.jpg" alt="">
+<h1>COTA <span>17</span></h1>
+<p id="nota">Se juega acá mismo, sin instalar nada. Usá teclado y mouse.</p>
+<div class="carga" role="status"><div class="via busca" id="via"><i></i></div><p class="dato"><span id="que">BUSCANDO LA ÚLTIMA VERSIÓN</span><span id="cuanto"></span></p><button id="otra" hidden>REINTENTAR</button></div>
+</main>
+<script>
+(() => {
+  const $ = (n) => document.getElementById(n), via = $('via');
+  if (matchMedia('(pointer: coarse)').matches) $('nota').textContent = 'Poné el celular en horizontal. Si tenés Android, la app instalada anda mejor que el navegador.';
+  const falla = (t) => { via.className = 'via'; via.style.setProperty('--p', 0); $('que').textContent = t; $('cuanto').textContent = ''; $('otra').hidden = false; };
+  async function bajar() {
+    $('otra').hidden = true;
+    via.className = 'via busca';
+    $('que').textContent = 'BUSCANDO LA ÚLTIMA VERSIÓN';
+    if (typeof DecompressionStream === 'undefined') return falla('ACTUALIZÁ EL NAVEGADOR PARA JUGAR');
+    try {
+      const r = await fetch('version.php', { cache: 'no-store' });
+      if (!r.ok) throw 0;
+      const e = await r.json(), j = await fetch(e.archivo);
+      if (!j.ok) throw 0;
+      via.className = 'via';
+      $('que').textContent = 'BAJANDO EL JUEGO';
+      let van = 0;
+      const cuenta = new TransformStream({ transform(t, c) {
+        van += t.byteLength;
+        const p = Math.min(1, van / e.bytes);
+        via.style.setProperty('--p', p);
+        $('cuanto').textContent = Math.round(p * 100) + '%';
+        if (p === 1) $('que').textContent = 'PREPARANDO EL TERRENO';
+        c.enqueue(t);
+      } });
+      const juego = await new Response(j.body.pipeThrough(cuenta).pipeThrough(new DecompressionStream('gzip'))).text();
+      if (!juego.endsWith('-->')) throw 0;
+      await new Promise((ok) => setTimeout(ok, 60)); // que alcance a verse el último cartel
+      document.open();
+      document.write(juego);
+      document.close();
+    } catch { falla('NO SE PUDO BAJAR. REVISÁ TU CONEXIÓN'); }
+  }
+  $('otra').onclick = bajar;
+  bajar();
+})();
+</script>
+</body></html>
