@@ -78,6 +78,14 @@ try {
             elseif (pedir('UPDATE c17_presentes SET visto = ? WHERE yo = ?', [time(), $yo])->rowCount() < 1)
                 try { pedir('INSERT INTO c17_presentes (yo, visto) VALUES (?, ?)', [$yo, time()]); } catch (PDOException) { /* dos avisos en el mismo segundo */ }
             fin(200, ['ok' => true, 'abiertos' => abiertos(), 'minima' => minima()]);
+        case 'entrada':
+            $cupo('entrada', 90, 60);
+            $que = $m['que'] ?? null;
+            $red = $m['red'] ?? null;
+            $eq = $m['equipo'] ?? null;
+            if (!in_array($que, ENTRADAS, true) || !in_array($red, ['wifi', 'datos', 'otra'], true) || !in_array($eq, ['cel', 'pc'], true)) fin(400, ['error' => 'formato']);
+            pedir('INSERT INTO c17_entradas (dia, que, red, equipo, n) VALUES (?, ?, ?, ?, 1) ' . (isset(ajustes()['mysql']) ? 'ON DUPLICATE KEY UPDATE n = n + 1' : 'ON CONFLICT(dia, que, red, equipo) DO UPDATE SET n = n + 1'), [intdiv(time(), 86400), $que, $red, $eq]);
+            fin(200, ['ok' => true]);
         case 'nombre-ver':
         case 'nombre-pedir':
         case 'nombre-mio':
