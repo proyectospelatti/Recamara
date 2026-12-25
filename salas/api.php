@@ -221,12 +221,15 @@ try {
             if ($cred === '' || ($sub = quienGoogle($cred)) === '') fin(403, ['error' => 'google']);
             $quien = hash_hmac('sha256', 'google|' . $sub, sal());
             $t = time();
+            $trae = ($x = $cod('llave', '/\A[a-f0-9]{32}\z/')) === '' ? '' : hash('sha256', 'c17nombre|' . $x);
+            // La cuenta que hay en este equipo es de otra persona de Google: no se mezcla con la que entra.
+            $duenio = $trae === '' ? false : pedir('SELECT quien FROM c17_google WHERE llave = ?', [$trae])->fetchColumn();
+            $ajena = $duenio !== false && !hash_equals(trim($duenio), $quien);
             $f = pedir('SELECT * FROM c17_google WHERE quien = ?', [$quien])->fetch();
             $s = $f ? abrirSobre($f['sobre'], 'google|' . $sub) : '';
+            if ($s === '' && !empty($m['solo'])) fin(404, ['error' => 'nadie']); // la página para borrar la cuenta no crea una
             if ($s === '') {
-                $s = $cod('llave', '/\A[a-f0-9]{32}\z/');
-                // La cuenta de este equipo ya es de otra persona de Google: a esta se le hace una nueva.
-                if ($s === '' || pedir('SELECT 1 FROM c17_google WHERE llave = ?', [hash('sha256', 'c17nombre|' . $s)])->fetchColumn()) $s = bin2hex(random_bytes(16));
+                $s = $trae === '' || $ajena ? bin2hex(random_bytes(16)) : $x;
                 pedir('DELETE FROM c17_google WHERE quien = ?', [$quien]);
                 try { pedir('INSERT INTO c17_google (quien, llave, sobre, creado, visto) VALUES (?, ?, ?, ?, ?)', [$quien, hash('sha256', 'c17nombre|' . $s), cerrarSobre($s, 'google|' . $sub), $t, $t]); }
                 catch (PDOException) { // el mismo desde dos equipos a la vez: vale el que llegó primero
@@ -238,7 +241,7 @@ try {
             $mio = pedir('SELECT canon, nombre FROM c17_nombres WHERE llave = ? AND hasta = 0', [$llave])->fetch();
             if ($mio) pedir('UPDATE c17_nombres SET visto = ? WHERE canon = ?', [$t, $mio['canon']]);
             $hay = (string) pedir('SELECT dato FROM c17_progresos WHERE llave = ?', [$llave])->fetchColumn();
-            fin(200, ['ok' => true, 'llave' => $s, 'nombre' => $mio ? $mio['nombre'] : '', 'pase' => $mio ? paseNombre($mio['nombre']) : '', 'dato' => $hay, 'marca' => $hay ? marcaDato($hay) : '']);
+            fin(200, ['ok' => true, 'llave' => $s, 'ajena' => $ajena, 'nombre' => $mio ? $mio['nombre'] : '', 'pase' => $mio ? paseNombre($mio['nombre']) : '', 'dato' => $hay, 'marca' => $hay ? marcaDato($hay) : '']);
         case 'vinculo-usar':
             $cupo('vinculousar', 12, 600);
             $codigo = $cod('codigo', '/\A[a-z2-9]{8}\z/');
