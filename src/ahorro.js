@@ -8,6 +8,17 @@ T.Object3D.prototype.updateMatrixWorld = function (force) {
   if (this.dormant) (this.dormant = false), (force = true);
   update.call(this, force);
 };
+// Una pieza por su nombre. La primera vez se busca en todo el modelo; después se recuerda mientras siga colgada de él.
+const known = new WeakMap();
+export function part(root, name) {
+  let all = known.get(root);
+  if (!all) known.set(root, (all = new Map()));
+  const o = all.get(name);
+  for (let q = o; q; q = q.parent) if (q === root) return o;
+  const found = root.getObjectByName(name);
+  if (found) all.set(name, found);
+  return found;
+}
 // Sombras cada tantos cuadros: a media velocidad no se nota y ahorran la mitad de los dibujos del cuadro.
 // Con pocos cuadros por segundo se recalculan más espaciadas.
 export function shadowPace(renderer) {
@@ -77,4 +88,96 @@ export function shadowsDrawn(renderer) {
     if (frame - s.seen > 90) tied.delete(root), (s.moved = false);
   }
   frame++;
+}
+
+// ---------- Sombras con filtro de la placa ----------
+// three guardaba la profundidad en colores y leía 16 puntos por cada píxel de la pantalla para suavizar el borde. Con una
+// textura de profundidad la placa compara y mezcla sola: cuatro lecturas dan exactamente el mismo borde, y una sola alcanza
+// en la calidad baja del celular (radius 0).
+const READS = `float getShadow( sampler2DShadow shadowMap, vec2 shadowMapSize, float shadowIntensity, float shadowBias, float shadowRadius, vec4 shadowCoord ) {
+		float shadow = 1.0;
+		shadowCoord.xyz /= shadowCoord.w;
+		shadowCoord.z += shadowBias;
+		if ( shadowCoord.x >= 0.0 && shadowCoord.x <= 1.0 && shadowCoord.y >= 0.0 && shadowCoord.y <= 1.0 && shadowCoord.z <= 1.0 ) {
+			if ( shadowRadius < 0.5 ) shadow = textureLod( shadowMap, shadowCoord.xyz, 0.0 );
+			else {
+				vec2 t = shadowCoord.xy * shadowMapSize - 0.5, f = fract( t ), i = t - f;
+				vec2 wa = 2.0 - f, wb = 1.0 + f;
+				vec2 a = ( i - 0.5 + 1.0 / wa ) / shadowMapSize, b = ( i + 1.5 + f / wb ) / shadowMapSize;
+				shadow = ( wa.x * wa.y * textureLod( shadowMap, vec3( a, shadowCoord.z ), 0.0 )
+					+ wb.x * wa.y * textureLod( shadowMap, vec3( b.x, a.y, shadowCoord.z ), 0.0 )
+					+ wa.x * wb.y * textureLod( shadowMap, vec3( a.x, b.y, shadowCoord.z ), 0.0 )
+					+ wb.x * wb.y * textureLod( shadowMap, vec3( b, shadowCoord.z ), 0.0 ) ) / 9.0;
+			}
+		}
+		return mix( 1.0, shadow, shadowIntensity );
+	}
+	`;
+{
+  const src = chunk.shadowmap_pars_fragment,
+    from = src.indexOf('float getShadow('),
+    to = src.indexOf('vec2 cubeToUV');
+  if (from < 0 || to < from) throw Error('Cambió la sombra de three');
+  chunk.shadowmap_pars_fragment = (src.slice(0, from) + READS + src.slice(to))
+    .replace('uniform sampler2D directionalShadowMap[', 'uniform highp sampler2DShadow directionalShadowMap[')
+    .replace('uniform sampler2D spotShadowMap[', 'uniform highp sampler2DShadow spotShadowMap[');
+  if (chunk.shadowmap_pars_fragment.split('highp sampler2DShadow').length !== 3) throw Error('Cambió la sombra de three');
+}
+// Mallas que solo tiran sombra: se prenden mientras se calcula y no se dibujan nunca.
+export const shadeOnly = new Set();
+// Una vez por dibujador (el del juego y el de la armería).
+export function plateShadows(renderer, light = false) {
+  const map = renderer.shadowMap,
+    draw = map.render;
+  map.render = function (lights, scene, camera) {
+    if (map.enabled)
+      for (const { shadow } of lights)
+        if (shadow && !shadow.isPointLightShadow && !shadow.map) {
+          const { x, y } = shadow.mapSize,
+            depth = new T.DepthTexture(x, y, light ? T.UnsignedShortType : T.UnsignedIntType);
+          depth.compareFunction = T.LessEqualCompare;
+          depth.minFilter = depth.magFilter = T.LinearFilter;
+          shadow.map = new T.WebGLRenderTarget(x, y, { format: T.RedFormat, minFilter: T.NearestFilter, magFilter: T.NearestFilter, depthTexture: depth });
+          shadow.map.texture.name = 'shadowMap';
+          shadow.camera.updateProjectionMatrix();
+          map.needsUpdate = true;
+        }
+    const live = map.enabled && (map.autoUpdate || map.needsUpdate) && shadeOnly.size;
+    if (live) for (const m of shadeOnly) m.layers.mask = 1;
+    draw.call(map, lights, scene, camera);
+    if (live) for (const m of shadeOnly) m.layers.mask = 0;
+    if (map.enabled)
+      for (const { shadow } of lights) {
+        const rt = shadow?.map;
+        if (!rt || rt.plate || shadow.isPointLightShadow) continue;
+        // Lo que los materiales leen pasa a ser la profundidad; el color queda solo para armar el cuadro.
+        const color = renderer.properties.get(rt.texture),
+          mine = color.__webglTexture;
+        color.__webglTexture = renderer.properties.get(rt.depthTexture).__webglTexture;
+        rt.plate = true;
+        rt.addEventListener('dispose', () => renderer.getContext().deleteTexture(mine));
+      }
+  };
+}
+
+// ---------- Escribir en la página ----------
+// Volver a poner el mismo texto o esconder lo que ya estaba escondido obligaba al navegador a revisar la pantalla entera
+// en cada cuadro. Si no cambia nada, no se toca.
+if (typeof HTMLElement !== 'undefined') {
+  const guard = (proto, key, same) => {
+    const d = Object.getOwnPropertyDescriptor(proto, key);
+    if (!d?.set) return;
+    Object.defineProperty(proto, key, {
+      ...d,
+      set(v) {
+        if (!same(this, v, d.get)) d.set.call(this, v);
+      },
+    });
+  };
+  guard(HTMLElement.prototype, 'hidden', (el, v, get) => typeof v === 'boolean' && get.call(el) === v);
+  guard(Element.prototype, 'className', (el, v, get) => get.call(el) === v);
+  guard(Node.prototype, 'textContent', (el, v) => {
+    const a = el.nodeType === 1 && el.firstChild;
+    return !!a && a.nodeType === 3 && a === el.lastChild && a.data === String(v);
+  });
 }

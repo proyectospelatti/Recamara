@@ -1,3 +1,4 @@
+import { simplify } from './lejos.js';
 import { glove, CUFF_L_OUT, CUFF_R_OUT, FLAT_PALM } from './gloves.js';
 import { stillHand, gripOf, cuffOf } from './manos.js';
 import { bodyGeometry, restInverses } from './cuerpo.js';
@@ -1491,7 +1492,7 @@ export function makeSoldier(team, rifle, role = 0) {
   root.name = team ? 'Escuadra · árido' : 'Escuadra · oliva';
   ripPBR ??= clothPBR();
   const art = (cached[team] ??= {
-    geometry: [0, 1, 2].map((level) => bodyGeometry(team, level)),
+    geometry: [0, 1, 2].map((level) => bodyGeometry(team, level)).flatMap((g, k) => (k === 2 && PALM_SIZE < 1 ? [g, simplify(g, 0.042)] : g)),
     mat: new T.MeshStandardMaterial({
       map: textile(team),
       bumpMap: ripPBR.bumpMap,
@@ -1513,10 +1514,10 @@ export function makeSoldier(team, rifle, role = 0) {
   art.geometry.forEach((geometry, k) => {
     const mesh = new T.SkinnedMesh(geometry, skin);
     mesh.bind(skeleton, new T.Matrix4());
-    mesh.castShadow = k !== 2;
+    mesh.castShadow = k < 2;
     mesh.receiveShadow = true;
     mesh.boundingSphere = new T.Sphere(V(0, 0.83, 0), 1.85);
-    lod.addLevel(mesh, [0, 9, 27][k] * PALM_SIZE, 0.12);
+    lod.addLevel(mesh, k === 3 ? 42 : [0, 9, 27][k] * PALM_SIZE, 0.12);
   });
   root.add(lod);
   // Mano de apoyo en el arma, izquierda cerrada, derecha en el arma y puño del cuchillo.

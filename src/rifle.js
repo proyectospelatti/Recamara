@@ -1,4 +1,5 @@
 import { cloth } from './gloves.js';
+import { part } from './ahorro.js';
 import { makeHand, gripOf } from './manos.js';
 import {sleeve} from './sleeve.js';
 import { buildWrap } from './vendaje.js';
@@ -409,9 +410,9 @@ export function firstPerson() {
   let sky = new T.DirectionalLight(0xcae4ff, 1);
   sky.position.set(2, 1, -1);
   scene.add(sky);
-  let flash = gun.getObjectByName('flash'),
-    star = flash.getObjectByName('star'),
-    side = flash.getObjectByName('side'),
+  let flash = part(gun, 'flash'),
+    star = part(flash, 'star'),
+    side = part(flash, 'side'),
     sway = 0,
     last = 0,
     kick = 0,
@@ -469,7 +470,7 @@ export function firstPerson() {
     const key = 'piece-' + (gun.userData.slot || 0) + name;
     let o = gun.userData[key];
     if (!o) {
-      o = gun.getObjectByName('variant' + gun.userData.slot)?.getObjectByName(name);
+      o = part(gun, 'variant' + gun.userData.slot)?.getObjectByName(name);
       if (!o) return null;
       o.userData.home = o.position.clone();
       gun.userData[key] = o;
@@ -477,7 +478,7 @@ export function firstPerson() {
     return o;
   };
   function unload(slot) {
-    const root = gun.getObjectByName('variant' + slot);
+    const root = part(gun, 'variant' + slot);
     const o = root?.getObjectByName(magName(slot));
     if (o) {
       if (o.userData.home) o.position.copy(o.userData.home);
@@ -499,7 +500,7 @@ export function firstPerson() {
     if (gun.userData.slot !== 7 && !gun.userData.lidMoved) return;
     if (gun.userData.slot !== 7) angle = 0;
     lidQ.setFromAxisAngle(tmpA.set(1, 0, 0), angle);
-    const cover = gun.getObjectByName('variant7')?.getObjectByName('cover');
+    const cover = part(gun, 'variant7')?.getObjectByName('cover');
     if (cover) cover.quaternion.copy(lidQ);
     for (const o of [sightRear, ...gun.children.filter((c) => c.name.startsWith('kit-') && !/supp|laser/.test(c.name))]) {
       if (!o) continue;
@@ -510,11 +511,11 @@ export function firstPerson() {
   }
   const tmpA = new T.Vector3(),
     tmpQ = new T.Quaternion(),
-    sightRear = gun.getObjectByName('rear');
+    sightRear = part(gun, 'rear');
   // Revólver: en cada tiro cae el martillo y el tambor avanza un sexto de vuelta.
   let spun = 0;
   function wheelgun(t, man) {
-    const v = gun.getObjectByName('variant' + REVOLVER);
+    const v = part(gun, 'variant' + REVOLVER);
     if (!v || !act.node) return 0;
     const w = (v.userData.wheel ??= { crane: v.getObjectByName('crane'), drum: v.getObjectByName('cylinder'), rounds: v.getObjectByName('rounds') }),
       u = t - act.shotAt;
@@ -531,7 +532,7 @@ export function firstPerson() {
     const slot = gun.userData.slot;
     if (act.slot !== slot || !act.node) {
       act.slot = slot;
-      act.node = gun.getObjectByName('variant' + slot)?.getObjectByName('action');
+      act.node = part(gun, 'variant' + slot)?.getObjectByName('action');
       act.shotAt = act.releaseAt = -9;
       act.held = act.lastRound = false;
     }
@@ -614,7 +615,7 @@ export function firstPerson() {
     act.node.position.z = (act.node.userData.pivot?.[2] ?? 0) + travel * back;
     if (slot === 7) {
       // Cinta de la ametralladora: arranca un eslabón más abajo y sube mientras el cerrojo vuelve.
-      const belt = (act.belt ??= gun.getObjectByName('variant7')?.getObjectByName('belt'));
+      const belt = (act.belt ??= part(gun, 'variant7')?.getObjectByName('belt'));
       if (belt) {
         const k = u >= 0 && u < 0.075 ? 1 - smooth(u / 0.075) : 0,
           [sx, sy, sz] = belt.userData.step;
@@ -750,7 +751,7 @@ export function firstPerson() {
     lh.visible=gun.userData.slot!==5;
     let tubeHand=null;
     if(tube){
-      const w=(gun.userData.warhead??=gun.getObjectByName('warhead'));
+      const w=(gun.userData.warhead??=part(gun, 'warhead'));
       const rr=spareRocket(gun);
       if(reload>0){
         const k=tubePose(reload);
@@ -852,7 +853,7 @@ export function firstPerson() {
       }
       if (slot === 7) {
         openCover(pose ? pose.cover : 0);
-        const belt = gun.getObjectByName('variant7')?.getObjectByName('belt');
+        const belt = part(gun, 'variant7')?.getObjectByName('belt');
         if (belt) belt.visible = pose ? pose.belt : true;
       }
       if (!pose) {
@@ -986,8 +987,8 @@ export function firstPerson() {
       lens.material.uniforms.uRaw.value = draw.scope.raw ? 1 : 0;
     }
     if (gun.userData.kit & (LASER | LIGHT)) {
-      eye = gun.getObjectByName('laserEye');
-      const bulb = gun.getObjectByName('lampEye');
+      eye = part(gun, 'laserEye');
+      const bulb = part(gun, 'lampEye');
       if (bulb) bulb.getWorldPosition(draw.lamp);
       if (eye || bulb) {
         eye?.getWorldPosition(draw.laser);
@@ -1044,12 +1045,12 @@ export function firstPerson() {
   draw.kit = (kit) => {
     fitKit(gun, kit);
     quiet = !!(kit & SUPP);
-    eye = kit & (LASER | LIGHT) ? gun.getObjectByName('laserEye') : null;
+    eye = kit & (LASER | LIGHT) ? part(gun, 'laserEye') : null;
     draw.laser.set(0, 0, 0);
     eyeIn = kit & SCOPE ? 0.14 : kit&16?.052:0;
-    holo = kit&16 ? gun.getObjectByName('holoDot') : null;
+    holo = kit&16 ? part(gun, 'holoDot') : null;
     lensMat.uniforms.uFour.value=kit&8?1:0;
-    lens = kit & SCOPE ? gun.getObjectByName('scopeLens') : null;
+    lens = kit & SCOPE ? part(gun, 'scopeLens') : null;
     if (lens) lens.material = lensMat;
   };
   // Imagen de la mira 2×: textura y cuánto se ve (0 = vidrio oscuro, 1 = ojo en el ocular).

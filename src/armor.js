@@ -1,5 +1,6 @@
 // Blindado de orugas con torreta. Frente hacia -Z, como el 4×4.
 import * as T from 'three';
+import { part } from './ahorro.js';
 import { parts, group, rad, shadow, label, camoFor } from './parts.js';
 import { stand, weather, char, turn, bent, sheet, cut, rounded, rib, pack, bedroll, lamp, shackle, jerry, ammoBox, solid } from './jeep.js';
 import { plate } from './bodywork.js';
@@ -376,9 +377,9 @@ export function updateArmor(obj, v, dt) {
   u.kv += (-60 * u.kick - 9 * u.kv) * dt;
   u.kick += u.kv * dt;
   stand(obj, v, 0.02, 0.15, u.kick);
-  const turret = obj.getObjectByName('turret'),
-    gun = obj.getObjectByName('gun'),
-    tube = obj.getObjectByName('tube');
+  const turret = part(obj, 'turret'),
+    gun = part(obj, 'gun'),
+    tube = part(obj, 'tube');
   // El cañón también apunta en el mundo: inclinado en una ladera se lo ve mirar adonde va el proyectil.
   const cy = v.yaw + (v.ty || 0),
     cp = v.tp || 0;

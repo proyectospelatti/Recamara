@@ -26,6 +26,7 @@ function flag(i) {
   return '<div class="flag" style="--c:' + color(-1) + '"><span>' + LETTERS[i] + '</span></div>';
 }
 // Letras de las zonas en el mundo: último tiro propio, para apagarlas en pleno combate.
+let fullAt = 0;
 let ammoSeen = 0,
   gunSeen = -1,
   shotAt = -1e9,
@@ -244,11 +245,32 @@ function project(el, target, cam, h) {
   view.set(target.x, target.y ?? height(target.x, target.z), target.z);
   view.y += h;
   view.project(cam);
-  el.hidden = view.z > 1 || view.z < 0 || Math.abs(view.x) > 1.06 || Math.abs(view.y) > 1;
-  if (!el.hidden) {
-    el.style.left = (view.x + 1) * 50 + '%';
-    el.style.top = (1 - view.y) * 50 + '%';
-  }
+  if (view.z > 1 || view.z < 0 || Math.abs(view.x) > 1.06 || Math.abs(view.y) > 1) return false;
+  // Se corre con translate: moverlo así no vuelve a acomodar ni a pintar la página.
+  const s = sign(el),
+    x = ((view.x + 1) * innerWidth) / 2,
+    y = ((1 - view.y) * innerHeight) / 2;
+  if (Math.abs(x - s.x) > 0.25 || Math.abs(y - s.y) > 0.25) el.style.translate = (s.x = +x.toFixed(1)) + 'px ' + (s.y = +y.toFixed(1)) + 'px';
+  return true;
+}
+// Lo último que se le puso a cada cartel del mundo: solo se escribe en la página lo que cambia.
+const signs = new WeakMap();
+function sign(el) {
+  let s = signs.get(el);
+  if (!s) signs.set(el, (s = { x: 1e9, y: 1e9, on: !el.hidden, op: -1, tint: '' }));
+  return s;
+}
+function put(el, on) {
+  const s = sign(el);
+  if (s.on !== on) el.hidden = !(s.on = on);
+}
+function fade(el, v) {
+  const s = sign(el);
+  if (Math.abs(s.op - v) > 0.02 || (v === 0 && s.op)) el.style.opacity = s.op = +v.toFixed(2);
+}
+function dye(el, c) {
+  const s = sign(el);
+  if (s.tint !== c) el.style.color = s.tint = c;
 }
 const namesSQ=['Alfa','Bravo','Charlie','Delta'];
 const squadMate=(p,q)=>p.squad!=null&&p.team===q.team&&p.squad===q.squad;
@@ -486,7 +508,6 @@ function supplyHud(state, p, vehicle, driver, cam, ads) {
     mine = isCargo(vehicle);
   show(box, mine);
   if (!dockTag.parentElement) $('tags').append(dockTag);
-  dockTag.hidden = true;
   if (!mine) return;
   const load = vehicle.load || 0,
     dock = docks[p.team],
@@ -518,8 +539,7 @@ function supplyHud(state, p, vehicle, driver, cam, ads) {
   );
   if (load >= SUPPLY.truck || near) return;
   txt(dockTag.lastElementChild, 'CARGA  ·  ' + Math.round(dist(dock, p)) + ' m');
-  project(dockTag, dock, cam, 5);
-  dockTag.style.opacity = ads > 0.4 ? 0 : 1;
+  return ads <= 0.4 && project(dockTag, dock, cam, 5);
 }
 export function events(m, state, myId) {
   let t = performance.now(),
@@ -625,6 +645,11 @@ export function hud(state, p, cam, ping, ads) {
   lastT = t;
   const game = $('game'),
     yaw = cam?.rotation?.y ?? p.yaw ?? 0;
+  // Los números y textos se revisan unas veinte veces por segundo; la mira, los golpes y los carteles, en cada cuadro.
+  const full = t - fullAt > 45,
+    step = Math.min(0.2, (t - fullAt) / 1000);
+  if (full) {
+  fullAt = t;
   prop(game, '--team', tint[p.team] || white);
   // Placa de identidad sobre la vida: equipo y clase (la escuadra va en su panel, arriba).
   html(
@@ -676,6 +701,7 @@ export function hud(state, p, cam, ping, ads) {
           ping +
           ' ms</small>',
   );
+  }
   // Aviso central tipo sello: se vuelve a estampar cada vez que cambia.
   const want = state.phase === 'waiting' ? 'ESPERANDO RIVALES  ·  PUNTUACIÓN EN PAUSA' : t < expires ? message : state.practice && state.players.length < 2 ? 'PRÁCTICA EN SOLITARIO' : '',
     noticeEl = $('notice');
@@ -731,6 +757,7 @@ export function hud(state, p, cam, ping, ads) {
   prop($('aim'), '--spread', spread.toFixed(3));
   // El artillero apunta con el alza de la propia ametralladora.
   show($('aim'), !(mg || driver || armored || !live || ads > 0.48 || p.reload > 0 || p.sprint));
+  if (full) {
   // Caída, victoria o derrota.
   const deathEl = $('death'),
     end = state.phase === 'ended';
@@ -787,11 +814,11 @@ export function hud(state, p, cam, ping, ads) {
     respawnMax = 1;
     if (live) fallen = null;
   }
-  if (coast) spawnPanel(state, p, p.hp <= 0 && !end), supplyHud(state, p, vehicle, driver, cam, ads);
+  if (coast) spawnPanel(state, p, p.hp <= 0 && !end);
   // Vida: número, barra segmentada y un rastro que baja con retraso (cuánto te sacaron).
   txt($('hpNum'), Math.ceil(Math.max(0, p.hp)));
   if (p.hp < hpWas) ghostHold = t + 450;
-  if (p.hp > ghost || t > ghostHold) ghost += (p.hp - ghost) * (1 - Math.exp(-dt * 6));
+  if (p.hp > ghost || t > ghostHold) ghost += (p.hp - ghost) * (1 - Math.exp(-step * 6));
   if (p.hp > hpWas + 1) replay($('health'), 'heal');
   hpWas = p.hp;
   prop($('hpBar'), '--hp', hpFrac.toFixed(3));
@@ -941,6 +968,8 @@ export function hud(state, p, cam, ping, ads) {
   } else tipSaid = '';
   txt($('tip'), live ? tip : '');
   cls($('tip'), 'warn', !p.ammo && p.gun !== 5 && !inCar);
+  }
+  if (coast) put(dockTag, !!supplyHud(state, p, vehicle, driver, cam, ads));
   // Zonas: rombo en el mundo, rombo en el marcador y cartel de captura.
   let inZone = -1;
   // Las letras acompañan sin tapar: chicas de lejos, casi transparentes cerca de la mira, apagadas mientras se tira o
@@ -978,9 +1007,9 @@ export function hud(state, p, cam, ping, ads) {
       flagFlash[i] = 0;
     }
     txt(el.lastElementChild, Math.round(d) + ' m' + (coast && a.owner === p.team ? '  ■ ' + Math.floor(a.supply || 0) : ''));
-    project(el, pt, cam, 8.4);
-    if (d < 13 || (d > reach && i !== goal) || !settings.marks || clear < 0.02) el.hidden = true;
-    if (!el.hidden) taken.push({ el, d, x: view.x * wide, y: view.y, hot: a.contested ? 2 : i === goal ? 1 : 0, mine: a.owner === p.team });
+    const seen = !(d < 13 || (d > reach && i !== goal) || !settings.marks || clear < 0.02) && project(el, pt, cam, 8.4);
+    put(el, seen);
+    if (seen) taken.push({ el, d, x: view.x * wide, y: view.y, hot: a.contested ? 2 : i === goal ? 1 : 0, mine: a.owner === p.team });
   });
   // Primero las importantes; la que cae encima de otra queda como una sombra, sin número.
   taken.sort((a, b) => b.hot - a.hot || a.d - b.d);
@@ -989,7 +1018,7 @@ export function hud(state, p, cam, ping, ads) {
       over = taken.some((o, j) => j < i && Math.abs(o.x - m.x) < 2.6 / rem && Math.abs(o.y - m.y) < 2.8 / rem),
       base = m.hot ? 0.9 : m.mine ? 0.45 : 0.6;
     prop(m.el, '--k', ((m.hot ? 1 : 0.8) * (1 - 0.24 * smooth((m.d - 40) / 220))).toFixed(2));
-    m.el.style.opacity = (settings.marks * base * (0.14 + 0.86 * smooth((off - 0.1) / 0.32)) * calm * clear * (over ? 0.3 : 1)).toFixed(2);
+    fade(m.el, settings.marks * base * (0.14 + 0.86 * smooth((off - 0.1) / 0.32)) * calm * clear * (over ? 0.3 : 1));
     cls(m.el, 'mute', over || !(m.hot || off < 0.5));
   });
   const cap = $('capture');
@@ -1021,18 +1050,25 @@ export function hud(state, p, cam, ping, ads) {
     prop(info.children[2], '--bc', tint[a.progress > 0 ? 1 : 0]);
   }
   let n = 0;
-  function tag(pt, str, h) {
+  // Devuelve el cartel, o nada si queda fuera de la pantalla.
+  function tag(pt, str, h, tone = color(p.team), k = 1, named = false) {
     if (!labels[n]) {
       labels[n] = document.createElement('div');
       labels[n].className = 'ally';
       $('tags').append(labels[n]);
     }
-    let el = labels[n++];
-    el.style.color = color(p.team);
-    el.style.opacity = '';
-    el.classList.remove('named');
-    txt(el, str);
-    project(el, pt, cam, h);
+    const el = labels[n],
+      s = sign(el);
+    if (!project(el, pt, cam, h)) return;
+    n++;
+    const off = Math.hypot(view.x, view.y) * 50;
+    if (typeof named === 'function') named = named(off);
+    if (s.named !== !!named) el.classList.toggle('named', (s.named = !!named));
+    if (named) str = named;
+    if (s.str !== str) el.textContent = s.str = str;
+    dye(el, tone);
+    fade(el, k);
+    put(el, true);
   }
   for (let q of state.players) {
     if (
@@ -1045,19 +1081,9 @@ export function hud(state, p, cam, ping, ads) {
         d = dist(q, p),
         maxIcon = mate ? 80 : 55;
       if (d >= maxIcon) continue;
-      tag(q, mate ? '★' : glyph(q), q.crouch ? 1.62 : 2.14);
-      const ally = labels[n - 1];
-      if (ally.hidden) continue;
-      if (mate) ally.style.color = '#a8ee91';
-      const off = Math.hypot(parseFloat(ally.style.left) - 50, parseFloat(ally.style.top) - 50);
-      const showName = ads < 0.4 && d < (mate ? 35 : 22) && (off < 11 || d < (mate ? 10 : 6));
-      if (showName) {
-        ally.classList.add('named');
-        txt(ally, (mate ? '★ ' : '') + glyph(q) + '  ' + q.name);
-      }
       const distFade = Math.max(0.28, Math.min(1, 1 - (d - 12) / Math.max(1, maxIcon - 12)));
       const adsFade = ads > 0.4 ? (mate ? 0.45 : 0.25) : 1;
-      ally.style.opacity = (distFade * adsFade).toFixed(2);
+      tag(q, mate ? '★' : glyph(q), q.crouch ? 1.62 : 2.14, mate ? '#a8ee91' : undefined, distFade * adsFade, (off) => ads < 0.4 && d < (mate ? 35 : 22) && (off < 11 || d < (mate ? 10 : 6)) && (mate ? '★ ' : '') + glyph(q) + '  ' + q.name);
     }
   }
   // Compañeros caídos (el médico los ve de lejos) y rivales marcados por un tirador.
@@ -1065,12 +1091,10 @@ export function hud(state, p, cam, ping, ads) {
     if (q.team === p.team && q.id !== p.id && q.hp <= 0 && !q.blown && q.respawn > 0.4 && state.phase === 'playing') {
       const d = dist(q, p);
       if (d < ((p.role ?? 0) === 1 ? 70 : 25)) {
-        tag(q, '✚  ' + ((p.role ?? 0) === 1 ? 'REANIMAR' : 'CAÍDO') + '  ·  ' + Math.round(d) + ' m', 0.7);
-        labels[n - 1].style.color = (p.role ?? 0) === 1 ? '#a8ee91' : '#ff8a6a';
+        tag(q, '✚  ' + ((p.role ?? 0) === 1 ? 'REANIMAR' : 'CAÍDO') + '  ·  ' + Math.round(d) + ' m', 0.7, (p.role ?? 0) === 1 ? '#a8ee91' : '#ff8a6a');
       }
     } else if (q.team !== p.team && isMarked(q, t) && dist(q, p) < 300) {
-      tag(q, '◆', q.crouch ? 1.75 : 2.3);
-      labels[n - 1].style.color = '#ff6b4a';
+      tag(q, '◆', q.crouch ? 1.75 : 2.3, '#ff6b4a');
     }
   }
   if (!vehicle && ads < 0.4)
@@ -1080,10 +1104,10 @@ export function hud(state, p, cam, ping, ads) {
           v,
           (v.team === p.team ? '' : 'ENEMIGO VACÍO  ·  ') + (v.kind === 1 ? (!heavyArmor(v) ? (v.team ? 'B-2' : 'M-2') : 'BLINDADO') : isQuad(v) ? 'CUATRICICLO' : isTruck(v) ? 'CAMIONETA 12,7' : isCargo(v) ? 'CAMIÓN DE CARGA' + (v.load ? ' · ' + v.load : '') : '4×4') + '  ·  ' + Math.round(dist(v, p)) + ' m',
           v.kind === 1 ? 3.4 : isQuad(v) ? 1.85 : isTruck(v) ? 2.95 : isCargo(v) ? 3.15 : 2.48,
+          v.team !== p.team ? '#ffb45a' : undefined,
         );
-        if (v.team !== p.team && labels[n - 1]) labels[n - 1].style.color = '#ffb45a';
       }
-  for (let i = n; i < labels.length; i++) labels[i].hidden = true;
+  for (let i = n; i < labels.length; i++) put(labels[i], false);
   if (t - lastMap > (touch ? 130 : 90)) {
     drawMap(state, p, false);
     if (!$('mapPanel').hidden) {

@@ -3,9 +3,9 @@ import * as T from 'three';
 import { trunk, palm, broadCrown, pineCrown, cypressCrown, shrub, thicket, foliage, leafPhoto, broadleaf, needles, scales } from './trees.js';
 import { photosReady } from './fotos.js';
 import { bushes } from './matorrales.js';
-import { closeBushes, rustling } from './matas.js';
+import { closeBushes, rustling, FLAT_TRIM } from './matas.js';
 import { noise, field, hillPoint, AROUND, RINGS } from './cerros.js';
-import { rankLeaves, thinning } from './fundido.js';
+import { rankLeaves, thinning, parte } from './fundido.js';
 import { life } from './vida.js';
 import { height, smoothHeight, objects, solids, points, bases, vehicles, road, flank, outer, roadDistance, laneDistance, seeded, desert, coast, LETTERS, bounds, inside, soil, MILL, millHole, millOpen, library } from './map.js';
 import { flags } from './banderas.js';
@@ -13,7 +13,7 @@ import { furnish } from './props.js';
 import { landscape, surfaceOf } from './liberation/paisaje.js';
 import { grassMaterial, Ring, plant } from './pasto.js';
 import { waterAt, HALF } from './liberation/terreno.js';
-import { surfaceArray, surfU, SURF_PARS, LAYERS } from './materials.js';
+import { surfaceArray, surfU, meanU, COUNT, SURF_PARS, LAYERS } from './materials.js';
 
 // Valle Norte y Quebrada Roja. Superficies, vegetación y cielo se generan acá, sin archivos.
 const { abs, sin, cos, floor, min, max, sqrt, PI } = Math;
@@ -26,7 +26,8 @@ const lightDir = (desert ? new T.Vector3(-0.72, 0.62, -0.58) : new T.Vector3(-0.
 // tier: nivel de calidad (0 a 3). Los materiales del mundo leen de acá la textura por capas y la
 // sombra lejana, que se calcula una sola vez para todo el mapa.
 const skinned = [];
-let tier = 2;
+let tier = 2,
+  shadeTier = 2; // la de los programas ya compilados: al cambiar de calidad en plena partida llega un rato después
 const
   farU = { value: null },
   farM = { value: new T.Matrix4() },
@@ -69,7 +70,7 @@ function skin(mat, name, patch) {
   const before = mat.onBeforeCompile;
   mat.onBeforeCompile = (sh, r) => {
     before?.call(mat, sh, r);
-    Object.assign(sh.uniforms, { surf: surfU, farShadow: farU, farM, farOn });
+    Object.assign(sh.uniforms, { surf: surfU, surfMean: meanU, farShadow: farU, farM, farOn });
     sh.vertexShader = 'varying vec3 vWp;varying vec3 vWn;\n' + sh.vertexShader.replace('#include <project_vertex>', WP_VERT + '\n#include <project_vertex>');
     if (!sh.vertexShader.includes('beginnormal_vertex')) throw Error('sin normal');
     sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_begin>', LIGHTS);
@@ -77,7 +78,7 @@ function skin(mat, name, patch) {
     sh.fragmentShader = FAR_PARS + SURF_PARS + sh.fragmentShader;
   };
   const key = mat.customProgramCacheKey?.bind(mat);
-  mat.customProgramCacheKey = () => name + tier + (key ? key() : '');
+  mat.customProgramCacheKey = () => name + shadeTier + (key ? key() : '');
   skinned.push(mat);
   return mat;
 }
@@ -379,10 +380,17 @@ const groundMaterial = (map) => {
   // Tres materiales mezclados por altura: el del lugar (pasto o arena), tierra en caminos y patios
   // y roca en las laderas. Cada uno con su grano, su relieve y dos escalas para que no se repita.
   return skin(new T.MeshLambertMaterial({ map }), 'suelo', (sh) => {
+    // En BAJA las manchas grandes se leen una vez por vértice, no por píxel.
+    if (shadeTier < 1) {
+      sh.vertexShader = 'uniform highp sampler2DArray surf;varying float vWide;\n' + sh.vertexShader.replace('#include <fog_vertex>', '#include <fog_vertex>\nvWide=mix(.72,1.3,clamp(.533+.66*(textureLod(surf,vec3(vWp.xz*.043+.4,16.),6.).a-.466),0.,1.))*mix(.9,1.1,clamp(.86+.66*(textureLod(surf,vec3(vWp.zx*.017,10.),5.).a-.517),0.,1.));');
+      sh.fragmentShader = 'varying float vWide;\n' + sh.fragmentShader;
+    }
     sh.fragmentShader =
-      `#define TIER ${tier}
+      `#define TIER ${shadeTier}
+      uniform vec3 surfMean[${COUNT}];
       vec3 surfT=vec3(0.);float surfK=0.;
-      vec4 lay(vec2 q,float l){vec4 a=texture(surf,vec3(q,l));vec3 m=surfLin(textureLod(surf,vec3(.5,.5,l),9.).rgb);a.rgb=surfLin(a.rgb)/max(m,vec3(.02));return a;}
+      // Cada foto dividida por su color medio (surfMean, ya calculado): queda solo el dibujo.
+      vec4 lay(vec2 q,int l){vec4 a=texture(surf,vec3(q,float(l)));a.rgb=surfLin(a.rgb)*surfMean[l];return a;}
       ` +
       sh.fragmentShader
         .replace(
@@ -390,37 +398,56 @@ const groundMaterial = (map) => {
           `
       vec4 biome=texture2D(map,vMapUv,-1.1);
       vec2 gp=vWp.xz;float far=distance(vWp,cameraPosition);
-      const float LA=${desert ? '10.' : '24.'};
+      const int LA=${desert ? '10' : '24'};
       vec2 qa=gp/SURF_SIZE[${desert ? 10 : 24}],qb=gp.yx/SURF_SIZE[16]+.31,qc=gp/SURF_SIZE[17];
-      vec4 A=lay(qa,LA),B=lay(qb,16.);
-      ${desert ? 'float plaza=1.-smoothstep(13.5,17.,length(gp)+1.6*(biome.r-.4));if(plaza>0.){vec4 P=lay(gp/SURF_SIZE[11],11.);P.rgb*=1.12;B=mix(B,P,smoothstep(.2,.6,plaza*.9+.5*(P.a-.5)));}' : ''}
+      // El camino solo se lee donde lo hay, y el prado donde no lo tapa del todo.
+      vec4 A=vec4(1.,1.,1.,.5),B=A;
+      #if TIER > 0
+        A=lay(qa,LA);
+        if(biome.a>.05)B=lay(qb,16);
+      #else
+        float mid=smoothstep(10.,42.,far);
+        if(biome.a<.92&&mid<1.)A=lay(qa,LA);
+        if(biome.a>.05&&far<130.)B=lay(qb,16);
+      #endif
+      ${desert ? 'float plaza=1.-smoothstep(13.5,17.,length(gp)+1.6*(biome.r-.4));if(plaza>0.){vec4 P=lay(gp/SURF_SIZE[11],11);P.rgb*=1.12;B=mix(B,P,smoothstep(.2,.6,plaza*.9+.5*(P.a-.5)));}' : ''}
       ${desert ? '' : `// Hojarasca y ramitas en manchones, sobre todo donde el pasto ya es oscuro.
       #if TIER > 1
       float lit=texture(surf,vec3(gp*.021+.13,16.)).a+.35*(texture(surf,vec3(gp.yx*.11,16.)).a-.466);
       lit=smoothstep(.50,.62,lit)*.8*smoothstep(130.,50.,far);
-      if(lit>0.){vec4 L=lay(gp/SURF_SIZE[25],25.);A=mix(A,vec4(L.rgb*vec3(1.18,.92,.86),L.a),smoothstep(.35,.65,lit*.9+.4*(L.a-A.a)));}
+      if(lit>0.){vec4 L=lay(gp/SURF_SIZE[25],25);A=mix(A,vec4(L.rgb*vec3(1.18,.92,.86),L.a),smoothstep(.35,.65,lit*.9+.4*(L.a-A.a)));}
       #endif`}
       float slope=smoothstep(.80,.62,vWn.y);
       float kb=clamp((biome.a-.5)*2.4+.5+(B.a-A.a)*1.1,0.,1.);
       vec3 det=mix(A.rgb,B.rgb,kb);
       // Variación grande, para que el dibujo no se note repetido.
+      #if TIER > 0
       vec3 wide=vec3(mix(.72,1.3,clamp(.533+.66*(texture(surf,vec3(gp*.043+.4,16.)).a-.466),0.,1.)))*mix(vec3(.9),vec3(1.1),clamp(.86+.66*(texture(surf,vec3(gp.yx*.017,10.)).a-.517),0.,1.));
+      #else
+      vec3 wide=vec3(vWide);
+      #endif
       det*=wide;
       // Lejos el grano fino se promedia solo: queda el dibujo grande.
-      ${desert ? '' : 'float mid=smoothstep(10.,42.,far);if(mid>0.){vec3 bigM=lay(gp.yx/12.7+.2,LA).rgb;\n      #if TIER > 1\n      bigM*=mix(vec3(1.),lay(gp/47.+.6,LA).rgb,.55*smoothstep(40.,120.,far));\n      #endif\n      det=mix(det,wide*mix(vec3(1.),bigM,.9),mid*(1.-.6*kb));}'}
+      ${desert ? '' : '\n      #if TIER > 0\n      float mid=smoothstep(10.,42.,far);\n      #endif\n      if(mid>0.&&far<420.){vec3 bigM=lay(gp.yx/12.7+.2,LA).rgb;\n      #if TIER > 1\n      bigM*=mix(vec3(1.),lay(gp/47.+.6,LA).rgb,.55*smoothstep(40.,120.,far));\n      #endif\n      det=mix(det,wide*mix(vec3(1.),bigM,.9),mid*(1.-.6*kb));}'}
       det=mix(det,wide,smoothstep(${desert ? '55.,130.' : '150.,420.'},far));
       vec3 land=biome.rgb*clamp(det,.18,2.4);
-      if(slope>.0){vec4 C=lay(qc,17.);vec4 C2=lay(vec2(vWp.x+vWp.z,vWp.y*1.6)/7.,17.);float vt=texture(surf,vec3((vWp.x+vWp.z)*.011,vWp.y*.043,16.)).a,hu=texture(surf,vec3(gp*.013+.27,10.)).a;
+      #if TIER < 1
+      if(slope>.0){vec4 C=lay(vec2(vWp.x+vWp.z,vWp.y*1.6)/5.,17);
+        float hu=texture(surf,vec3(gp*.013+.27,10.)).a,ks=smoothstep(.25,.75,slope*1.3+(C.a-.5)*.6+(hu-.517)*1.5*(1.-slope*.55));
+        land=mix(land,mix(${desert ? 'vec3(.40,.235,.13),vec3(.33,.19,.115)' : 'vec3(.25,.215,.16),vec3(.20,.20,.185)'},smoothstep(.44,.6,hu))*C.rgb*vWide,ks);}
+      #else
+      if(slope>.0){vec4 C=lay(qc,17);vec4 C2=lay(vec2(vWp.x+vWp.z,vWp.y*1.6)/7.,17);float vt=texture(surf,vec3((vWp.x+vWp.z)*.011,vWp.y*.043,16.)).a,hu=texture(surf,vec3(gp*.013+.27,10.)).a;
         // Vetas, bloques y manchones de tierra: una ladera de piedra nunca es de un solo gris.
         float ks=smoothstep(.25,.75,slope*1.3+(C.a-A.a)*.6+(hu-.517)*1.5*(1.-slope*.55));
         vec3 stone=mix(${desert ? 'vec3(.40,.235,.13),vec3(.33,.19,.115)' : 'vec3(.25,.215,.16),vec3(.20,.20,.185)'},smoothstep(.44,.6,hu))*mix(C.rgb,C2.rgb,.6)*mix(.62,1.38,smoothstep(.34,.6,vt));
         land=mix(land,stone,ks);}
+      #endif
       diffuseColor.rgb*=land;
       #if TIER > 1
         float near=1.-smoothstep(9.,34.,far);
         if(near>0.){
           float e=1./512.;
-          vec2 g1=vec2(texture(surf,vec3(qa+vec2(e,0.),LA)).a,texture(surf,vec3(qa+vec2(0.,e),LA)).a)-A.a;
+          vec2 g1=vec2(texture(surf,vec3(qa+vec2(e,0.),float(LA))).a,texture(surf,vec3(qa+vec2(0.,e),float(LA))).a)-A.a;
           vec2 g2=vec2(texture(surf,vec3(qb+vec2(0.,e),16.)).a,texture(surf,vec3(qb+vec2(e,0.),16.)).a)-texture(surf,vec3(qb,16.)).a;
           vec2 g3=mix(g1*${desert ? '4.' : '2.6'},g2*5.,kb);
           surfT=vec3(g3.x,0.,g3.y);surfK=near;
@@ -453,6 +480,7 @@ function ground(scene) {
       }
       const m = new T.Mesh(geo, mat);
       m.receiveShadow = true;
+      m.renderOrder = 5; // el suelo, después de todo lo que lo tapa
       scene.add(m);
     }
 }
@@ -483,7 +511,9 @@ function hills(scene) {
   geo.setAttribute('color', new T.Float32BufferAttribute(col, 3));
   geo.setIndex(ind);
   geo.computeVertexNormals();
-  scene.add(new T.Mesh(geo, hillMaterial()));
+  const range = new T.Mesh(geo, hillMaterial());
+  range.renderOrder = 6;
+  scene.add(range);
 }
 function hillMaterial() {
   const slopes = cloudNoise();
@@ -545,7 +575,7 @@ export function vehicleSurface(x, y, z) {
   return lush > 0.72 ? 'barro' : 'cesped';
 }
 export function makeWorld(scene, renderer, quality = 2) {
-  tier = quality;
+  tier = shadeTier = quality;
   scene.background = new T.Color(skyFog);
   scene.fog = new T.FogExp2(desert ? 0xd8bf9b : 0xc5c8be, desert ? 0.00235 : coast ? 0.00092 : 0.00216);
   const ambient = desert ? new T.HemisphereLight(0xcfe0f5, 0xc79a68, 1.55) : new T.HemisphereLight(0xd3e4ff, 0x9c8f6c, 1.5);
@@ -555,7 +585,7 @@ export function makeWorld(scene, renderer, quality = 2) {
   renderer.shadowMap.type = T.PCFSoftShadowMap;
   sun.castShadow = true;
   let pixels = 1024;
-  surfaceArray(renderer, mobile ? 512 : 1024);
+  surfaceArray(renderer, mobile ? 512 : 1024, mobile ? [2, 3, 4, 4][quality] : 8);
   sun.shadow.bias = -0.00034;
   sun.shadow.normalBias = 0.057;
   scene.add(ambient, sun, sun.target);
@@ -565,7 +595,7 @@ export function makeWorld(scene, renderer, quality = 2) {
       points.map((p, i) => ({ x: p.x, y: height(p.x, p.z), z: p.z, letter: LETTERS[i] })),
       { mobile, lightDir, color: desert ? 0xffd9a0 : 0xffdca4, masts: library.filter((o) => o.k.startsWith('mastil_')).map((o) => ({ x: o.x, y: o.y, z: o.z, us: o.k === 'mastil_us' })) },
     );
-  const shoreline = coast ? landscape(scene, { skin, triplanar, plants, leaves, noise, field, dataTexture, cloudNoise, hillMaterial, groundMaterial, cards, indoors, lightDir, tier: () => tier }, mobile) : null;
+  const shoreline = coast ? landscape(scene, { skin, triplanar, plants, leaves, noise, field, dataTexture, cloudNoise, hillMaterial, groundMaterial, cards, indoors, lightDir, tier: () => shadeTier }, mobile) : null;
   if (!coast) hills(scene), ground(scene);
   const structures = buildVillage(scene);
   const furniture = furnish(scene, lightDir, mobile);
@@ -577,6 +607,36 @@ export function makeWorld(scene, renderer, quality = 2) {
   // Calidad: tamaño y alcance de la sombra de cerca, sombra lejana, relieve y pasto.
   let unit = 0.05,
     shade = 2;
+  // Recompilar los materiales de golpe congelaba el celular uno o dos segundos justo cuando ya venía lento. Se arman
+  // copias, la placa las compila de fondo y recién cuando están listas se cambian todas juntas.
+  let eye = null, // cámara de la última vuelta; sin ella todavía no se dibujó nada
+    turn = 0;
+  function reshade(q) {
+    if (q === shadeTier) return;
+    shadeTier = q;
+    const mine = ++turn,
+      swap = () => {
+        if (mine === turn) for (const m of skinned) m.needsUpdate = true;
+      };
+    if (!eye || !renderer.compileAsync) return swap();
+    const stand = new T.Group(),
+      twins = new Map();
+    scene.traverse((o) => {
+      if (!o.isMesh || Array.isArray(o.material) || twins.has(o.material) || !skinned.includes(o.material)) return;
+      const m = o.material.clone();
+      m.onBeforeCompile = o.material.onBeforeCompile;
+      m.customProgramCacheKey = o.material.customProgramCacheKey;
+      twins.set(o.material, m);
+      // Un representante de cada uno, con su misma forma de dibujarse. No llega a la pantalla.
+      const p = Object.create(o, { material: { value: m }, parent: { value: null, writable: true }, children: { value: [] } });
+      stand.children.push(p);
+    });
+    const done = () => {
+      swap();
+      setTimeout(() => twins.forEach((m) => m.dispose()), 4000);
+    };
+    renderer.compileAsync(stand, eye, scene).then(done, done);
+  }
   const setTier = (q) => {
     tier = q;
     // Sombras bajas: la mitad de definición, más cerca y sin las de lejos.
@@ -589,12 +649,13 @@ export function makeWorld(scene, renderer, quality = 2) {
       sun.shadow.map?.dispose();
       sun.shadow.map = null;
     }
+    sun.shadow.radius = mobile && q === 0 ? 0 : 1; // una lectura por píxel en vez de cuatro
     unit = (2 * reach) / pixels;
     farOn.value = q > 0 && shade > 1 && farU.value ? 1 : 0;
     grass.setTier(q);
     furniture.setTier(q);
     shoreline?.setTier(q);
-    for (const m of skinned) m.needsUpdate = true;
+    reshade(q);
   };
   farU.value = farShadow(scene, renderer, mobile ? 2048 : 4096);
   // Las hojas son fotos que se abren de fondo: cuando están, se vuelve a calcular la sombra con su silueta.
@@ -648,6 +709,7 @@ export function makeWorld(scene, renderer, quality = 2) {
     },
     flags: banners,
     update(t, dt, camera, points) {
+      eye = camera;
       if (smashed && !smashed.fallen) this.mend();
       follow(camera);
       horizon(t, camera.position);
@@ -664,10 +726,10 @@ export function makeWorld(scene, renderer, quality = 2) {
 // Sombra de todo lo fijo, vista desde el sol una sola vez: casas, árboles y rocas la proyectan
 // también a cientos de metros, donde no llega la sombra que se recalcula en cada cuadro.
 function farShadow(scene, renderer, size) {
-  const depth = new T.DepthTexture(size, size, T.UnsignedIntType);
+  const depth = new T.DepthTexture(size, size, size > 2048 ? T.UnsignedIntType : T.UnsignedShortType);
   depth.compareFunction = T.LessEqualCompare;
   depth.minFilter = depth.magFilter = T.LinearFilter;
-  const rt = new T.WebGLRenderTarget(size, size, { depthTexture: depth, depthBuffer: true, minFilter: T.NearestFilter, magFilter: T.NearestFilter, generateMipmaps: false });
+  const rt = new T.WebGLRenderTarget(size, size, { format: T.RedFormat, depthTexture: depth, depthBuffer: true, minFilter: T.NearestFilter, magFilter: T.NearestFilter, generateMipmaps: false });
   const cam = new T.OrthographicCamera(-1, 1, 1, -1, 1, 1600);
   cam.position.copy(lightDir).multiplyScalar(700);
   cam.lookAt(0, 0, 0);
@@ -1002,7 +1064,7 @@ function architecture() {
     // aSkin: capa del material (-1: atlas) y altura del piso donde se apoya.
     sh.vertexShader = 'attribute vec2 aSkin;varying vec2 vSkin;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvSkin=aSkin;');
     sh.fragmentShader =
-      `#define TIER ${tier}
+      `#define TIER ${shadeTier}
 varying vec2 vSkin;
 ` +
       sh.fragmentShader
@@ -1761,8 +1823,10 @@ function buildVillage(scene) {
   material.shadowSide = T.DoubleSide;
   const meshes = [...cells.values()].map((b) => b.mesh());
   for (const m of meshes) scene.add(m), m.geometry.computeBoundingBox();
-  // En el istmo: de lejos cada manzana se dibuja solo con sus caras grandes.
-  const blocks = !coast ? [] : meshes.map((m) => {
+  // En el istmo y en el celular: de lejos cada manzana se dibuja solo con sus caras grandes.
+  const pocket = matchMedia('(pointer: coarse)').matches,
+    least = coast ? 1.5 : 0.5;
+  const blocks = !coast && !pocket ? [] : meshes.map((m) => {
     const g = m.geometry,
       a = g.attributes.position.array,
       ix = g.index.array,
@@ -1774,16 +1838,18 @@ function buildVillage(scene) {
           ux = a[q] - a[p], uy = a[q + 1] - a[p + 1], uz = a[q + 2] - a[p + 2], vx = a[r] - a[p], vy = a[r + 1] - a[p + 1], vz = a[r + 2] - a[p + 2];
         return Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx);
       },
-      put = (i) => big.push(ix[i], ix[i + 1], ix[i + 2]);
+      put = (i) => big.push(ix[i], ix[i + 1], ix[i + 2]),
+      // Postes, cables, antenas y torres se recortan contra el cielo: quedan siempre.
+      tall = (i) => !coast && a[ix[i] * 3 + 1] - height(a[ix[i] * 3], a[ix[i] * 3 + 2]) > 6.4;
     // Una caja (un escalón, una viga, un zócalo) queda entera o se va entera: quitarle caras sueltas
     // la dejaba hueca y se veía a través.
     for (let i = 0; i < ix.length; ) {
       if (crates.has(i)) {
         const faces = [0, 12, 24].map((k) => area(i + k)).sort((x, y) => y - x);
-        if (faces[0] > 1.5) for (let k = 0; k < 36; k += 3) put(i + k);
+        if (faces[0] > least || tall(i)) for (let k = 0; k < 36; k += 3) put(i + k);
         i += 36;
       } else {
-        if (area(i) > 1.5) put(i);
+        if (area(i) > least || tall(i)) put(i);
         i += 3;
       }
     }
@@ -1798,7 +1864,7 @@ function buildVillage(scene) {
   const run = (t, cam) => {
     for (const b of blocks) {
       const zoom = max(1, 60 / max(12, cam.fov));
-      b.m.geometry = Math.hypot(b.c.x - cam.position.x, b.c.z - cam.position.z) - b.r * 0.7 > (tier > 1 ? 150 : 70) * zoom ? b.lite : b.full;
+      b.m.geometry = Math.hypot(b.c.x - cam.position.x, b.c.z - cam.position.z) - b.r * 0.7 > (tier > 1 ? 150 : coast ? 70 : 85) * zoom ? b.lite : b.full;
     }
     if (rotor) rotor.rotation.z = 0.53 + t * 0.136;
   };
@@ -2126,15 +2192,19 @@ function plants(tex, time, sway = 0, span = { value: 9999 }) {
 function triplanar(mat, name, layer, scale, gain) {
   return skin(mat, name, (sh) => {
     sh.fragmentShader =
-      `#define TIER ${tier}
+      `#define TIER ${shadeTier}
       vec3 surfT=vec3(0.);float surfK=0.;
-      vec4 tri(vec3 p,vec3 w){return texture(surf,vec3(p.zy,${layer}.))*w.x+texture(surf,vec3(p.xz,${layer}.))*w.y+texture(surf,vec3(p.xy,${layer}.))*w.z;}
+      // Solo se leen los lados que se notan.
+      vec4 tri(vec3 p,vec3 w){vec4 c=vec4(0.);
+        if(w.x>0.)c+=texture(surf,vec3(p.zy,${layer}.))*w.x;
+        if(w.y>0.)c+=texture(surf,vec3(p.xz,${layer}.))*w.y;
+        if(w.z>0.)c+=texture(surf,vec3(p.xy,${layer}.))*w.z;return c;}
       ` +
       sh.fragmentShader
         .replace(
           '#include <map_fragment>',
           `
-        vec3 gn=normalize(vWn),bw=pow(abs(gn),vec3(5.));bw/=bw.x+bw.y+bw.z;
+        vec3 gn=normalize(vWn),bw=gn*gn;bw*=bw*abs(gn);bw/=bw.x+bw.y+bw.z;bw=max(bw-${shadeTier < 1 ? '.3' : '.03'},0.);bw/=bw.x+bw.y+bw.z;
         vec3 tp=vWp/${scale.toFixed(2)};
         ${name === 'tronco' && !desert ? 'tp.y*=.3;' : ''}
         vec4 tc=tri(tp,bw);vec4 tw=tri(tp*.27+.3,bw);
@@ -2202,7 +2272,7 @@ function vegetation(scene, mobile) {
   const trees = coast ? [] : objects.filter((o) => o.kind === 'tree');
   const slim = trunk(desert, 5),
     trunkMat = triplanar(new T.MeshLambertMaterial(), 'tronco', 9, desert ? 0.62 : 1.5, desert ? 2.0 : 1.7),
-    SECT = 137,
+    SECT = mobile ? 190 : 137, // en el celular pesan más los dibujos que los puntos
     sectors = [];
   // Troncos por sector: de lejos llevan menos lados.
   const sectorOf = (t) => floor((t.x + bounds.x) / SECT) + 10 * floor((t.z + bounds.z) / SECT),
@@ -2264,7 +2334,7 @@ function vegetation(scene, mobile) {
       }
     }
   }
-  if (!coast) for (const b of bushes) groups[6].push({ x: b.x, z: b.z, h: b.h * 1.12, r: b.r, y: b.y - 0.12, bush: b });
+  if (!coast) for (const b of bushes) groups[6].push({ x: b.x, z: b.z, h: b.h * 1.12 * FLAT_TRIM[1], r: b.r * FLAT_TRIM[0], y: b.y - 0.12, bush: b });
   const time = { value: 0 };
   // De cerca, tres abanicos volcados hacia afuera: mirada desde arriba la mata se ve redonda y no como una cruz.
   const fan = cards(3, 'fan');
@@ -2318,7 +2388,8 @@ function vegetation(scene, mobile) {
         // Las ramas comparten la matriz de la copa: caen y se hunden con ella.
         limbs = new T.InstancedMesh(shape.wood, bark, group.length);
         limbs.instanceMatrix = stand.instanceMatrix;
-        limbs.castShadow = limbs.receiveShadow = limbs.userData.fixed = true;
+        limbs.castShadow = !mobile;
+        limbs.receiveShadow = limbs.userData.fixed = true;
         scene.add(limbs);
       }
       group.forEach((tree, i) => {
@@ -2345,6 +2416,7 @@ function vegetation(scene, mobile) {
       stand.userData.fixed = k < 3 || k > 4;
       stand.castShadow = k < 3 || k > 4;
       stand.receiveShadow = k !== 4;
+      stand.renderOrder = 2;
       stand.computeBoundingSphere();
       if (limbs) limbs.boundingSphere = stand.boundingSphere;
       scene.add(stand);
@@ -2454,6 +2526,7 @@ function vegetation(scene, mobile) {
     const dt = lastT ? min(0.1, max(0, t - lastT)) : 0.016;
     lastT = t;
     time.value = t;
+    settle(dt);
     const canopyDirty = new Set();
     for (const tr of treeRecs) {
       if (tr.was && !tr.solid.fallen) {
@@ -2527,6 +2600,8 @@ function vegetation(scene, mobile) {
         q.stand.geometry = far ? q.sparse : q.full;
       }
       if (q.small) q.stand.visible = d < q.small * near;
+      // Las ramas de adentro de la copa no se ven de lejos.
+      if (q.limbs) q.limbs.visible = d < 95 * near;
     }
     // Pocas por cuadro: al correr no se traba, y las que faltan están lejos, todavía sin crecer.
     let budget = started ? 700 : 1e9;
@@ -2535,30 +2610,53 @@ function vegetation(scene, mobile) {
   };
   let lean = 1,
     near = 1, // distancia del detalle fino
-    tierNow = 0;
-  update.reach = (k) => ((near = k), thickets.reach(k), (ralea.value.x = 22 * k), (ralea.value.y = 50 * k), encoge.value.set(120 * k, 205 * k));
+    nearGoal = 1,
+    tierNow = -1,
+    leafGoal = null; // fracción de hojas de cerca y de lejos a la que se va llegando
+  const spread = (k) => ((near = k), (ralea.value.x = 22 * k), (ralea.value.y = 50 * k), encoge.value.set(100 * k, 205 * k));
+  update.reach = (k) => {
+    thickets.reach(k);
+    nearGoal = k;
+    if (!lastT) spread(k);
+  };
+  const leafRange = (z, w) => {
+    for (const [g, sparse] of crowns) g.setDrawRange(0, parte(g, z)), sparse.setDrawRange(0, parte(g, w));
+  };
+  // Los cambios de calidad en plena partida se hacen de a poco: nada salta de altura.
+  function settle(dt) {
+    if (near !== nearGoal) spread(near + max(-dt * 0.15, min(dt * 0.15, nearGoal - near)));
+    if (leafGoal) {
+      const v = ralea.value,
+        s = dt * 0.15;
+      v.z += max(-s, min(s, leafGoal[0] - v.z));
+      v.w += max(-s, min(s, leafGoal[1] - v.w));
+      if (v.z === leafGoal[0] && v.w === leafGoal[1]) leafRange(...leafGoal), (leafGoal = null);
+    }
+    for (const g of grassRings) g?.glide(dt);
+  }
   // Cuánto del alcance del pasto se usa: baja cuando el teléfono no llega.
   update.lean = (k) => {
     if (k === lean) return;
     lean = k;
-    update.setTier(tierNow);
+    if (tierNow >= 0) rings();
   };
   update.setTier = (q) => {
     thickets.setTier(q);
-    (ralea.value.z = [0.6, 0.85, 1, 1][q]), (ralea.value.w = [0.3, 0.45, 0.6, 0.8][q]);
-    for (const [g, sparse] of crowns) {
-      const n = (k) => 6 * Math.floor((g.index.count * k) / 6);
-      g.setDrawRange(0, n([0.6, 0.85, 1, 1][q]));
-      sparse.setDrawRange(0, n([0.3, 0.45, 0.6, 0.8][q]));
-    }
-    // Alcance de cada anillo según la calidad.
-    const R = (mobile ? [[13, 40, 0], [17, 52, 100], [19, 54, 112], [20, 54, 112]] : [[15, 46, 90], [20, 62, 150], [25, 78, 190], [30, 80, 200]])[q].map((r) => r * lean);
+    const z = [0.6, 0.85, 1, 1][q],
+      w = [0.3, 0.45, 0.6, 0.8][q];
+    if (!lastT) (ralea.value.z = z), (ralea.value.w = w), leafRange(z, w);
+    else leafRange(max(z, ralea.value.z), max(w, ralea.value.w)), (leafGoal = [z, w]);
     tierNow = q;
-    grassRings[0].size(R[0], -9, 0.42);
-    desert ? grassRings[1].size(R[1], -9, 0.35) : grassRings[1].size(R[1], R[0] * 0.8, 0.5);
-    grassRings[2]?.size(R[2], R[1] * 0.75, 0.4);
-    grassRings[3]?.size(R[0] * 1.2, -9, 0.4);
-    started = false;
+    rings();
   };
+  function rings() {
+    // Alcance de cada anillo según la calidad.
+    const R = (mobile ? [[13, 40, 0], [17, 52, 100], [19, 54, 112], [20, 54, 112]] : [[15, 46, 90], [20, 62, 150], [25, 78, 190], [30, 80, 200]])[tierNow],
+      k = lean;
+    grassRings[0].size(R[0] * k, -9, 0.42, R[0]);
+    desert ? grassRings[1].size(R[1] * k, -9, 0.35, R[1]) : grassRings[1].size(R[1] * k, R[0] * k * 0.8, 0.5, R[1]);
+    grassRings[2]?.size(R[2] * k, R[1] * k * 0.75, 0.4, R[2]);
+    grassRings[3]?.size(R[0] * k * 1.2, -9, 0.4, R[0] * 1.2);
+  }
   return update;
 }

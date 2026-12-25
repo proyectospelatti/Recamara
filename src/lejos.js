@@ -1,13 +1,14 @@
 // Versiones livianas de los vehículos según la distancia. Cada pieza se simplifica una sola vez
 // juntando los puntos que caen en la misma celda; de lejos no se nota y se dibuja mucho menos.
 import * as T from 'three';
+import { shadeOnly } from './ahorro.js';
 
 const NOTHING = new T.BufferGeometry();
 NOTHING.setAttribute('position', new T.Float32BufferAttribute([], 3));
 const cache = new WeakMap();
 // Celda de cada punto como un solo número (hasta ±1024 celdas por eje).
 const spotOf = (p, i, cell) => ((Math.round(p.getX(i) / cell) + 1024) * 2048 + Math.round(p.getY(i) / cell) + 1024) * 2048 + Math.round(p.getZ(i) / cell) + 1024;
-function simplify(geo, cell) {
+export function simplify(geo, cell) {
   const src = geo.attributes,
     pos = src.position,
     nor = src.normal,
@@ -98,13 +99,14 @@ function average(map) {
   means.set(map, out);
   return out;
 }
-function slim(list) {
+const eased = new WeakMap(); // en el celular, las ruedas todavía más simples
+function slim(list, level = 1) {
   const key = list[0].userData.fullGeo ?? list[0].geometry;
   let out = slims.get(key);
-  if (!out) slims.set(key, (out = merge(list, 1)));
-  return out;
+  if (!out) slims.set(key, (out = []));
+  return (out[level] ??= merge(list, level));
 }
-function merge(list, level) {
+function merge(list, level, where) {
   const P = [], N = [], C = [];
   const at = new T.Vector3(), turn = new T.Matrix3();
   for (const m of list) {
@@ -114,7 +116,8 @@ function merge(list, level) {
       count = geo.index ? geo.index.count : p.count;
     if (!p || !n) continue;
     m.updateMatrix();
-    turn.getNormalMatrix(m.matrix);
+    const place = where?.get(m) ?? m.matrix;
+    turn.getNormalMatrix(place);
     // Con textura, el color del material suele ser blanco: se usa el color medio de la imagen.
     const spans = geo.groups.length ? geo.groups : [{ start: 0, count, materialIndex: 0 }];
     for (const g of spans) {
@@ -125,7 +128,7 @@ function merge(list, level) {
       if (level > 1 && mat.metalness > 0.4) tone.multiplyScalar(0.4); // el metal refleja: sin reflejos quedaría blanco
       for (let k = g.start; k < Math.min(count, g.start + g.count); k++) {
         const i = geo.index ? geo.index.getX(k) : k;
-        at.fromBufferAttribute(p, i).applyMatrix4(m.matrix);
+        at.fromBufferAttribute(p, i).applyMatrix4(place);
         P.push(at.x, at.y, at.z);
         at.fromBufferAttribute(n, i).applyMatrix3(turn).normalize();
         N.push(at.x, at.y, at.z);
@@ -145,10 +148,13 @@ function bunches(root) {
   const out = [],
     add = (parent, list) => {
       if (list.length < 3) return;
-      const m = new T.Mesh(slim(list), plain);
+      const one = slim(list),
+        m = new T.Mesh(POCKET ? (eased.get(one) ?? eased.set(one, simplify(one, 0.035)).get(one)) : one, plain);
       m.name = 'slim';
-      m.castShadow = m.receiveShadow = true;
+      m.castShadow = !POCKET;
+      m.receiveShadow = true;
       m.layers.mask = 0;
+      m.userData.levels = [null, m.geometry, slim(list, 2)];
       // Fuera de las cuentas de vehicleDetail y de los restos quemados.
       m.userData.slim = true;
       parent.add(m);
@@ -161,28 +167,69 @@ function bunches(root) {
   return out;
 }
 const wheels = [],
-  LEAST = globalThis.matchMedia?.('(pointer: coarse)').matches ? 0.62 : 0.1;
+  POCKET = globalThis.matchMedia?.('(pointer: coarse)').matches,
+  LEAST = POCKET ? 0.62 : 0.1;
+// En el celular la sombra de un vehículo la tira una malla aparte: una por conjunto (casco con ruedas, torreta, arma), con
+// pocos triángulos, en vez de sus cincuenta piezas enteras.
+function silhouette(root) {
+  const { of, where } = gather(root, (o) => {
+    if (!o.isMesh || o.isSkinnedMesh || o.userData.slim || !o.castShadow) return false;
+    o.castShadow = false;
+    return !o.isInstancedMesh && !!o.geometry?.attributes.normal;
+  });
+  for (const [parent, list] of of) {
+    const key = sameAs(list, where);
+    let geo = shades.get(key);
+    if (!geo) {
+      shades.set(key, (geo = simplify(merge(list, 2, where), 0.1)));
+      if (geo !== NOTHING) for (const n of ['normal', 'color']) geo.deleteAttribute(n);
+    }
+    if (geo === NOTHING) continue;
+    const m = new T.Mesh(geo, plain);
+    m.name = 'slim';
+    m.userData.slim = true;
+    m.castShadow = true;
+    m.layers.mask = 0;
+    parent.add(m);
+    shadeOnly.add(m);
+  }
+}
 // Muy lejos, donde un vehículo ocupa unos pocos puntos: cada conjunto que se mueve por su cuenta (el casco, la torreta,
 // cada rueda) es una sola malla de celdas grandes, con el color medio de sus piezas. De cincuenta dibujos pasa a unos pocos.
-const lumps = new Map();
-function lump(list) {
-  const key = list.map((m) => (m.userData.fullGeo ?? m.geometry).uuid.slice(0, 8) + [].concat(m.material).map((q) => q.uuid.slice(0, 8)) + m.position.x.toFixed(2) + m.position.y.toFixed(2) + m.position.z.toFixed(2)).join();
+const lumps = new Map(),
+  shades = new Map();
+// Lo que se mueve por su cuenta de verdad; lo demás (ruedas, puertas, interior) de lejos va quieto con el casco.
+const MOVERS = new Set(['turret', 'gun', 'tube', 'topmount', 'topgun', 'mount']);
+function gather(root, wanted) {
+  root.updateMatrixWorld(true);
+  const of = new Map(),
+    where = new Map();
+  root.traverse((o) => {
+    if (!wanted(o)) return;
+    let q = o.parent;
+    while (q !== root && !MOVERS.has(q.name)) q = q.parent;
+    where.set(o, new T.Matrix4().copy(q.matrixWorld).invert().multiply(o.matrixWorld));
+    const l = of.get(q) || [];
+    l.push(o), of.set(q, l);
+  });
+  return { of, where };
+}
+const sameAs = (list, where) => list.map((m) => (m.userData.fullGeo ?? m.geometry).uuid.slice(0, 8) + [].concat(m.material).map((q) => q.uuid.slice(0, 8)) + where.get(m).elements.map((v) => Math.round(v * 50))).join();
+function lump(list, where) {
+  const key = sameAs(list, where);
   let out = lumps.get(key);
-  if (!out) lumps.set(key, (out = simplify(merge(list, 2), 0.13)));
+  if (!out) lumps.set(key, (out = simplify(merge(list, 2, where), 0.13)));
   return out;
 }
 function remote(root) {
   const out = { lumps: [], all: [] },
-    of = new Map();
-  root.traverse((o) => {
-    if (!o.isMesh || o.isSkinnedMesh || o.userData.slim) return;
-    out.all.push(o);
-    if (o.isInstancedMesh || !o.geometry?.attributes.normal || [].concat(o.material).every((m) => m.transparent)) return;
-    const l = of.get(o.parent) || [];
-    l.push(o), of.set(o.parent, l);
-  });
+    { of, where } = gather(root, (o) => {
+      if (!o.isMesh || o.isSkinnedMesh || o.userData.slim) return false;
+      out.all.push(o);
+      return !(o.isInstancedMesh || !o.geometry?.attributes.normal || [].concat(o.material).every((m) => m.transparent));
+    });
   for (const [parent, list] of of) {
-    const geo = lump(list);
+    const geo = lump(list, where);
     if (geo === NOTHING) continue;
     const m = new T.Mesh(geo, plain);
     m.name = 'slim';
@@ -206,6 +253,7 @@ export function prepare(root) {
   });
   root.userData.bunches ??= bunches(root);
   root.userData.remote ??= remote(root);
+  if (POCKET) silhouette(root);
 }
 // Elige el nivel de cada pieza. far: distancia a la cámara; k: cuánto detalle pide la calidad.
 export function vehicleDetail(root, far, k, intact = true) {
@@ -242,6 +290,7 @@ export function vehicleDetail(root, far, k, intact = true) {
   const join = level > 0 && intact;
   for (const { m, list } of (root.userData.bunches ??= bunches(root))) {
     m.layers.mask = join ? 1 : 0;
+    if (join) m.geometry = m.userData.levels[level];
     for (const o of list) o.layers.mask = join ? 0 : 1;
   }
 }

@@ -51,9 +51,10 @@ export function shadowInterval() {
 
 // El desplazamiento sigue interpolado cada cuadro. La pose consume todo el tiempo
 // transcurrido, con un límite de 50 ms entre poses para no frenar la marcha.
+const POCKET = globalThis.matchMedia?.('(pointer: coarse)').matches;
 export function poseTime(o, dt, distance, urgent, id = 0) {
   const elapsed = (o.poseWait || 0) + dt;
-  const interval = urgent || distance < 130 ? 0 : distance < 230 ? 1 / 40 : 1 / 30;
+  const interval = urgent ? 0 : POCKET ? (distance < 45 ? 0 : distance < 110 ? 1 / 30 : 1 / 20) : distance < 130 ? 0 : distance < 230 ? 1 / 40 : 1 / 30;
   // Escalonar la primera espera para que un escuadrón no caiga entero en el mismo cuadro.
   if (interval !== o.poseInterval) {
     o.poseInterval = interval;

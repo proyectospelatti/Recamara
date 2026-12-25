@@ -442,7 +442,7 @@ export function furnish(scene, light, mobile) {
   }
   const sets = [];
   const make = (name, count, lo, cast) => {
-    const g = lo === 2 ? name === 'molino_agua' ? mold(name, true) : coarse(mold(name, true)) : name === 'trigo' ? wheat(mold(name, lo), mobile, lo) : mold(name, lo);
+    const g = lo === 2 ? name === 'molino_agua' ? mold(name, true) : coarse(mold(name, true)) : lo && mobile && name === 'saco' ? merged(mold(name, true), 5) : name === 'trigo' ? wheat(mold(name, lo), mobile, lo) : mold(name, lo);
     g.setAttribute('aDim', new T.InstancedBufferAttribute(new Float32Array(count).fill(1), 1).setUsage(T.DynamicDrawUsage));
     const mesh = new T.InstancedMesh(g, mat, count);
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
@@ -458,7 +458,7 @@ export function furnish(scene, light, mobile) {
   const thin = new Set(['alfombra', 'cuadro', 'tapiz', 'lampara', 'almohadon']);
   for (const [k, list] of kinds) {
     const cap = min(list.length, k === 'saco' ? (mobile ? 700 : 2200) : CROPS.has(k) ? (mobile ? 700 : 1700) : 260);
-    sets.push({ k, list, cap, hi: make(k, min(list.length, k === 'saco' ? 400 : CROPS.has(k) ? 320 : 60), false, !thin.has(k)), lo: make(k, cap, true, !thin.has(k) && !CROPS.has(k)), fa: GRIDS[k] ? make(k, list.length, 2, false) : null, far: FAR[k] ?? 60, near: k === 'trigo' && mobile ? 7.5 : (NEAR[k] ?? 11) });
+    sets.push({ k, list, cap, hi: make(k, min(list.length, k === 'saco' ? 400 : CROPS.has(k) ? 320 : 60), false, !thin.has(k)), lo: make(k, cap, true, !thin.has(k) && !CROPS.has(k) && !(mobile && k === 'saco')), fa: GRIDS[k] ? make(k, list.length, 2, false) : null, far: FAR[k] ?? 60, near: k === 'trigo' && mobile ? 7.5 : (NEAR[k] ?? 11) });
   }
   // Puertas: dos hojas por vano. a: apertura actual (0 a 1).
   const leaves = [make('hoja', doors.length * 2 || 1, false, true), make('hoja', doors.length * 2 || 1, true, true)],

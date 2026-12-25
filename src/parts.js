@@ -504,6 +504,57 @@ export function camoFor(style, team, floor = 0, dusty = 1) {
 }
 
 // Mapa de entorno procedural (PMREM): da reflejos realistas al acero, miras y vidrios.
+// En el celular, el reflejo del ambiente sale de una tablita: alto de la mirada contra aspereza. Con la imagen completa cada
+// píxel de un soldado, un arma o un vehículo leía ocho veces la textura y hacía las cuentas de las seis caras de un cubo.
+const EASY = globalThis.matchMedia?.('(pointer: coarse)').matches;
+if (EASY) {
+  const c = T.ShaderChunk,
+    was = c.envmap_physical_pars_fragment;
+  c.envmap_physical_pars_fragment = was
+    .replace('textureCubeUV( envMap, envMapRotation * worldNormal, 1.0 )', 'textureLod( envMap, vec2( 0.97, worldNormal.y * 0.5 + 0.5 ), 0.0 )')
+    .replace('textureCubeUV( envMap, envMapRotation * reflectVec, roughness )', 'textureLod( envMap, vec2( roughness, reflectVec.y * 0.5 + 0.5 ), 0.0 )');
+  if (c.envmap_physical_pars_fragment.includes('textureCubeUV')) throw Error('Cambió el ambiente de three');
+}
+function easySky(ctx) {
+  const { max, sin, cos, PI } = Math,
+    N = 32,
+    { data: d } = ctx.getImageData(0, 0, 128, 64),
+    row = [], // color medio de cada altura, en luz lineal
+    lin = (v) => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  for (let j = 0; j < 64; j++) {
+    const s = [0, 0, 0];
+    for (let i = 0; i < 128; i++) for (let k = 0; k < 3; k++) s[k] += lin(d[4 * (j * 128 + i) + k]) / 128;
+    row.push(s);
+  }
+  const out = new Uint16Array(N * N * 4);
+  for (let r = 0; r < N; r++) {
+    const rough = max(0.06, (r + 0.5) / N),
+      power = max(1, (2 / rough ** 4 - 2) / 4);
+    for (let y = 0; y < N; y++) {
+      const up = ((y + 0.5) / N) * 2 - 1,
+        flat = Math.sqrt(1 - up * up),
+        s = [0, 0, 0];
+      let sum = 0;
+      for (let j = 0; j < 64; j++) {
+        const a = (0.5 - (j + 0.5) / 64) * PI,
+          sa = sin(a),
+          ca = cos(a);
+        for (let i = 0; i < 12; i++) {
+          const w = max(0, up * sa + flat * ca * cos(((i + 0.5) / 12) * PI)) ** power * ca;
+          sum += w;
+          for (let k = 0; k < 3; k++) s[k] += row[j][k] * w;
+        }
+      }
+      // Muy pulido y mirando justo entre dos filas: vale la fila de ese alto.
+      const j = Math.min(63, Math.floor((0.5 - Math.asin(up) / PI) * 64)),
+        v = sum > 1e-6 ? s.map((q) => q / sum) : row[j];
+      for (let k = 0; k < 4; k++) out[4 * (y * N + r) + k] = T.DataUtils.toHalfFloat(k < 3 ? v[k] : 1);
+    }
+  }
+  const t = new T.DataTexture(out, N, N, T.RGBAFormat, T.HalfFloatType, T.CubeUVReflectionMapping, T.ClampToEdgeWrapping, T.ClampToEdgeWrapping, T.LinearFilter, T.LinearFilter);
+  t.needsUpdate = true;
+  return t;
+}
 export function applyEnv(scene, renderer, studio = false) {
   if (!renderer || !scene) return;
   let store = envCache.get(renderer);
@@ -549,6 +600,7 @@ export function applyEnv(scene, renderer, studio = false) {
       drawSpot(42, 17, 16, 'rgba(255,235,190,0.95)');
       drawSpot(104, 24, 20, 'rgba(190,220,248,0.45)');
     }
+    if (EASY) return void (scene.environment = store[key] = easySky(x));
     const tex = new T.CanvasTexture(c);
     tex.mapping = T.EquirectangularReflectionMapping;
     tex.colorSpace = T.SRGBColorSpace;

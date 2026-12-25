@@ -50,7 +50,8 @@ function geometry([, , mat, off, nv, io, ni]) {
   g.setIndex(new T.BufferAttribute(new Uint16Array(data, io, ni), 1));
   return g;
 }
-const built = {};
+const built = {},
+  POCKET = globalThis.matchMedia?.('(pointer: coarse)').matches;
 // Grupos del modelo: { body: Group, action: Group, 'mag/std': Group… }. Se construye una sola vez.
 export function blenderModel(name, detail = true) {
   const key = name + (detail ? '' : '-');
@@ -60,7 +61,7 @@ export function blenderModel(name, detail = true) {
   for (const row of head.tabla) {
     if (row[0] !== key) continue;
     const m = new T.Mesh(geometry(row), materialFor(row[2]));
-    m.castShadow = true;
+    m.castShadow = !POCKET; // la sombra de un fusil no se distingue de la del soldado
     (out[row[1]] ??= new T.Group()).add(m);
   }
   return (built[key] = out);

@@ -8,8 +8,8 @@ import { SUPPLY } from './suministros.js';
 import { SIZE, HALF, CELL, lakes, LAKE_Y, roadLines, roadNear, paved, waterAt, wild, forest, sectors, shore } from './terreno.js';
 import { broadleaf, needles, scales, broadCrown, pineCrown, cypressCrown, shrub, thicket, foliage, leafPhoto, trunk } from '../trees.js';
 import { bushes } from '../matorrales.js';
-import { rustling } from '../matas.js';
-import { rankLeaves, thinning, arriving } from '../fundido.js';
+import { rustling, FLAT_TRIM } from '../matas.js';
+import { rankLeaves, thinning, arriving, parte } from '../fundido.js';
 import { abrirGrupo, abrirCalcos, LoteLib, moldeLib, materialLib } from '../props-liberation-mallas.js';
 import { PROPS } from '../props-liberation.js';
 import base from './base.bin';
@@ -95,8 +95,8 @@ export function landscape(scene, H, mobile) {
         f = 1 / sqrt(64 + a * a + b * b);
       return [a * f, 8 * f, b * f];
     };
-  function patch(x0, z0, step) {
-    const n = PATCH / step,
+  function patch(x0, z0, step, wide = PATCH) {
+    const n = wide / step,
       pos = [],
       nor = [],
       uv = [],
@@ -137,8 +137,21 @@ export function landscape(scene, H, mobile) {
         m = new T.Mesh(lod[1], soil);
       m.receiveShadow = true;
       m.matrixAutoUpdate = false;
+      m.renderOrder = 5; // el suelo, después de todo lo que lo tapa
       scene.add(m);
       patches.push({ m, lod, x: x + PATCH / 2, z: z + PATCH / 2, near: false });
+    }
+
+  // Muy lejos, cuatro parches en uno: la cuarta parte de los dibujos.
+  const blocks = [];
+  for (let x = -HALF; x < HALF; x += PATCH * 2)
+    for (let z = -HALF; z < HALF; z += PATCH * 2) {
+      const m = new T.Mesh(patch(x, z, CELL * 4, PATCH * 2), soil);
+      m.matrixAutoUpdate = m.visible = false;
+      m.receiveShadow = true;
+      m.renderOrder = 5;
+      scene.add(m);
+      blocks.push({ m, x: x + PATCH, z: z + PATCH, on: false, parts: patches.filter((q) => q.x > x && q.x < x + PATCH * 2 && q.z > z && q.z < z + PATCH * 2) });
     }
 
   // ---------- Caminos ----------
@@ -424,7 +437,7 @@ export function landscape(scene, H, mobile) {
     list.push(t);
   };
   for (const o of solids) if (o.kind === 'tree') plant({ x: o.x, z: o.z, y: o.y, h: o.h, w: o.w, k: o.variant === 0 && o.phase > 0.5 ? 4 : o.variant, solid: o, ry: o.phase * 3, fall: 0 });
-  for (const b of bushes) plant({ x: b.x, z: b.z, y: b.y - 0.12, h: b.h * 1.12, r: b.r, w: 0, k: 5, bush: b });
+  for (const b of bushes) plant({ x: b.x, z: b.z, y: b.y - 0.12, h: b.h * 1.12 * FLAT_TRIM[1], r: b.r * FLAT_TRIM[0], w: 0, k: 5, bush: b });
   const trees = list.length;
   // Arbustos: orillas del bosque, banquinas y campo.
   for (let i = 0; i < (mobile ? 6000 : 12000); i++) {
@@ -436,7 +449,7 @@ export function landscape(scene, H, mobile) {
     if (sectors.some((q) => hypot(q.x - x, q.z - z) < (q.kind === 'base' ? 64 : q.kind === 'ciudad' ? 0 : 24))) continue;
     plant({ x, z, y: y - 0.15, h: 0.54 + rnd() ** 2 * 1.37, w: 0, k: 3 });
   }
-  // Tarjetas de lejos, en manchones de 256 m.
+  // Tarjetas de lejos, en manchones de 512 m.
   const cardMat = (name, kind) => {
     const m = plants(leafPhoto(name, () => leaves(kind, 0)));
     m.customProgramCacheKey = () => 'lejos' + H.tier();
@@ -450,7 +463,7 @@ export function landscape(scene, H, mobile) {
     const by = new Map();
     for (let i = 0; i < trees; i++) {
       const t = list[i],
-        k = (t.k === 5 ? 2 : t.k === 1 || t.k === 2 ? 1 : 0) + 3 * (floor((t.x + HALF) / 256) + 8 * floor((t.z + HALF) / 256));
+        k = (t.k === 5 ? 2 : t.k === 1 || t.k === 2 ? 1 : 0) + 3 * (floor((t.x + HALF) / 512) + 8 * floor((t.z + HALF) / 512));
       if (!by.has(k)) by.set(k, []);
       by.get(k).push(t);
     }
@@ -510,7 +523,7 @@ export function landscape(scene, H, mobile) {
     // Se recalcula cada 3 m: las franjas terminan antes, para que al cambiar ya no quede diferencia.
     fuera.value.set(far * 0.8 - 4, far - 4);
     ralea.value.x = close * 0.45, ralea.value.y = close - 4;
-    encoge.value.set(brush * zoom * 0.6, brush * zoom - 4);
+    encoge.value.set(brush * zoom * 0.35, brush * zoom - 4);
     for (let i = max(0, floor((p.x - far + HALF) / GRID)); i <= (p.x + far + HALF) / GRID; i++)
       for (let j = max(0, floor((p.z - far + HALF) / GRID)); j <= (p.z + far + HALF) / GRID; j++)
         for (const t of cells.get(i * 100 + j) || []) {
@@ -639,7 +652,9 @@ export function landscape(scene, H, mobile) {
     const k = s.turn ? -s.d : s.d;
     return [q.x - q.side * (6 + s.d * 0.3), q.z + q.side * k];
   };
-  let tide = -1;
+  let tide = -1,
+    goal = null, // alcance del bosque al que se llega de a poco
+    low4 = 300;
   function sail(sea, t, dt, p) {
     if (tide < 0 || abs(sea - tide) > 0.6) tide = sea;
     else tide += dt + (sea - tide) * min(1, dt * 2);
@@ -693,13 +708,12 @@ export function landscape(scene, H, mobile) {
       regrow();
     },
     setTier(q) {
-      R = [58, 78, 105, 140][q] * (mobile ? 0.85 : 1);
-      near = [30, 40, 52, 66][q];
-      brush = [52, 62, 76, 90][q];
+      goal = [[58, 78, 105, 140][q] * (mobile ? 0.85 : 1), [30, 40, 52, 66][q], [52, 62, 76, 90][q]];
+      if (!time.value) [R, near, brush] = goal;
+      low4 = q === 0 ? 200 : 300;
       ralea.value.z = [0.6, 0.85, 1, 1][q], ralea.value.w = [0.3, 0.42, 0.55, 0.7][q];
       lx = 1e9;
-      const n = (g, k) => 6 * floor((g.index.count * k) / 6);
-      for (const s of sets) s.full.setDrawRange(0, n(s.full, [0.6, 0.85, 1, 1][q])), s.sparse.setDrawRange(0, n(s.sparse, [0.3, 0.42, 0.55, 0.7][q]));
+      for (const s of sets) s.full.setDrawRange(0, parte(s.full, [0.6, 0.85, 1, 1][q])), s.sparse.setDrawRange(0, parte(s.sparse, [0.3, 0.42, 0.55, 0.7][q]));
       lot.alcance = [0.5, 0.65, 0.85, 1][q] * (mobile ? 0.8 : 1);
       lot.ultima.x = 1e9;
     },
@@ -710,10 +724,22 @@ export function landscape(scene, H, mobile) {
       cam.getWorldDirection(look);
       for (const q of patches) {
         const d = max(abs(q.x - p.x), abs(q.z - p.z)) - PATCH / 2,
-          on = d < (q.near ? 460 : 430) * (mobile ? 0.7 : 1);
+          on = d < (mobile ? low4 : 430) + (q.near ? 25 : 0);
         if (on !== q.near) (q.near = on), (q.m.geometry = q.lod[on ? 0 : 1]);
       }
+      for (const b of blocks) {
+        const on = max(abs(b.x - p.x), abs(b.z - p.z)) - PATCH > (mobile ? 330 : 700) * zoom - (b.on ? 30 : 0);
+        if (on === b.on) continue;
+        b.m.visible = b.on = on;
+        for (const q of b.parts) q.m.visible = !on;
+      }
       for (const w of ways) w.m.visible = hypot(w.c.x - p.x, w.c.z - p.z) - w.r < (mobile ? 270 : 400);
+      if (goal) {
+        const go = (a, b) => a + max(-dt * 9, min(dt * 9, b - a));
+        (R = go(R, goal[0])), (near = go(near, goal[1])), (brush = go(brush, goal[2]));
+        lx = 1e9;
+        if (R === goal[0] && near === goal[1] && brush === goal[2]) goal = null;
+      }
       forestUpdate(p, Math.atan2(-look.x, -look.z), zoom, dt);
       const reach = lot.alcance;
       lot.alcance = reach * zoom;

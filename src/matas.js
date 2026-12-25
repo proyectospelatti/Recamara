@@ -230,9 +230,14 @@ export function bushShape(seed, cards) {
   return { leaves: geo({ p, n, uv, core, c: col, i: quads.flat() }), wood: geo(wood) };
 }
 
+// La de ramas y la de planos no miden lo mismo con la misma escala: con esto las dos quedan del mismo alto y ancho, y al
+// acercarse la mata no crece de golpe. [ancho, alto]
+const TRIM = [0.87, 0.81];
+export const FLAT_TRIM = [1.17, 1.17];
 // ---------- Las de alrededor ----------
 export function closeBushes(scene, { time, mobile, skin, color = 0xffffff }) {
-  const CAP = mobile ? 12 : 34,
+  const CAP = mobile ? 14 : 34,
+    SPARE = 8, // de más, para que el borde se achique de a poco cuando hay muchas juntas
     REACH = mobile ? 17 : 30,
     kinds = mobile ? 2 : 3,
     tex = leafPhoto(desert ? 'ramitas_secas' : 'ramitas', null, mobile ? 512 : 1024),
@@ -243,8 +248,8 @@ export function closeBushes(scene, { time, mobile, skin, color = 0xffffff }) {
   tex.wrapS = tex.wrapT = T.RepeatWrapping;
   for (let k = 0; k < kinds; k++) {
     const { leaves, wood } = bushShape(411 + k * 37, mobile ? 112 : 230);
-    const m = new T.InstancedMesh(leaves, mat, CAP),
-      w = new T.InstancedMesh(wood, bark, CAP);
+    const m = new T.InstancedMesh(leaves, mat, CAP + SPARE),
+      w = new T.InstancedMesh(wood, bark, CAP + SPARE);
     for (const q of [m, w]) {
       q.instanceMatrix.setUsage(T.DynamicDrawUsage);
       q.frustumCulled = false;
@@ -270,7 +275,9 @@ export function closeBushes(scene, { time, mobile, skin, color = 0xffffff }) {
     lyaw = 0,
     lt = 0,
     reach = 1,
-    on = true;
+    on = true,
+    goal = 0, // hasta dónde van las de ramas; el borde (edge) lo sigue sin saltos
+    most = 1e9;
   return {
     sets,
     // Calidad baja: más cerca y con menos hojas; en la mínima, solo los planos.
@@ -288,11 +295,18 @@ export function closeBushes(scene, { time, mobile, skin, color = 0xffffff }) {
       const b = bushAt(p.x, p.z, 0.25),
         inside = on && b && p.y < b.y + b.h + 0.2 ? 1 : 0;
       within.value += (inside - within.value) * min(1, max(0, time.value - lt) * 7);
+      const dt = min(0.1, max(0, time.value - lt));
       lt = time.value;
+      if (edge.value !== goal) {
+        const from = max(0, edge.value),
+          step = max(5, abs(goal - from) * 1.2) * dt;
+        edge.value = min(most, from + max(-step, min(step, goal - from))) || -1;
+        if (!goal && edge.value < 0.3) edge.value = -1;
+      }
       const wide = zoom > 1.25;
       if (hypot(p.x - lx, p.z - lz) < 0.8 && zoom === lk && (!wide || abs(Math.atan2(sin(yaw - lyaw), cos(yaw - lyaw))) < 0.08)) return;
       (lx = p.x), (lz = p.z), (lk = zoom), (lyaw = yaw);
-      let far = on ? REACH * reach * min(2.2, zoom) : 0;
+      const far = on ? REACH * reach * min(2.2, zoom) : 0;
       const fx = -sin(yaw),
         fz = -cos(yaw),
         near = [];
@@ -307,14 +321,16 @@ export function closeBushes(scene, { time, mobile, skin, color = 0xffffff }) {
           near.push([d, b]);
         }
       near.sort((a, b) => a[0] - b[0]);
-      if (near.length > CAP) (far = near[CAP][0]), (near.length = CAP);
-      edge.value = far || -1;
+      most = near.length > CAP + SPARE ? near[CAP + SPARE][0] : 1e9;
+      goal = near.length > CAP ? near[CAP][0] : far;
+      if (near.length > CAP + SPARE) near.length = CAP + SPARE;
+      if (edge.value > most) edge.value = most;
       const count = sets.map(() => 0);
       for (const [, b] of near) {
         const k = b.id % kinds,
           s = sets[k].m,
-          w = b.r * 2.3;
-        s.setMatrixAt(count[k], M.compose(P.set(b.x, b.y - 0.12, b.z), Q.setFromAxisAngle(UP, b.cry || 0), S.set(w, b.h * 1.12, w)));
+          w = b.r * 2.3 * TRIM[0];
+        s.setMatrixAt(count[k], M.compose(P.set(b.x, b.y - 0.12, b.z), Q.setFromAxisAngle(UP, b.cry || 0), S.set(w, b.h * 1.12 * TRIM[1], w)));
         s.setColorAt(count[k]++, C.setRGB(...b.tint));
       }
       sets.forEach(({ m, w }, k) => {

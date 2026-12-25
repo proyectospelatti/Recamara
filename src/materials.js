@@ -89,9 +89,41 @@ const PHOTO = `
  }`;
 // La misma para todos los materiales que la usan.
 export const surfU = { value: null };
+// Uno sobre el color medio de cada capa, en luz lineal. Antes se leía de la textura en cada píxel del suelo.
+export const meanU = { value: Array.from({ length: COUNT }, () => new T.Vector3(1, 1, 1)) };
+// En el celular, una cuenta corta en vez de tres potencias por píxel; la diferencia no llega al 3 %.
+const QUICK = globalThis.matchMedia?.('(pointer: coarse)').matches;
+const lin = (c) => (QUICK ? c * c * (c * 0.28 + 0.72) : c ** 2.2);
+function means(renderer, tex) {
+  const rt = new T.WebGLRenderTarget(COUNT, 1, { depthBuffer: false, minFilter: T.NearestFilter, magFilter: T.NearestFilter }),
+    mat = new T.RawShaderMaterial({
+      glslVersion: T.GLSL3,
+      uniforms: { surf: { value: tex } },
+      vertexShader: 'in vec3 position;void main(){gl_Position=vec4(position.xy,0.,1.);}',
+      fragmentShader: 'precision highp float;precision highp sampler2DArray;uniform sampler2DArray surf;out vec4 o;void main(){o=textureLod(surf,vec3(.5,.5,floor(gl_FragCoord.x)),9.);}',
+      depthTest: false,
+      depthWrite: false,
+    }),
+    quad = new T.Mesh(new T.PlaneGeometry(2, 2), mat),
+    scene = new T.Scene(),
+    was = renderer.getRenderTarget(),
+    auto = renderer.shadowMap.autoUpdate,
+    px = new Uint8Array(COUNT * 4);
+  quad.frustumCulled = false;
+  scene.add(quad);
+  renderer.shadowMap.autoUpdate = false;
+  renderer.setRenderTarget(rt);
+  renderer.render(scene, new T.Camera());
+  renderer.readRenderTargetPixels(rt, 0, 0, COUNT, 1, px);
+  renderer.setRenderTarget(was);
+  renderer.shadowMap.autoUpdate = auto;
+  meanU.value.forEach((v, i) => v.set(...[0, 1, 2].map((k) => 1 / Math.max(0.02, lin(px[4 * i + k] / 255)))));
+  rt.dispose(), mat.dispose(), quad.geometry.dispose();
+}
 let shared = null;
 // Pinta las capas una sola vez. size: lado en píxeles.
-export function surfaceArray(renderer, size) {
+// sharp: cuántas muestras de más se leen en lo que se ve de refilón (el suelo). En el celular cuestan mucho.
+export function surfaceArray(renderer, size, sharp = 8) {
   if (shared) return shared;
   const program = (body) =>
     new T.RawShaderMaterial({
@@ -105,7 +137,7 @@ export function surfaceArray(renderer, size) {
   const rt = new T.WebGLArrayRenderTarget(size, size, COUNT, { depthBuffer: false, type: T.UnsignedByteType, format: T.RGBAFormat, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter, magFilter: T.LinearFilter });
   const tex = rt.texture;
   tex.wrapS = tex.wrapT = T.RepeatWrapping;
-  tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  tex.anisotropy = Math.min(sharp, renderer.capabilities.getMaxAnisotropy());
   tex.generateMipmaps = false;
   const mat = program('');
   const quad = new T.Mesh(new T.PlaneGeometry(2, 2), mat),
@@ -126,7 +158,8 @@ export function surfaceArray(renderer, size) {
   renderer.setRenderTarget(was);
   renderer.shadowMap.autoUpdate = auto;
   mat.dispose();
-  track(photographs(renderer, rt, quad, scene, cam, program(PHOTO)));
+  means(renderer, tex);
+  track(photographs(renderer, rt, quad, scene, cam, program(PHOTO)).then(() => means(renderer, tex)));
   return (shared = surfU.value = tex);
 }
 
@@ -175,5 +208,5 @@ export const SURF_PARS = `
 precision highp sampler2DArray;
 uniform sampler2DArray surf;
 const float SURF_SIZE[${COUNT}]=float[${COUNT}](${SIZES.map((s) => s.toFixed(2)).join(',')});
-vec3 surfLin(vec3 c){return pow(c,vec3(2.2));}
+vec3 surfLin(vec3 c){return ${QUICK ? 'c*c*(c*.28+.72)' : 'pow(c,vec3(2.2))'};}
 `;

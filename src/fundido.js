@@ -5,6 +5,9 @@
 import * as T from 'three';
 const NOISE = 'fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))';
 
+// Cuántas hojas de más (fracción) están achicándose a la vez. La malla de lejos tiene que incluirlas: parte(k).
+const MARGEN = 0.35;
+export const parte = (g, k) => 6 * Math.floor((g.index.count * Math.min(1, k * (1 + MARGEN))) / 6);
 // Lugar de cada hoja en el orden de dibujo (0 a 1): las últimas son las que faltan de lejos.
 export function rankLeaves(geo) {
   if (geo.attributes.puesto) return geo;
@@ -32,7 +35,9 @@ export function thinning(mat, { ralea, fuera, encoge }) {
         `#include <begin_vertex>
         float lejosDe=distance(instanceMatrix[3].xz,cameraPosition.xz);
         ${fuera ? 'vLejos=lejosDe;' : ''}
-        if(puesto>=mix(ralea.z,ralea.w,clamp((lejosDe-ralea.x)/(ralea.y-ralea.x),0.,1.)))transformed=vec3(0.);
+        // La hoja que le toca irse se achica hacia adentro de la planta mientras uno se aleja: ninguna se apaga de golpe.
+        float corte=mix(ralea.z,ralea.w,clamp((lejosDe-ralea.x)/(ralea.y-ralea.x),0.,1.))*${(1 + MARGEN).toFixed(2)};
+        transformed=mix(vec3(0.,transformed.y*.45,0.),transformed,smoothstep(0.,1.,clamp((corte-puesto)/(corte*${(MARGEN / (1 + MARGEN)).toFixed(4)}),0.,1.)));
         ${encoge ? 'transformed*=1.-smoothstep(encoge.x,encoge.y,lejosDe);' : ''}`,
       );
     if (fuera)

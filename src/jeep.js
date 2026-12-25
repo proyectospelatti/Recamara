@@ -1,4 +1,5 @@
 import { bend as buckle } from './abolladuras.js';
+import { part } from './ahorro.js';
 import { reshaped } from './lejos.js';
 import * as T from 'three';
 import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -727,7 +728,7 @@ export function updateJeep(obj, v, dt, steer = 0) {
     if (m.name === 'helm')
       m.rotation.set(-0.39, 0, T.MathUtils.lerp(m.rotation.z, -steer * 1.9, 1 - Math.exp(-dt * 14)));
   }
-  if (driverRig && driverRig.parent === obj) poseHands(obj.getObjectByName('helm'), dt);
+  if (driverRig && driverRig.parent === obj) poseHands(part(obj, 'helm'), dt);
 }
 
 // Abolladuras: hunde y arruga la carrocería en la zona del golpe y deja el metal raspado.

@@ -362,6 +362,9 @@ footer {
 }
 #tags > div {
   position: absolute;
+  left: 0;
+  top: 0;
+  will-change: translate;
   display: flex;
   align-items: center;
   flex-direction: column;
@@ -4687,3 +4690,37 @@ body.offline #join:has(#onlineOpen:not([hidden]) ~ #lanOpen:not([hidden])) #prac
 }
 @media (prefers-reduced-motion: reduce) { #nombre17, #nombre17 * { animation: none !important; } }
 #nombre17 .pie .borra { flex: 1 0 100%; min-height: 2.4rem; padding: 0; text-align: left; font: 600 1rem Barlow; letter-spacing: 0; color: #ffb08a; background: none; border: 0; }
+
+/* En el celular: nada que obligue a repintar o desenfocar la pantalla entera mientras se juega. */
+@media (pointer: coarse) {
+  #settings, #controlsModal { backdrop-filter: none; }
+  #controlsModal { background: #070d0ff0; }
+  #settings { background: #070c0ee6; }
+  #game.stunned::before { backdrop-filter: none; -webkit-backdrop-filter: none; background: #0b0906; opacity: calc(var(--daze, 0) * 0.34); }
+  #ko { backdrop-filter: none; -webkit-backdrop-filter: none; }
+  #air:after { animation: none; content: none; }
+}
+/* Misil contra el blindado con uno adentro: se cortan las luces, vuelven a los tirones y queda polvo en el aire. */
+#slam {
+  position: fixed;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  opacity: var(--out, 0);
+  background:
+    radial-gradient(ellipse 48% 42% at 50% 46%, rgba(9, 7, 5, 0.35), rgba(6, 5, 4, 0.8) 62%, #030202 100%);
+  will-change: opacity;
+}
+#slam::after {
+  content: '';
+  position: absolute;
+  inset: -20%;
+  opacity: var(--dust, 0);
+  background:
+    radial-gradient(ellipse 60% 26% at 30% 24%, rgba(150, 132, 104, 0.4), transparent 70%),
+    radial-gradient(ellipse 70% 30% at 74% 38%, rgba(128, 112, 88, 0.36), transparent 72%),
+    radial-gradient(ellipse 80% 34% at 48% 78%, rgba(104, 92, 74, 0.34), transparent 74%);
+}
+#slam.now::after { animation: slamDust 2.6s cubic-bezier(0.2, 0.6, 0.3, 1) both; }
+@keyframes slamDust { from { transform: translateY(-9%) scale(1.02); } to { transform: translateY(11%) scale(1.14); } }
+@media (prefers-reduced-motion: reduce) { #slam.now::after { animation: none; } }

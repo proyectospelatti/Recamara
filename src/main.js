@@ -18,7 +18,7 @@ import { makeVoices } from './voces.js';
 import { feet, FEET } from './pasto.js';
 import { vehicleDetail, prepare } from './lejos.js';
 import { battleView, shadowInterval, poseTime } from './render-budget.js';
-import { shadowPace, tieShadow, shadowsDrawn } from './ahorro.js';
+import { part, plateShadows, shadowPace, tieShadow, shadowsDrawn } from './ahorro.js';
 import * as T from 'three';
 import { blenderModel } from './modelos.js';
 import { makeSoldier } from './soldier.js';
@@ -173,6 +173,7 @@ try {
   throw e;
 }
 renderer.autoClear = false;
+plateShadows(renderer, touch);
 // La placa de video se reinició (pasa en celulares al volver de otra aplicación o con poca memoria): lo que
 // se calcula una sola vez al cargar se perdió, así que se vuelve a cargar todo en lugar de quedar en negro.
 $('scene').addEventListener('webglcontextlost', () => {
@@ -292,6 +293,57 @@ function knockout(dur) {
   navigator.vibrate?.([60, 40, 160]);
   audio.knockout(dur);
 }
+// Un misil o un cañonazo contra el blindado en el que uno va. La cabeza sale para el lado contrario del golpe y vuelve
+// hamacándose, el casco sigue temblando, se cortan las luces, zumba el oído y tarda unos segundos en pasar.
+// force: 1 si perforó, menos si la chapa aguantó o lo desvió.
+let slam = null;
+const dark = document.createElement('div');
+dark.id = 'slam';
+$('game').append(dark);
+function slammed(m, force) {
+  const now = performance.now() * 0.001,
+    // De qué lado vino, respecto de la mirada.
+    a = Math.atan2(m.dx || 0, m.dz || 0) - ctl.yaw;
+  if (slam && now - slam.at < 0.25 && slam.k >= force) return;
+  slam = { at: now, k: force, last: 0.9 + 2.5 * force, side: -Math.sin(a) || 0.4, front: Math.cos(a), seed: Math.random() * 9 };
+  shake = max(shake, 0.5 + 0.9 * force);
+  audio.concussion(0.6 + 2.6 * force);
+  navigator.vibrate?.(force > 0.6 ? [130, 50, 70, 40, 160] : [70, 40, 50]);
+  dark.classList.remove('now');
+  void dark.offsetWidth;
+  dark.classList.add('now');
+}
+// Cuánto aturde ahora mismo (0 a 1), y la vista que se oscurece.
+function slamLevel(now) {
+  if (!slam) return 0;
+  const t = now - slam.at,
+    left = 1 - t / slam.last;
+  if (left <= 0 || me.hp <= 0) {
+    slam = null;
+    dark.style.setProperty('--out', 0);
+    dark.style.setProperty('--dust', 0);
+    return 0;
+  }
+  // Apagón de un golpe; las luces vuelven con dos o tres parpadeos.
+  const back = min(1, t / (0.35 + 0.75 * slam.k)),
+    flick = t > 0.18 && back < 1 && Math.sin(t * 46 + slam.seed) + Math.sin(t * 27) > 0.9 ? 0.45 : 1,
+    out = (1 - back * back) * flick * (0.36 + 0.42 * slam.k) + 0.4 * slam.k * left * left;
+  dark.style.setProperty('--out', min(0.96, out).toFixed(2));
+  dark.style.setProperty('--dust', (min(1, t * 3) * left * slam.k).toFixed(2));
+  return slam.k * min(1, left * 1.35);
+}
+function slamCamera(now) {
+  if (!slam) return;
+  const t = now - slam.at,
+    k = slam.k * (fromBack() ? 0.45 : 1),
+    hit = Math.exp(-t * 5.2), // el latigazo
+    hull = Math.exp(-t * 3), // el casco que sigue vibrando
+    sway = Math.sin(min(1, t / 0.5) * 1.57) * max(0, 1 - t / slam.last); // el mareo
+  cam.rotation.z += k * slam.side * (0.17 * hit * Math.cos(t * 17) + 0.05 * sway * Math.sin(t * 2.6 + slam.seed));
+  cam.rotation.x += k * (0.12 * slam.front * hit * Math.cos(t * 15 + 0.4) - 0.035 * sway * Math.abs(Math.sin(t * 1.9)) + 0.012 * hull * Math.sin(t * 71));
+  cam.rotation.y += k * (0.08 * slam.side * hit * Math.sin(t * 13) + 0.02 * sway * Math.sin(t * 1.7) + 0.009 * hull * Math.sin(t * 83 + 1));
+  cam.position.y += k * 0.05 * hull * Math.sin(t * 63);
+}
 // Aturdido por una explosión (o recién despierto): la vista se oscurece, el oído zumba y el pulso tiembla.
 let daze = 0,
   stunWas = 0;
@@ -299,7 +351,7 @@ function dazed(dt) {
   const stun = me.hp > 0 && !(koLeft > 0) ? me.stun || 0 : 0;
   if (stun > stunWas + 0.6 && stun > 0.7) audio.concussion(stun);
   stunWas = stun;
-  const k = min(1, stun / 2.4);
+  const k = max(min(1, stun / 2.4), 0.85 * slamLevel(performance.now() * 0.001));
   daze = Math.abs(daze - k) < 0.004 ? k : mix(daze, k, 1 - Math.exp(-dt * (k > daze ? 22 : 3.5)));
   const seen = daze.toFixed(2);
   if (seen !== dazed.seen) {
@@ -646,7 +698,7 @@ function ownPort() {
   return gun.localToWorld(V(0.04, 0.05, -0.08));
 }
 function ownMuzzle() {
-  const f = seenBody()?.getObjectByName('flash');
+  const f = seenBody() && part(seenBody(), 'flash');
   if (!f) return fpToWorld(drawGun.muzzle);
   f.updateWorldMatrix(true, false);
   return f.getWorldPosition(V());
@@ -1617,7 +1669,10 @@ function onEvent(m) {
     return;
   }
   // Impacto del cañón contra un blindado: rebote, sin perforar o perforación, con su sonido y aviso.
-  if(m.kind==='plate')return onPlate(m);
+  if (m.kind === 'plate') {
+    if (car && m.target === car.id) slammed(m, m.penetrated ? 1 : m.res === 0 ? 0.4 : 0.7);
+    return onPlate(m);
+  }
   // Cohete del lanzacohetes: sale de la boca del tubo (la de la pantalla si es mío).
   if (m.kind === 'rocket') {
     const own = m.id === id;
@@ -1933,7 +1988,7 @@ function sync(s) {
     if (!snap) audio.door(null, state.vehicles[p.vehicle >= 0 ? p.vehicle : old.vehicle]?.kind === 1);
     if (riding && manning()) ctl.pitch = 0;
     if (riding && me.seat === 0 && car.kind !== 1 && !isQuad(car)) {
-      const helm = vehicles[car.id]?.getObjectByName('helm');
+      const helm = vehicles[car.id] && part(vehicles[car.id], 'helm');
       if (helm) drivingHands(helm);
     }
     if (riding) {
@@ -2383,8 +2438,8 @@ function animatePlayers(t, dt) {
       if (p.hp > 0 || p.vehicle >= 0) drop(root);
       else {
         root.visible = dist(me, p) < 465 && p.respawn > 2;
-        root.getObjectByName('shade').visible = false;
-        const flash = root.getObjectByName('flash');
+        part(root, 'shade').visible = false;
+        const flash = part(root, 'flash');
         if (flash) flash.visible = false;
         o.wasDead = true;
         continue;
@@ -2456,7 +2511,7 @@ function animatePlayers(t, dt) {
       root.rotation.set(0, o.face ?? ip.yaw, 0);
       layDown(root, { x: ip.x, y: ip.y, z: ip.z, yaw: ip.yaw }, max(o.lie || 0, o.dead));
     }
-    root.getObjectByName('shade').visible = !v;
+    part(root, 'shade').visible = !v;
     // Pasos de los demás en el instante en que el pie toca el suelo en la animación.
     // Los sonidos propios salen por otro lado.
     const near = own ? 1e3 : dist(me, p);
@@ -2549,7 +2604,7 @@ function animatePlayers(t, dt) {
     // Equipo que golpetea al trotar (1) o al correr (2).
     const free = (p.moving || p.brake > 0) && p.ground && !v && p.hp > 0 && near < 40;
     audio.gear(p.id, ip, !free ? 0 : p.sprint ? 2 : p.crouch || p.ads ? 0 : 1);
-    let flashNode = root.getObjectByName('flash');
+    let flashNode = part(root, 'flash');
     if (flashNode) flashNode.visible = o.fire > 0.62;
     // Accesorios a la vista y láser: apunta adonde mira; con el arma baja, adonde va el cañón.
     const gun = root.userData.gun;
@@ -2569,7 +2624,7 @@ function animatePlayers(t, dt) {
       pintar(gun, pinturaDe(p.id));
       bare(gun, touch && !own && near > (scant() ? 28 : 45) * (1 + tier * 0.6) && !(me.ads && cam.fov < 45), o.gun * 1e6 + (p.kit || 0));
       if (o.gun === 6) {
-        const w = gun.getObjectByName('warhead');
+        const w = part(gun, 'warhead');
         if (w) w.visible = p.gun !== 6 ? false : p.bag > 0 ? loading(p) > 0.74 : p.ammo > 0 || (p.reload > 0 && p.reload < 0.9);
       }
       const beam = !!(p.kit & (LASER | LIGHT)) && (own || p.beam) && !o.dead && !(v && p.seat === 0) && (own ? fromBack() && ctl.beam : near < 300);
@@ -3357,6 +3412,7 @@ function matchFrame(t, dt) {
     cam.position.y += (Math.random() - 0.5) * 0.08 * shake;
     shake *= Math.exp(-dt * 5);
   }
+  slamCamera(performance.now() * 0.001);
   // Lanzamiento propio: sonido del seguro y contador en el botón.
   if (me.throwing > wasThrowing + 0.05) audio.hurl(ctl.soft);
   // Preparada: trayectoria y punto de caída con los mismos rebotes que calcula el servidor.
