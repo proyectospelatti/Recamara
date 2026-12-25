@@ -7,7 +7,7 @@ import * as T from 'three';
 import { parts, label, group, rad, V, applyEnv } from './parts.js';
 import { blenderModel } from './modelos.js';
 import { equip, IRONS } from './variants.js';
-import { hasPost } from './shared.js';
+import { hasPost, KIT, styleOf } from './shared.js';
 import { fitKit, scopeLensMaterial, SUPP, LASER, LIGHT, SCOPE, GRIP as POST_GRIP } from './kit.js';
 import { rocketModel } from './rocket-model.js';
 import { track, reloadPose, reloadHits, hasReload, magName, carryPose, cutPose, KICK, REST, setRest } from './gunplay.js';
@@ -1047,7 +1047,8 @@ export function firstPerson() {
     quiet = !!(kit & SUPP);
     eye = kit & (LASER | LIGHT) ? part(gun, 'laserEye') : null;
     draw.laser.set(0, 0, 0);
-    eyeIn = kit & SCOPE ? 0.14 : kit&16?.052:0;
+    // Con las miras de punto el ojo queda cerca del vidrio: el aro se ve grande y no como un puntito a lo lejos.
+    eyeIn = kit & SCOPE ? 0.14 : (kit & 24) === 16 ? [0.06, 0.15, 0.095][styleOf(kit, KIT.OV)] ?? 0.06 : kit & 16 ? 0.052 : 0;
     holo = kit&16 ? part(gun, 'holoDot') : null;
     lensMat.uniforms.uFour.value=kit&8?1:0;
     lens = kit & SCOPE ? part(gun, 'scopeLens') : null;

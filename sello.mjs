@@ -7,7 +7,8 @@ const FILES = ['codec', 'enlace', 'shared', 'match', 'map', 'entorno', 'collisio
 // viaja por la red ni cómo se mueve cada uno. Si algo de eso cambia, esta lista se VACÍA.
 // 301541dee0: v131 y v132 (las reglas propias de cada servidor las hace cumplir el servidor).
 // b673e8fb93: v133 a v140 (de dónde sale el tiro del acompañante lo calcula el servidor; la red y el movimiento no cambian).
-export const SIRVE = ['301541dee0', 'b673e8fb93'];
+// 2f8e680dc9: v141 (se suma la bocina, que quien no la conoce ignora, y la mira de punto rojo).
+export const SIRVE = ['2f8e680dc9', '301541dee0', 'b673e8fb93'];
 export function seal() {
   const h = createHash('sha256');
   for (const f of FILES) h.update(readFileSync(new URL('src/' + f + '.js', import.meta.url)));

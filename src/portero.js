@@ -5,6 +5,13 @@ import { mapId } from './map.js';
 // Datos del jugador que no son de la partida: experiencia guardada, identificador de su equipo (para recuperar lo
 // suyo si se corta) y lo que eligió lucir. exp siempre es un número: sin él, un jugador de red no se bloquearía.
 export const pase = (m) => ({ exp: Number(m.exp) || 0, eq: m.eq, emblema: m.emblema, pintura: m.pintura });
+// Bocina: la toca quien maneja.
+export function bocina(match, client) {
+  const v = match.vehicles[client.p.vehicle];
+  if (!v || client.p.seat !== 0 || !(v.hp > 0) || !(client.p.hp > 0) || match.time - (client.hornAt ?? -9) < 0.45) return;
+  client.hornAt = match.time;
+  match.event('bocina', { id: client.p.id, v: v.id });
+}
 // free: false en los servidores oficiales, donde nadie elige los bots.
 export function attend(match, ws, { free = true } = {}) {
   let client,
@@ -28,6 +35,7 @@ export function attend(match, ws, { free = true } = {}) {
     else if (m.t === 'spawn') match.setSpawn(client, m.at);
     else if (m.t === 'squad') match.setSquad(client, m.squad);
     else if (m.t === 'luce') match.libro.pinta(client, m);
+    else if (m.t === 'bocina') bocina(match, client);
     else if (m.t === 'kit')
       match.setKit(
         client,

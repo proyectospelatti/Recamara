@@ -18,7 +18,7 @@ async function init(){
  session.defaultSession.setPermissionRequestHandler((wc,p,done)=>done(p==='pointerLock'&&wc===game?.webContents));
  session.defaultSession.setPermissionCheckHandler((wc,p)=>p==='pointerLock'&&wc===game?.webContents);
  game=new BrowserWindow({width:1440,height:832,minWidth:900,minHeight:540,show:false,backgroundColor:'#101716',
-   title:'Recámara 0.2  •  Cota 17',autoHideMenuBar:true,
+   title:'Cota 17',icon:path.join(base,'desktop','icono.ico'),autoHideMenuBar:true,
    webPreferences:{preload:path.join(base,'desktop','preload.cjs'),nodeIntegration:false,contextIsolation:true,sandbox:true,webSecurity:true,webviewTag:false,spellcheck:false}
  });
  game.webContents.setWindowOpenHandler(()=>({action:'deny'}));

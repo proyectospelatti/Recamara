@@ -58,6 +58,7 @@ const CSS = `
 #srv .maps button,#srv .flags button{min-height:2.7rem;padding:0 .5rem;font-size:.86rem;letter-spacing:.08em;color:#b9c4bd;white-space:nowrap}
 #srv .flags{display:grid;grid-template-columns:1fr 1fr;gap:.35rem}
 #srv .maps .on,#srv .flags .on,#srv .opts .on{border-color:var(--gold);color:#ffe9bd;background:linear-gradient(150deg,#efb85c38,#132022 75%)}
+#srv .list *,#srv .law *{touch-action:pan-y}
 #srv .list{position:relative;overflow-y:auto;overflow-x:hidden;display:flex;flex-direction:column;gap:.45rem;padding:.1rem .5rem .1rem .1rem;scrollbar-width:thin;scrollbar-color:#84d5fa55 transparent;touch-action:pan-y;overscroll-behavior:contain}
 #srv .room{position:relative;flex:none;display:grid;grid-template-columns:7.4rem minmax(0,1fr) 8.6rem 6.4rem 2.4rem;align-items:center;gap:0 .9rem;height:4.7rem;padding:0 .9rem 0 0;text-align:left;letter-spacing:.02em;overflow:hidden;border-color:#ffffff1f;background:#0e181adb;animation:srvRow .4s cubic-bezier(.2,.9,.25,1.1) backwards;animation-delay:var(--w,0s)}
 #srv .room:before{content:'';position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--q,#7fe07f);transform-origin:50% 100%;transition:width .2s}

@@ -136,7 +136,17 @@ function reddot(root, kind, win) {
   dot.name = 'holoDot';
   dot.userData.win = win;
   dot.position.set(0, 0.194, 0.039);
-  if (kind === 'punto') dot.add(new T.Mesh(new T.CircleGeometry(0.0017, 20), light), new T.Mesh(new T.CircleGeometry(0.0046, 20), glow(0xff3214, 0.55, dotTexture())));
+  if (kind === 'punto') {
+    // Un punto rojo de verdad es chico, nítido y bien rojo: sumado al fondo se volvía una bola naranja.
+    const red = new T.MeshBasicMaterial({ color: 0xff1c12, toneMapped: false, transparent: true, depthWrite: false }),
+      hot = new T.MeshBasicMaterial({ color: 0xff8a7a, toneMapped: false, transparent: true, depthWrite: false }),
+      halo = new T.Mesh(new T.CircleGeometry(0.0034, 24), glow(0xff1c12, 0.3, dotTexture())),
+      core = new T.Mesh(new T.CircleGeometry(0.00105, 24), red),
+      spark = new T.Mesh(new T.CircleGeometry(0.00042, 16), hot);
+    core.renderOrder = 1;
+    spark.renderOrder = 2;
+    dot.add(halo, core, spark);
+  }
   else {
     dot.add(new T.Mesh(new T.RingGeometry(0.008, 0.00865, 64), light), new T.Mesh(new T.CircleGeometry(0.0008, 16), light));
     for (let j = 0; j < 4; j++) {
@@ -149,6 +159,68 @@ function reddot(root, kind, win) {
   }
   root.add(dot);
 }
+// Vidrio de un tubo: transparente al medio, con el tratamiento que se nota solo en el borde y un reflejo del cielo.
+const vidrio = (() => {
+  let tex;
+  return () => {
+    if (tex) return tex;
+    const c = document.createElement('canvas');
+    c.width = c.height = 256;
+    const x = c.getContext('2d'),
+      r = x.createRadialGradient(128, 128, 60, 128, 128, 128);
+    r.addColorStop(0, 'rgba(40,60,66,.05)');
+    r.addColorStop(0.62, 'rgba(48,66,78,.1)');
+    r.addColorStop(0.84, 'rgba(120,58,40,.26)');
+    r.addColorStop(0.95, 'rgba(46,60,92,.5)');
+    r.addColorStop(1, 'rgba(8,10,13,.95)');
+    x.fillStyle = r;
+    x.fillRect(0, 0, 256, 256);
+    // Reflejo curvo arriba a la izquierda y su eco abajo.
+    x.lineCap = 'round';
+    x.filter = 'blur(3px)';
+    x.strokeStyle = 'rgba(214,232,240,.3)';
+    x.lineWidth = 9;
+    x.beginPath();
+    x.arc(128, 128, 101, Math.PI * 1.08, Math.PI * 1.42);
+    x.stroke();
+    x.strokeStyle = 'rgba(255,170,120,.16)';
+    x.lineWidth = 6;
+    x.beginPath();
+    x.arc(128, 128, 96, Math.PI * 0.12, Math.PI * 0.34);
+    x.stroke();
+    tex = new T.CanvasTexture(c);
+    tex.colorSpace = T.SRGBColorSpace;
+    return tex;
+  };
+})();
+// Interior de un tubo óptico: negro mate con los anillos que matan los reflejos, apenas más claro en la boca de atrás.
+function tubeInside(r, back, front, y) {
+  const c = document.createElement('canvas');
+  c.width = 4;
+  c.height = 64;
+  const x = c.getContext('2d');
+  for (let i = 0; i < 64; i++) {
+    const v = Math.round(9 + (i % 8 === 0 ? 15 : 0) + 20 * Math.max(0, 1 - i / 9));
+    x.fillStyle = `rgb(${v},${v},${v + 1})`;
+    x.fillRect(0, i, 4, 1);
+  }
+  const map = new T.CanvasTexture(c);
+  map.colorSpace = T.SRGBColorSpace;
+  const geo = new T.CylinderGeometry(r, r, back - front, 44, 1, true);
+  geo.rotateX(Math.PI / 2);
+  const m = new T.Mesh(geo, new T.MeshBasicMaterial({ map, side: T.BackSide })),
+    // Escalón de atrás: del aro de la boca al tubo.
+    lip = new T.Mesh(new T.RingGeometry(r, 0.0226, 44), new T.MeshBasicMaterial({ color: 0x101112 }));
+  lip.position.z = (back - front) / 2;
+  m.add(lip);
+  m.position.set(0, y, (back + front) / 2);
+  return m;
+}
+function tubeGlass(r, y, z) {
+  const m = new T.Mesh(new T.CircleGeometry(r, 48), new T.MeshBasicMaterial({ map: vidrio(), transparent: true, depthWrite: false, side: T.DoubleSide }));
+  m.position.set(0, y, z);
+  return m;
+}
 function pane(geo, color, opacity, y, z, tilt = 0) {
   const m = new T.Mesh(geo, new T.MeshBasicMaterial({ color, opacity, transparent: true, depthWrite: false, side: T.DoubleSide }));
   m.position.set(0, y, z);
@@ -160,6 +232,7 @@ const ocular = (r, z) => {
   m.name = 'scopeLens'; // en primera persona muestra la imagen aumentada (scopeLens en rifle.js)
   return m;
 };
+const TUBO = { r: 0.0175, back: 0.03, front: -0.071 }; // por dentro del modelo scTubo
 // Vidrios, luces y retículos que se suman a cada modelo.
 const EXTRAS = {
   laser0: (o) => emitters(o, { laser: [0.0525, 0.1005, -0.4126, 0.0052] }),
@@ -171,7 +244,7 @@ const EXTRAS = {
   sc12: (o) => o.add(lens(0.0322, -0.2217, -1), ocular(0.028, 0.0845)),
   sc16: (o, detail) => (o.add(pane(new T.PlaneGeometry(0.056, 0.048), 0x66bdba, 0.105, 0.192, 0.01)), detail && reddot(o, 'rojo', [0.027, 0.021])),
   sc24: (o, detail) => (o.add(pane(new T.PlaneGeometry(0.063, 0.05), 0x66bdba, 0.105, 0.192, 0.01)), detail && reddot(o, 'verde', [0.031, 0.022])),
-  scTubo: (o, detail) => (o.add(pane(new T.CircleGeometry(0.0222, 40), 0xc98a5a, 0.09, 0.194, -0.07)), detail && reddot(o, 'punto', [0.018, 0.018])),
+  scTubo: (o, detail) => (detail ? o.add(tubeInside(TUBO.r, TUBO.back, TUBO.front, 0.194), tubeGlass(TUBO.r, 0.194, TUBO.front)) : o.add(pane(new T.CircleGeometry(0.0222, 40), 0xc98a5a, 0.09, 0.194, -0.07)), detail && reddot(o, 'punto', [0.018, 0.018])),
   scReflex: (o, detail) => (o.add(pane(new T.PlaneGeometry(0.033, 0.037), 0x86b8c8, 0.1, 0.193, -0.0142, 0.05)), detail && reddot(o, 'punto', [0.0145, 0.015])),
 };
 const templates = {};

@@ -65,6 +65,7 @@ function action(k) {
     const other=k==='prone'?'crouch':'prone';
     ctl[other]=false; $(other).classList.remove('active');
   }
+  if (k === 'horn') return void ctl.onHorn?.();
   if (k === 'laser') {
     if (!ctl.hasLaser) return;
     // El láser queda prendido o apagado hasta que se vuelva a tocar.
@@ -238,7 +239,7 @@ export function bind(pause) {
       else if(ctl.tank && /^Digit[12]$/.test(e.code))ctl.pickShell?.(+e.code.slice(-1)-1);
       else if(ctl.tank && e.code==='KeyQ')ctl.pickShell?.();
       else if(/^Digit[1-4]$/.test(e.code))ctl.changeGun?.(+e.code.slice(-1)-1);
-      let k = { KeyZ:'prone',KeyV:'viewTank',KeyT:ctl.tank&&ctl.gunner?'sight':null,KeyC: 'crouch', Space: 'jump', KeyR: 'reload', KeyE: 'use', KeyL: 'laser', KeyF: 'swap', KeyX: 'drag', KeyB: 'bandage' }[e.code];
+      let k = { KeyZ:'prone',KeyV:'viewTank',KeyT:ctl.tank&&ctl.gunner?'sight':null,KeyC: 'crouch', Space: 'jump', KeyR: 'reload', KeyE: 'use', KeyL: 'laser', KeyF: 'swap', KeyX: 'drag', KeyB: 'bandage', KeyH: 'horn' }[e.code];
       // Caído: R es rendirse. Médico con un caído al lado: E se mantiene para reanimar.
       if (ctl.downed) k = e.code === 'KeyR' ? 'giveup' : null;
       else if (k === 'use' && ctl.canRevive) k = null;

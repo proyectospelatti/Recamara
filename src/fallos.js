@@ -73,3 +73,6 @@ export async function missed(url, { opened, late, said, text = '', room = '', ms
   if (url) await count(que);
   await report({ at: Date.now(), que, red: net(), equipo: phone ? 'cel' : 'pc', version: VERSION, nombre: progreso.perfil.nom?.n || '', sala: String(room).slice(0, 40), propia: !url, texto: String(text).slice(0, 160), ms: Math.round(ms), pais: zone });
 }
+// Los arranques anteriores quedaron en la pantalla de carga: se avisa recién ahora, que el juego sí abrió.
+export const sinCargar = (n, video) =>
+  report({ at: Date.now(), que: 'carga', red: net(), equipo: phone ? 'cel' : 'pc', version: VERSION, nombre: progreso.perfil.nom?.n || '', sala: '', propia: false, texto: (n + ' de seguido · ' + video + ' · ' + (navigator.deviceMemory || '?') + ' GB · Chrome ' + (/Chrome\/(\d+)/.exec(navigator.userAgent)?.[1] || '?')).slice(0, 160), ms: 0, pais: zone });

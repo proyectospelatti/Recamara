@@ -1,3 +1,4 @@
+import { arranque, liviano } from './arranque.js';
 import { boardingClearance } from './boarding-camera.js';
 import { makeRecoil } from './recoil.js';
 import {practice, preparar} from './practice.js';
@@ -51,7 +52,7 @@ import { vieja, avisar } from './vieja.js';
 import { iniciarNombre, pedirNombre, paseDeNombre, registrado } from './nombre.js';
 import { limpiaNorma, vetada, cumplir, carteles } from './normas.js';
 import { openServers, closeServers, enterRoom, hostOnline, canPlayOnline, watchBest, playNow, describe } from './buscar.js';
-import { entered, missed } from './fallos.js';
+import { entered, missed, sinCargar } from './fallos.js';
 import { deviceMark } from './salas.js';
 import { sane, saneRoster } from './sanear.js';
 import { ROLES, isShort, MEDIC, seatAt, SNIPER } from './shared.js';
@@ -61,7 +62,7 @@ import { armorEffects } from './armorfx.js';
 import { tankScreen } from './tankhud.js';
 import { makeWrecks } from './wreck.js';
 import { makeRockets } from './rocket.js';
-import { settings, onChange, buildPanel } from './settings.js';
+import { settings, onChange, buildPanel, save as saveSettings } from './settings.js';
 import { makePost } from './post.js';
 import { watchLayout, editLayout } from './layout.js';
 import { openReport, close as closeReport, isReporting, mark, clearTrail, flush as flushReports, noteError, VERSION } from './reporte.js';
@@ -196,19 +197,27 @@ const learned = (() => {
     return {};
   }
 })();
-function guessTier() {
-  if (!touch) return 2;
-  let name = '';
+// Los más justos (2 GB de memoria, o placas PowerVR GE8 como la del Redmi 9A) arrancan en MUY BAJA y suben si les sobra:
+// empezar arriba e ir bajando los dejaba trabados la primera partida entera.
+const justo = () => touch && ((navigator.deviceMemory || 4) <= 2 || /PowerVR.*GE8|Mali-T|Mali-4|Adreno[^0-9]*[345]0\d/i.test(placa()));
+function placa() {
   try {
     const gl = renderer.getContext(),
       dbg = gl.getExtension('WEBGL_debug_renderer_info');
-    name = String(gl.getParameter(dbg ? dbg.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
-  } catch {}
+    return String(gl.getParameter(dbg ? dbg.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+  } catch {
+    return '';
+  }
+}
+function guessTier() {
+  if (!touch) return 2;
+  const name = placa();
   const adreno = +(/Adreno[^0-9]*(\d{3})/i.exec(name)?.[1] || 0),
     mali = +(/Mali-G(\d{2,3})/i.exec(name)?.[1] || 0);
   if (/PowerVR|Mali-T|Mali-4|SwiftShader/i.test(name) || (adreno && adreno < 618) || (mali && mali < 100 && mali < 68) || (navigator.deviceMemory || 4) <= 3) return 0;
   return 1;
 }
+if (liviano) (settings.quality = -2), saveSettings();
 let autoTier = learned.tier ?? guessTier();
 const wanted = () => (settings.quality >= 0 ? settings.quality : settings.quality === -2 ? 0 : autoTier);
 let tier = wanted();
@@ -400,7 +409,7 @@ const drawGun = firstPerson(),
   });
 let aspect = 2,
   detail = 1,
-  relief = settings.quality === -1 && settings.autoRes ? max(0, min(7, learned.relief | 0)) : 0; // cuánto se alivió el dibujo: 0 nada, 7 lo máximo
+  relief = settings.quality === -1 && settings.autoRes ? max(0, min(7, learned.relief ?? (justo() ? 7 : 0))) : 0; // cuánto se alivió el dibujo: 0 nada, 7 lo máximo
 // En el celular, si no llega a 40 cuadros se alivia de a un paso: primero el pasto lejano, después la definición y
 // recién ahí la calidad. Cuando sobra, se desanda el camino: un tirón al cargar no deja borrosa toda la partida.
 // El último escalón es MUY BAJA: sin sombras y con el mapa más despejado.
@@ -1891,6 +1900,10 @@ function onEvent(m) {
     else if (thief && thief.team !== me.team) deploy.toast('NOS ROBARON: ' + name, 'ko');
   }
   if (m.kind === 'capture' || m.kind === 'start') audio.beep();
+  if (m.kind === 'bocina') {
+    const v = state?.vehicles[m.v];
+    if (v) audio.horn(car?.id === m.v ? null : { x: v.x, y: v.y + 1, z: v.z }, heavyArmor(v) ? 3 : isQuad(v) ? 2 : isCargo(v) || v.kind === 1 ? 1 : 0);
+  }
   if (m.kind === 'hurt') audio.hurt();
   if (m.kind === 'ragdoll') {
     if (m.id === id && me) {
@@ -3066,6 +3079,8 @@ function matchFrame(t, dt) {
   vt.hidden = !car || (armored && me.seat !== 0) || mg || !!(norma?.vista && !(norma.vista === 3 && armored));
   // Cambiar de asiento: a uno libre o al de un bot.
   $('swap').hidden = !car || me.hp <= 0;
+  ctl.onHorn = honk;
+  $('horn').hidden = !car || me.seat !== 0 || me.hp <= 0;
   $('touch').classList.toggle('mg', mg);
   vt.textContent = armored ? 'VISOR' : (jeepThird ? '1ª P' : '3ª P');
   $('cycleGun').hidden=!!car;
@@ -3770,6 +3785,11 @@ function frame(now) {
   if (state) match(t, dt);
   else if (!armory.isOpen) menuScene(t, dt);
   $('boot').hidden = true;
+  if (!arranque.fin) {
+    arranque.listo(), (arranque.fin = true);
+    if (arranque.n >= 2) sinCargar(arranque.n, reportInfo().video);
+    if (liviano) deploy.toast('CALIDAD MUY BAJA, PARA QUE EL JUEGO ABRA BIEN  ·  SE CAMBIA EN AJUSTES', 'rev');
+  }
   if (touch && state) {
     if (!matchAt) (matchAt = t), alivio.empieza(t);
     const va = alivio.cuadro(t, performance.now() - now0, relief, settings.fpsCap ? min(60, settings.fpsCap) : 60);
@@ -3818,6 +3838,12 @@ tablero = buildProgreso({
   toast: (t) => deploy.toast(t, 'rev'),
 });
 window.cotaLista = true;
+let honkAt = 0;
+function honk() {
+  if ($('horn').hidden || !state || performance.now() - honkAt < 480) return;
+  honkAt = performance.now();
+  ws.send(JSON.stringify({ t: 'bocina' }));
+}
 const dev = devPanel({ scene, renderer, rest, game: () => ws?.dev || null, cost: () => ws?.cost, progreso });
 readyCabins();
 resumeAfterMap();

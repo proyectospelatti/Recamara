@@ -94,6 +94,6 @@ $ficha = '<input type="hidden" name="ficha" value="' . $h($_SESSION['ficha']) . 
 <dialog id="pregunta"><form method="dialog"><h2></h2><p></p><label id="plazo" hidden>Durante<select><option value="1">1 día</option><option value="7" selected>7 días</option><option value="30">30 días</option><option value="365">1 año</option></select></label><div><button value="si"></button><button value="no" class="suave">Cancelar</button></div></form></dialog>
 <dialog id="taller" aria-label="Configurar servidor"></dialog>
 <div id="eco" role="alert" hidden></div>
-<script src="taller.js?v=3"></script><script src="panel.js?v=7"></script>
+<script src="taller.js?v=3"></script><script src="panel.js?v=8"></script>
 <?php endif ?>
 </body></html>

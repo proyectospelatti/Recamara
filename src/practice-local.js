@@ -1,5 +1,5 @@
 import {Match} from './match.js';
-import {pase} from './portero.js';
+import {pase,bocina} from './portero.js';
 
 // La misma simulación que en red, un paso por entrada del cliente a 30 Hz.
 // La práctica no abre puertos ni publica la sesión.
@@ -35,6 +35,7 @@ export function local(devStep){
           match.publish();
         }else if(m.t==='kit')match.setKit(player,m.kit,(m.primary!==undefined||m.secondary!==undefined||m.role!==undefined)?{role:m.role,primary:m.primary,secondary:m.secondary}:undefined);
         else if(m.t==='luce')match.libro.pinta(player,m);
+        else if(m.t==='bocina')bocina(match,player);
         else if(m.t==='squad')match.setSquad(player,m.squad);
         else if(m.t==='spawn')match.setSpawn(player,m.at);
         else if(m.t==='weapon')match.changeGun(player,m.gun);

@@ -1984,6 +1984,10 @@ import heavy1Mp3 from './sonidos/disparo-pesada-1.mp3';
 import heavy2Mp3 from './sonidos/disparo-pesada-2.mp3';
 import heavy3Mp3 from './sonidos/disparo-pesada-3.mp3';
 import swapMp3 from './sonidos/cambio-arma.mp3';
+import horn0Mp3 from './sonidos/bocina-auto.mp3';
+import horn1Mp3 from './sonidos/bocina-camion.mp3';
+import horn2Mp3 from './sonidos/bocina-cuatri.mp3';
+import horn3Mp3 from './sonidos/bocina-tanque.mp3';
 import treeFallMp3 from './sonidos/arbol-caer.mp3';
 import uiClickMp3 from './sonidos/ui-click.mp3';
 import uiOpenMp3 from './sonidos/ui-open.mp3';
@@ -2033,7 +2037,7 @@ function loadKitSamples() {
   for (const [k, bytes] of [
     ['reload', reloadMp3], ['drop', dropMp3], ['fly', flyMp3], ['pistol', pistolMp3],
     ['bounce', bounceMp3], ['wood', woodMp3],
-    ['laser', laserMp3], ['coax', coaxMp3], ['heavy0', heavy1Mp3], ['heavy1', heavy2Mp3], ['heavy2', heavy3Mp3], ['swap', swapMp3], ['treeFall', treeFallMp3],
+    ['laser', laserMp3], ['coax', coaxMp3], ['heavy0', heavy1Mp3], ['heavy1', heavy2Mp3], ['heavy2', heavy3Mp3], ['swap', swapMp3], ['treeFall', treeFallMp3], ['horn0', horn0Mp3], ['horn1', horn1Mp3], ['horn2', horn2Mp3], ['horn3', horn3Mp3],
     ['uiClick', uiClickMp3], ['uiOpen', uiOpenMp3], ['woodStep', woodStepMp3],
     ['land', landMp3], ['hitConfirm', hitConfirmMp3],
     ['gun1', fal7Mp3],
@@ -2203,6 +2207,10 @@ export function shotQuiet(pos = null, gun = 0) {
   voice({ pos, at: 0.01, dur: 0.03, freq: 4300 * k, q: 3, vol: own ? 0.4 : 0.28, wet: 0.02, ref: 3, range: 45 });
 }
 // Encender o apagar el láser.
+// Bocina: 0 auto, 1 camión, 2 cuatriciclo, 3 tanque. pos nula: la propia.
+export function horn(pos, type = 0) {
+  clip(kitClips['horn' + type], pos, pos ? 1 : 0.6, 1, 9, 190, 0.1);
+}
 export function laserToggle(pos = null) {
   if (clip(kitClips.laser, pos, pos ? 0.5 : 0.55, 1, 1.5, 16, 0.03)) return;
   voice({ pos, dur: 0.025, freq: 3600, q: 4, vol: 0.25, ref: 1.5, range: 16 });

@@ -18,7 +18,7 @@ for name in ['cloudflared.exe','cloudflared-license.txt']:
     shutil.copy2(tools/name,folder/'resources'/name)
 for name in ['node_modules/ws','licencias']:
     shutil.copytree(root/name,app/name)
-for name in ['public/index.html','desktop/main.cjs','desktop/preload.cjs'] + [str(f.relative_to(root)) for f in sorted((root/'src').glob('*.js'))]:
+for name in ['public/index.html','desktop/main.cjs','desktop/preload.cjs','desktop/icono.ico'] + [str(f.relative_to(root)) for f in sorted((root/'src').glob('*.js'))]:
     (app/name).parent.mkdir(parents=True,exist_ok=True)
     shutil.copy2(root/name,app/name)
 (app/'package.json').write_text(json.dumps(dict(name='recamara',version='0.2.0',type='module',main='desktop/main.cjs')))

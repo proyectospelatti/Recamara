@@ -1962,6 +1962,10 @@ article p {
 #touch #swap:not([hidden]) {
   display: grid;
 }
+/* Bocina: a la izquierda, arriba del volante */
+#touch #horn { left: calc(var(--pad) + 14.8rem); bottom: 17rem; color: var(--gold); transition: transform 0.08s, background 0.12s; }
+#touch #horn:not([hidden]) { display: grid; }
+#touch #horn:active { transform: scale(0.9); background: #efb85c55; }
 /* Artillero de la camioneta: quedan solo los controles que usa */
 #touch.mg #joystick,
 #touch.mg #reload,
@@ -4770,3 +4774,7 @@ body #join:has(#jugarYa:not([hidden])) #otros #onlineOpen { border-color: #efb85
 .ingreso .conG .cta { width: 100%; min-height: 3.4rem; justify-content: center; font: 800 1.35rem Narrow; letter-spacing: 0.05em; cursor: pointer; }
 #nombre17.ingreso .letra { grid-column: 1; margin-top: 0.9rem; font-size: max(12px, 0.95rem); color: #a9b2a8; }
 .ingreso .letra a { color: #84d5fa; }
+
+/* Pantalla de carga: el botón aparece solo si algo salió mal */
+#boot small { max-width: min(86vw, 62rem); text-align: center; line-height: 1.6; }
+#boot button { position: absolute; top: 80%; padding: 0.9rem 2rem; font: 700 1.25rem Barlow; letter-spacing: 0.12em; color: #14191a; background: var(--gold); border: 0; border-radius: 0.5rem; pointer-events: auto; }

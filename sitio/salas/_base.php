@@ -21,7 +21,7 @@ const SALAS = 400;    // salas vivas a la vez
 const LETRAS = 8000;  // largo máximo de una carta
 const MAPAS = ['valle' => 'Valle Norte', 'quebrada' => 'Quebrada Roja', 'istmo' => 'El Istmo'];
 const TOCA = 3 * 86400; // segundos que se guardan los errores del servidor
-const ENTRADAS = ['entro', 'lejos', 'bloqueado', 'tiempo', 'cortada', 'rechazo'];
+const ENTRADAS = ['entro', 'lejos', 'bloqueado', 'tiempo', 'cortada', 'rechazo', 'carga'];
 const MODOS = ['juntos', 'bandos', 'personas'];
 function datos(string $sub = ''): string {
     $d = getenv('C17_DATOS') ?: dirname(rtrim((string) $_SERVER['DOCUMENT_ROOT'], '/')) . '/cota17-datos';

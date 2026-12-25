@@ -56,7 +56,7 @@ export function onChange(f) {
   subs.push(f);
   f(settings, null);
 }
-function save() {
+export function save() {
   try {
     localStorage.setItem(KEY, JSON.stringify(settings));
   } catch {}

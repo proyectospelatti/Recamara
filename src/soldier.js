@@ -2498,6 +2498,12 @@ export function makeSoldier(team, rifle, role = 0) {
       for (const [b, at, turnTo] of ghost) b.position.lerp(at, w), b.quaternion.slerp(turnTo, w);
       if (!melt) ghost = null;
     }
+    // El arma nunca se despega de la mano que la empuña: al pasar de una postura a otra (bajar de un vehículo, soltar la
+    // ametralladora) venía desde donde estaba guardada y se la veía sola en el aire. Colgada, guardándose o caída, no.
+    if (rifle.visible && !ache && !(fall > 0.05) && !(stow > 0) && !(dress > 0) && !(grab?.k > 0) && slot !== 5) {
+      const hand = bones[Rhand];
+      if (rifle.position.distanceToSquared(hand.position) > 0.0225) rifle.position.copy(hand.position), rifle.quaternion.copy(hand.quaternion);
+    }
     root.updateMatrix();
     lastRoot.copy(root.matrix);
   };

@@ -331,6 +331,7 @@ function draw(d) {
     tiempo: () => ['Tardó demasiado', 'Conexión muy lenta o inestable.'],
     cortada: (f) => [f.propia ? 'No pudo conectarse con quien creó la partida' : 'Se le cortó al entrar', f.propia ? 'Alguna de las dos redes no deja la conexión directa. Los servidores oficiales no tienen ese problema.' : 'Si se repite, mirá los errores del servidor.'],
     rechazo: (f) => ['El servidor no lo dejó entrar', f.texto],
+    carga: (f) => ['Se quedó en la pantalla de carga', 'Al teléfono no le alcanza la memoria o tiene Android System WebView viejo. ' + f.texto],
   };
   put('fallas', d.fallas, () =>
     d.fallas.length
