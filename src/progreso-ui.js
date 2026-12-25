@@ -56,7 +56,7 @@ const CSS = `
 #pgMenu em{grid-column:2;display:block;font:600 max(11px,.82rem)/1.25 Barlow;letter-spacing:.01em;color:#b9c0b7;font-style:normal}
 #menu:has(#pgMenu) #version{bottom:2rem}
 /* ---------- Aviso en el menú ---------- */
-#pgAviso{position:fixed;left:50%;top:max(1.1rem,env(safe-area-inset-top));z-index:66;display:flex;align-items:center;gap:1rem;max-width:min(46rem,92vw);padding:.8rem .8rem .8rem 1.1rem;font:600 max(12px,.98rem)/1.35 Barlow;color:#f2f0e4;
+#pgAviso{position:fixed;left:50%;bottom:max(1.1rem,env(safe-area-inset-bottom));z-index:66;display:flex;align-items:center;gap:1rem;max-width:min(46rem,92vw);padding:.8rem .8rem .8rem 1.1rem;font:600 max(12px,.98rem)/1.35 Barlow;color:#f2f0e4;
  background:linear-gradient(100deg,#2b2413f5,#151d1df5);border-left:3px solid var(--gold);clip-path:polygon(0 0,calc(100% - .8rem) 0,100% .8rem,100% 100%,0 100%);transform:translateX(-50%);animation:pgBaja .45s cubic-bezier(.2,.9,.25,1.1)}
 #pgAviso b{color:var(--gold)}
 #pgAviso button{min-height:44px;padding:0 1.1rem;font:800 1.05rem Narrow;letter-spacing:.1em;color:#1a150a;background:var(--gold)}

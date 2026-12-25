@@ -112,7 +112,6 @@ async function conServidor() {
     cuentaTexto = va;
     break;
   }
-  if (!otro && !lee('c17.cuenta')) pone('c17.cuenta', '1'), avisar('aviso', 'Ahora tu progreso también se guarda con tu nombre: podés seguir en la PC o en el celular desde RANGO, GUARDADO.');
   const ahora = expDe(perfil);
   if (ahora > antes) avisar('cambio'), avisar('aviso', 'Progreso sincronizado: ' + avance(ahora).rango.nombre + '.');
   return !otro;

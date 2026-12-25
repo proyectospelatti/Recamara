@@ -619,7 +619,8 @@ export function makeFx(scene) {
         spin: rnd(-1.1, 1.1),
         fadeIn: 0.04,
       });
-    if (near) flashLight(pos, own ? 6.5 : 15, 0.065);
+    // Pegado al piso, la misma luz encandilaría: baja con la altura.
+    if (near) flashLight(pos, (own ? 6.5 : 15) * min(1, 0.22 + 0.7 * max(0, pos.y - height(pos.x, pos.z))), 0.065);
   }
   // Los gases de la boca del arma, cerca del piso, barren la tierra hacia adelante y a los costados: cuerpo a tierra levanta
   // bastante, agachado apenas y parado nada. En una ráfaga cada tiro agrega poco, así la nube se arma sola sin costar más.

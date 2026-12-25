@@ -282,7 +282,7 @@ function buildMake() {
     };
   for (const b of root.querySelectorAll('.land button')) b.onclick = () => ((own.map = b.dataset.map), own.laws && laws(), paintMake());
   for (const b of root.querySelectorAll('.modes button')) b.onclick = () => ((own.mode = b.dataset.mode), paintMake());
-  for (const s of root.querySelectorAll('.opts')) for (const b of s.children) b.onclick = () => ((own[s.dataset.k] = +b.dataset.v), paintMake());
+  for (const s of root.querySelectorAll('.form .opts')) for (const b of s.children) b.onclick = () => ((own[s.dataset.k] = +b.dataset.v), paintMake());
   for (const b of root.querySelectorAll('.step button')) b.onclick = () => ((own.people = Math.min(PEOPLE.max, Math.max(2, own.people + +b.dataset.d))), paintMake());
   q('.pass button').onclick = () => {
     own.locked = !own.locked;
@@ -302,7 +302,7 @@ function paintMake() {
   q('.form').hidden = own.laws;
   for (const b of root.querySelectorAll('.land button')) b.classList.toggle('on', b.dataset.map === own.map), b.setAttribute('aria-pressed', b.dataset.map === own.map);
   for (const b of root.querySelectorAll('.modes button')) b.classList.toggle('on', b.dataset.mode === own.mode), b.setAttribute('aria-pressed', b.dataset.mode === own.mode);
-  for (const s of root.querySelectorAll('.opts')) for (const b of s.children) b.classList.toggle('on', own[s.dataset.k] === +b.dataset.v);
+  for (const s of root.querySelectorAll('.form .opts')) for (const b of s.children) b.classList.toggle('on', own[s.dataset.k] === +b.dataset.v);
   q('.force').classList.toggle('off', own.mode === 'personas');
   q('.step output').innerHTML = own.people + '<small>' + (own.people === PEOPLE.max ? (phone ? 'lo más para un celular' : 'lo más para una PC') : 'contándote') + '</small>';
   q('.pass').classList.toggle('on', own.locked);

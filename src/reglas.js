@@ -18,7 +18,7 @@ export const CSS = `
 #srv .tabs button small{margin-left:.5rem;padding:.05rem .4rem;font:800 .8rem Narrow;color:#14100a;background:var(--gold)}
 #srv .tabs button small:empty{display:none}
 #srv .law{overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;padding-right:.5rem;scrollbar-width:thin;scrollbar-color:#84d5fa55 transparent;min-height:0}
-#srv .law section{margin-bottom:1rem;animation:srvLine .35s ease-out backwards;animation-delay:var(--w,0s)}
+#srv .law section{position:static;display:block;width:auto;height:auto;padding:0;background:none;overflow:visible;margin-bottom:1rem;animation:srvLine .35s ease-out backwards;animation-delay:var(--w,0s)}
 #srv .law .cap{margin-bottom:.45rem}
 #srv .law h4{margin:.55rem 0 .3rem;font:700 .95rem Narrow;letter-spacing:.05em;color:#cfd6ce}
 #srv .chips{display:flex;flex-wrap:wrap;gap:.35rem}

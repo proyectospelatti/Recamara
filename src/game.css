@@ -4117,7 +4117,7 @@ article p {
 }
 #game #wrapBtn {
   left: calc(50% - 15.4rem);
-  bottom: 10.5rem;
+  bottom: 9.2rem;
   display: flex;
   align-items: center;
   gap: 0.6rem;
@@ -4142,7 +4142,7 @@ article p {
   0%, 100% { box-shadow: 0 0 0 0 rgba(255, 110, 80, 0.55); }
   50% { box-shadow: 0 0 0 0.55rem rgba(255, 110, 80, 0); }
 }
-@media (max-width: 900px) { #game #wrapBtn { left: 25vw; } }
+@media (max-width: 900px) { #game #wrapBtn { left: calc(var(--pad, 1.5rem) + 20.4rem); } }
 @media (prefers-reduced-motion: reduce) { #game #wrapBtn, #game.bleeding #lowhp, #health.gush #hpTag { animation: none; } }
 
 /* Noqueado: negro total; al despertar se abren los párpados. --lid: 0 cerrado, 1 abierto. */
