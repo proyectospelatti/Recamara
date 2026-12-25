@@ -102,7 +102,7 @@ try {
             $llave = ($s = $cod('llave', '/\A[a-f0-9]{32}\z/')) === '' ? '' : hash('sha256', 'c17nombre|' . $s);
             if (!$ver && $llave === '') fin(400, ['error' => 'formato']);
             if ($m['a'] === 'nombre-soltar') {
-                foreach (['c17_nombres', 'c17_progresos', 'c17_vinculos'] as $x) pedir("DELETE FROM $x WHERE llave = ?", [$llave]);
+                foreach (['c17_nombres', 'c17_progresos', 'c17_vinculos', 'c17_google'] as $x) pedir("DELETE FROM $x WHERE llave = ?", [$llave]);
                 fin(200, ['ok' => true]);
             }
             $mio = $llave === '' ? false : pedir('SELECT canon, nombre FROM c17_nombres WHERE llave = ? AND hasta = 0', [$llave])->fetch();
@@ -118,7 +118,9 @@ try {
             $t = time();
             if ($mio && $mio['canon'] === $c) pedir('UPDATE c17_nombres SET nombre = ?, visto = ? WHERE canon = ?', [$n, $t, $c]);
             else {
-                pedir('DELETE FROM c17_nombres WHERE canon = ? AND hasta > 0 AND hasta < ?', [$c, $t]);
+                // El que venció se suelta recién cuando otro lo pide: si vuelve antes, el dueño lo encuentra.
+                if (($v = pedir('SELECT llave, creado, visto, hasta FROM c17_nombres WHERE canon = ?', [$c])->fetch()) && !hash_equals(trim($v['llave']), $llave) && nombreVencido($v))
+                    pedir('DELETE FROM c17_nombres WHERE canon = ? AND visto = ?', [$c, $v['visto']]);
                 // Volver a uno propio que quedó guardado no cuenta como cambio.
                 $vuelve = pedir('SELECT 1 FROM c17_nombres WHERE canon = ? AND llave = ?', [$c, $llave])->fetchColumn();
                 if (!$vuelve) {
@@ -211,6 +213,32 @@ try {
             if (pedir('UPDATE c17_progresos SET dato = ?, visto = ? WHERE llave = ?', [$d, time(), $llave])->rowCount() < 1 && !$hay)
                 pedir('INSERT INTO c17_progresos (llave, dato, visto) VALUES (?, ?, ?)', [$llave, $d, time()]);
             fin(200, ['ok' => true, 'marca' => marcaDato($d)]);
+        // Entrar con Google. La primera vez, la cuenta del juego que ya había en este equipo queda unida a la de Google (o se
+        // crea una). Después, desde cualquier equipo, devuelve esa misma cuenta con su nombre y su progreso.
+        case 'google-entrar':
+            $cupo('google', 40, 600);
+            $cred = is_string($m['credencial'] ?? null) && strlen($m['credencial']) < 4096 ? $m['credencial'] : '';
+            if ($cred === '' || ($sub = quienGoogle($cred)) === '') fin(403, ['error' => 'google']);
+            $quien = hash_hmac('sha256', 'google|' . $sub, sal());
+            $t = time();
+            $f = pedir('SELECT * FROM c17_google WHERE quien = ?', [$quien])->fetch();
+            $s = $f ? abrirSobre($f['sobre'], 'google|' . $sub) : '';
+            if ($s === '') {
+                $s = $cod('llave', '/\A[a-f0-9]{32}\z/');
+                // La cuenta de este equipo ya es de otra persona de Google: a esta se le hace una nueva.
+                if ($s === '' || pedir('SELECT 1 FROM c17_google WHERE llave = ?', [hash('sha256', 'c17nombre|' . $s)])->fetchColumn()) $s = bin2hex(random_bytes(16));
+                pedir('DELETE FROM c17_google WHERE quien = ?', [$quien]);
+                try { pedir('INSERT INTO c17_google (quien, llave, sobre, creado, visto) VALUES (?, ?, ?, ?, ?)', [$quien, hash('sha256', 'c17nombre|' . $s), cerrarSobre($s, 'google|' . $sub), $t, $t]); }
+                catch (PDOException) { // el mismo desde dos equipos a la vez: vale el que llegó primero
+                    $f = pedir('SELECT * FROM c17_google WHERE quien = ?', [$quien])->fetch();
+                    if (!$f || ($s = abrirSobre($f['sobre'], 'google|' . $sub)) === '') fin(409, ['error' => 'repetido']);
+                }
+            } else pedir('UPDATE c17_google SET visto = ? WHERE quien = ?', [$t, $quien]);
+            $llave = hash('sha256', 'c17nombre|' . $s);
+            $mio = pedir('SELECT canon, nombre FROM c17_nombres WHERE llave = ? AND hasta = 0', [$llave])->fetch();
+            if ($mio) pedir('UPDATE c17_nombres SET visto = ? WHERE canon = ?', [$t, $mio['canon']]);
+            $hay = (string) pedir('SELECT dato FROM c17_progresos WHERE llave = ?', [$llave])->fetchColumn();
+            fin(200, ['ok' => true, 'llave' => $s, 'nombre' => $mio ? $mio['nombre'] : '', 'pase' => $mio ? paseNombre($mio['nombre']) : '', 'dato' => $hay, 'marca' => $hay ? marcaDato($hay) : '']);
         case 'vinculo-usar':
             $cupo('vinculousar', 12, 600);
             $codigo = $cod('codigo', '/\A[a-z2-9]{8}\z/');

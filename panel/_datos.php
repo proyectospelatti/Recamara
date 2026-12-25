@@ -27,6 +27,7 @@ function estado(): array {
     return ['ahora' => $t, 'vinculado' => strlen((string) (ajustes()['oficial'] ?? '')) >= 32, 'conectados' => $con = conectados(), 'abiertos' => max(abiertos(), array_sum($con)), 'oficiales' => $of, 'servidores' => servidores()['salas'], 'maximo' => SERVIDORES, 'minima' => minima(), 'salas' => $salas, 'horas' => $horas, 'dias' => array_values(array_map(fn($d) => ['t' => $d['t'], 'v' => $d['v'], 'p' => $d['p']], $dias)), 'reportes' => $rep, 'nuevos' => count(array_filter($rep, fn($r) => $r['estado'] === 'nuevo')),
         'entradas' => array_map(fn($e) => ['que' => $e['que'], 'red' => $e['red'], 'n' => (int) $e['n']], pedir('SELECT que, red, SUM(n) AS n FROM c17_entradas WHERE dia > ? GROUP BY que, red', [intdiv($t, 86400) - 7])->fetchAll()),
         'fallas' => array_map(fn($f) => ['ms' => (int) $f['ms'], 'fecha' => (int) $f['fecha'], 'propia' => (int) $f['propia']] + $f, pedir('SELECT fecha, que, red, equipo, version, nombre, sala, propia, texto, ms, pais FROM c17_fallas ORDER BY n DESC LIMIT 40')->fetchAll()),
+        'nombres' => array_map(fn($x) => ['canon' => $x['canon'], 'nombre' => $x['nombre'], 'creado' => (int) $x['creado'], 'visto' => (int) $x['visto'], 'hasta' => (int) $x['hasta'], 'progreso' => (int) $x['progreso']], pedir('SELECT n.canon, n.nombre, n.creado, n.visto, n.hasta, (SELECT COUNT(*) FROM c17_progresos p WHERE p.llave = n.llave) AS progreso FROM c17_nombres n ORDER BY n.visto DESC LIMIT 500')->fetchAll()),
         'errores' => pedir('SELECT fecha, texto FROM c17_hechos ORDER BY n DESC LIMIT 8')->fetchAll(),
         'registro' => pedir('SELECT creada, hecha, texto FROM c17_ordenes ORDER BY n DESC LIMIT 14')->fetchAll(),
         'bloqueos' => array_map(fn($b) => ['marca' => trim($b['marca']), 'nombre' => $b['nombre'], 'hasta' => (int) $b['hasta']], pedir('SELECT marca, nombre, hasta FROM c17_bloqueos WHERE hasta > ? ORDER BY creada DESC LIMIT 60', [$t])->fetchAll())];
@@ -115,6 +116,14 @@ function actuar(array $m): string {
         pedir('DELETE FROM c17_bloqueos WHERE marca = ?', [$x]);
         orden('', 'desbloquear', $x, "Desbloqueaste a {$n}", true);
         return "{$n} puede volver a entrar.";
+    }
+    if ($acto === 'soltar') {
+        $x = $txt('canon', 40);
+        $n = pedir('SELECT nombre FROM c17_nombres WHERE canon = ?', [$x])->fetchColumn();
+        if ($n === false) throw new DomainException('Ese nombre ya estaba libre.');
+        pedir('DELETE FROM c17_nombres WHERE canon = ?', [$x]);
+        orden('', 'soltar', '', "Liberaste el nombre «{$n}»", true);
+        return "«{$n}» quedó libre: lo puede elegir cualquiera.";
     }
     $sala = $txt('sala', 24);
     if (!isset($nombres[$sala])) throw new DomainException('Esa sala ya no está abierta.');
