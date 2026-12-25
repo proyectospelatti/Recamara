@@ -26,7 +26,7 @@ $tipo = is_string($m['tipo'] ?? null) && isset(TIPOS[$m['tipo']]) ? $m['tipo'] :
 if ($texto === '' && empty($m['captura'])) fin(400, ['error' => 'vacio']);
 $r = ['texto' => $texto, 'tipo' => $tipo, 'estado' => 'nuevo', 'fecha' => time()];
 $r['mapa'] = is_string($m['mapa'] ?? null) && isset(MAPAS[$m['mapa']]) ? $m['mapa'] : '';
-foreach (['version' => 24, 'modo' => 40, 'equipo' => 260, 'video' => 160, 'arma' => 40, 'vehiculo' => 40, 'postura' => 40, 'pantalla' => 40, 'calidad' => 24] as $k => $n) $r[$k] = $txt($m[$k] ?? '', $n);
+foreach (['version' => 24, 'modo' => 40, 'equipo' => 260, 'video' => 160, 'arma' => 40, 'vehiculo' => 40, 'postura' => 40, 'pantalla' => 40, 'calidad' => 24, 'ritmo' => 60] as $k => $n) $r[$k] = $txt($m[$k] ?? '', $n);
 foreach (['x', 'y', 'z', 'giro', 'fps', 'ping', 'vida', 'minuto', 'memoria'] as $k) $r[$k] = $num($m[$k] ?? null);
 $r['errores'] = [];
 foreach (array_slice(is_array($m['errores'] ?? null) ? $m['errores'] : [], 0, 8) as $e) if (($e = $txt($e, 500)) !== '') $r['errores'][] = $e;
