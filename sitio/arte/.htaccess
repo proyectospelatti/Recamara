@@ -1,0 +1,6 @@
+# El icono se carga desde aca a la ficha de Google Play.
+<Files "icono-512.png">
+<IfModule mod_headers.c>
+Header set Access-Control-Allow-Origin "https://play.google.com"
+</IfModule>
+</Files>
