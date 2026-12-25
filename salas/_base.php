@@ -47,14 +47,14 @@ function base(): PDO {
     else {
         $db = new PDO('sqlite:' . datos('/salas.sqlite'), null, null, $op);
         $db->exec('PRAGMA busy_timeout=4000');
-        $db->exec('PRAGMA synchronous=OFF'); // nada de esto dura más de unos minutos
+        $db->exec('PRAGMA synchronous=NORMAL'); // acá viven los nombres y el progreso
     }
     // Una marca por base evita preguntar en cada consulta si las tablas ya están.
     $f = marca();
     if (!is_file($f)) { tablas($db, (bool) $m); @file_put_contents($f, '1'); }
     return $db;
 }
-function marca(): string { return datos('/salas-' . substr(hash('sha256', json_encode(ajustes()['mysql'] ?? '') . '|7'), 0, 12) . '.ok'); }
+function marca(): string { return datos('/salas-' . substr(hash('sha256', json_encode(ajustes()['mysql'] ?? '') . '|8'), 0, 12) . '.ok'); }
 function tablas(PDO $db, bool $mysql): void {
     $fin = $mysql ? ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin' : '';
     $solo = $mysql ? 'BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY' : 'INTEGER PRIMARY KEY AUTOINCREMENT';
@@ -77,6 +77,10 @@ function tablas(PDO $db, bool $mysql): void {
     // Nombres de jugador, uno por persona. canon: el nombre sin mayúsculas, acentos ni signos. llave: resumen del secreto que
     // tiene solo ese juego. hasta: 0 en uso; si no, hasta cuándo le queda guardado a quien se lo cambió.
     $db->exec("CREATE TABLE IF NOT EXISTS c17_nombres (canon VARCHAR(40) NOT NULL PRIMARY KEY, nombre VARCHAR(40) NOT NULL, llave CHAR(64) NOT NULL, creado INT NOT NULL, visto INT NOT NULL, hasta INT NOT NULL)$fin");
+    // Progreso de cada jugador registrado: el mismo texto que guarda su juego, con su llave resumida. Y los códigos para usar
+    // la cuenta en otro equipo: duran diez minutos y lo que guardan solo se abre con el código, que acá no queda.
+    $db->exec("CREATE TABLE IF NOT EXISTS c17_progresos (llave CHAR(64) NOT NULL PRIMARY KEY, dato TEXT NOT NULL, visto INT NOT NULL)$fin");
+    $db->exec("CREATE TABLE IF NOT EXISTS c17_vinculos (codigo CHAR(64) NOT NULL PRIMARY KEY, llave CHAR(64) NOT NULL, sobre VARCHAR(200) NOT NULL, hasta INT NOT NULL)$fin");
     // Cuántos entraron a los servidores oficiales y cuántos no, por día y motivo. Son sumas: no dicen quién.
     $db->exec("CREATE TABLE IF NOT EXISTS c17_entradas (dia INT NOT NULL, que VARCHAR(12) NOT NULL, red VARCHAR(8) NOT NULL, equipo VARCHAR(4) NOT NULL, n INT NOT NULL, PRIMARY KEY (dia, que, red, equipo))$fin");
     foreach (['nombres_llave ON c17_nombres (llave)', 'salas_visto ON c17_salas (visto)', 'ordenes_sala ON c17_ordenes (sala, hecha)', 'visitas_sala ON c17_visitas (sala)', 'cartas_para ON c17_cartas (sala, para)', 'limites_hasta ON c17_limites (hasta)'] as $i)
@@ -108,10 +112,39 @@ function limpiar(): void {
     pedir('DELETE FROM c17_hechos WHERE fecha < ?', [$t - TOCA]);
     pedir('DELETE FROM c17_ordenes WHERE creada < ?', [$t - 90 * 86400]);
     pedir('DELETE FROM c17_bloqueos WHERE hasta < ?', [$t]);
+    pedir('DELETE FROM c17_vinculos WHERE hasta < ?', [$t]);
+    pedir('DELETE FROM c17_progresos WHERE visto < ?', [$t - 730 * 86400]);
+    respaldar();
     pedir('DELETE FROM c17_presentes WHERE visto < ?', [$t - ATENTO]);
     pedir('DELETE FROM c17_entradas WHERE dia < ?', [intdiv($t, 86400) - 60]);
     pedir('DELETE FROM c17_minutos WHERE minuto < ?', [intdiv($t, 60) - 5]);
     pedir('DELETE FROM c17_horas WHERE hora < ?', [intdiv($t, 3600) - 400 * 24]);
+}
+// Una copia por día de la base (nombres y progreso), las últimas siete.
+function respaldar(): void {
+    if (isset(ajustes()['mysql'])) return; // MySQL tiene los respaldos del alojamiento
+    $d = datos('/copias');
+    if (is_file($f = $d . '/' . date('Y-m-d') . '.sqlite')) return;
+    if (!is_dir($d)) @mkdir($d, 0700, true);
+    try {
+        base()->exec("VACUUM INTO '" . str_replace("'", "''", $f) . "'");
+        @chmod($f, 0600);
+        foreach (array_slice(array_reverse(glob($d . '/*.sqlite') ?: []), 7) as $x) @unlink($x);
+    } catch (PDOException $e) { error_log('cota17 respaldo: ' . $e->getMessage()); }
+}
+// ---------- Progreso guardado con el nombre ----------
+const VINCULO = 600;     // segundos que sirve un código
+const PROGRESO = 40000;  // largo máximo de un progreso
+function marcaDato(string $d): string { return substr(hash('sha256', $d), 0, 16); }
+function llaveSobre(string $codigo): string { return hash_hmac('sha256', 'vinculo|' . $codigo, sal(), true); }
+function cerrarSobre(string $secreto, string $codigo): string {
+    $iv = random_bytes(12);
+    $x = openssl_encrypt($secreto, 'aes-256-gcm', llaveSobre($codigo), OPENSSL_RAW_DATA, $iv, $sello);
+    return base64_encode($iv . $sello . $x);
+}
+function abrirSobre(string $s, string $codigo): string {
+    $s = (string) base64_decode($s, true);
+    return strlen($s) < 29 ? '' : (string) openssl_decrypt(substr($s, 28), 'aes-256-gcm', llaveSobre($codigo), OPENSSL_RAW_DATA, substr($s, 0, 12), substr($s, 12, 16));
 }
 // El juego guarda en cada equipo un número al azar; acá llega solo su resumen. No dice quién es nadie, pero deja bloquear
 // a un equipo sin usar su dirección (con datos móviles, muchos jugadores comparten la misma).

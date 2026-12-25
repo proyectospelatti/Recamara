@@ -1,7 +1,7 @@
 <?php
 // Salas por internet. Un solo pedido: POST con JSON {a: acción, …}. Va como texto simple para que el navegador no haga
 // una consulta previa (en la app el origen es un archivo). Acciones: listar, crear, latido, cerrar, entrar, carta,
-// buzon, oficial y los nombres de jugador.
+// buzon, oficial, los nombres de jugador y su progreso.
 declare(strict_types=1);
 require __DIR__ . '/_base.php';
 header('Access-Control-Allow-Origin: *');
@@ -94,7 +94,10 @@ try {
             $cupo($ver ? 'nombrever' : 'nombre', $ver ? 240 : 60, 60);
             $llave = ($s = $cod('llave', '/\A[a-f0-9]{32}\z/')) === '' ? '' : hash('sha256', 'c17nombre|' . $s);
             if (!$ver && $llave === '') fin(400, ['error' => 'formato']);
-            if ($m['a'] === 'nombre-soltar') { pedir('DELETE FROM c17_nombres WHERE llave = ?', [$llave]); fin(200, ['ok' => true]); }
+            if ($m['a'] === 'nombre-soltar') {
+                foreach (['c17_nombres', 'c17_progresos', 'c17_vinculos'] as $x) pedir("DELETE FROM $x WHERE llave = ?", [$llave]);
+                fin(200, ['ok' => true]);
+            }
             $mio = $llave === '' ? false : pedir('SELECT canon, nombre FROM c17_nombres WHERE llave = ? AND hasta = 0', [$llave])->fetch();
             if ($m['a'] === 'nombre-mio') {
                 if (!$mio) fin(404, ['error' => 'nadie']);
@@ -177,6 +180,40 @@ try {
             pedir('UPDATE c17_salas SET visto = ?, gente = ?, detalle = ? WHERE id = ?', [time(), $ent('gente', 1, (int) $s['tope'], 1), isset($m['ahora']) ? json_encode(resumen($m['ahora']), JSON_UNESCAPED_UNICODE) : $s['detalle'], $s['id']]);
             muestrear();
             fin(200, ['ok' => true, 'cartas' => $cartas($s['id'], ''), 'ordenes' => ordenes([$s['id']], $m['hechas'] ?? null)]);
+        // El progreso de quien registró su nombre. No se pisa: si otro equipo guardó mientras tanto, se devuelve lo que
+        // hay para que el juego junte los dos y vuelva a mandar.
+        case 'prog-leer':
+        case 'prog-guardar':
+        case 'vinculo-crear':
+            $cupo('prog', 600, 60);
+            $s = $cod('llave', '/\A[a-f0-9]{32}\z/');
+            $llave = hash('sha256', 'c17nombre|' . $s);
+            if ($s === '' || !($mio = pedir('SELECT nombre FROM c17_nombres WHERE llave = ? AND hasta = 0', [$llave])->fetch())) fin(404, ['error' => 'nadie']);
+            if ($m['a'] === 'vinculo-crear') {
+                $cupo('vinculo', 20, 600);
+                $codigo = azar(8);
+                pedir('DELETE FROM c17_vinculos WHERE llave = ?', [$llave]);
+                pedir('INSERT INTO c17_vinculos (codigo, llave, sobre, hasta) VALUES (?, ?, ?, ?)', [hash_hmac('sha256', $codigo, sal()), $llave, cerrarSobre($s, $codigo), time() + VINCULO]);
+                fin(200, ['ok' => true, 'codigo' => $codigo, 'dura' => VINCULO]);
+            }
+            $hay = pedir('SELECT dato FROM c17_progresos WHERE llave = ?', [$llave])->fetchColumn();
+            if ($m['a'] === 'prog-leer') fin(200, ['ok' => true, 'dato' => (string) $hay, 'marca' => $hay ? marcaDato($hay) : '']);
+            $d = $m['dato'] ?? null;
+            if (!is_string($d) || $d === '' || strlen($d) > PROGRESO || !mb_check_encoding($d, 'UTF-8')) fin(400, ['error' => 'formato']);
+            if ($hay && marcaDato($hay) !== $cod('base', '/\A[a-f0-9]{16}\z/')) fin(200, ['ok' => true, 'otro' => $hay, 'marca' => marcaDato($hay)]);
+            if (pedir('UPDATE c17_progresos SET dato = ?, visto = ? WHERE llave = ?', [$d, time(), $llave])->rowCount() < 1 && !$hay)
+                pedir('INSERT INTO c17_progresos (llave, dato, visto) VALUES (?, ?, ?)', [$llave, $d, time()]);
+            fin(200, ['ok' => true, 'marca' => marcaDato($d)]);
+        case 'vinculo-usar':
+            $cupo('vinculousar', 12, 600);
+            $codigo = $cod('codigo', '/\A[a-z2-9]{8}\z/');
+            $v = $codigo === '' ? false : pedir('SELECT * FROM c17_vinculos WHERE codigo = ? AND hasta >= ?', [$h = hash_hmac('sha256', $codigo, sal()), time()])->fetch();
+            $s = $v ? abrirSobre($v['sobre'], $codigo) : '';
+            $mio = $s === '' ? false : pedir('SELECT nombre FROM c17_nombres WHERE llave = ? AND hasta = 0', [trim($v['llave'])])->fetch();
+            if (!$mio) fin(404, ['error' => 'codigo']);
+            pedir('DELETE FROM c17_vinculos WHERE codigo = ?', [$h]);
+            $hay = (string) pedir('SELECT dato FROM c17_progresos WHERE llave = ?', [trim($v['llave'])])->fetchColumn();
+            fin(200, ['ok' => true, 'llave' => $s, 'nombre' => $mio['nombre'], 'pase' => paseNombre($mio['nombre']), 'dato' => $hay, 'marca' => $hay ? marcaDato($hay) : '']);
         case 'cerrar':
             $cupo('cerrar', 60, 60);
             $s = $sala();
