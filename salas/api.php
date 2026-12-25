@@ -86,6 +86,13 @@ try {
             if (!in_array($que, ENTRADAS, true) || !in_array($red, ['wifi', 'datos', 'otra'], true) || !in_array($eq, ['cel', 'pc'], true)) fin(400, ['error' => 'formato']);
             pedir('INSERT INTO c17_entradas (dia, que, red, equipo, n) VALUES (?, ?, ?, ?, 1) ' . (isset(ajustes()['mysql']) ? 'ON DUPLICATE KEY UPDATE n = n + 1' : 'ON CONFLICT(dia, que, red, equipo) DO UPDATE SET n = n + 1'), [intdiv(time(), 86400), $que, $red, $eq]);
             fin(200, ['ok' => true]);
+        case 'falla':
+            $cupo('falla', 30, 600);
+            $que = $m['que'] ?? null;
+            if (!in_array($que, ENTRADAS, true) || $que === 'entro') fin(400, ['error' => 'formato']);
+            pedir('INSERT INTO c17_fallas (fecha, que, red, equipo, version, nombre, sala, propia, texto, ms, pais) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                [time() - $ent('hace', 0, 7 * 86400), $que, $uno('red', ['otra', 'wifi', 'datos']), $uno('equipo', ['pc', 'cel']), $cod('version', '/\A[\d.]{1,16}\z/'), nombreLimpio($m['nombre'] ?? '', 16), nombreLimpio($m['sala'] ?? '', 40), ($m['propia'] ?? false) === true ? 1 : 0, nombreLimpio($m['texto'] ?? '', 160), $ent('ms', 0, 60000), $cod('pais', '/\A[A-Z]{2}(-[A-Z]{1,3})?\z/')]);
+            fin(200, ['ok' => true]);
         case 'nombre-ver':
         case 'nombre-pedir':
         case 'nombre-mio':
