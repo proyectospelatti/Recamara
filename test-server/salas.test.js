@@ -30,6 +30,11 @@ test('Salas por internet', { skip: !hayPhp && 'no hay PHP en esta máquina' }, a
       assert.ok(!crudo.includes('127.0.0.1'), 'la dirección no queda en la base');
     }
   });
+  await t.test('las entradas a los servidores solo suman, y lo raro se rechaza', async () => {
+    for (let i = 0; i < 2; i++) assert.equal((await pedir('entrada', { que: 'lejos', red: 'datos', equipo: 'cel' })).ok, true);
+    assert.equal((await pedir('entrada', { que: 'entro', red: 'wifi', equipo: 'pc' })).ok, true);
+    for (const mal of [{ que: 'otro', red: 'wifi', equipo: 'pc' }, { que: 'entro', red: '<b>', equipo: 'pc' }, { que: 'entro', red: 'wifi' }]) assert.equal((await pedir('entrada', mal)).http, 400);
+  });
   await t.test('otra versión no la ve, pero se entera de que hay', async () => {
     const l = await pedir('listar', { sello: 'otrosello1' });
     assert.deepEqual([l.salas.length, l.otras], [0, 1]);

@@ -48,7 +48,8 @@ import { contarme } from './presencia.js';
 import { vieja, avisar } from './vieja.js';
 import { iniciarNombre, pedirNombre, paseDeNombre, registrado } from './nombre.js';
 import { limpiaNorma, vetada, cumplir, carteles } from './normas.js';
-import { openServers, closeServers, enterRoom, hostOnline, canPlayOnline } from './buscar.js';
+import { openServers, closeServers, enterRoom, hostOnline, canPlayOnline, watchBest, playNow, describe } from './buscar.js';
+import { entered, missed } from './fallos.js';
 import { deviceMark } from './salas.js';
 import { sane, saneRoster } from './sanear.js';
 import { ROLES, isShort, MEDIC, seatAt, SNIPER } from './shared.js';
@@ -1261,7 +1262,7 @@ $('lanOpen').onclick = () => {
   });
 };
 // Por internet: la lista de partidas de otros jugadores, o la propia. Cada uno puede ser anfitrión.
-$('onlineOpen').hidden = !canPlayOnline();
+$('onlineOpen').hidden = $('jugarYa').hidden = !canPlayOnline();
 // Con una sola persona no se muestra: desanima más de lo que informa.
 if (canPlayOnline()) contarme((n) => (($('enLinea').hidden = n < 2), ($('enLinea').lastChild.textContent = n.toLocaleString('es-AR') + ' EN LÍNEA')));
 const roomActs = {
@@ -1275,6 +1276,27 @@ $('onlineOpen').onclick = () => {
   if (!registrado()) return elegirNombre(browse);
   if (!$('name').value.trim()) { $('status').textContent = 'Elegí un nombre.'; return; }
   browse();
+};
+// JUGAR AHORA: derecho a la partida con más gente. Abajo del título dice cuál es antes de tocarlo.
+if (canPlayOnline())
+  watchBest(
+    () => !$('menu').hidden && !ws,
+    (r) => ($('yaDonde').textContent = r ? r.name.toUpperCase() + '  ·  ' + describe(r) : r === null ? 'SERVIDORES EN MANTENIMIENTO' : 'SIN CONEXIÓN CON LOS SERVIDORES'),
+  );
+$('jugarYa').onclick = async () => {
+  const b = $('jugarYa');
+  if (b.classList.contains('busca') || ws) return;
+  if (vieja()) return avisar();
+  if (!registrado()) return elegirNombre(() => b.click());
+  if (!$('name').value.trim()) { $('status').textContent = 'Elegí un nombre.'; return; }
+  audio.bootSound();
+  b.classList.add('busca');
+  try {
+    if (!(await playNow(roomActs))) browse();
+  } catch (e) {
+    browse(e.message);
+  }
+  b.classList.remove('busca');
 };
 // Anuncio del dueño del juego: a la vista unos segundos, sin tapar la mira.
 function announce(text) {
@@ -1367,10 +1389,13 @@ function connect(solo,bots,lan){
   $('enter').disabled = true;
   $('status').textContent = 'Conectando al servidor…';
   error = '';
-  timer = setTimeout(() => (web ? ws?.onclose?.('No hubo respuesta a tiempo.') : leave('Sin respuesta. Revisá la dirección y la red.')), web ? 45000 : 20000);
+  timer = setTimeout(() => (web ? ((late = true), ws?.onclose?.('No hubo respuesta a tiempo.')) : leave('Sin respuesta. Revisá la dirección y la red.')), web ? 45000 : 20000);
   ws.binaryType = 'arraybuffer';
   ws.onopen = () => ws.send(JSON.stringify({ t: 'join', name, kit, role: loadout.role, primary: loadout.primary, secondary: loadout.secondary, ...(bots ? { bots } : {}), ...progreso.pase(), ...(web ? { e: touch ? 'cel' : 'pc' } : {}), ...(ws.official ? { marca: deviceMark, ...paseDeNombre() } : {}) }));
-  let faults = 0;
+  let faults = 0,
+    late = false,
+    inside = false;
+  const far = web?.visit?.url; // servidor oficial: se cuenta si entró o no
   const take = (e) => {
     let m;
     try {
@@ -1400,6 +1425,8 @@ function connect(solo,bots,lan){
       world.glass();
       id = m.id;
       closeServers();
+      if (far && !inside) entered();
+      inside = true;
       write('name', name);
       if(!solo && !lan) write('host', addr);
       if (web?.host) setTimeout(() => deploy.toast('SERVIDOR ABIERTO  ·  «' + ws?.room?.name + '» YA ESTÁ EN LA LISTA', 'spot'), 3600);
@@ -1450,6 +1477,7 @@ function connect(solo,bots,lan){
     // Se vuelve a la lista con el motivo a la vista.
     ws.onclose = (why) => {
       const text = error || (typeof why === 'string' && why) || 'Se cortó la conexión con el anfitrión.';
+      if (far && !inside) missed(far, { opened: !!ws?.opened, late, said: !!text && !/^Se cortó/.test(text) });
       leave();
       browse(text);
     };

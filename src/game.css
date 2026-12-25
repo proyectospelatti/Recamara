@@ -4577,6 +4577,36 @@ body.offline #join:has(#onlineOpen:not([hidden]) ~ #lanOpen:not([hidden])) #prac
 #join:has(#onlineOpen:not([hidden])) #lanOpen:not([hidden]) { order: 2; grid-column: 1; padding: 0.4rem 0.7rem; }
 #join:has(#onlineOpen:not([hidden])) #lanOpen em { display: none; }
 #join:has(#onlineOpen:not([hidden])) :is(#armoryOpen, #controlsOpen) { order: 3; }
+/* JUGAR AHORA manda: un toque y a la partida con más gente. Lo demás comparte la fila de abajo. */
+#otros { display: contents; }
+#join #jugarYa { order: 1; grid-column: 1 / -1; position: relative; overflow: hidden; display: flex; align-items: center; gap: 0.9rem; min-height: 4.5rem; padding: 0.4rem 1.1rem 0.4rem 1rem; text-align: left; color: #14100a; border: 0; background: linear-gradient(100deg, #ffdf9b, var(--gold) 70%); clip-path: polygon(0 0, 100% 0, 100% calc(100% - 0.9rem), calc(100% - 0.9rem) 100%, 0 100%); cursor: pointer; transition: filter 0.2s, transform 0.15s; }
+#join #jugarYa[hidden] { display: none; }
+#join #jugarYa:hover { filter: brightness(1.08); }
+#join #jugarYa:active { transform: scale(0.98); }
+#join #jugarYa:after { content: ''; position: absolute; inset: 0; background: linear-gradient(105deg, transparent 42%, #fff7 50%, transparent 58%); transform: translateX(-100%); animation: sheen 5.5s ease-in-out infinite; pointer-events: none; }
+#join #jugarYa svg { flex: none; width: 2.9rem; height: 2.9rem; fill: none; stroke: #14100a; stroke-width: 2.6; overflow: visible; }
+#jugarYa svg path { transform-box: view-box; transform-origin: 50% 50%; }
+#jugarYa .va { fill: #14100a; stroke-linejoin: round; animation: yaVa 1.7s ease-in-out infinite; }
+#jugarYa .cruz { animation: yaFija 3.4s cubic-bezier(0.3, 0, 0.2, 1) infinite; }
+#jugarYa.busca .cruz { animation: yaGira 0.9s linear infinite; }
+#jugarYa.busca .va { animation: none; opacity: 0.35; }
+#jugarYa > span { min-width: 0; flex: 1; display: grid; gap: 0.12rem; }
+#jugarYa b { font: 800 1.75rem/1 Narrow; letter-spacing: 0.06em; white-space: nowrap; }
+#jugarYa small { font: 700 0.86rem/1.15 Narrow; letter-spacing: 0.05em; color: #3d2f12; white-space: pre-wrap; }
+#join #jugarYa em { flex: none; display: flex; align-items: center; gap: 0.35rem; margin: 0; padding: 0.25rem 0.5rem; font: 700 0.82rem Narrow; letter-spacing: 0.04em; color: #14100a; background: #14100a1f; white-space: nowrap; }
+#join #jugarYa em[hidden] { display: none; }
+#jugarYa em i { width: 0.55rem; height: 0.55rem; border-radius: 50%; background: #1f6b2c; animation: srvBlink 1.8s ease-in-out infinite; }
+@keyframes yaVa { 50% { transform: translateX(2px) scale(1.07); } }
+@keyframes yaFija { 0%, 62%, 100% { transform: rotate(0); } 76%, 90% { transform: rotate(90deg); } }
+@keyframes yaGira { to { transform: rotate(360deg); } }
+#join:has(#jugarYa:not([hidden])) #otros { order: 2; grid-column: 1 / -1; display: flex; gap: 0.5rem; }
+body #join:has(#jugarYa:not([hidden])) #otros > button:not([hidden]) { flex: 1 1 auto; min-width: 0; min-height: 2.9rem; margin: 0; padding: 0.2rem 0.6rem; justify-content: center; gap: 0.4rem; font: 800 1rem/1.05 Narrow; letter-spacing: 0.06em; white-space: nowrap; color: #e6ddc6; background: #141c18c9; border: 1px solid #d2c49a80; clip-path: none; }
+body #join:has(#jugarYa:not([hidden])) #otros > button:hover { border-color: var(--gold); background: #26332bd9; }
+body #join:has(#jugarYa:not([hidden])) #otros #onlineOpen { border-color: #efb85cb0; color: #ffe3a6; }
+#join:has(#jugarYa:not([hidden])) #otros #onlineOpen:after { display: none; }
+#join:has(#jugarYa:not([hidden])) #otros svg { width: 1.35rem; height: 1.35rem; stroke: var(--gold); color: var(--gold); }
+#join:has(#jugarYa:not([hidden]) ~ #otros #lanOpen:not([hidden])) #otros svg { display: none; }
+@media (prefers-reduced-motion: reduce) { #jugarYa svg path, #join #jugarYa:after { animation: none; } }
 /* Lo que gritan los compañeros, con el nombre de quien habla. */
 #subs{position:absolute;left:50%;bottom:21%;transform:translateX(-50%);display:grid;gap:.2rem;justify-items:center;pointer-events:none;z-index:4;max-width:min(34rem,60vw)}
 #subs p{margin:0;padding:.18rem .8rem .22rem;font:600 .86rem/1.3 Barlow,sans-serif;color:#f1f0e6;text-shadow:0 1px 3px #000c;background:linear-gradient(90deg,#0a111200,#0a1112a8 18% 82%,#0a111200);animation:subsIn .22s cubic-bezier(.2,.9,.25,1.1),subsOut .3s ease-in calc(var(--t) - .3s) forwards}

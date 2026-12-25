@@ -21,6 +21,7 @@ const SALAS = 400;    // salas vivas a la vez
 const LETRAS = 8000;  // largo máximo de una carta
 const MAPAS = ['valle' => 'Valle Norte', 'quebrada' => 'Quebrada Roja', 'istmo' => 'El Istmo'];
 const TOCA = 3 * 86400; // segundos que se guardan los errores del servidor
+const ENTRADAS = ['entro', 'lejos', 'bloqueado', 'tiempo', 'cortada', 'rechazo'];
 const MODOS = ['juntos', 'bandos', 'personas'];
 function datos(string $sub = ''): string {
     $d = getenv('C17_DATOS') ?: dirname(rtrim((string) $_SERVER['DOCUMENT_ROOT'], '/')) . '/cota17-datos';
@@ -53,7 +54,7 @@ function base(): PDO {
     if (!is_file($f)) { tablas($db, (bool) $m); @file_put_contents($f, '1'); }
     return $db;
 }
-function marca(): string { return datos('/salas-' . substr(hash('sha256', json_encode(ajustes()['mysql'] ?? '') . '|6'), 0, 12) . '.ok'); }
+function marca(): string { return datos('/salas-' . substr(hash('sha256', json_encode(ajustes()['mysql'] ?? '') . '|7'), 0, 12) . '.ok'); }
 function tablas(PDO $db, bool $mysql): void {
     $fin = $mysql ? ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin' : '';
     $solo = $mysql ? 'BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY' : 'INTEGER PRIMARY KEY AUTOINCREMENT';
@@ -76,6 +77,8 @@ function tablas(PDO $db, bool $mysql): void {
     // Nombres de jugador, uno por persona. canon: el nombre sin mayúsculas, acentos ni signos. llave: resumen del secreto que
     // tiene solo ese juego. hasta: 0 en uso; si no, hasta cuándo le queda guardado a quien se lo cambió.
     $db->exec("CREATE TABLE IF NOT EXISTS c17_nombres (canon VARCHAR(40) NOT NULL PRIMARY KEY, nombre VARCHAR(40) NOT NULL, llave CHAR(64) NOT NULL, creado INT NOT NULL, visto INT NOT NULL, hasta INT NOT NULL)$fin");
+    // Cuántos entraron a los servidores oficiales y cuántos no, por día y motivo. Son sumas: no dicen quién.
+    $db->exec("CREATE TABLE IF NOT EXISTS c17_entradas (dia INT NOT NULL, que VARCHAR(12) NOT NULL, red VARCHAR(8) NOT NULL, equipo VARCHAR(4) NOT NULL, n INT NOT NULL, PRIMARY KEY (dia, que, red, equipo))$fin");
     foreach (['nombres_llave ON c17_nombres (llave)', 'salas_visto ON c17_salas (visto)', 'ordenes_sala ON c17_ordenes (sala, hecha)', 'visitas_sala ON c17_visitas (sala)', 'cartas_para ON c17_cartas (sala, para)', 'limites_hasta ON c17_limites (hasta)'] as $i)
         try { $db->exec("CREATE INDEX c17_$i"); } catch (PDOException) { /* ya estaba */ }
 }
@@ -106,6 +109,7 @@ function limpiar(): void {
     pedir('DELETE FROM c17_ordenes WHERE creada < ?', [$t - 90 * 86400]);
     pedir('DELETE FROM c17_bloqueos WHERE hasta < ?', [$t]);
     pedir('DELETE FROM c17_presentes WHERE visto < ?', [$t - ATENTO]);
+    pedir('DELETE FROM c17_entradas WHERE dia < ?', [intdiv($t, 86400) - 60]);
     pedir('DELETE FROM c17_minutos WHERE minuto < ?', [intdiv($t, 60) - 5]);
     pedir('DELETE FROM c17_horas WHERE hora < ?', [intdiv($t, 3600) - 400 * 24]);
 }

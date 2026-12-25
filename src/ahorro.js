@@ -4,7 +4,12 @@ import * as T from 'three';
 // no recalcula dónde está. Al volver a verse, se pone al día junto con todo lo que cuelga de él.
 const update = T.Object3D.prototype.updateMatrixWorld;
 T.Object3D.prototype.updateMatrixWorld = function (force) {
-  if (!this.visible && this.parent) return void (this.dormant = true);
+  if (!this.visible && this.parent) {
+    // Un hueso escondido (la cabeza y las manos propias en primera persona) sigue moviendo la malla y su sombra: si se
+    // queda quieto, la manga se estira hasta el centro del mapa y su sombra sigue al jugador a todos lados.
+    if (this.isBone) this.updateMatrix(), this.matrixWorld.multiplyMatrices(this.parent.matrixWorld, this.matrix);
+    return void (this.dormant = true);
+  }
   if (this.dormant) (this.dormant = false), (force = true);
   update.call(this, force);
 };

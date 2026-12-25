@@ -7,6 +7,7 @@ import { ART } from './practice-setup.js';
 import { ask, knock, cleanIce, guessPing, zone, zoneName, zoneSide, seal, local } from './salas.js';
 import { reach, dial, online, STUN } from './enlace.js';
 import { insist } from './insistir.js';
+import { abiertos } from './presencia.js';
 import { openRoom, proof, phone, PEOPLE } from './anfitrion.js';
 const LEVEL = ['RECLUTA', 'SOLDADO', 'VETERANO'],
   SHORT = { juntos: 'COOPERATIVO', bandos: 'DOS BANDOS', personas: 'SOLO PERSONAS' },
@@ -75,6 +76,9 @@ const CSS = `
 #srv .room .crowd span{display:flex;gap:2px;height:.62rem;margin-bottom:.35rem}
 #srv .room .crowd s{flex:1;max-width:.8rem;background:#ffffff1c;transform:skewX(-14deg);transition:background .4s}
 #srv .room .crowd s.f{background:#84d5fa}
+#srv .room .crowd s.b{background:#efb85c66}
+#srv .room .crowd strong{white-space:nowrap}
+#srv .room .crowd small{margin-top:.1rem;font-size:.7rem}
 #srv .room .crowd strong{font:800 1rem Narrow;letter-spacing:.06em;color:#cfe9f5}
 #srv .room .sig{display:grid;grid-template-columns:auto 1fr;align-items:end;gap:.1rem .45rem;color:var(--q,#7fe07f)}
 #srv .room .sig svg{width:1.3rem;height:1.1rem;fill:currentColor;stroke:none}
@@ -167,6 +171,8 @@ const CSS = `
 @keyframes srvPulse{to{opacity:.45}}
 @media (pointer:coarse){#srv .room small{font-size:.95rem}#srv .room b{font-size:1.5rem}#srv .room .sig small{font-size:.8rem}#srv .room .crowd strong{font-size:1.1rem}#srv .room{grid-template-columns:7.4rem minmax(0,1fr) 9.4rem 7.6rem 2.4rem}#srv .sum{font-size:.98rem}#srv .cap{font-size:.84rem}#srv .modes small,#srv .step output small{font-size:.88rem}#srv .say{font-size:1rem}#srv .over p,#srv .none{font-size:1.1rem}#srv .maps button,#srv .flags button{min-height:3.5rem}#srv .radar{width:12.6rem;height:12.6rem}#srv .foot button,#srv .new{min-height:3.8rem}#srv .room,#srv .bone{height:5.1rem}#srv .opts button,#srv .step button,#srv .form input,#srv .pass button{min-height:3.5rem;height:3.5rem}#srv .modes{gap:.4rem}}
 @media (max-aspect-ratio:3/2){#srv .body{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}#srv .radar{display:none}#srv aside{display:grid;grid-template-columns:1fr 1fr}#srv .maps{grid-template-columns:repeat(4,1fr)}#srv .sum{white-space:normal}}
+/* Celulares chicos: el sello queda en ícono para que el nombre entre entero. */
+@media (max-width:700px){#srv .room{grid-template-columns:4.6rem minmax(0,1fr) 8.2rem 5rem 1.6rem;gap:0 .6rem;padding-right:.6rem}#srv .room .seal{font-size:0;gap:0;padding:.18rem .3rem}#srv .room b{font-size:1.2rem}}
 @media (prefers-reduced-motion:reduce){#srv *,#srv *:before,#srv *:after{animation:none!important;transition:none!important}}
 `;
 const el = (tag, cls, text) => {
@@ -339,33 +345,43 @@ const join = (r, key) => (say(''), acts.join({ id: r.id, ...(r.url ? { url: r.ur
 function read(list, official) {
   const SAFE = local ? /^wss?:\/\/[\w.:/-]+$/ : /^wss:\/\/[\w.:/-]+$/,
     word = (s, n) => String(s ?? '').replace(/[\u0000-\u001f<>]/g, '').slice(0, n);
-  const out = (Array.isArray(list) ? list : []).slice(0, 100).flatMap((s) => {
+  const out = (Array.isArray(list) ? list : []).slice(0, 100).flatMap((s, i) => {
     if (!s || !(official ? /^of-[a-z0-9-]{1,20}$/ : /^[a-z2-9]{12}$/).test(s.id) || (official && !SAFE.test(s.url)) || !Object.hasOwn(MAPS, s.mapa)) return [];
     const max = Math.min(official ? 32 : 16, Math.max(2, s.tope | 0)),
       n = Math.min(max, Math.max(official ? 0 : 1, s.gente | 0));
-    return [{ id: s.id, ...(official ? { url: s.url } : {}), name: word(s.nombre, 32) || 'Partida', map: s.mapa, mode: MODES[s.modo] ? s.modo : 'juntos', n: s.tropas | 0, level: Math.min(2, Math.max(0, s.nivel | 0)), people: n, max, full: n >= max, key: !!s.clave, zone: zoneName(s.zona), phone: s.equipo === 'cel', ms: guessPing(s.zona), side: zoneSide(s.zona, s.id), rules: (Array.isArray(s.reglas) ? s.reglas : []).slice(0, 6).map((q) => word(q, 28)) }];
+    return [{ i, id: s.id, ...(official ? { url: s.url } : {}), name: word(s.nombre, 32) || 'Partida', map: s.mapa, mode: MODES[s.modo] ? s.modo : 'juntos', n: s.tropas | 0, level: Math.min(2, Math.max(0, s.nivel | 0)), people: n, max, full: n >= max, key: !!s.clave, zone: zoneName(s.zona), phone: s.equipo === 'cel', ms: guessPing(s.zona), side: zoneSide(s.zona, s.id), rules: (Array.isArray(s.reglas) ? s.reglas : []).slice(0, 6).map((q) => word(q, 28)) }];
   });
   // Primero donde se puede entrar; después lo más cercano, y a igual distancia, donde ya hay gente.
   const rank = (r) => (r.full ? 1e4 : 0) + (r.ms ?? 180) - r.people * 9;
   return out.sort((a, b) => rank(a) - rank(b));
 }
 const visible = () => rooms.filter((r) => (!filter.map || r.map === filter.map) && (!filter.room || !r.full) && (!filter.open || !r.key));
+// Gente y bots, siempre por separado: «combatiendo» suma a los dos, y al lado dice cuántos son de verdad.
+function troops(r) {
+  const total = r.mode === 'personas' || !r.n ? 0 : Math.max(r.n * 2, r.people),
+    bots = total - r.people;
+  if (r.full) return { bots: 0, big: 'LLENA', small: plural(r.people, 'persona', 'personas') };
+  if (!total) return { bots: 0, big: r.people + ' / ' + r.max, small: r.people ? 'solo personas' : 'esperando gente' };
+  if (!r.people) return { bots, big: bots + ' BOTS LISTOS', small: 'Entrás y arranca' };
+  return { bots, big: total + ' COMBATIENDO', small: plural(r.people, 'persona', 'personas') + ' + ' + plural(bots, 'bot', 'bots') };
+}
 function dress(b, r) {
   const mark = JSON.stringify([r.name, r.people, r.max, r.full, r.key, r.ms, r.mode, r.n, r.level, r.map, r.rules]);
   if (b.mark === mark) return;
   b.mark = mark;
+  const t = troops(r);
   b.classList.toggle('shut', r.full);
   b.classList.toggle('house', !!r.url);
   b.style.setProperty('--q', HUE[tint(r.ms)]);
   b.querySelector('b').textContent = r.name;
   b.querySelector('.info').textContent = [MAPS[r.map].title, SHORT[r.mode], ...(r.mode === 'personas' || !r.n ? [] : [r.n + ' VS ' + r.n, LEVEL[r.level]])].join('  ·  ');
   b.querySelector('.rules').textContent = r.rules.join('  ·  ');
-  b.querySelector('.crowd').innerHTML = r.max ? '<span>' + Array.from({ length: Math.min(16, r.max) }, (_, i) => '<s' + (i < r.people * Math.min(16, r.max) / r.max ? ' class="f"' : '') + '></s>').join('') + '</span><strong>' + (r.full ? 'LLENA' : r.people + ' / ' + r.max) + '</strong>' : '<strong>ABIERTO</strong>';
+  b.querySelector('.crowd').innerHTML = r.max ? '<span>' + Array.from({ length: Math.min(16, r.max) }, (_, i) => '<s' + (i < r.people * Math.min(16, r.max) / r.max ? ' class="f"' : i < (r.people + t.bots) * Math.min(16, r.max) / r.max ? ' class="b"' : '') + '></s>').join('') + '</span><strong>' + t.big + '</strong><small>' + t.small + '</small>' : '<strong>ABIERTO</strong>';
   const sig = b.querySelector('.sig');
   sig.innerHTML = bars(r.ms) + '<strong>' + (r.ms === null ? '¿?' : '≈' + r.ms + ' ms') + '</strong><small></small>';
   sig.querySelector('small').textContent = r.zone || 'SIN DATO';
   b.querySelector('.end').innerHTML = r.key ? LOCK : '<svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg>';
-  b.setAttribute('aria-label', r.name + ', ' + MAPS[r.map].title + ', ' + r.people + ' de ' + r.max + (r.key ? ', con contraseña' : '') + (r.full ? ', llena' : ''));
+  b.setAttribute('aria-label', r.name + ', ' + MAPS[r.map].title + ', ' + t.big.toLowerCase() + ', ' + t.small + (r.key ? ', con contraseña' : '') + (r.full ? ', llena' : ''));
 }
 function row(r) {
   const b = el('button', 'room');
@@ -391,7 +407,7 @@ function paint() {
     return;
   }
   const people = rooms.reduce((a, r) => a + r.people, 0);
-  sum.innerHTML = rooms.length ? '<b>' + (HOUSE_ONLY ? plural(rooms.length, 'servidor oficial', 'servidores oficiales') : plural(rooms.length, 'partida abierta', 'partidas abiertas')) + '</b>  ·  ' + plural(people, 'persona jugando', 'personas jugando') : sour ? 'Sin conexión con la lista' : HOUSE_ONLY ? 'Los servidores oficiales no contestan en este momento' : 'Nadie tiene una partida abierta en este momento';
+  sum.innerHTML = rooms.length ? '<b>' + (HOUSE_ONLY ? plural(rooms.length, 'servidor oficial', 'servidores oficiales') : plural(rooms.length, 'partida abierta', 'partidas abiertas')) + '</b>' + (people ? '  ·  ' + plural(people, 'persona jugando', 'personas jugando') : '') + (abiertos() > Math.max(1, people) ? '  ·  ' + abiertos() + ' con el juego abierto' : '') : sour ? 'Sin conexión con la lista' : HOUSE_ONLY ? 'Los servidores oficiales no contestan en este momento' : 'Nadie tiene una partida abierta en este momento';
   if (other) sum.innerHTML += '  ·  <b class="gold">' + plural(other, 'más con otra versión del juego', 'más con otra versión del juego') + '</b>';
   for (const [id, b] of rows) if (!now.some((r) => r.id === id)) b.remove(), rows.delete(id);
   if (!now.length) {
@@ -433,19 +449,52 @@ function paint() {
     e.style.setProperty('--d', (((r.side / (2 * Math.PI)) % 1) + 1) % 1 * 4 - 4 + 's');
   }
 }
+// La que conviene: donde hay más gente. Si no hay nadie, todos van a la misma (la primera de la lista del dueño, con
+// bots): así dos que entran a la vez se encuentran en lugar de quedar solos en servidores distintos.
+export const best = (list) =>
+  list.filter((r) => !r.full && !r.key).sort((a, b) => b.people - a.people || (a.mode === 'personas') - (b.mode === 'personas') || !!b.url - !!a.url || a.i - b.i)[0] || null;
+let freshAt = -1e9;
+async function fetchRooms() {
+  const r = await ask('listar');
+  rooms = [...read(r.oficiales, true), ...(HOUSE_ONLY ? [] : read(r.salas))];
+  other = r.otras | 0;
+  const list = cleanIce(r.hielo);
+  if (list.length) ice = list;
+  loaded = true;
+  sour = '';
+  freshAt = performance.now();
+}
+// Botón JUGAR AHORA: le mantiene al día a qué partida lleva mientras el menú está a la vista.
+export function watchBest(shown, tell) {
+  const go = async () => {
+    if (shown() && !document.hidden) {
+      try {
+        await fetchRooms();
+        tell(best(rooms));
+      } catch {
+        tell(undefined);
+      }
+    }
+    setTimeout(go, 15000);
+  };
+  go();
+}
+// Devuelve true si entró a alguna; false si no hay ninguna a la que ir.
+export async function playNow(a) {
+  acts = a;
+  if (performance.now() - freshAt > 6000) await fetchRooms();
+  const r = best(rooms);
+  if (r) a.join({ id: r.id, ...(r.url ? { url: r.url } : {}), name: r.name, map: r.map, ice });
+  return !!r;
+}
+export const describe = (r) => (r.people ? plural(r.people, 'PERSONA JUGANDO', 'PERSONAS JUGANDO') : r.mode === 'personas' || !r.n ? 'SOLO PERSONAS' : r.n + ' VS ' + r.n + ' CON BOTS');
 async function look() {
   clearTimeout(timer);
   if (!root || root.hidden) return;
   if (!asking && !document.hidden && q('.trip').hidden) {
     asking = true;
     try {
-      const r = await ask('listar');
-      rooms = [...read(r.oficiales, true), ...(HOUSE_ONLY ? [] : read(r.salas))];
-      other = r.otras | 0;
-      const list = cleanIce(r.hielo);
-      if (list.length) ice = list;
-      loaded = true;
-      sour = '';
+      await fetchRooms();
     } catch (e) {
       // Un pedido perdido no vacía la lista que ya se ve.
       if (!rooms.length || e.code !== 'red') (sour = e.message), (rooms = []);

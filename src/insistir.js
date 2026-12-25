@@ -16,6 +16,10 @@ export function insist(make, onRetry = () => {}, waits = WAITS) {
     get readyState() {
       return over ? 3 : opened ? ws.readyState : 0;
     },
+    // Llegó a abrirse alguna vez: distingue «no llega» de «lo cortaron».
+    get opened() {
+      return opened;
+    },
     get bufferedAmount() {
       return ws.bufferedAmount;
     },
