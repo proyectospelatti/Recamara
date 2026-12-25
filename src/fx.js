@@ -621,6 +621,36 @@ export function makeFx(scene) {
       });
     if (near) flashLight(pos, own ? 6.5 : 15, 0.065);
   }
+  // Los gases de la boca del arma, cerca del piso, barren la tierra hacia adelante y a los costados: cuerpo a tierra levanta
+  // bastante, agachado apenas y parado nada. En una ráfaga cada tiro agrega poco, así la nube se arma sola sin costar más.
+  let barrido = 0;
+  function sweep(a, dir, power, own, room) {
+    const y = height(a.x, a.z),
+      up = a.y - y;
+    if (up < -0.3 || up > 1.15) return;
+    const now = performance.now(),
+      burst = now - barrido < 260;
+    barrido = now;
+    const road = !desert && roadDistance(a.x, a.z) < 3.2,
+      // El pasto agarra la tierra: sale menos polvo, y alguna brizna.
+      loose = room ? 0.3 : desert ? 1 : road ? 0.85 : 0.6,
+      k = (1 - max(0, up) / 1.15) ** 1.2 * power * loose * (dir.y > 0.25 ? 0.5 : 1);
+    if (k < 0.06) return;
+    const color = room ? 0xb5aea2 : desert ? 0xc9a273 : road ? 0xa38d6b : 0x8c8060,
+      n = many(burst ? 1.5 : 3.5);
+    for (let i = 0; i < n; i++) {
+      const s = i % 2 ? 1 : -1,
+        f = rnd(0.35, 1),
+        v = V(dir.x * f - dir.z * s * rnd(0.1, 0.75), 0, dir.z * f + dir.x * s * rnd(0.1, 0.75)),
+        x = a.x + dir.x * rnd(0.1, 0.7) - dir.z * s * 0.1,
+        z = a.z + dir.z * rnd(0.1, 0.7) + dir.x * s * 0.1;
+      boom.puff({ pos: V(x, height(x, z) + 0.06, z), vel: v.multiplyScalar(rnd(2.2, 5) * (0.5 + 0.5 * k)).add(V(0, rnd(0.25, 0.8), 0)), loose: true, life: rnd(0.7, 1.5), size: [0.12, rnd(0.55, 1.05) * (0.55 + 0.45 * k)], color, alpha: min(0.75, (own ? 0.5 : 0.7) * (0.35 + k)), shade: 0.95, drag: 3.2, rise: 0.12, grow: 2.6, wear: 0 });
+    }
+    // Granitos de tierra que saltan.
+    if (!room && (!burst || random() < 0.4))
+      for (let i = 0; i < many(4 * k); i++)
+        dust.add({ pos: V(a.x + dir.x * 0.4, y + 0.05, a.z + dir.z * 0.4), vel: cone(V(dir.x, 0.7, dir.z).normalize(), 0.6).multiplyScalar(rnd(1.5, 3.8)), life: rnd(0.3, 0.6), size: [rnd(0.012, 0.03), 0.012], color: !desert && !road && i % 2 ? 0x55652e : 0x5f4c33, alpha: 1, frame: SMOKE, grav: 9.8, curve: 0.2 });
+  }
   function tracer(a, b, bright,speed=850) {
     const d = b.clone().sub(a),
       len = d.length();
@@ -1057,20 +1087,42 @@ export function makeFx(scene) {
       const d = cone(dir, 0.1);
       glow.add({ pos: a.clone().addScaledVector(d, 1.2 + i * 0.4), dir: d, life: 0.07, size: [0.22, 0.3], stretch: rnd(1.1, 1.8), color: 0xffc070, alpha: 0.95, frame: STREAK });
     }
-    // Freno de boca: chorros de fuego y humo hacia los costados, y una lengua hacia adelante
+    // Freno de boca: los gases salen a chorro hacia los costados y adelante, frenan enseguida y quedan flotando. Es humo
+    // suelto (loose): pocas bocanadas grandes y transparentes, que cuestan menos que muchas chicas y opacas.
+    const gas = (pos, vel, o) => boom.puff({ pos, vel, loose: true, drag: 3.4, rise: 0.35, color: 0xaaa498, shade: 0.95, grow: 3.4, wear: 0, spin: rnd(-0.35, 0.35), ...o });
     for (const s of [-1, 1]) {
       glow.add({ pos: a.clone().addScaledVector(side, s * 0.4), vel: side.clone().multiplyScalar(s * 10), life: 0.1, size: [0.6, 1.4], color: 0xffa050, alpha: 0.8, frame: GLOW, drag: 6 });
-      for (let i = 0; i < many(5); i++)
-        boom.puff({ pos: a.clone().addScaledVector(side, s * 0.3), vel: side.clone().multiplyScalar(s * rnd(6, 13)).addScaledVector(dir, rnd(-1, 2)).add(V(0, rnd(0.2, 1), 0)), life: rnd(1.1, 2), size: [0.3, rnd(1.1, 1.7)], heat: 0.9, cool: rnd(0.08, 0.16), color: 0xa9a294, alpha: 0.75, drag: 3.2, rise: 0.4 });
+      for (let i = 0; i < many(4); i++)
+        gas(a.clone().addScaledVector(side, s * rnd(0.2, 0.6)), side.clone().multiplyScalar(s * rnd(5, 15)).addScaledVector(dir, rnd(-2, 1.5)).add(V(0, rnd(0, 0.9), 0)), { life: rnd(1.3, 2.3), size: [0.35, rnd(1.5, 2.3)], heat: i ? 0 : 0.8, cool: 0.07, alpha: 0.62 });
     }
-    for (let i = 0; i < many(11); i++)
-      boom.puff({ pos: a.clone().addScaledVector(dir, rnd(0.6, 2.4)), vel: dir.clone().multiplyScalar(rnd(4, 14)).add(cone(UP, 1).multiplyScalar(rnd(0.3, 1.3))), life: rnd(1.3, 2.6), size: [0.4, rnd(1.5, 2.4)], heat: i < 6 ? 1 : 0.5, cool: rnd(0.1, 0.2), color: 0xb4ad9f, alpha: 0.7, drag: 2.6, rise: 0.4 });
-    // La onda levanta polvo del suelo alrededor del cañón
-    const g = V(a.x, height(a.x, a.z) + 0.2, a.z);
-    for (let i = 0, R = many(14); i < R; i++) {
-      const ang = (i / R) * PI * 2;
-      const o = V(cos(ang), 0, sin(ang));
-      boom.puff({ pos: g.clone().addScaledVector(o, rnd(0.5, 2.5)), vel: o.multiplyScalar(rnd(5, 9)).add(V(0, rnd(0.2, 0.8), 0)), life: rnd(1, 1.8), size: [0.35, rnd(1.1, 1.8)], color: 0x9f8a68, alpha: 0.6, drag: 2.8, rise: 0.2 });
+    for (let i = 0; i < many(8); i++)
+      gas(a.clone().addScaledVector(dir, rnd(0.4, 1.6)), dir.clone().multiplyScalar(3 + 17 * (i / 8)).add(cone(UP, 1).multiplyScalar(rnd(0.2, 1.4))), { life: rnd(1.6, 3), size: [0.4, rnd(1.7, 2.9)], heat: i < 3 ? 0.9 : 0, cool: rnd(0.06, 0.12), alpha: 0.68 - 0.045 * i });
+    // La boca sigue humeando un momento.
+    for (let i = 0; i < many(3); i++) gas(a.clone(), V(rnd(-0.2, 0.2), rnd(0.5, 0.9), rnd(-0.2, 0.2)).addScaledVector(dir, 0.5), { delay: 0.35 + i * 0.32, life: rnd(1.2, 1.9), size: [0.1, rnd(0.5, 0.85)], alpha: 0.6, drag: 0.8, rise: 0.5 });
+    // La onda barre el suelo: un anillo de tierra que corre a ras del piso, más fuerte hacia donde apunta el caño, y una
+    // cortina que se levanta despacio y queda flotando. Cuanto más bajo está el caño, más levanta.
+    const base = height(a.x, a.z),
+      near = Math.max(0, 1 - Math.max(0, a.y - base) / 6),
+      soil = desert ? 0xc9a273 : roadDistance(a.x, a.z) < 3.2 ? 0xa38d6b : 0x968864,
+      wide = m.vehicle >= 6 ? 0.65 : 1;
+    if (near > 0.05) {
+      const yaw = Math.atan2(dir.x, dir.z);
+      for (let i = 0, R = many(14); i < R; i++) {
+        const ang = yaw + ((i + 0.5) / R - 0.5) * PI * 2 + rnd(-0.15, 0.15),
+          o = V(sin(ang), 0, cos(ang)),
+          front = 0.55 + 0.45 * Math.max(0, cos(ang - yaw)),
+          r = rnd(0.5, 2.6),
+          x = a.x + o.x * r,
+          z = a.z + o.z * r;
+        gas(V(x, height(x, z) + 0.25, z), o.multiplyScalar(rnd(7, 15) * front * wide).add(V(0, rnd(0.2, 0.8), 0)), { life: rnd(1.5, 2.8), size: [0.5, rnd(1.7, 2.9) * wide], color: soil, alpha: 0.8 * near, rise: 0.18, drag: 2.5 });
+      }
+      for (let i = 0, R = many(7); i < R; i++) {
+        const side2 = rnd(-1, 1) * 3.2,
+          f = rnd(-1, 7) * wide,
+          x = a.x + dir.x * f + dir.z * side2,
+          z = a.z + dir.z * f - dir.x * side2;
+        gas(V(x, height(x, z) + 0.5, z), V(dir.x * 1.2, rnd(0.4, 0.9), dir.z * 1.2), { delay: rnd(0.08, 0.35), life: rnd(3, 5.2), size: [0.9, rnd(2.6, 3.9) * wide], color: soil, alpha: 0.5 * near, rise: 0.22, drag: 0.7 });
+      }
     }
     // Proyectil trazador
     const len = a.distanceTo(b);
@@ -1233,6 +1285,7 @@ export function makeFx(scene) {
           dust.add({ pos: a.clone().addScaledVector(dir, 0.05), vel: dir.clone().multiplyScalar(0.5).add(V(0, 0.25, 0)), life: rnd(0.6, 1.1), size: [0.04, 0.22], color: 0xc9c3b6, alpha: own ? 0.12 : 0.2, frame: SMOKE, drag: 1.6, fadeIn: 0.05 });
         }
       } else if (dist < 320) muzzle(a, dir, dist < 70, own);
+      if (dist < 90) sweep(a, dir, (quiet ? 0.45 : 1) * (m.pellet ? 0 : 1), own, !!roomAt(a));
       if (m.tracer) trace(a, b, m.speed || 850, m.team || 0, dist);
       else tracer(a, b, false, m.speed);
       // loud: vaina mía, suena en primera persona. Las ajenas suenan donde caen.

@@ -63,7 +63,7 @@ import { makeWrecks } from './wreck.js';
 import { makeRockets } from './rocket.js';
 import { settings, onChange, buildPanel } from './settings.js';
 import { makePost } from './post.js';
-import { watchLayout } from './layout.js';
+import { watchLayout, editLayout } from './layout.js';
 import { openReport, close as closeReport, isReporting, mark, clearTrail, flush as flushReports, noteError, VERSION } from './reporte.js';
 import { readMessage, placas } from './codec.js';
 import { SUPP, LASER, LIGHT, GREEN, SCOPE, GRIP, BIPOD, fitKit, laserOn, makeLasers, makeTorch, cleanKit, loadKit, saveKit, loadLoadout, saveLoadout, scopeFov } from './kit.js';
@@ -1137,6 +1137,9 @@ function openControls() {
   $('controlsModal').hidden = false;
 }
 $('controlsOpen').onclick = $('openControls').onclick = openControls;
+// En el celular, mover los botones se abre desde la pausa y desde CONTROLES, no solo desde AJUSTES.
+$('openLayout').hidden = $('ctlLayout').hidden = !touch || !window.CSS?.supports?.('translate', '1px');
+$('openLayout').onclick = $('ctlLayout').onclick = () => editLayout();
 $('controlsDone').onclick = () => {
   audio.uiClick();
   $('controlsModal').hidden = true;
@@ -2095,12 +2098,31 @@ function tick() {
     m.fire = car?.kind === 1 && me.seat === 0 ? m.fire : false;
     m.prone = m.ads = m.crouch = false;
   }
+  // De acompañante la vista se inclina con el vehículo, y de afuera la cámara no está en los ojos: se manda la dirección
+  // desde el asiento hasta lo que hay en el centro de la pantalla.
+  if (car && me.seat && car.kind !== 1 && !manning() && !(me.trip > 0) && !me.tripOut) seatAim(m);
   trigger = m.fire;
   ws.send(JSON.stringify(m));
   history.push(m);
   if (history.length > 30) history.shift();
   carFrom = car && me.seat === 0 ? { ...car } : null;
   predict(m);
+}
+const seatDir = new T.Vector3(), seatHit = new T.Vector3();
+function seatAim(m) {
+  const obj = vehicles[car.id];
+  if (!obj) return;
+  if (viewWas !== 'car3') return void (m.pitch = T.MathUtils.clamp(m.pitch + obj.rotation.x, -1.5, 1.5));
+  raycastLaser(cam.position, seatDir.set(0, 0, -1).applyQuaternion(cam.quaternion), id, car.id, seatHit);
+  const eye = seatEyes(car, obj, me.seat, seatDir),
+    dx = seatHit.x - eye.x,
+    dy = seatHit.y - eye.y,
+    dz = seatHit.z - eye.z,
+    far = Math.hypot(dx, dz);
+  // Algo pegado a la cámara, entre ella y el soldado, no manda.
+  if (far < 3) return;
+  m.yaw = Math.atan2(-dx, -dz);
+  m.pitch = Math.atan2(dy, far);
 }
 // Posición del jeep propio entre el paso de simulación anterior y el actual.
 function ride() {

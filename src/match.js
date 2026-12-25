@@ -22,6 +22,7 @@ import {
   TRACER_EVERY,
   inBase,
   seatPlayer,
+  seatEye,
   stepPlayer,
   stepVehicle,
   settle,
@@ -1071,9 +1072,16 @@ export class Match {
       volley = { tracer: !!(p.kit & KIT.TRACER) && (c.rounds = (c.rounds || 0) + 1) % TRACER_EVERY === 0, left: n, damage: 0, kill: false, head: false, target: -1, bled: 0, gun: p.gun };
     const aim = Math.random() * 2 * Math.PI,
       off = Math.sqrt(Math.random()) * spread;
-    for (let i = 0; i < n; i++) this.ray(c, WEAPON, speed, DROP, p.pitch + sin(aim) * off, p.yaw + cos(aim) * off, n > 1 ? WEAPON.cone * (i ? 1 : 0.2) : 0, volley, i);
+    // Un acompañante tira desde su asiento tal como lo veía: con el vehículo inclinado y donde estaba en su pantalla. Si
+    // no, en movimiento las balas caían varios metros al costado de la mira.
+    let eye = null;
+    if (ride && !c.isBot && !(p.trip > 0)) {
+      const seen = this.past(c.input.vt + 0.04)?.vehicles[ride.id];
+      eye = seatEye(p.seat, seen ? { ...ride, ...seen } : ride);
+    }
+    for (let i = 0; i < n; i++) this.ray(c, WEAPON, speed, DROP, p.pitch + sin(aim) * off, p.yaw + cos(aim) * off, n > 1 ? WEAPON.cone * (i ? 1 : 0.2) : 0, volley, i, eye);
   }
-  ray(c, WEAPON, speed, DROP, pitch, yaw, cone, volley, index) {
+  ray(c, WEAPON, speed, DROP, pitch, yaw, cone, volley, index, eye = null) {
     const p = c.p;
     if (cone) {
       const angle = Math.random() * 2 * Math.PI,
@@ -1084,9 +1092,9 @@ export class Match {
     const dx = -sin(yaw) * cos(pitch),
       dy = sin(pitch),
       dz = -cos(yaw) * cos(pitch);
-    const x = p.x,
-      y = p.y + eyeHeight(p),
-      z = p.z;
+    const x = eye ? eye.x : p.x,
+      y = eye ? eye.y : p.y + eyeHeight(p),
+      z = eye ? eye.z : p.z;
     let range = obstacleDistance(x, y, z, dx, dy, dz, p.gun===5?2:WEAPON.pellets?140:520, DROP),
       target = null,
       car = null,
@@ -1847,7 +1855,7 @@ export class Match {
         if (!self) hits++, kills++;
         continue;
       }
-      const damage = min(q.hp, Math.round(power * wave * (self ? 0.6 : 1))),
+      const damage = min(q.hp, Math.round(power * wave)),
         before = q.hp;
       if (damage <= 0) continue;
       q.hp -= damage;

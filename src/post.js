@@ -42,13 +42,18 @@ export function makePost(renderer) {
     float Z(vec2 q){float d=texture(depth,q).r;return nf.x*nf.y/(nf.y-d*(nf.y-nf.x));}
     vec3 P(vec2 q){float z=Z(q);return vec3((q*2.-1.)*proj.xy*z,-z);}
     void main(){
-      vec3 p=P(vUv);float z=-p.z;if(z>140.){o=vec4(1.,z,0.,1.);return;}
+      // A mitad de tamaño, el centro de cada punto cae justo entre dos de la profundidad y el redondeo elegía cualquiera: en
+      // algunas filas la normal salía torcida y aparecía una franja oscura fija en la pantalla. Se lee siempre en el centro.
+      vec2 u=(floor(vUv/px+.25)+.5)*px;
+      vec3 p=P(u);float z=-p.z;if(z>140.){o=vec4(1.,z,0.,1.);return;}
       // Normal con el vecino más parecido, para no ensuciar los bordes.
-      vec3 a=P(vUv+vec2(px.x,0.))-p,b=p-P(vUv-vec2(px.x,0.)),c=P(vUv+vec2(0.,px.y))-p,d=p-P(vUv-vec2(0.,px.y));
+      vec3 a=P(u+vec2(px.x,0.))-p,b=p-P(u-vec2(px.x,0.)),c=P(u+vec2(0.,px.y))-p,d=p-P(u-vec2(0.,px.y));
       vec3 n=normalize(cross(abs(a.z)<abs(b.z)?a:b,abs(c.z)<abs(d.z)?c:d));
       float R=mix(.55,2.2,smoothstep(4.,60.,z)),r=R/(z*proj.y*2.);r=min(r,.16);
       float t=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))*6.28318,s=0.;
-      for(int i=0;i<taps;i++){float k=(float(i)+.5)/float(taps),g=t+float(i)*2.39996;vec2 q=vUv+vec2(cos(g)*proj.y/proj.x,sin(g))*r*k;
+      for(int i=0;i<taps;i++){float k=(float(i)+.5)/float(taps),g=t+float(i)*2.39996;vec2 q=u+vec2(cos(g)*proj.y/proj.x,sin(g))*r*k;
+        // Fuera de la pantalla no hay profundidad que leer.
+        if(q.x<0.||q.y<0.||q.x>1.||q.y>1.)continue;
         vec3 v=P(q)-p;float l=dot(v,v);s+=max(0.,dot(v,n)-.02-.0016*z)/(l+.02*R)*smoothstep(R*R*2.2,0.,l);}
       float f=clamp(1.-s*1.9*R/float(taps),0.,1.);o=vec4(mix(f,1.,smoothstep(80.,140.,z)),clamp(z/140.,0.,1.),0.,1.);}`);
   const blur = pass({ map: u(null), dir: u(new T.Vector2()) }, `

@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Match } from '../src/match.js';
 import { height } from '../src/map.js';
-import { DT, kindOf, isTruck, isQuad } from '../src/shared.js';
+import { decodeShot } from '../src/codec.js';
+import { DT, kindOf, isTruck, isQuad, seatEye } from '../src/shared.js';
 
 const mock = () => ({ readyState: 1, bufferedAmount: 0, send() {}, close() {} });
 // Un jugador al volante, parado, con compañeros bots cerca. Cuenta cuántas veces suben y bajan.
@@ -35,3 +36,45 @@ for (const [name, pick] of [['4×4', (v) => v.kind === 0 && !isTruck(v) && !isQu
       assert.ok(r.on >= 1, 'suben: ' + JSON.stringify(r));
       assert.equal(r.off, 0, 'nadie se baja: ' + JSON.stringify(r));
     });
+test('El acompañante le pega a lo que tiene en la mira, con el vehículo inclinado y en movimiento', () => {
+  for (const [pitch, roll, vx] of [[0, 0, 0], [0.18, 0, 0], [0, 0.22, 0], [0.12, -0.15, 14]]) {
+    const m = new Match();
+    const me = m.join(mock(), 'Yo', 0, {}, 0),
+      foe = m.join(mock(), 'Otro', 0, {}, 1),
+      v = m.vehicles.find((q) => q.kind === 0 && !isTruck(q) && !isQuad(q) && q.team === 0);
+    m.phase = 'playing';
+    const at = { x: 0, z: 40, y: 60 }; // en el aire: nada se cruza
+    for (let i = 0; i < 12; i++) {
+      Object.assign(v, { ...at, x: at.x + vx * i * DT, yaw: 0.4, pitch, roll });
+      Object.assign(foe.p, { x: at.x - 6, z: at.z - 45, y: 59, hp: 100, protect: 0 });
+      m.time += DT;
+      m.remember();
+    }
+    v.seats[1] = me.p.id;
+    Object.assign(me.p, { vehicle: v.id, seat: 1, hp: 100, ads: true, trip: 0, x: v.x, y: v.y, z: v.z });
+    // Lo que se ve en pantalla viene atrasado: los demás en vt, el vehículo propio apenas más nuevo.
+    const vt = m.time - 0.12,
+      eye = seatEye(1, { ...v, ...m.past(vt + 0.04).vehicles[v.id] }),
+      d = { x: foe.p.x - eye.x, y: foe.p.y + 1.1 - eye.y, z: foe.p.z - eye.z },
+      far = Math.hypot(d.x, d.y, d.z);
+    me.p.yaw = Math.atan2(-d.x, -d.z);
+    me.p.pitch = Math.asin(d.y / far);
+    let hit = null;
+    const ray = m.ray;
+    m.ray = function (...a) {
+      const seen = m.flight;
+      m.flight = () => {};
+      const spy = m.clients.get(me.p.id).ws;
+      spy.send = (b) => { if (typeof b !== 'string') hit = b; };
+      ray.call(m, a[0], a[1], a[2], a[3], me.p.pitch, me.p.yaw, 0, ...a.slice(7));
+      m.flight = seen;
+      hit = { ...decodeShot(hit) };
+    };
+    me.input = { ...me.input, vt };
+    me.shot = 0;
+    me.p.ammo = 30;
+    m.fire(me);
+    const off = Math.hypot(hit.tx - foe.p.x, hit.tz - foe.p.z);
+    assert.ok(off < 0.7, `inclinado ${pitch}/${roll}, a ${vx} m/s: la bala terminó a ${off.toFixed(2)} m`);
+  }
+});

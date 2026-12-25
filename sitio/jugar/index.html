@@ -16,11 +16,19 @@
 <h1>COTA <span>17</span></h1>
 <p id="nota">Se juega acá mismo, sin instalar nada. Usá teclado y mouse.</p>
 <div class="carga" role="status"><div class="via busca" id="via"><i></i></div><p class="dato"><span id="que">BUSCANDO LA ÚLTIMA VERSIÓN</span><span id="cuanto"></span></p><button id="otra" hidden>REINTENTAR</button></div>
+<div class="carga" id="app" hidden><a class="boton" href="/android/">SUMARME A LA PRUEBA</a><p class="dato">SON TRES PASOS Y ES GRATIS</p></div>
 </main>
 <script>
 (() => {
   const $ = (n) => document.getElementById(n), via = $('via');
-  if (matchMedia('(pointer: coarse)').matches) $('nota').textContent = 'Poné el celular en horizontal. Si tenés Android, la app instalada anda mejor que el navegador.';
+  // En Android se juega con la app: acá solo se muestra cómo sumarse a la prueba.
+  if (navigator.userAgentData?.platform === 'Android' || /Android/i.test(navigator.userAgent)) {
+    $('nota').textContent = 'En Android, Cota 17 se juega con la app. Está en prueba cerrada en Google Play: sumate y la instalás desde la tienda.';
+    document.querySelector('.carga').hidden = true;
+    $('app').hidden = false;
+    return;
+  }
+  if (matchMedia('(pointer: coarse)').matches) $('nota').textContent = 'Poné el celular en horizontal para jugar.';
   const falla = (t) => { via.className = 'via'; via.style.setProperty('--p', 0); $('que').textContent = t; $('cuanto').textContent = ''; $('otra').hidden = false; };
   async function bajar() {
     $('otra').hidden = true;

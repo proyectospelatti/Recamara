@@ -81,11 +81,14 @@ function tablas(PDO $db, bool $mysql): void {
     // la cuenta en otro equipo: duran diez minutos y lo que guardan solo se abre con el código, que acá no queda.
     $db->exec("CREATE TABLE IF NOT EXISTS c17_progresos (llave CHAR(64) NOT NULL PRIMARY KEY, dato TEXT NOT NULL, visto INT NOT NULL)$fin");
     $db->exec("CREATE TABLE IF NOT EXISTS c17_vinculos (codigo CHAR(64) NOT NULL PRIMARY KEY, llave CHAR(64) NOT NULL, sobre VARCHAR(200) NOT NULL, hasta INT NOT NULL)$fin");
+    // Cuenta de Google de cada jugador: solo un resumen del número que la identifica (ni correo ni nombre) y, cerrado con la
+    // sal del sitio, el secreto de su cuenta del juego para poder dárselo cuando entra desde otro equipo.
+    $db->exec("CREATE TABLE IF NOT EXISTS c17_google (quien CHAR(64) NOT NULL PRIMARY KEY, llave CHAR(64) NOT NULL, sobre VARCHAR(200) NOT NULL, creado INT NOT NULL, visto INT NOT NULL)$fin");
     // Cuántos entraron a los servidores oficiales y cuántos no, por día y motivo. Son sumas: no dicen quién.
     $db->exec("CREATE TABLE IF NOT EXISTS c17_entradas (dia INT NOT NULL, que VARCHAR(12) NOT NULL, red VARCHAR(8) NOT NULL, equipo VARCHAR(4) NOT NULL, n INT NOT NULL, PRIMARY KEY (dia, que, red, equipo))$fin");
     // Cada intento de entrar que no salió, para que el dueño sepa por qué y pueda ayudar. Se borra a los 14 días.
     $db->exec("CREATE TABLE IF NOT EXISTS c17_fallas (n $solo, fecha INT NOT NULL, que VARCHAR(12) NOT NULL, red VARCHAR(8) NOT NULL, equipo VARCHAR(4) NOT NULL, version VARCHAR(16) NOT NULL, nombre VARCHAR(40) NOT NULL, sala VARCHAR(40) NOT NULL, propia SMALLINT NOT NULL, texto VARCHAR(200) NOT NULL, ms INT NOT NULL, pais VARCHAR(8) NOT NULL)$fin");
-    foreach (['nombres_llave ON c17_nombres (llave)', 'salas_visto ON c17_salas (visto)', 'ordenes_sala ON c17_ordenes (sala, hecha)', 'visitas_sala ON c17_visitas (sala)', 'cartas_para ON c17_cartas (sala, para)', 'limites_hasta ON c17_limites (hasta)'] as $i)
+    foreach (['nombres_llave ON c17_nombres (llave)', 'google_llave ON c17_google (llave)', 'salas_visto ON c17_salas (visto)', 'ordenes_sala ON c17_ordenes (sala, hecha)', 'visitas_sala ON c17_visitas (sala)', 'cartas_para ON c17_cartas (sala, para)', 'limites_hasta ON c17_limites (hasta)'] as $i)
         try { $db->exec("CREATE INDEX c17_$i"); } catch (PDOException) { /* ya estaba */ }
 }
 function pedir(string $sql, array $v = []): PDOStatement {
@@ -116,6 +119,7 @@ function limpiar(): void {
     pedir('DELETE FROM c17_bloqueos WHERE hasta < ?', [$t]);
     pedir('DELETE FROM c17_vinculos WHERE hasta < ?', [$t]);
     pedir('DELETE FROM c17_progresos WHERE visto < ?', [$t - 730 * 86400]);
+    pedir('DELETE FROM c17_google WHERE visto < ?', [$t - 730 * 86400]);
     respaldar();
     pedir('DELETE FROM c17_presentes WHERE visto < ?', [$t - ATENTO]);
     pedir('DELETE FROM c17_entradas WHERE dia < ?', [intdiv($t, 86400) - 60]);
@@ -237,9 +241,49 @@ function malsonante(string $s): bool {
     }
     return false;
 }
+// ---------- Entrar con Google ----------
+// Identificador público del juego en Google (el mismo para la web y Android). No es una clave.
+const GOOGLE_ID = '167362430914-kn8ojuptf2ugt8rhsoi5e2co5suhvtft.apps.googleusercontent.com';
+// Claves públicas con las que Google firma, guardadas unas horas. Si falta la que hace falta, se piden de nuevo (no más de una vez por minuto).
+function clavesGoogle(string $kid): string {
+    $f = datos('/google-claves.json');
+    $hay = is_file($f) ? (array) json_decode((string) file_get_contents($f), true) : [];
+    $edad = is_file($f) ? time() - filemtime($f) : PHP_INT_MAX;
+    if ($edad > 6 * 3600 || (!isset($hay[$kid]) && $edad > 60)) {
+        $x = @file_get_contents((string) (ajustes()['google_claves'] ?? 'https://www.googleapis.com/oauth2/v1/certs'), false, stream_context_create(['http' => ['timeout' => 6]]));
+        $n = $x === false ? null : json_decode($x, true);
+        if (is_array($n) && $n) { $hay = $n; @file_put_contents($f, json_encode($n), LOCK_EX); }
+    }
+    return is_string($hay[$kid] ?? null) ? $hay[$kid] : '';
+}
+// Quién es, según la credencial que Google le dio al juego: su número de cuenta, o '' si no vale. Todo lo demás que trae
+// (correo, nombre, foto) se descarta acá mismo.
+function quienGoogle(string $cred): string {
+    $p = explode('.', $cred);
+    if (count($p) !== 3) return '';
+    [$c, $d, $firma] = array_map(fn($x) => (string) base64_decode(strtr($x, '-_', '+/')), $p);
+    $c = json_decode($c, true);
+    $d = json_decode($d, true);
+    if (!is_array($c) || !is_array($d) || ($c['alg'] ?? '') !== 'RS256' || !is_string($c['kid'] ?? null)) return '';
+    $k = clavesGoogle($c['kid']);
+    if ($k === '' || openssl_verify($p[0] . '.' . $p[1], $firma, $k, OPENSSL_ALGO_SHA256) !== 1) return '';
+    $t = time();
+    if (!in_array($d['iss'] ?? '', ['https://accounts.google.com', 'accounts.google.com'], true) || ($d['aud'] ?? '') !== GOOGLE_ID || !is_int($d['exp'] ?? null) || $d['exp'] < $t - 60 || (int) ($d['iat'] ?? 0) > $t + 300) return '';
+    return is_string($d['sub'] ?? null) && preg_match('/\A\d{5,40}\z/', $d['sub']) ? $d['sub'] : '';
+}
 // ---------- Nombres de jugador ----------
 const GUARDADO = 30 * 86400; // lo que le queda reservado el nombre anterior a quien se lo cambia
 const CAMBIOS = 2;           // cambios por ese plazo
+// Un nombre que nadie usa vuelve a quedar libre: a los 7 días si se probó una sola vez y nunca se guardó progreso, y si no a los 45.
+const SIN_USO = 7 * 86400;
+const DORMIDO = 45 * 86400;
+function nombreVencido(array $q): bool {
+    $t = time();
+    if ((int) $q['hasta']) return (int) $q['hasta'] < $t;
+    $quieto = $t - (int) $q['visto'];
+    if ($quieto > DORMIDO) return true;
+    return $quieto > SIN_USO && (int) $q['visto'] - (int) $q['creado'] < 86400 && !pedir('SELECT 1 FROM c17_progresos WHERE llave = ?', [trim($q['llave'])])->fetchColumn();
+}
 // Dos nombres que se leen igual son el mismo: «Lucas», «LUCÁS» y «lu_cas».
 function canon(string $s): string {
     $s = strtr(mb_strtolower($s), ['á' => 'a', 'é' => 'e', 'í' => 'i', 'ó' => 'o', 'ú' => 'u', 'ü' => 'u', 'à' => 'a', 'è' => 'e', 'ì' => 'i', 'ò' => 'o', 'ù' => 'u', 'â' => 'a', 'ê' => 'e', 'ô' => 'o', 'ä' => 'a', 'ö' => 'o', 'ã' => 'a', 'õ' => 'o', 'ç' => 'c', '0' => 'o', '1' => 'i', 'l' => 'i']);
@@ -256,8 +300,8 @@ function nombreMal(string $n): string {
     return malsonante($n) ? 'feo' : '';
 }
 function nombreLibre(string $n, string $llave = ''): bool {
-    $q = pedir('SELECT llave, hasta FROM c17_nombres WHERE canon = ?', [canon($n)])->fetch();
-    return !$q || ((int) $q['hasta'] && (int) $q['hasta'] < time()) || ($llave !== '' && hash_equals(trim($q['llave']), $llave));
+    $q = pedir('SELECT llave, creado, visto, hasta FROM c17_nombres WHERE canon = ?', [canon($n)])->fetch();
+    return !$q || nombreVencido($q) || ($llave !== '' && hash_equals(trim($q['llave']), $llave));
 }
 // Hasta tres parecidos que estén libres.
 function nombreIdeas(string $n): array {

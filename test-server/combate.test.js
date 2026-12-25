@@ -163,3 +163,12 @@ test('Los bots le tiran al lugar donde vieron esconderse a un rival', async () =
   b.lost.t = m.time - 20;
   assert.ok(!m.bots.suppress(c, b, () => {}), 'después de un rato lo deja');
 });
+
+test('La granada propia lastima igual que a un enemigo a la misma distancia', () => {
+  const { m, a, b } = scene();
+  Object.assign(a.p, { x: 83, z: -100, y: height(86, -100), hp: 100 });
+  Object.assign(b.p, { x: 89, z: -100, y: height(86, -100), hp: 100 });
+  m.explode(86, height(86, -100), -100, a.p.id, a.p.team, GRENADE.radius ?? 7, 60, 0, 0);
+  assert.ok(a.p.hp < 100);
+  assert.equal(a.p.hp, b.p.hp);
+});

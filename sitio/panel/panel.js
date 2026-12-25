@@ -342,10 +342,23 @@ function draw(d) {
         })
       : [none('Nadie tuvo problemas. Acá aparece cada persona que no pudo entrar, con el motivo (desde la versión 141).')],
   );
+  $('cuantosn').textContent = d.nombres.length || '';
+  const busca = $('busca').value.trim().toLowerCase(),
+    cuales = d.nombres.filter((n) => n.nombre.toLowerCase().includes(busca));
+  put('nombres', cuales, () =>
+    cuales.length
+      ? cuales.map((n) => {
+          const r = line(n.nombre, (n.hasta ? 'nombre anterior, reservado hasta el ' + new Date(n.hasta * 1000).toLocaleDateString('es-AR') : 'usado por última vez el ' + when(n.visto)) + (n.progreso ? ' · con progreso' : ''));
+          r.append(button('Liberar', () => confirmThen('¿Liberar «' + n.nombre + '»?', 'Lo va a poder elegir cualquiera. Si quien lo tiene vuelve a abrir el juego antes de que otro lo elija, lo recupera.', 'LIBERAR', () => act({ acto: 'soltar', canon: n.canon }))));
+          return r;
+        })
+      : [none(d.nombres.length ? 'Ningún nombre coincide.' : 'Todavía no se registró nadie.')],
+  );
   put('errores', [d.errores, live.length > 0], () => (d.errores.length ? d.errores.map((e) => add(el('div', 'renglon'), el('small', '', when(e.fecha)), el('pre', '', e.texto))) : [none(live.length ? 'Ninguno en los últimos 3 días.' : 'Sin errores guardados. Ojo: el servidor no está reportando.')]));
   put('registro', [d.registro, d.registro.map((r) => !+r.hecha && d.ahora - r.creada > 60)], () => (d.registro.length ? d.registro.map((r) => line(r.texto, +r.hecha ? when(r.creada) + ' · cumplida' : d.ahora - r.creada > 60 ? when(r.creada) + ' · la sala no contestó' : 'esperando a la sala…', +r.hecha ? '' : d.ahora - r.creada > 60 ? 'falla' : 'espera')) : [none('Todavía no hiciste ninguna acción.')]));
   put('bloqueos', d.bloqueos, () => (d.bloqueos.length ? d.bloqueos.map((b) => { const r = line(b.nombre, 'hasta el ' + new Date(b.hasta * 1000).toLocaleDateString('es-AR')); r.lastChild.after(button('Desbloquear', () => confirmThen('¿Desbloquear a ' + b.nombre + '?', 'Va a poder entrar otra vez.', 'DESBLOQUEAR', () => act({ acto: 'desbloquear', quien: b.marca })))); r.style.gridTemplateColumns = 'minmax(0,1fr) auto auto'; return r; }) : [none('Nadie está bloqueado.')]));
 }
+$('busca').oninput = () => last && draw(last);
 $('nuevo').onclick = () => openTaller(null);
 let timer = 0;
 async function look() {

@@ -12,7 +12,7 @@ const MAL = {
   signos: 'Solo letras, números, espacio, punto, guion y guion bajo.',
   reservado: 'Ese nombre está reservado para el juego.',
   feo: 'Ese nombre no se puede usar.',
-  ocupado: 'Ya lo tiene otra persona.',
+  ocupado: 'Ya lo tiene otra persona. ¿Sos vos? Tocá «Ya juego en otro equipo».',
 };
 let pase = '',
   paseDe = '', // de qué llave es
@@ -77,7 +77,7 @@ export function pedirNombre(propuesto = '', luego = () => {}) {
   box.setAttribute('aria-labelledby', 'nombreT');
   box.innerHTML =
     '<form novalidate><div class="dice"><small>' + (m ? 'TU NOMBRE' : 'ANTES DE EMPEZAR') + '</small><h2 id="nombreT">' + (m ? 'CAMBIAR NOMBRE' : 'ELEGÍ TU NOMBRE') + '</h2>' +
-    '<p>' + (m ? 'Lo podés cambiar 2 veces por mes. El anterior te queda guardado 30 días.' : 'Es único: nadie más lo va a poder usar. Así te ven los demás en la partida.') + '</p></div>' +
+    '<p>' + (m ? 'Lo podés cambiar 2 veces por mes. El anterior te queda guardado 30 días.' : 'Es único: mientras juegues, nadie más lo puede usar. Si ya tenés cuenta en otro equipo, no elijas otro: tocá abajo.') + '</p></div>' +
     '<div class="cuelga"><div class="chapa"><i class="ojal"></i><span class="fila">COTA 17<b>WINGLAY</b></span>' +
     '<input id="nombreIn" maxlength="16" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="done" aria-describedby="nombreE" aria-label="Nombre de jugador"><span class="fila baja"><em class="cuenta">0/16</em><b class="serie"></b></span><i class="brillo"></i></div><svg class="cadena" viewBox="0 0 120 200" aria-hidden="true"><path d="M60 197C44 188 34 120 12 0M60 197C76 188 86 120 108 0"/></svg></div>' +
     '<div class="estado" id="nombreE" role="status"><i></i><span></span></div><div class="ideas"></div>' +

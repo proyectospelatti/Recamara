@@ -651,6 +651,12 @@ export function seatSpot(p, v) {
 // Más rápido que esto (m/s; 11 km/h) un vehículo que pasa no se puede abordar.
 export const BOARD_SPEED = 3;
 export const boarding = (p, v) => tripAt(p, v, kindOf(v), seatSpot(p, v), height);
+// Los ojos de un acompañante, con el vehículo inclinado como está: de ahí salen su vista y sus balas.
+export function seatEye(seat, v) {
+  if (isQuad(v)) return onCar(v, 0, 1.32, seat ? 0.45 : 0.14);
+  const [x, z] = seatAt(seat, v);
+  return onCar(v, x, 1.63, z);
+}
 export function seatPlayer(p, v) {
   if (p.trip > 0) {
     const at = boarding(p, v);

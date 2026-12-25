@@ -93,7 +93,7 @@ function puffs(cell) {
 
 const vertex = /* glsl */ `
 attribute vec3 center;
-attribute vec4 shape;  // tamaño, giro, cuadro, altura del suelo
+attribute vec4 shape;  // tamaño, giro, cuadro (de 4 en adelante: humo suelto, sin borde), altura del suelo
 attribute vec4 state;  // desgaste (0 a 1), calor (0 a 1), opacidad, brillo del humo
 attribute vec3 tint;
 varying vec2 vUv;
@@ -102,6 +102,8 @@ varying vec3 vTint;
 varying vec2 vSun;
 varying float vFront;
 varying float vGround;
+varying float vLoose;
+varying vec2 vAt;
 uniform vec3 sun;
 #include <fog_pars_vertex>
 void main() {
@@ -112,7 +114,10 @@ void main() {
   vec3 world = center + (right * q.x + up * q.y) * shape.x;
   vec4 mvPosition = viewMatrix * vec4(world, 1.0);
   gl_Position = projectionMatrix * mvPosition;
-  vUv = (vec2(mod(shape.z, 2.0), floor(shape.z * 0.5)) + position.xy * 0.496 + 0.5) * 0.5;
+  vLoose = step(3.5, shape.z);
+  vAt = position.xy;
+  float cell = mod(shape.z, 4.0);
+  vUv = (vec2(mod(cell, 2.0), floor(cell * 0.5)) + position.xy * 0.496 + 0.5) * 0.5;
   // El sol en el plano del cartel, girado al revés que él.
   vec3 l = mat3(viewMatrix) * sun;
   vSun = mat2(c, -s, s, c) * l.xy;
@@ -131,6 +136,8 @@ varying vec3 vTint;
 varying vec2 vSun;
 varying float vFront;
 varying float vGround;
+varying float vLoose;
+varying vec2 vAt;
 #include <common>
 #include <fog_pars_fragment>
 void main() {
@@ -138,10 +145,22 @@ void main() {
   float body = t.r + (t.a - 0.5) * 0.22 * step(0.01, t.r);
   float edge = vState.x * 0.92;
   float a = smoothstep(edge, edge + 0.2 + 0.16 * vState.x, body) * vState.z * vGround;
-  if (a < 0.004) discard;
   vec2 n = (t.gb - 0.5) * 2.0;
   float nz = sqrt(max(0.0, 1.0 - dot(n, n)));
   float light = 0.5 + 0.5 * (dot(n, vSun) + nz * vFront);
+  if (vLoose > 0.5) {
+    // Humo de verdad: denso en el medio, deshilachado hacia afuera y sin ningún contorno. Otra bocanada, corrida y más
+    // grande, le abre huecos que se agrandan con la edad hasta que solo quedan hilachas.
+    float hole = texture2D(map, vUv * 0.62 + vec2(vState.x * 0.16 + vLoose, 0.31 - vState.x * 0.1)).r;
+    float r2 = dot(vAt, vAt);
+    float fall = max(0.0, 1.0 - r2);
+    float thick = fall * sqrt(fall) * (0.12 + 1.25 * t.r + (t.a - 0.5) * 0.3) * smoothstep(0.02 + 0.45 * vState.x, 0.5 + 0.4 * vState.x, hole * 0.8 + 0.45 * t.r);
+    a = (1.0 - exp(-3.4 * thick)) * (1.0 - vState.x * vState.x) * vState.z * vGround;
+    // La luz lo atraviesa: el relieve apenas se insinúa.
+    light = mix(0.66 + 0.16 * dot(vAt, vSun), light, 0.4);
+    t.r = 0.5 + 0.45 * t.r;
+  }
+  if (a < 0.004) discard;
   // Los pliegues quedan en sombra.
   vec3 smoke = vTint * vState.w * (0.5 + 1.75 * light * light) * (0.5 + 0.75 * t.r);
   // Temperatura: más caliente en el centro y en los lomos, con vetas.
@@ -328,7 +347,7 @@ export function makeBoom(scene, touch) {
       age: -(o.delay || 0), life: o.life, a: o.size[0], b: o.size[1],
       heat: o.heat || 0, cool: o.cool || 0.6, r: col.r, g: col.g, bl: col.b,
       shade: o.shade ?? 1, alpha: o.alpha ?? 1, drag: o.drag || 0, rise: o.rise || 0,
-      rot: rnd(0, PI * 2), spin: o.spin ?? rnd(-0.5, 0.5), frame: floor(rnd(0, 4)), grow: o.grow ?? 2.6, far: 0,
+      rot: rnd(0, PI * 2), spin: o.spin ?? rnd(-0.5, 0.5), frame: floor(rnd(0, 4)) + (o.loose ? 4 : 0), grow: o.grow ?? 2.6, far: 0,
       ground: height(o.pos.x, o.pos.z), wear: o.wear ?? 0.06,
     });
   }
