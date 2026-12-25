@@ -47,7 +47,7 @@
   <h1>COTA <strong>17</strong></h1>
   <p>Dos bandos. Tres posiciones. Tomalas todas.</p>
   <form id="join">
-   <label>INDICATIVO<input id="name" maxlength="16" required autocomplete="off" spellcheck="false"></label>
+   <label>NOMBRE<span class="miNombre"><input id="name" maxlength="18" required readonly autocomplete="off" spellcheck="false"><button type="button" id="nameEdit">CAMBIAR</button></span></label>
    <label>SERVIDOR<input id="server" placeholder="IP:puerto o wss://…" maxlength="160" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
    <button type="submit" class="cta" id="enter"><span>ENTRAR EN PARTIDA</span><svg><use href="#play"/></svg></button>
    <button type="button" id="withBots">ONLINE CON BOTS</button>

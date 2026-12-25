@@ -41,7 +41,7 @@ export async function ask(what, m = {}, ms = 9000) {
     clearTimeout(t);
   }
   if (body?.ok) return body;
-  throw Object.assign(Error(WHY[body?.error] || 'La lista de partidas no está disponible. Probá en un rato.'), { code: body?.error || 'http' });
+  throw Object.assign(Error(WHY[body?.error] || 'La lista de partidas no está disponible. Probá en un rato.'), { code: body?.error || 'http', dias: body?.dias, ideas: body?.ideas });
 }
 // Al cerrar la página no hay tiempo de esperar una respuesta.
 export const tell = (what, m) => {

@@ -53,7 +53,7 @@ function base(): PDO {
     if (!is_file($f)) { tablas($db, (bool) $m); @file_put_contents($f, '1'); }
     return $db;
 }
-function marca(): string { return datos('/salas-' . substr(hash('sha256', json_encode(ajustes()['mysql'] ?? '') . '|5'), 0, 12) . '.ok'); }
+function marca(): string { return datos('/salas-' . substr(hash('sha256', json_encode(ajustes()['mysql'] ?? '') . '|6'), 0, 12) . '.ok'); }
 function tablas(PDO $db, bool $mysql): void {
     $fin = $mysql ? ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin' : '';
     $solo = $mysql ? 'BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY' : 'INTEGER PRIMARY KEY AUTOINCREMENT';
@@ -73,7 +73,10 @@ function tablas(PDO $db, bool $mysql): void {
     $db->exec("CREATE TABLE IF NOT EXISTS c17_presentes (yo CHAR(12) NOT NULL PRIMARY KEY, visto INT NOT NULL)$fin");
     // Lo que el dueño configuró. A diferencia del resto, esto no vence.
     $db->exec("CREATE TABLE IF NOT EXISTS c17_ajustes (nombre VARCHAR(20) NOT NULL PRIMARY KEY, n INT NOT NULL, dato TEXT NOT NULL)$fin");
-    foreach (['salas_visto ON c17_salas (visto)', 'ordenes_sala ON c17_ordenes (sala, hecha)', 'visitas_sala ON c17_visitas (sala)', 'cartas_para ON c17_cartas (sala, para)', 'limites_hasta ON c17_limites (hasta)'] as $i)
+    // Nombres de jugador, uno por persona. canon: el nombre sin mayúsculas, acentos ni signos. llave: resumen del secreto que
+    // tiene solo ese juego. hasta: 0 en uso; si no, hasta cuándo le queda guardado a quien se lo cambió.
+    $db->exec("CREATE TABLE IF NOT EXISTS c17_nombres (canon VARCHAR(40) NOT NULL PRIMARY KEY, nombre VARCHAR(40) NOT NULL, llave CHAR(64) NOT NULL, creado INT NOT NULL, visto INT NOT NULL, hasta INT NOT NULL)$fin");
+    foreach (['nombres_llave ON c17_nombres (llave)', 'salas_visto ON c17_salas (visto)', 'ordenes_sala ON c17_ordenes (sala, hecha)', 'visitas_sala ON c17_visitas (sala)', 'cartas_para ON c17_cartas (sala, para)', 'limites_hasta ON c17_limites (hasta)'] as $i)
         try { $db->exec("CREATE INDEX c17_$i"); } catch (PDOException) { /* ya estaba */ }
 }
 function pedir(string $sql, array $v = []): PDOStatement {
@@ -193,6 +196,42 @@ function malsonante(string $s): bool {
         foreach (RAICES as $r) if (str_starts_with($p, $r) || str_starts_with($corta, $r)) return true;
     }
     return false;
+}
+// ---------- Nombres de jugador ----------
+const GUARDADO = 30 * 86400; // lo que le queda reservado el nombre anterior a quien se lo cambia
+const CAMBIOS = 2;           // cambios por ese plazo
+// Dos nombres que se leen igual son el mismo: «Lucas», «LUCÁS» y «lu_cas».
+function canon(string $s): string {
+    $s = strtr(mb_strtolower($s), ['á' => 'a', 'é' => 'e', 'í' => 'i', 'ó' => 'o', 'ú' => 'u', 'ü' => 'u', 'à' => 'a', 'è' => 'e', 'ì' => 'i', 'ò' => 'o', 'ù' => 'u', 'â' => 'a', 'ê' => 'e', 'ô' => 'o', 'ä' => 'a', 'ö' => 'o', 'ã' => 'a', 'õ' => 'o', 'ç' => 'c', '0' => 'o', '1' => 'i', 'l' => 'i']);
+    return preg_replace('/[ _.-]/', '', $s) ?? '';
+}
+// Por qué no sirve un nombre, o '' si sirve. No dice si está ocupado.
+function nombreMal(string $n): string {
+    $l = mb_strlen($n);
+    if ($l < 3) return 'corto';
+    if ($l > 16) return 'largo';
+    if (!preg_match('/\A[a-z0-9áéíóúüàèìòùâêôäöãõçñ_.-]+( [a-z0-9áéíóúüàèìòùâêôäöãõçñ_.-]+)*\z/iu', $n) || !preg_match('/\p{L}/u', $n) || mb_strlen(canon($n)) < 3) return 'signos';
+    // Los del juego y los que parecen de un bot o de alguien sin registrar.
+    if (preg_match('/\A(cotai7|wingiay|oficiai|admin|moderad|soporte|servidor|sistema)/', canon($n)) || preg_match('/\A(sdo|cbo|sgto|inv|soldado|jugador)([ ._-]|\z)/i', $n)) return 'reservado';
+    return malsonante($n) ? 'feo' : '';
+}
+function nombreLibre(string $n, string $llave = ''): bool {
+    $q = pedir('SELECT llave, hasta FROM c17_nombres WHERE canon = ?', [canon($n)])->fetch();
+    return !$q || ((int) $q['hasta'] && (int) $q['hasta'] < time()) || ($llave !== '' && hash_equals(trim($q['llave']), $llave));
+}
+// Hasta tres parecidos que estén libres.
+function nombreIdeas(string $n): array {
+    $r = [];
+    $c = mb_substr($n, 0, 13);
+    foreach (['_' . random_int(2, 99), '.' . random_int(2, 99), '_AR', random_int(100, 999), '_X' . random_int(2, 9), random_int(10, 99)] as $f)
+        if (count($r) < 3 && nombreMal($i = $c . $f) === '' && nombreLibre($i)) $r[] = $i;
+    return $r;
+}
+// Permiso que el juego muestra al entrar a una sala oficial: prueba que el nombre es suyo sin preguntarle a nadie.
+function paseNombre(string $n): string {
+    $k = (string) (ajustes()['oficial'] ?? '');
+    $v = time() + 30 * 86400;
+    return strlen($k) < 32 ? '' : $v . '.' . substr(hash_hmac('sha256', 'nombre|' . $v . '|' . $n, $k), 0, 32);
 }
 // Servidores para que dos equipos se encuentren. STUN es gratis y alcanza para la mayoría. Si hay un TURN
 // configurado, se entrega un permiso que vence solo: el secreto no sale de acá.

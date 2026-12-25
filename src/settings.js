@@ -133,8 +133,8 @@ const LEGAL = [
     [
       'Cota 17 no pide crear una cuenta, no tiene publicidad y no sigue lo que hacés. Recibimos información si jugás por internet, si mandás un reporte de errores, y un aviso anónimo de que el juego está abierto.',
       'En Android, si tenés Google Play Juegos, tu progreso se guarda en tu cuenta de Google y se te propone tu nombre de jugador. Nosotros no lo recibimos.',
-      'Tu indicativo, tu clase, tus armas y tus ajustes se guardan solo en este equipo. Se borran al desinstalar el juego o al borrar sus datos.',
-      'En MISMO WIFI los equipos se hablan directo entre ellos: los demás jugadores de esa red ven tu indicativo y lo que hacés en la partida. Nada de eso pasa por un servidor nuestro ni queda guardado.',
+      'Tu nombre de jugador se registra en nuestro sitio para que nadie más lo use. Tu clase, tus armas y tus ajustes se guardan solo en este equipo. Se borran al desinstalar el juego o al borrar sus datos.',
+      'En MISMO WIFI los equipos se hablan directo entre ellos: los demás jugadores de esa red ven tu nombre de jugador y lo que hacés en la partida. Nada de eso pasa por un servidor nuestro ni queda guardado.',
       'Un reporte de errores lleva lo que escribís, la captura (podés sacarla), tu posición dentro del juego y datos técnicos del equipo. Se borra solo a los 90 días, o antes con el código que te damos.',
       'Permisos: red, para jugar por wifi y mandar reportes, y vibración.',
       'Política completa: ' + PRIVACY,

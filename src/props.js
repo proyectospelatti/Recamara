@@ -474,6 +474,7 @@ export function furnish(scene, light, mobile) {
   corners(scene);
   const dust = shafts(scene, light, noise);
   let tier = 2,
+    spare = 1, // mapa más despejado, en MUY BAJA
     lx = 1e9,
     lz = 1e9,
     lyaw = 9,
@@ -556,7 +557,7 @@ export function furnish(scene, light, mobile) {
     stale = false;
     if (moved) {
       (lx = p.x), (lz = p.z), (lyaw = yaw), (last = t);
-      const k = REACH[tier] * zoom,
+      const k = REACH[tier] * spare * zoom,
         fx = sin(yaw),
         fz = cos(yaw);
       for (const s of sets) {
@@ -584,7 +585,7 @@ export function furnish(scene, light, mobile) {
     // Las hojas giran hacia adentro, con un envión corto.
     let n = 0,
       m = 0;
-    const reach = 130 * REACH[tier] * zoom;
+    const reach = 130 * REACH[tier] * spare * zoom;
     for (const d of doors) {
       const goal = d.solid.fallen ? 1 : 0;
       if (swing[d.i] !== goal) swing[d.i] += max(-dt * 2.2, min(dt * 5, goal - swing[d.i]));
@@ -621,5 +622,5 @@ export function furnish(scene, light, mobile) {
       whole.instanceMatrix.needsUpdate = shard.instanceMatrix.needsUpdate = true;
     }
   }
-  return { update, crush, smash, mend, mat, setTier: (q) => ((tier = q), (lx = 1e9)), glass: () => (glassDirty = true) };
+  return { update, crush, smash, mend, mat, setTier: (q) => ((tier = q), (lx = 1e9)), sparse: (on) => ((spare = on ? 0.6 : 1), (lx = 1e9)), glass: () => (glassDirty = true) };
 }

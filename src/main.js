@@ -46,6 +46,7 @@ import { openPracticeSetup } from './practice-setup.js';
 import { openLan, lanReady, readyMap, hostRoom } from './red.js';
 import { contarme } from './presencia.js';
 import { vieja, avisar } from './vieja.js';
+import { iniciarNombre, pedirNombre, paseDeNombre, registrado } from './nombre.js';
 import { limpiaNorma, vetada, cumplir, carteles } from './normas.js';
 import { openServers, closeServers, enterRoom, hostOnline, canPlayOnline } from './buscar.js';
 import { deviceMark } from './salas.js';
@@ -344,10 +345,11 @@ const drawGun = firstPerson(),
   });
 let aspect = 2,
   detail = 1,
-  relief = settings.quality === -1 && settings.autoRes ? max(0, min(6, learned.relief | 0)) : 0; // cuánto se alivió el dibujo: 0 nada, 6 lo máximo
-// En el celular, si no llega a 27 cuadros se alivia de a un paso: primero el pasto lejano, después la definición y
+  relief = settings.quality === -1 && settings.autoRes ? max(0, min(7, learned.relief | 0)) : 0; // cuánto se alivió el dibujo: 0 nada, 7 lo máximo
+// En el celular, si no llega a 40 cuadros se alivia de a un paso: primero el pasto lejano, después la definición y
 // recién ahí la calidad. Cuando sobra, se desanda el camino: un tirón al cargar no deja borrosa toda la partida.
-const RELIEF = [[1, 1, 0], [1, 0.7, 0], [0.86, 0.7, 0], [0.86, 0.6, 1], [0.74, 0.55, 1], [0.64, 0.5, 1], [0.56, 0.45, 1]];
+// El último escalón es MUY BAJA: sin sombras y con el mapa más despejado.
+const RELIEF = [[1, 1, 0], [1, 0.7, 0], [0.86, 0.7, 0], [0.86, 0.6, 1], [0.74, 0.55, 1], [0.64, 0.5, 1], [0.72, 0.45, 1, 1], [0.6, 0.4, 1, 1]];
 function setRelief(n) {
   relief = max(0, min(RELIEF.length - 1, n));
   const [sharp] = RELIEF[relief];
@@ -364,12 +366,13 @@ function applyGraphics() {
   setTier(settings.quality === -1 ? max(0, autoTier - down) : wanted());
   world.lean(settings.grass * grass * (poor ? 0.45 : 1));
   world.reach(settings.reach * (poor ? 0.6 : 1));
-  world.shadows(settings.shadows);
+  world.shadows(poor ? 0 : settings.shadows);
+  world.sparse(poor); // las sombras se apagan recién al abrir de nuevo: hacerlo en plena partida la traba
   fx.amount(settings.effects * (poor ? 0.5 : 1));
   resize();
 }
 // MUY BAJA (elegida, o porque ni la baja alcanza): sin sombras, poco pasto y menos definición.
-const scant = () => settings.quality === -2;
+const scant = () => settings.quality === -2 || (settings.quality === -1 && settings.autoRes && !!RELIEF[relief][3]);
 detail = settings.autoRes ? RELIEF[relief][0] : 1;
 function resize() {
   aspect = innerWidth / innerHeight;
@@ -1140,25 +1143,13 @@ $('sound').onclick = () => {
   audio.beep(on);
 };
 $('name').value = read('name') || 'Lince ' + (10 + Math.floor(Math.random() * 90));
-// Con Google Play Juegos, el nombre es el de esa cuenta, salvo que el jugador haya escrito uno propio.
-const tomarNombre = () => {
-  const { sesion, jugador } = nube.estado(),
-    suyo = read('nombrePropio') || (read('name') && !/^Lince \d\d$/.test(read('name')) && read('name') !== read('nombrePlay'));
-  const n = sesion && String(jugador || '').trim().slice(0, 18);
-  if (!n || suyo || document.activeElement === $('name')) return !!sesion;
-  $('name').value = n;
-  write('name', n);
-  write('nombrePlay', n);
-  return true;
+// El nombre es único y se elige en su propia pantalla (nombre.js), la primera vez o con CAMBIAR. Se propone el que ya
+// usaba en este equipo o, si no tenía, el de Google Play Juegos.
+const elegirNombre = (luego) => {
+  const era = /^Lince \d\d$/.test($('name').value) ? '' : $('name').value;
+  pedirNombre(era || String(nube.estado().jugador || ''), luego);
 };
-if (nube.tipo === 'play') {
-  alCambiar(tomarNombre);
-  let veces = 0;
-  const mirar = setInterval(() => (tomarNombre() || ++veces > 40) && clearInterval(mirar), 500);
-}
-// El nombre queda guardado apenas se escribe, aunque no se llegue a entrar a una partida.
-$('name').addEventListener('input', () => write('nombrePropio', '1'));
-$('name').addEventListener('input', () => $('name').value.trim() && write('name', $('name').value.trim()));
+$('name').onclick = $('nameEdit').onclick = () => elegirNombre();
 $('server').value = location.host ? (location.pathname.startsWith('/j/')?location.origin+location.pathname:location.host) : read('host')||'';
 if(window.cotaPC && online()){
   const pc=window.cotaPC;
@@ -1204,13 +1195,13 @@ function endpoint(raw) {
 $('join').onsubmit = (e) => {e.preventDefault(); NET ? connect(false) : $('practice').click()};
 // Práctica: primero se eligen las tropas y la dificultad de los bots.
 $('practice').onclick=()=>{
-  if (!$('name').value.trim()) { $('status').textContent = 'Escribí un indicativo.'; return; }
+  if (!$('name').value.trim()) { $('status').textContent = 'Elegí un nombre.'; return; }
   openPracticeSetup((bots)=>bots.map && bots.map!==mapId ? changeMap(bots.map,{name:$('name').value.trim(),bots}) : connect(true,bots));
 };
 // Mismo wifi: uno crea la partida y los demás la encuentran.
 const lanUp = lanReady().then((ok) => ($('lanOpen').hidden = !ok));
 $('lanOpen').onclick = () => {
-  if (!$('name').value.trim()) { $('status').textContent = 'Escribí un indicativo.'; return; }
+  if (!$('name').value.trim()) { $('status').textContent = 'Elegí un nombre.'; return; }
   const name = $('name').value.trim();
   openLan({
     create: () => openPracticeSetup((bots) => (bots.map && bots.map !== mapId ? changeMap(bots.map, { name, bots, lan: 'host' }) : hostLan(bots)), 'lan'),
@@ -1229,7 +1220,8 @@ const roomActs = {
 const browse = (say) => openServers(roomActs, say);
 $('onlineOpen').onclick = () => {
   if (vieja()) return avisar();
-  if (!$('name').value.trim()) { $('status').textContent = 'Escribí un indicativo.'; return; }
+  if (!registrado()) return elegirNombre(browse);
+  if (!$('name').value.trim()) { $('status').textContent = 'Elegí un nombre.'; return; }
   browse();
 };
 // Anuncio del dueño del juego: a la vista unos segundos, sin tapar la mira.
@@ -1260,7 +1252,7 @@ async function hostLan(bots) {
 // En línea con bots: se eligen tropas y dificultad, y los bots completan la sala. Decide quien
 // entra primero; los demás se suman y cada uno reemplaza a un bot.
 $('withBots').onclick = () => {
-  if (!$('name').value.trim()) { $('status').textContent = 'Escribí un indicativo.'; return; }
+  if (!$('name').value.trim()) { $('status').textContent = 'Elegí un nombre.'; return; }
   if (!$('server').value.trim()) {
     $('status').textContent = window.cotaPC ? 'Primero creá la sala con CREAR POR INTERNET.' : 'Pegá la dirección de la sala en SERVIDOR.';
     $('server').focus();
@@ -1303,7 +1295,7 @@ function connect(solo,bots,lan){
     addr = $('server').value.trim(),
     url;
   if (!name) {
-    $('status').textContent = 'Escribí un indicativo.';
+    $('status').textContent = 'Elegí un nombre.';
     return;
   }
   const web = lan && typeof lan === 'object' ? lan : null;
@@ -1325,7 +1317,7 @@ function connect(solo,bots,lan){
   error = '';
   timer = setTimeout(() => (web ? ws?.onclose?.('No hubo respuesta a tiempo.') : leave('Sin respuesta. Revisá la dirección y la red.')), web ? 45000 : 20000);
   ws.binaryType = 'arraybuffer';
-  ws.onopen = () => ws.send(JSON.stringify({ t: 'join', name, kit, role: loadout.role, primary: loadout.primary, secondary: loadout.secondary, ...(bots ? { bots } : {}), ...progreso.pase(), ...(web ? { e: touch ? 'cel' : 'pc' } : {}), ...(ws.official ? { marca: deviceMark } : {}) }));
+  ws.onopen = () => ws.send(JSON.stringify({ t: 'join', name, kit, role: loadout.role, primary: loadout.primary, secondary: loadout.secondary, ...(bots ? { bots } : {}), ...progreso.pase(), ...(web ? { e: touch ? 'cel' : 'pc' } : {}), ...(ws.official ? { marca: deviceMark, ...paseDeNombre() } : {}) }));
   let faults = 0;
   const take = (e) => {
     let m;
@@ -2258,6 +2250,17 @@ function grabOf(p, v, trip) {
   q.k = T.MathUtils.smoothstep(e, 0, 0.22) * (trip.sit && p.seat ? 1 - T.MathUtils.smoothstep(trip.u, 0.86, 1) : 1);
   return q;
 }
+// De lejos no se distinguen el cargador, la mira ni las piezas chicas del fusil, y cada una es un dibujo más.
+function bare(gun, far, key) {
+  const now = far ? key : -1;
+  if (gun.userData.bare === now || (!far && gun.userData.bare === undefined)) return;
+  gun.userData.bare = now;
+  gun.traverse((q) => {
+    if (!q.isMesh || q.name === 'flash') return;
+    if (!q.geometry.boundingSphere) q.geometry.computeBoundingSphere();
+    q.layers.mask = far && q.geometry.boundingSphere.radius < 0.13 ? 0 : 1;
+  });
+}
 function animatePlayers(t, dt) {
   turnDoors();
   if (me?.trip > 0 && me.vehicle >= 0 && carState[me.vehicle]) swing(me.vehicle, boarding(me, carState[me.vehicle]));
@@ -2326,7 +2329,7 @@ function animatePlayers(t, dt) {
         }
     if (s.kind !== 1) trimDetail(vObj, cam.position.distanceTo(vObj.position), (touch ? 38 : 85) * settings.reach);
     // Detalle según la distancia y la calidad; con mira de aumento se acerca lo que se ve.
-    vehicleDetail(vObj, cam.position.distanceTo(vObj.position) * (me?.ads && me.kit & 28 ? 0.4 : 1), ((touch ? [0.36, 0.48, 0.8, 1.3] : [0.55, 0.85, 1.4, 2.2])[tier] ?? 1) * settings.reach * (scant() ? 0.6 : 1), s.hp > 0 && !(vObj.userData.dentKey && !/^[0,]*$/.test(vObj.userData.dentKey)));
+    vehicleDetail(vObj, cam.position.distanceTo(vObj.position) * (me?.ads && me.kit & 28 ? 0.4 : 1), ((touch ? [0.24, 0.42, 0.8, 1.3] : [0.55, 0.85, 1.4, 2.2])[tier] ?? 1) * settings.reach * (scant() ? 0.6 : 1), s.hp > 0 && !(vObj.userData.dentKey && !/^[0,]*$/.test(vObj.userData.dentKey)));
     // Restos: piezas sueltas, torreta despedida y munición que se cocina.
     wrecks.vehicle(s, vObj, dt);
     // Motor dañado: humo y, al final, fuego.
@@ -2564,6 +2567,7 @@ function animatePlayers(t, dt) {
       fitKit(gun, p.kit);
       equip(gun, o.gun);
       pintar(gun, pinturaDe(p.id));
+      bare(gun, touch && !own && near > (scant() ? 28 : 45) * (1 + tier * 0.6) && !(me.ads && cam.fov < 45), o.gun * 1e6 + (p.kit || 0));
       if (o.gun === 6) {
         const w = gun.getObjectByName('warhead');
         if (w) w.visible = p.gun !== 6 ? false : p.bag > 0 ? loading(p) > 0.74 : p.ammo > 0 || (p.reload > 0 && p.reload < 0.9);
@@ -3665,8 +3669,9 @@ function frame(now) {
       // Al empezar todavía se están armando las texturas: esos cuadros no cuentan.
       if (t - matchAt > 9) {
         const goal = settings.fpsCap ? min(60, settings.fpsCap) : 60;
-        slow = fps < min(27, goal * 0.86) ? slow + 1 : 0;
-        fast = fps > min(41, goal * 0.94) ? fast + 1 : 0;
+        // Los últimos escalones se notan mucho en la imagen: solo si no llega ni a 30.
+        slow = fps < min(relief < 4 ? 40 : 30, goal * 0.86) ? slow + (fps < 24 ? 2 : 1) : 0;
+        fast = fps > min(56, goal * 0.94) ? fast + 1 : 0;
         if (slow >= 2 && settings.autoRes && relief < RELIEF.length - 1) {
           if (fast === 0 && t < ceiling) ceiling = t + 90;
           setRelief(relief + 1);
@@ -3727,4 +3732,10 @@ window.cotaLista = true;
 const dev = devPanel({ scene, renderer, rest, game: () => ws?.dev || null, cost: () => ws?.cost, progreso });
 readyCabins();
 resumeAfterMap();
+if (canPlayOnline())
+  iniciarNombre({
+    poner: (n) => (($('name').value = n), write('name', n)),
+    sugerido: () => (/^Lince \d\d$/.test($('name').value) ? String(nube.estado().jugador || '') : $('name').value),
+    libre: () => !ws && !$('menu').hidden && !vieja(),
+  });
 requestAnimationFrame(frame);

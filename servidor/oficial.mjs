@@ -2,7 +2,7 @@
 // y obedecen al panel del dueño. Se configura con variables (ver servidor/LEEME.md). No guarda direcciones ni nombres.
 import { createServer } from 'node:http';
 import { Worker } from 'node:worker_threads';
-import { createHash, createHmac } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { readFileSync, statfsSync } from 'node:fs';
 import os from 'node:os';
 import { pathToFileURL } from 'node:url';
@@ -112,6 +112,11 @@ export function start(env = process.env) {
     ws.send(JSON.stringify({ t: 'fin', why }));
     ws.close(1000);
   };
+  // El pase lo firma el sitio (salas/_base.php, paseNombre) con la clave que comparten.
+  const suyo = (pase, name) => {
+    const [, v, f] = /^(\d{10})\.([a-f0-9]{32})$/.exec(pase) || [];
+    return !!f && typeof name === 'string' && v * 1000 > Date.now() && timingSafeEqual(Buffer.from(f), Buffer.from(createHmac('sha256', key).update('nombre|' + v + '|' + name).digest('hex').slice(0, 32)));
+  };
   const gente = () => [...rooms.values()].reduce((a, r) => a + r.guests.size, 0);
   const load = () => [...rooms.values()].reduce((a, r) => a + (r.info?.paso || 0), 0) / (1000 / 30);
 
@@ -148,12 +153,15 @@ export function start(env = process.env) {
         if (ws.readyState !== 1) return;
         if (Date.now() - since > 1000) (since = Date.now()), (n = 0);
         if (binary || ++n > 200) return ws.terminate();
-        const text = d.toString();
+        let text = d.toString();
         if (!joined && text.startsWith('{"t":"join"')) {
           joined = true;
           let m;
           try {
-            m = JSON.parse(text).marca;
+            const j = JSON.parse(text);
+            m = j.marca;
+            // Un nombre sin el pase del sitio entra igual, pero se ve que no está registrado: nadie se hace pasar por otro.
+            if (key && !suyo(j.nombre17, j.name)) text = JSON.stringify({ ...j, nombre17: undefined, name: ('Inv. ' + word(j.name, 40)).slice(0, 16).trim() });
           } catch {}
           if (/^[a-f0-9]{32}$/.test(m)) {
             const h = createHash('sha256').update('c17|' + m).digest('hex').slice(0, 24);

@@ -35,6 +35,8 @@ function cuentaSana(q) {
     for (const [m, a] of Object.entries(q.mapas)) if (/^[a-z]{3,12}$/.test(m) && Array.isArray(a)) c.mapas[m] = [0, 1, 2].map((i) => entero(a[i]));
   return c;
 }
+// Nombre de jugador y el secreto que prueba que es suyo (nombre.js).
+const nombreSano = (q) => (typeof q?.n === 'string' && q.n && q.n.length <= 16 && /^[a-f0-9]{32}$/.test(q.k) ? { n: q.n, k: q.k, at: entero(q.at, 4e12) } : null);
 // Un perfil leído de cualquier lado: devuelve uno entero y sano, o null si no se puede rescatar nada.
 export function sanear(p) {
   if (!p || typeof p !== 'object' || Array.isArray(p)) return null;
@@ -49,6 +51,7 @@ export function sanear(p) {
   out.puesto = { emblema: cosmetico(e.emblema)?.tipo === 'emblema' ? e.emblema : 'cumbre', pintura: cosmetico(e.pintura)?.tipo === 'pintura' ? e.pintura : 'fabrica', at: entero(e.at, 4e12) };
   if (typeof p.dia?.d === 'string') out.dia = { d: p.dia.d.slice(0, 10), exp: entero(p.dia.exp, EXP_MAX) };
   if (Array.isArray(p.partidas)) out.partidas = p.partidas.filter((q) => typeof q?.id === 'string').slice(0, RECIENTES).map((q) => ({ id: q.id.slice(0, 40), e: entero(q.e, EXP_MAX), s: q.s && typeof q.s === 'object' ? q.s : {} }));
+  if (nombreSano(p.nom)) out.nom = nombreSano(p.nom);
   out.visto = Math.max(1, entero(p.visto, 99));
   for (const l of LOGROS) if (entero(p.logros?.[l.id], 4e12)) out.logros[l.id] = entero(p.logros[l.id], 4e12);
   // Reservado para adornos que no se ganan jugando. Hoy nadie escribe acá: solo se conserva si viene.
@@ -71,6 +74,8 @@ export function fusionar(mio, otro) {
   if (b.puesto.at > a.puesto.at) out.puesto = b.puesto;
   if (b.dia.d > a.dia.d) out.dia = b.dia;
   else if (b.dia.d === a.dia.d) out.dia = { d: a.dia.d, exp: Math.max(a.dia.exp, b.dia.exp) };
+  // El nombre registrado viaja con el progreso: vale el último que se eligió.
+  if (b.nom && b.nom.at > (a.nom?.at || 0)) out.nom = b.nom;
   out.visto = Math.max(a.visto, b.visto);
   const primero = (x, y) => Object.fromEntries([...new Set([...Object.keys(x), ...Object.keys(y)])].map((k) => [k, Math.min(x[k] || Infinity, y[k] || Infinity)]));
   out.logros = primero(a.logros, b.logros);

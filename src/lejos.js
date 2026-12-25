@@ -161,7 +161,7 @@ function bunches(root) {
   return out;
 }
 const wheels = [],
-  LEAST = globalThis.matchMedia?.('(pointer: coarse)').matches ? 0.3 : 0.1;
+  LEAST = globalThis.matchMedia?.('(pointer: coarse)').matches ? 0.62 : 0.1;
 // Muy lejos, donde un vehículo ocupa unos pocos puntos: cada conjunto que se mueve por su cuenta (el casco, la torreta,
 // cada rueda) es una sola malla de celdas grandes, con el color medio de sus piezas. De cincuenta dibujos pasa a unos pocos.
 const lumps = new Map();
@@ -222,7 +222,11 @@ export function vehicleDetail(root, far, k, intact = true) {
   root.userData.detailLevel = level;
   if (level === 3 || was === 3) {
     const far3 = (root.userData.remote ??= remote(root));
-    for (const m of far3.lumps) m.layers.mask = level === 3 ? 1 : 0;
+    for (const m of far3.lumps) {
+      if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere();
+      // Una rueda a 400 m no llega a dos puntos: queda solo el casco.
+      m.layers.mask = level === 3 && m.geometry.boundingSphere.radius * 2 > far * (k < 0.5 ? 0.0045 : 0.002) ? 1 : 0;
+    }
     for (const o of far3.all) o.layers.mask = level === 3 ? 0 : 1;
     if (level === 3) return void (root.userData.bunches ??= bunches(root)).forEach(({ m }) => (m.layers.mask = 0));
   }
@@ -231,7 +235,7 @@ export function vehicleDetail(root, far, k, intact = true) {
     const full = (o.userData.fullGeo ??= o.geometry);
     if (full.boundingSphere === null) full.computeBoundingSphere();
     // Menos de un par de píxeles en pantalla: no se dibuja.
-    const tiny = level && full.boundingSphere.radius * 2 < far * 0.0016 && !o.isInstancedMesh;
+    const tiny = level && full.boundingSphere.radius * 2 < far * (k < 0.5 ? 0.0045 : 0.0016) && !o.isInstancedMesh;
     o.geometry = tiny ? NOTHING : levels(full, level);
   });
   // Abollado o quemado cada pieza tiene lo suyo: ahí no se juntan.

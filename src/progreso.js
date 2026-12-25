@@ -225,6 +225,13 @@ export const progreso = {
     avisar('puesto', perfil.puesto);
     return true;
   },
+  // Nombre registrado: { n, k } o null al soltarlo.
+  nombrar(n) {
+    if (n) perfil.nom = { ...n, at: Date.now() };
+    else delete perfil.nom;
+    sucio = true;
+    guardar(true);
+  },
   // ---------- Llevar a otro equipo ----------
   codigo: () => codigoDe(perfil),
   importar(text) {

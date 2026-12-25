@@ -4633,3 +4633,57 @@ body.offline #join:has(#onlineOpen:not([hidden]) ~ #lanOpen:not([hidden])) #prac
 @keyframes viejaSube { from { opacity: 0; transform: translateY(1.6rem); } }
 @keyframes viejaFlecha { 0%, 100% { transform: translateY(1.5px); } 50% { transform: translateY(-2.5px); } }
 @media (prefers-reduced-motion: reduce) { #vieja, #vieja * { animation: none; } }
+
+/* ---------- Nombre de jugador ---------- */
+.miNombre { position: relative; display: block; }
+.miNombre input { width: 100%; padding-right: 6.6rem; cursor: pointer; }
+.miNombre button { position: absolute; right: 0.35rem; top: 50%; transform: translateY(-50%); min-height: 2.3rem; padding: 0 0.7rem; font: 800 0.92rem Narrow; letter-spacing: 0.08em; color: var(--gold); background: none; border: 0; cursor: pointer; }
+#nombre17 { position: fixed; inset: 0; z-index: 88; overflow-y: auto; display: grid; background: radial-gradient(ellipse at 72% 45%, #1f2d2e, #070c0dfc 72%); animation: viejaVe 0.3s both; }
+#nombre17 form { margin: auto; width: min(58rem, 94vw); padding: 1rem 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); grid-template-rows: auto auto auto 1fr; column-gap: 2.6rem; align-items: start; }
+#nombre17 .dice { grid-column: 1; }
+#nombre17 .dice small { font: 700 1rem Narrow; letter-spacing: 0.14em; color: var(--gold); }
+#nombre17 h2 { margin: 0.1rem 0 0.5rem; font: 800 3rem/0.95 Narrow; letter-spacing: 0.01em; }
+#nombre17 p { margin: 0; font-size: 1.12rem; line-height: 1.4; color: #cfd6ce; text-align: left; }
+#nombre17 .estado { grid-column: 1; display: flex; align-items: flex-start; gap: 0.6rem; min-height: 3.1rem; margin-top: 1rem; font: 600 1.12rem/1.35 Barlow; }
+#nombre17 .estado i { flex: none; width: 0.75rem; height: 0.75rem; margin-top: 0.35rem; background: #7d8883; transform: rotate(45deg); transition: background 0.2s; }
+#nombre17[data-es='mira'] .estado i { background: var(--gold); animation: nomGira 0.8s linear infinite; }
+#nombre17:is([data-es='bien'], [data-es='listo']) .estado { color: #a8ee91; }
+#nombre17:is([data-es='bien'], [data-es='listo']) .estado i { background: #a8ee91; }
+#nombre17:is([data-es='mal'], [data-es='red']) .estado { color: #ffb08a; }
+#nombre17:is([data-es='mal'], [data-es='red']) .estado i { background: #ff7a5c; }
+#nombre17 .ideas { grid-column: 1; display: flex; flex-wrap: wrap; gap: 0.45rem; }
+#nombre17 .ideas button { min-height: 2.6rem; padding: 0 0.9rem; font: 700 1.1rem Narrow; letter-spacing: 0.03em; color: #eceee4; background: #ffffff12; border: 1px solid #ffffff2e; cursor: pointer; animation: viejaSube 0.3s calc(var(--i) * 0.06s) both; }
+#nombre17 .pie { grid-column: 1; display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 1rem; }
+#nombre17 .pie button { min-height: 3.1rem; padding: 0 1.5rem; font: 800 1.25rem Narrow; letter-spacing: 0.05em; cursor: pointer; }
+#nombre17 .pie .cta { flex: 1 1 11rem; justify-content: center; }
+#nombre17 .pie .cta:disabled { opacity: 0.35; cursor: default; }
+#nombre17 .pie .no { background: none; border: 1px solid #fff5; color: #eceee4; }
+#nombre17 [hidden] { display: none; }
+/* La chapa cuelga de su cadena y se hamaca al aparecer. */
+#nombre17 .cuelga { grid-column: 2; grid-row: 1 / 5; align-self: center; position: relative; padding-top: 3.6rem; transform-origin: 50% -3rem; animation: nomCae 1.5s cubic-bezier(0.3, 0.9, 0.4, 1) both; }
+#nombre17 .cadena { position: absolute; left: 50%; bottom: calc(100% - 5.25rem); width: 12rem; height: 20rem; margin-left: -6rem; fill: none; stroke: #c6cdc8; stroke-width: 3; stroke-dasharray: 0.1 4.3; stroke-linecap: round; filter: drop-shadow(0 2px 2px #0009); pointer-events: none; }
+#nombre17 .chapa { position: relative; overflow: hidden; display: grid; align-content: space-between; aspect-ratio: 1.85; padding: 1.5rem 1.7rem 1.1rem; border-radius: 2.6rem; color: #2a312e; background: linear-gradient(115deg, #8f9994, #cdd4cf 28%, #a4aea9 52%, #d9dfda 74%, #8b9590); box-shadow: inset 0 0 0 0.32rem #7d8782, inset 0 0 0 0.5rem #d5dbd6, inset 0 0.8rem 1.6rem #ffffff55, 0 1.6rem 2.8rem #000a; transition: filter 0.3s; }
+#nombre17 .ojal { transform: none; position: absolute; left: 50%; top: 0.95rem; width: 1.05rem; height: 1.05rem; margin-left: -0.525rem; border-radius: 50%; background: #0b1112; box-shadow: 0 0 0 0.2rem #87918c, 0 0 0 0.3rem #d5dbd6; }
+#nombre17 .fila { display: flex; justify-content: space-between; font: 700 0.98rem Narrow; letter-spacing: 0.1em; color: #39423e; text-shadow: 0 1px 0 #ffffffa0; }
+#nombre17 .fila em { font-style: normal; }
+#nombre17 .chapa input { width: 100%; min-width: 0; padding: 0; border: 0; outline: 0; background: none; text-align: center; font: 800 min(4.4rem, calc(33rem / var(--n, 8))) / 1.15 Narrow; height: 5rem; letter-spacing: 0.02em; color: #262d2a; text-shadow: 0 2px 0 #ffffffc0, 0 -1px 1px #0006; caret-color: #b0501f; border-bottom: 2px dashed #39423e55; border-radius: 0; box-shadow: none; }
+#nombre17 .chapa input:focus { border-bottom-color: #39423e; }
+#nombre17 .brillo { width: auto; height: auto; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(105deg, transparent 42%, #ffffffb0 50%, transparent 58%); transform: translateX(-100%); }
+#nombre17[data-es='bien'] .brillo { animation: nomBrilla 0.9s ease-out; }
+#nombre17[data-es='mal'] .chapa { animation: nomNiega 0.35s; }
+#nombre17[data-es='red'] .chapa { filter: saturate(0.5) brightness(0.75); }
+#nombre17[data-es='listo'] .chapa { animation: nomGraba 0.5s cubic-bezier(0.2, 1.4, 0.4, 1); }
+#nombre17[data-es='listo'] .brillo { animation: nomBrilla 1s 0.25s ease-out; }
+#nombre17[data-es='listo'] .pie { visibility: hidden; }
+@keyframes nomGira { to { transform: rotate(405deg); } }
+@keyframes nomCae { 0% { opacity: 0; transform: translateY(-9rem) rotate(9deg); } 35% { opacity: 1; transform: rotate(-6deg); } 58% { transform: rotate(3.5deg); } 78% { transform: rotate(-1.6deg); } 100% { transform: none; } }
+@keyframes nomBrilla { to { transform: translateX(100%); } }
+@keyframes nomNiega { 25% { transform: translateX(-0.5rem); } 60% { transform: translateX(0.4rem); } }
+@keyframes nomGraba { 0% { transform: scale(1.09); } 45% { transform: scale(0.96); } }
+@media (max-aspect-ratio: 1/1) {
+  #nombre17 form { grid-template-columns: minmax(0, 1fr); padding: 1.5rem 0; }
+  #nombre17 .cuelga { grid-column: 1; grid-row: 2; margin-top: 1rem; padding-top: 0; }
+  #nombre17 .cadena { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { #nombre17, #nombre17 * { animation: none !important; } }
+#nombre17 .pie .borra { flex: 1 0 100%; min-height: 2.4rem; padding: 0; text-align: left; font: 600 1rem Barlow; letter-spacing: 0; color: #ffb08a; background: none; border: 0; }
