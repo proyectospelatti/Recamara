@@ -27,6 +27,16 @@ $pide = function ($url, $a = null, $seg = 8) {
 };
 $nueva = json_decode((string) $pide(FUENTE . 'package.json'), true)['version'] ?? '';
 if (!preg_match('/^\d+\.\d+\.\d+$/', $nueva) || ($hay && $nueva === $hay['v'])) $da($hay ? $guarda($hay) : null);
+// Los servidores oficiales se actualizan solos, hasta diez minutos después: si la página se adelanta, quien entra no ve
+// ninguno. Se espera a que estén en la misma versión; si en media hora no llegan, se sigue igual.
+if ($hay) {
+    if (($hay['espera'] ?? '') !== $nueva) $hay = ['espera' => $nueva, 'desde' => time()] + $hay;
+    try {
+        require_once dirname(__DIR__) . '/salas/_base.php';
+        $tarde = array_filter(oficiales(), fn($o) => version_compare($o['version'] ?? $nueva, $nueva, '<'));
+    } catch (Throwable) { $tarde = []; }
+    if ($tarde && time() - $hay['desde'] < 1800) $da($guarda($hay));
+}
 $crudo = tempnam(sys_get_temp_dir(), 'c17');
 $f = fopen($crudo, 'w');
 $ok = $pide(FUENTE . 'public/index.html', $f, 90);
