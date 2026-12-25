@@ -96,8 +96,8 @@ export function rustling(mat, time, near) {
       s.fragmentShader.replace(
         '#include <clipping_planes_fragment>',
         `#include <clipping_planes_fragment>
-        {float t=smoothstep(bushEdge*.78,bushEdge,vBushFar),n=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
-        if(${near ? 't>n' : 't<=n'})discard;${near === 'tallos' ? 'if(smoothstep(.2,.75,length(vViewPosition))<n)discard;' : ''}}`,
+        {float t=smoothstep(bushEdge*.4,bushEdge,vBushFar),n=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+        ${near ? 'if(t>n)discard;' : ''}${near === 'tallos' ? 'if(smoothstep(.2,.75,length(vViewPosition))<n)discard;' : ''}}`,
       );
     if (near === 'hojas') s.fragmentShader = s.fragmentShader.replace('diffuseColor.a*=smoothstep(.3,1.45,length(vViewPosition));', '');
   };
@@ -230,15 +230,15 @@ export function bushShape(seed, cards) {
   return { leaves: geo({ p, n, uv, core, c: col, i: quads.flat() }), wood: geo(wood) };
 }
 
-// La de ramas y la de planos no miden lo mismo con la misma escala: con esto las dos quedan del mismo alto y ancho, y al
-// acercarse la mata no crece de golpe. [ancho, alto]
-const TRIM = [0.87, 0.81];
+// La mata de planos se ve siempre: es la que da la forma, igual de lejos que de cerca. Las ramitas en tres dimensiones le
+// aparecen adentro de a poco al acercarse, sin pasarse del contorno, así la mata no cambia de forma ni de alto. [ancho, alto]
+const TRIM = [0.76, 0.8];
 export const FLAT_TRIM = [1.17, 1.17];
 // ---------- Las de alrededor ----------
 export function closeBushes(scene, { time, mobile, skin, color = 0xffffff }) {
   const CAP = mobile ? 14 : 34,
     SPARE = 8, // de más, para que el borde se achique de a poco cuando hay muchas juntas
-    REACH = mobile ? 17 : 30,
+    REACH = mobile ? 10 : 18,
     kinds = mobile ? 2 : 3,
     tex = leafPhoto(desert ? 'ramitas_secas' : 'ramitas', null, mobile ? 512 : 1024),
     mat = rustling(skin(foliage(tex, time, 0.012, color), 'copa'), time, 'hojas'),
@@ -331,7 +331,7 @@ export function closeBushes(scene, { time, mobile, skin, color = 0xffffff }) {
           s = sets[k].m,
           w = b.r * 2.3 * TRIM[0];
         s.setMatrixAt(count[k], M.compose(P.set(b.x, b.y - 0.12, b.z), Q.setFromAxisAngle(UP, b.cry || 0), S.set(w, b.h * 1.12 * TRIM[1], w)));
-        s.setColorAt(count[k]++, C.setRGB(...b.tint));
+        s.setColorAt(count[k]++, C.setRGB(...b.tint).multiplyScalar(1.14));
       }
       sets.forEach(({ m, w }, k) => {
         m.count = w.count = count[k];

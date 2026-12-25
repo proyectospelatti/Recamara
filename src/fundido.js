@@ -1,6 +1,6 @@
 // Cambios de detalle que no se notan: nada aparece, desaparece ni cambia de forma de golpe.
-// - Copas: las hojas que la versión de lejos no tiene se van de a una con la distancia; cuando se cambia de malla ya
-//   son iguales.
+// - Copas: las hojas que la versión de lejos no tiene se esfuman en su lugar con la distancia, sin moverse; cuando se
+//   cambia de malla ya son iguales.
 // - Objetos y árboles lejanos: las dos versiones se cruzan punto por punto en una franja, sin que ninguna falte.
 import * as T from 'three';
 const NOISE = 'fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))';
@@ -29,17 +29,19 @@ export function thinning(mat, { ralea, fuera, encoge }) {
     if (fuera) s.uniforms.fuera = fuera;
     if (encoge) s.uniforms.encoge = encoge;
     s.vertexShader =
-      'attribute float puesto;uniform vec4 ralea;' + (fuera ? 'varying float vLejos;' : '') + (encoge ? 'uniform vec2 encoge;' : '') + '\n' +
+      'attribute float puesto;uniform vec4 ralea;' + (fuera ? 'varying float vLejos;' : '') + (encoge ? 'uniform vec2 encoge;' : '') + 'varying float vHoja;\n' +
       s.vertexShader.replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
         float lejosDe=distance(instanceMatrix[3].xz,cameraPosition.xz);
         ${fuera ? 'vLejos=lejosDe;' : ''}
-        // La hoja que le toca irse se achica hacia adentro de la planta mientras uno se aleja: ninguna se apaga de golpe.
+        // La hoja que le toca irse se esfuma punto por punto donde está: si se achicara, al acercarse se la vería crecer.
         float corte=mix(ralea.z,ralea.w,clamp((lejosDe-ralea.x)/(ralea.y-ralea.x),0.,1.))*${(1 + MARGEN).toFixed(2)};
-        transformed=mix(vec3(0.,transformed.y*.45,0.),transformed,smoothstep(0.,1.,clamp((corte-puesto)/(corte*${(MARGEN / (1 + MARGEN)).toFixed(4)}),0.,1.)));
+        vHoja=clamp((corte-puesto)/(corte*${(MARGEN / (1 + MARGEN)).toFixed(4)})*2.5-.75,0.,1.);
+        transformed*=step(.001,vHoja);
         ${encoge ? 'transformed*=1.-smoothstep(encoge.x,encoge.y,lejosDe);' : ''}`,
       );
+    s.fragmentShader = 'varying float vHoja;\n' + s.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>\nif(vHoja<=${NOISE})discard;`);
     if (fuera)
       s.fragmentShader =
         'uniform vec2 fuera;varying float vLejos;\n' +

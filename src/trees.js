@@ -542,7 +542,7 @@ export function foliage(tex, time, sway, color = 0xffffff) {
           float lod=max(0.,.5*log2(max(dot(dFdx(tx),dFdx(tx)),dot(dFdy(tx),dFdy(tx)))));
           diffuseColor.a*=1.+lod*.13;
           vec3 geo=cross(dFdx(vViewPosition),dFdy(vViewPosition));
-          diffuseColor.a*=smoothstep(.1,.4,abs(dot(geo,normalize(vViewPosition)))/max(length(geo),1e-12));
+          diffuseColor.a*=smoothstep(.03,.17,abs(dot(geo,normalize(vViewPosition)))/max(length(geo),1e-12));
           // Pegadas a los ojos se abren: el que se esconde en una mata puede mirar para afuera.
           diffuseColor.a*=smoothstep(.3,1.45,length(vViewPosition));
         }
