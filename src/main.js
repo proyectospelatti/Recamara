@@ -67,6 +67,7 @@ import { makeRockets } from './rocket.js';
 import { settings, onChange, buildPanel, save as saveSettings } from './settings.js';
 import { makePost } from './post.js';
 import { watchLayout, editLayout } from './layout.js';
+import { deAccion, nombre as nombreTecla, elegir as elegirTecla, deFabrica, cambiada } from './teclas.js';
 import { openReport, close as closeReport, isReporting, mark, clearTrail, flush as flushReports, noteError, VERSION } from './reporte.js';
 import { readMessage, placas } from './codec.js';
 import { SUPP, LASER, LIGHT, GREEN, SCOPE, GRIP, BIPOD, fitKit, laserOn, makeLasers, makeTorch, cleanKit, loadKit, saveKit, loadLoadout, saveLoadout, scopeFov } from './kit.js';
@@ -1159,6 +1160,7 @@ $('openLayout').hidden = $('ctlLayout').hidden = !touch || !window.CSS?.supports
 $('openLayout').onclick = $('ctlLayout').onclick = () => editLayout();
 $('controlsDone').onclick = () => {
   audio.uiClick();
+  if (esperando) (esperando = null), pintaTeclas();
   $('controlsModal').hidden = true;
 };
 for (const tab of document.querySelectorAll('.ctlTab')) {
@@ -1170,6 +1172,43 @@ for (const tab of document.querySelectorAll('.ctlTab')) {
     for (const el of document.querySelectorAll('.ctlTab')) el.classList.toggle('active', el === tab);
   };
 }
+// Cambiar teclas (PC): se toca la de la lista y se aprieta la nueva.
+let esperando = null;
+function pintaTeclas() {
+  for (const k of document.querySelectorAll('#ctlPc kbd[data-k]')) {
+    const espera = k.dataset.k === esperando;
+    k.textContent = espera ? '?' : nombreTecla(deAccion(k.dataset.k));
+    k.classList.toggle('espera', espera);
+    k.classList.toggle('mia', deAccion(k.dataset.k) !== k.dataset.k);
+    k.tabIndex = 0;
+    k.setAttribute('role', 'button');
+  }
+  $('ctlHint').firstElementChild.textContent = esperando ? 'Apretá la tecla nueva. Esc cancela.' : 'Tocá una tecla de la lista para cambiarla.';
+  $('teclasFabrica').hidden = !cambiada();
+}
+$('ctlPc').addEventListener('click', (e) => {
+  const k = e.target.closest?.('kbd[data-k]');
+  if (!k) return;
+  audio.uiClick();
+  esperando = esperando === k.dataset.k ? null : k.dataset.k;
+  pintaTeclas();
+});
+addEventListener('keydown', (e) => {
+  if ($('controlsModal').hidden) return void (esperando = null);
+  const k = !esperando && (e.code === 'Enter' || e.code === 'Space') && document.activeElement?.closest?.('kbd[data-k]');
+  if (!esperando && !k) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  if (k) esperando = k.dataset.k;
+  else if (e.code === 'Escape') esperando = null;
+  else if (elegirTecla(esperando, e.code)) (esperando = null), audio.uiClick();
+  else return void ($('ctlHint').firstElementChild.textContent = 'Esa tecla no se puede usar. Probá con otra.');
+  pintaTeclas();
+}, true);
+$('teclasFabrica').onclick = () => (audio.uiClick(), deFabrica(), (esperando = null), pintaTeclas());
+$('ctlQue').textContent = touch ? 'MOVER BOTONES' : 'CAMBIAR TECLAS';
+if (touch) $('controlsOpen').querySelector('path').setAttribute('d', 'M12 3v18M3 12h18M12 3l-3 3m3-3 3 3M12 21l-3-3m3 3 3-3M3 12l3-3m-3 3 3 3M21 12l-3-3m3 3-3 3');
+pintaTeclas();
 function openSettings() {
   audio.bootSound();
   audio.uiOpen();

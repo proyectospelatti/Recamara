@@ -1,3 +1,4 @@
+import { traducir } from './teclas.js';
 import { pantalla } from './pantalla.js';
 import { settings } from './settings.js';
 export const $ = (id) => document.getElementById(id),
@@ -224,33 +225,35 @@ export function bind(pause) {
   window.oncontextmenu = (e) => e.preventDefault();
   document.addEventListener('keydown', (e) => {
     if ($('game').hidden || !$('dialog').hidden) return;
+    const code = traducir(e.code);
     if (e.code === 'Escape') {
       if (!$('mapPanel').hidden) closeMap();
       else pause();
       return;
     }
-    if (e.code === 'KeyM' && !e.repeat) {
+    if (code === 'KeyM' && !e.repeat) {
       mapToggle();
       return;
     }
     if (!allow()) return;
-    keys[e.code] = true;
+    keys[code] = true;
     if (!e.repeat) {
-      if (ctl.choosing && /^Digit[1-9]$/.test(e.code)) ctl.pickSpawn?.(+e.code.slice(-1) - 1);
-      else if(ctl.tank && /^Digit[12]$/.test(e.code))ctl.pickShell?.(+e.code.slice(-1)-1);
-      else if(ctl.tank && e.code==='KeyQ')ctl.pickShell?.();
-      else if(/^Digit[1-4]$/.test(e.code))ctl.changeGun?.(+e.code.slice(-1)-1);
-      let k = { KeyZ:'prone',KeyV:'viewTank',KeyT:ctl.tank&&ctl.gunner?'sight':null,KeyC: 'crouch', Space: 'jump', KeyR: 'reload', KeyE: 'use', KeyL: 'laser', KeyF: 'swap', KeyX: 'drag', KeyB: 'bandage', KeyH: 'horn' }[e.code];
+      if (ctl.choosing && /^Digit[1-9]$/.test(code)) ctl.pickSpawn?.(+code.slice(-1) - 1);
+      else if(ctl.tank && /^Digit[12]$/.test(code))ctl.pickShell?.(+code.slice(-1)-1);
+      else if(ctl.tank && code==='KeyQ')ctl.pickShell?.();
+      else if(/^Digit[1-4]$/.test(code))ctl.changeGun?.(+code.slice(-1)-1);
+      let k = { KeyZ:'prone',KeyV:'viewTank',KeyT:ctl.tank&&ctl.gunner?'sight':null,KeyC: 'crouch', Space: 'jump', KeyR: 'reload', KeyE: 'use', KeyL: 'laser', KeyF: 'swap', KeyX: 'drag', KeyB: 'bandage', KeyH: 'horn' }[code];
       // Caído: R es rendirse. Médico con un caído al lado: E se mantiene para reanimar.
-      if (ctl.downed) k = e.code === 'KeyR' ? 'giveup' : null;
+      if (ctl.downed) k = code === 'KeyR' ? 'giveup' : null;
       else if (k === 'use' && ctl.canRevive) k = null;
       if (k) action(k);
-      if (e.code === 'KeyG' && !ctl.downed) prime();
+      if (code === 'KeyG' && !ctl.downed) prime();
     }
   });
   document.addEventListener('keyup', (e) => {
-    keys[e.code] = false;
-    if (e.code === 'KeyG') unprime(true);
+    const code = traducir(e.code);
+    keys[code] = false;
+    if (code === 'KeyG') unprime(true);
   });
   // Rueda arriba: más rápido. Rueda abajo: más lento. Se acumula para que un touchpad no
   // salte varios pasos de una.

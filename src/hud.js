@@ -1,3 +1,4 @@
+import { tecla } from './teclas.js';
 import { pantalla } from './pantalla.js';
 import { carga } from './alivio.js';
 import { countdownTick } from './sound.js';
@@ -810,7 +811,7 @@ export function hud(state, p, cam, ping, ads) {
       const wait = Math.ceil(MEDIC.minRespawn - (MEDIC.bleed - left));
       const gu = $('giveup');
       gu.disabled = wait > 0 || reviving;
-      txt(gu, wait > 0 ? 'REAPARECER EN ' + wait : (touch ? '' : 'R  ·  ') + 'REAPARECER EN ' + (spawnAt >= 0 ? points[spawnAt].name.toUpperCase() : 'LA BASE'));
+      txt(gu, wait > 0 ? 'REAPARECER EN ' + wait : (touch ? '' : tecla('KeyR') + '  ·  ') + 'REAPARECER EN ' + (spawnAt >= 0 ? points[spawnAt].name.toUpperCase() : 'LA BASE'));
     }
   } else {
     respawnMax = 1;
@@ -902,12 +903,12 @@ export function hud(state, p, cam, ping, ads) {
   if (db) {
     show(db, !!(live && (limp || p.drag)) && !(fallenMate?.revive > 0));
     cls(db, 'active', !!p.drag);
-    txt(db.lastElementChild, (touch ? '' : 'X  ·  ') + (p.drag ? 'SOLTAR' : 'ARRASTRAR'));
+    txt(db.lastElementChild, (touch ? '' : tecla('KeyX') + '  ·  ') + (p.drag ? 'SOLTAR' : 'ARRASTRAR'));
   }
   // Puerta a mano: se abre o se cierra con F o con el botón.
   const gate = live && !vehicle && !p.drag && !fallenMate ? doorNear({ x: p.x, y: p.y, z: p.z, yaw }) : null;
   show($('doorBtn'), !!gate);
-  if (gate) txt($('doorBtn').lastElementChild, (touch ? '' : 'F  ·  ') + (gate.solid.fallen ? 'CERRAR' : 'ABRIR'));
+  if (gate) txt($('doorBtn').lastElementChild, (touch ? '' : tecla('KeyF') + '  ·  ') + (gate.solid.fallen ? 'CERRAR' : 'ABRIR'));
   // Vendarse (o cortar el vendaje) y vendar al compañero que sangra al lado.
   let bleeder = null;
   if (live && !wound && p.bandages && !vehicle && !p.drag && !(p.wrap > 0))
@@ -918,7 +919,7 @@ export function hud(state, p, cam, ping, ads) {
     hands = !p.drag;
   show(wb, live && hands && (tying || (wound > 0 && p.bandages > 0) || !!bleeder));
   if (!wb.hidden) {
-    const key = touch ? '' : 'B  ·  ';
+    const key = touch ? '' : tecla('KeyB') + '  ·  ';
     txt(wb.lastElementChild, tying ? key + 'CORTAR' : bleeder ? key + 'VENDAR A ' + bleeder.name.toUpperCase() : key + 'VENDARTE');
     prop(wb, '--r', tying ? clamp(1 - p.wrap / wrapTime(p.role ?? 0, p.wrapMate)).toFixed(3) : '0');
     cls(wb, 'busy', tying);
@@ -940,7 +941,7 @@ export function hud(state, p, cam, ping, ads) {
   show($('use'), live && (vehicle || near || flat) && !fallenMate && !p.tripOut);
   txt(
     $('use'),
-    (touch ? '' : 'E  ·  ') +
+    (touch ? '' : tecla('KeyE') + '  ·  ') +
       (boardingNow ? 'CANCELAR' : vehicle ? (overturned(vehicle) ? 'SALIR' : 'BAJAR') : flat ? 'DAR VUELTA EL ' + (flat.kind === 1 ? 'BLINDADO' : isQuad(flat) ? 'CUATRICICLO' : isTruck(flat) || isCargo(flat) ? 'CAMIÓN' : '4×4') : near?.team !== p.team ? 'ROBAR ' + (near?.kind === 1 ? (heavyArmor(near) ? 'TANQUE' : 'BLINDADO') : isQuad(near) ? 'CUATRICICLO' : isTruck(near) ? 'CAMIONETA' : isCargo(near) ? 'CAMIÓN' : '4×4') + ' ENEMIGO' : near?.seats[0] ? (gunSeat(near) > 0 && near.seats[gunSeat(near)] === null ? 'SUBIR · AMETRALLADORA' : 'SUBIR · PASAJERO') : near?.kind === 1 ? (heavyArmor(near) ? 'TOMAR EL TANQUE' : 'TOMAR EL BLINDADO') : isQuad(near) ? 'SUBIR AL CUATRICICLO' : isTruck(near) ? 'CONDUCIR LA CAMIONETA' : 'CONDUCIR 4×4'),
   );
   cls($('touch'), 'driving', driver);
@@ -952,7 +953,7 @@ export function hud(state, p, cam, ping, ads) {
   let tip = '';
   if (!touch && !document.pointerLockElement) tip = 'CLIC PARA TOMAR EL CONTROL';
   else if (armored && driver)
-    tip = touch ? 'JOYSTICK CONDUCE  ·  CAÑÓN, COAXIAL Y MUNICIÓN A LA DERECHA' : (ctl.gunner ? 'V SALIR DEL VISOR  ·  RUEDA AUMENTO' : 'V VISOR') + '  ·  CLIC CAÑÓN  ·  DERECHO COAXIAL  ·  1 / 2 MUNICIÓN  ·  ESPACIO FRENO';
+    tip = touch ? 'JOYSTICK CONDUCE  ·  CAÑÓN, COAXIAL Y MUNICIÓN A LA DERECHA' : tecla('KeyV') + (ctl.gunner ? ' SALIR DEL VISOR  ·  RUEDA AUMENTO' : ' VISOR') + '  ·  CLIC CAÑÓN  ·  DERECHO COAXIAL  ·  1 / 2 MUNICIÓN  ·  ESPACIO FRENO';
   else if (armored) tip = 'PASAJERO PROTEGIDO';
   else if (mg) tip = touch ? 'DISPARÁ EN RÁFAGAS CORTAS PARA NO RECALENTARLA' : 'CLIC DISPARA  ·  DERECHO APUNTA  ·  F CAMBIA DE ASIENTO  ·  E BAJA';
   else if (driver && isTruck(vehicle) && !touch) tip = 'WASD PARA CONDUCIR  ·  ESPACIO FRENO  ·  F PASAR A LA AMETRALLADORA';

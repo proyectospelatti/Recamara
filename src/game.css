@@ -4778,3 +4778,21 @@ body #join:has(#jugarYa:not([hidden])) #otros #onlineOpen { border-color: #efb85
 /* Pantalla de carga: el botón aparece solo si algo salió mal */
 #boot small { max-width: min(86vw, 62rem); text-align: center; line-height: 1.6; }
 #boot button { position: absolute; top: 80%; padding: 0.9rem 2rem; font: 700 1.25rem Barlow; letter-spacing: 0.12em; color: #14191a; background: var(--gold); border: 0; border-radius: 0.5rem; pointer-events: auto; }
+
+/* Controles y ajustes, con su nombre a la vista en el menú. */
+#join #controlsOpen { padding-block: 0.3rem; line-height: 1; }
+#join #controlsOpen span { display: grid; gap: 0.18rem; text-align: left; }
+#join #controlsOpen small { font: 600 0.68rem Barlow; letter-spacing: 0.1em; color: #efb85cdd; white-space: nowrap; }
+.tools #gear { width: auto; display: flex; align-items: center; gap: 0.5rem; padding: 0 0.8rem; }
+.tools #gear svg { position: static; flex: none; }
+.tools #gear span { font: 700 0.98rem Narrow; letter-spacing: 0.1em; }
+/* Teclas a gusto. */
+.ctlHint { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 1.9rem; margin: 0; padding: 0.35rem 0.7rem; border-left: 3px solid var(--gold); background: #efb85c14; font: 600 0.86rem Barlow; color: #f0e6cf; }
+.ctlHint button { padding: 0.28rem 0.7rem; border: 1px solid #efb85c80; background: none; font: 700 0.78rem Narrow; letter-spacing: 0.08em; color: var(--gold); }
+#ctlPc kbd[data-k] { cursor: pointer; transition: border-color 0.15s, color 0.15s, transform 0.1s; }
+#ctlPc kbd[data-k]:is(:hover, :focus-visible) { border-color: var(--gold); color: var(--gold); outline: none; transform: translateY(-1px); }
+#ctlPc kbd.mia { border-color: #efb85c; color: #ffd98a; }
+#ctlPc kbd.espera { background: var(--gold); color: #14100a; border-color: var(--gold); animation: teclaEspera 0.9s ease-in-out infinite; }
+@keyframes teclaEspera { 50% { box-shadow: 0 0 0 4px #efb85c40; } }
+#join #controlsOpen svg { flex: none; width: 1.9rem; height: 1.9rem; color: #efb85c; }
+@media (min-width: 900px) and (pointer: fine) { #ctlPc { grid-template-columns: 0.9fr 1.1fr 1.1fr; } }

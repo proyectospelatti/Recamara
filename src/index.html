@@ -23,7 +23,7 @@
  <symbol id="reloadIcon" viewBox="0 0 24 24"><path d="M5 8a8 8 0 1 1-1 8M5 3v6h6"/></symbol>
  <symbol id="jumpIcon" viewBox="0 0 24 24"><path d="M12 18V4M6 10l6-6 6 6M5 21h14"/></symbol>
  <symbol id="crouchIcon" viewBox="0 0 24 24"><circle cx="14" cy="5" r="2"/><path d="M5 21h8l-4-6 3-6 3 4h5m-11 2h7l2 6"/></symbol>
- <symbol id="gearIcon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3m0 13v3M2.5 12h3m13 0h3M5.3 5.3l2.1 2.1m9.2 9.2 2.1 2.1M5.3 18.7l2.1-2.1m9.2-9.2 2.1-2.1"/></symbol>
+ <symbol id="gearIcon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M10.300 2.800h3.400l.5 2.700 1.700.7 2.300-1.500 2.400 2.400-1.500 2.300.7 1.700 2.700.5v3.400l-2.700.5-.7 1.700 1.500 2.300-2.400 2.400-2.300-1.500-1.700.7-.5 2.700h-3.400l-.5-2.700-1.700-.7-2.300 1.500-2.400-2.400 1.500-2.300-.7-1.700-2.700-.5v-3.400l2.700-.5.7-1.700-1.500-2.300 2.400-2.400 2.300 1.500 1.700-.7z" transform="translate(1.200 1.200) scale(.9)"/></symbol>
  <symbol id="grenadeIcon" viewBox="0 0 24 24"><ellipse cx="11" cy="14.5" rx="5.6" ry="6.5"/><path d="M8.5 8.4V6h5v2.4M13.5 6.6l4.2-1.8 1.4 3.4M17.6 4.4a2 2 0 1 1 2.6 2.4M6 13h10M6.5 17h9"/></symbol>
  <symbol id="rifleIcon" viewBox="0 0 32 24"><path d="M2 9h5l2-2h11l1-2h3v2h6v3h-6l-1 2h-5l-1 6h-3l-1-6H9l-3 3H3z"/><path d="M13 7V5h5v2"/></symbol>
  <symbol id="laserIcon" viewBox="0 0 24 24"><path d="M3 9h8v6H3zM11 11h2M15 12h7" /><circle cx="15" cy="12" r="1.2"/></symbol>
@@ -42,7 +42,7 @@
 <canvas id="scene"></canvas>
 <section id="menu">
  <div class="shade"></div>
- <div class="tools"><button id="sound" aria-label="Sonido"><svg><use href="#volume"/></svg></button><button id="gear" aria-label="Ajustes"><svg><use href="#gearIcon"/></svg></button><button id="reportMenu" aria-label="Reportar un error"><svg viewBox="0 0 24 24"><path d="M12 3.500L22 20.500H2zM12 10v5M12 17.600v.01" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button id="guide" aria-label="Cómo jugar"><svg><use href="#help"/></svg></button></div>
+ <div class="tools"><button id="sound" aria-label="Sonido"><svg><use href="#volume"/></svg></button><button id="gear" aria-label="Ajustes"><svg><use href="#gearIcon"/></svg><span>AJUSTES</span></button><button id="reportMenu" aria-label="Reportar un error"><svg viewBox="0 0 24 24"><path d="M12 3.500L22 20.500H2zM12 10v5M12 17.600v.01" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button id="guide" aria-label="Cómo jugar"><svg><use href="#help"/></svg></button></div>
  <main>
   <header><svg><use href="#badge"/></svg> <span id="mapName">VALLE NORTE</span> <button type="button" id="mapSwap">CAMBIAR MAPA</button><i></i> CONQUISTA</header>
   <h1>COTA <strong>17</strong></h1>
@@ -59,7 +59,7 @@
    <button type="button" id="practice">PRÁCTICA EN SOLITARIO</button>
    </div>
    <button type="button" id="armoryOpen"><svg><use href="#rifleIcon"/></svg><span>ARMERÍA</span><em id="kitChips">SIN ACCESORIOS</em></button>
-   <button type="button" id="controlsOpen"><svg><use href="#help"/></svg><span>CONTROLES</span><em>PC · TÁCTIL</em></button>
+   <button type="button" id="controlsOpen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.500 8.500h19v9.500h-19zM6 12h.01M9.500 12h.01M13 12h.01M16.500 12h.01M8 15h8M12 8.500V6c0-1.500 1-2 2-2h2" fill="none" stroke="currentColor" stroke-width="1.700" stroke-linecap="round" stroke-linejoin="round"/></svg><span>CONTROLES<small id="ctlQue">CAMBIAR TECLAS</small></span></button>
   </form>
   <div id="status" aria-live="polite"></div>
  </main>
@@ -140,37 +140,38 @@
    <button type="button" class="ctlTab" data-tab="touch">CELULAR · TÁCTIL</button>
   </div>
   <div class="ctlBody" id="ctlPc">
+   <p class="ctlHint" id="ctlHint"><span>Tocá una tecla de la lista para cambiarla.</span><button type="button" id="teclasFabrica">TECLAS DE FÁBRICA</button></p>
    <div class="ctlGroup">
     <h4>MOVIMIENTO</h4>
-    <div class="ctlRow"><span class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><b>Moverse o conducir</b></div>
-    <div class="ctlRow"><span class="keys"><kbd>Mayús</kbd></span><b>Correr</b></div>
+    <div class="ctlRow"><span class="keys"><kbd data-k="KeyW">W</kbd><kbd data-k="KeyA">A</kbd><kbd data-k="KeyS">S</kbd><kbd data-k="KeyD">D</kbd></span><b>Moverse o conducir</b></div>
+    <div class="ctlRow"><span class="keys"><kbd data-k="ShiftLeft">Mayús</kbd></span><b>Correr</b></div>
     <div class="ctlRow"><span class="keys"><kbd>Rueda</kbd></span><b>Velocidad al caminar</b></div>
-    <div class="ctlRow"><span class="keys"><kbd>Espacio</kbd></span><b>Saltar (con inercia)</b></div>
-    <div class="ctlRow"><span class="keys"><kbd>C</kbd></span><b>Agacharse</b></div>
-    <div class="ctlRow"><span class="keys"><kbd>Z</kbd></span><b>Cuerpo a tierra</b></div>
+    <div class="ctlRow"><span class="keys"><kbd data-k="Space">Espacio</kbd></span><b>Saltar (con inercia)</b></div>
+    <div class="ctlRow"><span class="keys"><kbd data-k="KeyC">C</kbd></span><b>Agacharse</b></div>
+    <div class="ctlRow"><span class="keys"><kbd data-k="KeyZ">Z</kbd></span><b>Cuerpo a tierra</b></div>
    </div>
    <div class="ctlGroup">
     <h4>COMBATE</h4>
     <div class="ctlRow"><span class="keys"><kbd>Clic izq.</kbd></span><b>Disparar / cañón</b></div>
     <div class="ctlRow"><span class="keys"><kbd>Clic der.</kbd></span><b>Apuntar (ADS)</b></div>
-    <div class="ctlRow"><span class="keys"><kbd>R</kbd></span><b>Recargar</b></div>
-    <div class="ctlRow"><span class="keys"><kbd>G</kbd></span><b>Granada: mantené y soltá</b></div>
-    <div class="ctlRow"><span class="keys"><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></span><b>Cambiar arma</b></div>
-    <div class="ctlRow"><span class="keys"><kbd>L</kbd></span><b>Láser táctico</b></div>
-    <div class="ctlRow"><span class="keys"><kbd>4</kbd></span><b>Lanzacohetes (Apoyo)</b></div>
-    <div class="ctlRow"><span class="keys"><kbd>B</kbd></span><b>Vendarte o vendar a un compañero</b></div>
-    <div class="ctlRow"><span class="keys"><kbd>X</kbd></span><b>Arrastrar a un herido</b></div>
-    <div class="ctlRow"><span class="keys"><kbd>E</kbd></span><b>Reanimar (mantener, Médico)</b></div>
+    <div class="ctlRow"><span class="keys"><kbd data-k="KeyR">R</kbd></span><b>Recargar</b></div>
+    <div class="ctlRow"><span class="keys"><kbd data-k="KeyG">G</kbd></span><b>Granada: mantené y soltá</b></div>
+    <div class="ctlRow"><span class="keys"><kbd data-k="Digit1">1</kbd><kbd data-k="Digit2">2</kbd><kbd data-k="Digit3">3</kbd></span><b>Cambiar arma</b></div>
+    <div class="ctlRow"><span class="keys"><kbd data-k="KeyL">L</kbd></span><b>Láser táctico</b></div>
+    <div class="ctlRow"><span class="keys"><kbd data-k="Digit4">4</kbd></span><b>Lanzacohetes (Apoyo)</b></div>
+    <div class="ctlRow"><span class="keys"><kbd data-k="KeyB">B</kbd></span><b>Vendarte o vendar a un compañero</b></div>
+    <div class="ctlRow"><span class="keys"><kbd data-k="KeyX">X</kbd></span><b>Arrastrar a un herido</b></div>
+    <div class="ctlRow"><span class="keys"><kbd data-k="KeyE">E</kbd></span><b>Reanimar (mantener, Médico)</b></div>
    </div>
    <div class="ctlGroup">
     <h4>VEHÍCULOS Y MAPA</h4>
-    <div class="ctlRow"><span class="keys"><kbd>E</kbd></span><b>Subir o bajar</b></div>
-    <div class="ctlRow"><span class="keys"><kbd>Espacio</kbd></span><b>Freno de mano (al conducir)</b></div>
-    <div class="ctlRow"><span class="keys"><kbd>H</kbd></span><b>Bocina (al conducir)</b></div>
-    <div class="ctlRow"><span class="keys"><kbd>V</kbd></span><b>1ª / 3ª persona, y visor del blindado</b></div>
-    <div class="ctlRow"><span class="keys"><kbd>F</kbd></span><b>Abrir puertas / cambiar de asiento</b></div>
-    <div class="ctlRow"><span class="keys"><kbd>1</kbd><kbd>2</kbd><kbd>Q</kbd></span><b>Munición del cañón: perforante o explosiva</b></div>
-    <div class="ctlRow"><span class="keys"><kbd>M</kbd></span><b>Mapa y marcador</b></div>
+    <div class="ctlRow"><span class="keys"><kbd data-k="KeyE">E</kbd></span><b>Subir o bajar</b></div>
+    <div class="ctlRow"><span class="keys"><kbd data-k="Space">Espacio</kbd></span><b>Freno de mano (al conducir)</b></div>
+    <div class="ctlRow"><span class="keys"><kbd data-k="KeyH">H</kbd></span><b>Bocina (al conducir)</b></div>
+    <div class="ctlRow"><span class="keys"><kbd data-k="KeyV">V</kbd></span><b>1ª / 3ª persona, y visor del blindado</b></div>
+    <div class="ctlRow"><span class="keys"><kbd data-k="KeyF">F</kbd></span><b>Abrir puertas / cambiar de asiento</b></div>
+    <div class="ctlRow"><span class="keys"><kbd data-k="Digit1">1</kbd><kbd data-k="Digit2">2</kbd><kbd data-k="KeyQ">Q</kbd></span><b>Munición del cañón: perforante o explosiva</b></div>
+    <div class="ctlRow"><span class="keys"><kbd data-k="KeyM">M</kbd></span><b>Mapa y marcador</b></div>
     <div class="ctlRow"><span class="keys"><kbd>Esc</kbd></span><b>Liberar mouse / menú</b></div>
    </div>
   </div>

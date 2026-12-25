@@ -2,6 +2,7 @@
 // juntando los puntos que caen en la misma celda; de lejos no se nota y se dibuja mucho menos.
 import * as T from 'three';
 import { shadeOnly } from './ahorro.js';
+import { soltar } from './memoria.js';
 
 const NOTHING = new T.BufferGeometry();
 NOTHING.setAttribute('position', new T.Float32BufferAttribute([], 3));
@@ -177,6 +178,7 @@ function bunches(root) {
   const solid = (o) => o.isMesh && !o.isInstancedMesh && !o.isSkinnedMesh && !o.children.length && !o.material.transparent && o.geometry.attributes.normal;
   root.traverse((o) => o.name === 'wheel' && o.children.length && wheels.push(o));
   for (const w of wheels.splice(0)) add(w, w.children.filter(solid));
+  sameMaterial(root, solid, out);
   add(root, root.children.filter((o) => o.name === 'inside' && solid(o)));
   // Faros, guiños y luces de cola: cuatro materiales lustrosos sin textura que de lejos son unos puntos de color. Una sola malla.
   const lit = root.children.filter((o) => o.name !== 'inside' && o.name !== 'loose' && solid(o) && !Array.isArray(o.material) && !o.material.map && o.material.roughness < 0.3 && o.material.metalness < 0.5);
@@ -193,6 +195,83 @@ function bunches(root) {
     out.push({ m, list: lit });
   }
   return out;
+}
+// Puertas cerradas, bidones, valijas y carrocería que llevan el mismo material: de a uno eran seis u ocho dibujos por
+// vehículo; juntas, con sus mismos puntos y su misma textura, son uno. En cuanto algo se abre o se suelta, vuelven a
+// ser piezas aparte.
+const welded = new Map();
+function weld(list, where, level, key) {
+  const id = key + '@' + level;
+  if (welded.has(id)) return welded.get(id);
+  const from = list.map((m) => levels(m.userData.fullGeo ?? m.geometry, level)),
+    names = Object.keys(from[0].attributes),
+    total = from.reduce((n, g) => n + g.attributes.position.count, 0),
+    out = new T.BufferGeometry(),
+    at = new T.Vector3(),
+    turn = new T.Matrix3(),
+    index = [];
+  for (const name of names) {
+    const size = from[0].attributes[name].itemSize,
+      arr = new Float32Array(total * size);
+    let k = 0;
+    list.forEach((m, j) => {
+      const a = from[j].attributes[name];
+      turn.getNormalMatrix(where.get(m));
+      for (let i = 0; i < a.count; i++, k += size) {
+        if (name === 'position') at.fromBufferAttribute(a, i).applyMatrix4(where.get(m)).toArray(arr, k);
+        else if (name === 'normal') at.fromBufferAttribute(a, i).applyMatrix3(turn).normalize().toArray(arr, k);
+        else for (let q = 0; q < size; q++) arr[k + q] = a.getComponent(i, q);
+      }
+    });
+    out.setAttribute(name, new T.BufferAttribute(arr, size));
+  }
+  let base = 0;
+  for (const g of from) {
+    const n = g.attributes.position.count;
+    for (let i = 0, c = g.index ? g.index.count : n; i < c; i++) index.push(base + (g.index ? g.index.getX(i) : i));
+    base += n;
+  }
+  out.setIndex(index);
+  welded.set(id, soltar(out));
+  return out;
+}
+function sameMaterial(root, solid, out) {
+  root.updateMatrixWorld(true);
+  const inv = new T.Matrix4().copy(root.matrixWorld).invert(),
+    where = new Map(),
+    by = new Map(),
+    loose = [];
+  const take = (o) => {
+    if (!solid(o) || Array.isArray(o.material) || !o.material.map || o.userData.slim) return;
+    const m = new T.Matrix4().multiplyMatrices(inv, o.matrixWorld),
+      still = m.elements.every((v, i) => Math.abs(v - (i % 5 ? 0 : 1)) < 1e-5);
+    // El camuflaje se dibuja según la posición dentro de la pieza: solo se junta lo que no cambia de lugar.
+    if (!still && String(o.material.customProgramCacheKey?.()).startsWith('camo')) return;
+    const kind = o.material.uuid + Object.entries((o.userData.fullGeo ?? o.geometry).attributes).map(([k, a]) => k + a.itemSize).sort();
+    where.set(o, m);
+    by.has(kind) ? by.get(kind).push(o) : by.set(kind, [o]);
+  };
+  for (const o of root.children) {
+    if (o.name === 'loose' || /^door/.test(o.name)) {
+      loose.push({ o, x: o.rotation.x, y: o.rotation.y, z: o.rotation.z });
+      o.isMesh ? take(o) : o.children.forEach(take);
+    } else if (o.name === 'body' || o.name === 'tarp' || o.name === '') take(o);
+  }
+  root.userData.sueltos = null;
+  Object.defineProperty(root.userData, 'sueltos', { value: loose, enumerable: false, writable: true, configurable: true });
+  for (const list of by.values()) {
+    if (list.length < 2) continue;
+    const key = sameAs(list, where),
+      m = new T.Mesh(weld(list, where, 1, key), list[0].material);
+    m.name = 'slim';
+    m.castShadow = !POCKET;
+    m.receiveShadow = true;
+    m.layers.mask = 0;
+    m.userData.levels = [null, m.geometry, weld(list, where, 2, key)];
+    m.userData.slim = true;
+    root.add(m);
+    out.push({ m, list, whole: true });
+  }
 }
 const wheels = [],
   POCKET = globalThis.matchMedia?.('(pointer: coarse)').matches,
@@ -314,7 +393,8 @@ export function vehicleDetail(root, far, k, intact = true) {
     m3 = 190 * k * (was > 2 ? 0.92 : 1),
     level = far < m1 ? 0 : far < m2 ? 1 : far < m3 || !intact ? 2 : 3,
     faint = far > 26 ? Math.floor(Math.log2(far)) : 0,
-    now = level * 100 + faint + (intact ? 0 : 50);
+    shut = intact && level > 0 && level < 3 && (root.userData.sueltos ?? []).every(({ o, x, y, z }) => o.visible && Math.abs(o.rotation.y - y) + Math.abs(o.rotation.x - x) + Math.abs(o.rotation.z - z) < 1e-3),
+    now = level * 100 + faint + (intact ? 0 : 50) + (shut ? 0 : 0.5);
   if (root.userData.detailNow === now) return;
   root.userData.detailNow = now;
   root.userData.detailLevel = level;
@@ -340,9 +420,10 @@ export function vehicleDetail(root, far, k, intact = true) {
   });
   // Abollado o quemado cada pieza tiene lo suyo: ahí no se juntan.
   const join = level > 0 && intact;
-  for (const { m, list } of (root.userData.bunches ??= bunches(root))) {
-    m.layers.mask = join ? 1 : 0;
-    if (join) m.geometry = m.userData.levels[level];
-    for (const o of list) o.layers.mask = join || o.geometry === NOTHING ? 0 : 1;
+  for (const { m, list, whole } of (root.userData.bunches ??= bunches(root))) {
+    const one = join && (!whole || shut);
+    m.layers.mask = one ? 1 : 0;
+    if (one) m.geometry = m.userData.levels[level];
+    for (const o of list) o.layers.mask = one || o.geometry === NOTHING ? 0 : 1;
   }
 }

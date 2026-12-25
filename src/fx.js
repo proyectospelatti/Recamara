@@ -1,7 +1,8 @@
 // Efectos de combate: fogonazos, trazadoras, impactos por material, humo, chispas,
 // casquillos, marcas de bala y la explosión del 4×4. Todo en pocas llamadas de dibujo.
 import * as T from 'three';
-import { desert, height, ground as field, rooms, roadDistance, roofOf, roofTopAt, chimneyOf } from './map.js';
+import { desert, coast, height, ground as field, rooms, roadDistance, roofOf, roofTopAt, chimneyOf } from './map.js';
+import { paved, roadNear } from './liberation/terreno.js';
 import { kindOf, nearby } from './shared.js';
 import { leavesOnRay } from './matorrales.js';
 import { stir } from './matas.js';
@@ -632,24 +633,26 @@ export function makeFx(scene) {
     const now = performance.now(),
       burst = now - barrido < 260;
     barrido = now;
-    const road = !desert && roadDistance(a.x, a.z) < 3.2,
+    const hard = !room && coast && paved(a.x, a.z) && roadNear(a.x, a.z) < 0.3,
+      road = !desert && !hard && (coast ? roadNear(a.x, a.z) < 0.6 : roadDistance(a.x, a.z) < 3.2),
       // El pasto agarra la tierra: sale menos polvo, y alguna brizna.
-      loose = room ? 0.3 : desert ? 1 : road ? 0.85 : 0.6,
+      loose = room ? 0.35 : hard ? 0.3 : desert ? 1.15 : road ? 1 : 0.75,
       k = (1 - max(0, up) / 1.15) ** 1.2 * power * loose * (dir.y > 0.25 ? 0.5 : 1);
     if (k < 0.06) return;
-    const color = room ? 0xb5aea2 : desert ? 0xc9a273 : road ? 0xa38d6b : 0x8c8060,
-      n = many(burst ? 1.5 : 3.5);
+    const color = room ? 0xb5aea2 : hard ? 0x9a968e : desert ? 0xc9a273 : road ? 0xa38d6b : 0x8c8060,
+      low = up < 0.45, // cuerpo a tierra: la boca del arma va al ras
+      n = many(burst ? (low ? 2.4 : 1.5) : low ? 7 : 3.5);
     for (let i = 0; i < n; i++) {
       const s = i % 2 ? 1 : -1,
         f = rnd(0.35, 1),
         v = V(dir.x * f - dir.z * s * rnd(0.1, 0.75), 0, dir.z * f + dir.x * s * rnd(0.1, 0.75)),
         x = a.x + dir.x * rnd(0.1, 0.7) - dir.z * s * 0.1,
         z = a.z + dir.z * rnd(0.1, 0.7) + dir.x * s * 0.1;
-      boom.puff({ pos: V(x, height(x, z) + 0.06, z), vel: v.multiplyScalar(rnd(2.2, 5) * (0.5 + 0.5 * k)).add(V(0, rnd(0.25, 0.8), 0)), loose: true, life: rnd(0.7, 1.5), size: [0.12, rnd(0.55, 1.05) * (0.55 + 0.45 * k)], color, alpha: min(0.75, (own ? 0.5 : 0.7) * (0.35 + k)), shade: 0.95, drag: 3.2, rise: 0.12, grow: 2.6, wear: 0 });
+      boom.puff({ pos: V(x, height(x, z) + 0.06, z), vel: v.multiplyScalar(rnd(2.2, 5) * (0.5 + 0.5 * k)).add(V(0, rnd(0.25, 0.8), 0)), loose: true, life: rnd(0.7, 1.5), size: [0.14, rnd(0.6, 1.15) * (0.55 + 0.5 * k)], color, alpha: min(0.8, (own ? 0.62 : 0.8) * (0.35 + k)), shade: 0.95, drag: 3.2, rise: 0.12, grow: 2.6, wear: 0 });
     }
     // Granitos de tierra que saltan.
-    if (!room && (!burst || random() < 0.4))
-      for (let i = 0; i < many(4 * k); i++)
+    if (!room && !hard && (!burst || random() < 0.5))
+      for (let i = 0; i < many((low ? 9 : 4) * k); i++)
         dust.add({ pos: V(a.x + dir.x * 0.4, y + 0.05, a.z + dir.z * 0.4), vel: cone(V(dir.x, 0.7, dir.z).normalize(), 0.6).multiplyScalar(rnd(1.5, 3.8)), life: rnd(0.3, 0.6), size: [rnd(0.012, 0.03), 0.012], color: !desert && !road && i % 2 ? 0x55652e : 0x5f4c33, alpha: 1, frame: SMOKE, grav: 9.8, curve: 0.2 });
   }
   function tracer(a, b, bright,speed=850) {
