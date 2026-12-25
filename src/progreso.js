@@ -3,6 +3,8 @@
 import { avance, permitir, rangoArma, rangoDe, rangoPieza, tablaDe, limpiaExp, nuevosEntre, pisosDe } from './rangos.js';
 import { anotar, codigoDe, cumplidos, desempacar, empacar, expDe, fusionar, leerCodigo, tiene, totales, vacio } from './perfil.js';
 import { nube, alCambiar } from './nube.js';
+import { cuenta } from './cuenta.js';
+import { ask } from './salas.js';
 
 const CLAVE = 'c17.progreso',
   COPIA = 'c17.progreso.copia',
@@ -58,6 +60,7 @@ function guardar(fuerte = false) {
   else if (!guardar.lleno) (guardar.lleno = true), avisar('aviso', 'No hay lugar para guardar el progreso en este equipo.');
   if (fuerte && escrito) pone(COPIA, escrito);
   if (fuerte || performance.now() - subidoAt > 60000) subir();
+  if (fuerte || performance.now() - cuentaAt > 60000) alServidor();
 }
 function tocar() {
   sucio = true;
@@ -80,6 +83,39 @@ async function subir() {
   // Otro equipo guardó mientras tanto: se junta lo suyo y se sube el resultado.
   if (otras && juntar(otras)) (sucio = true), guardar(true);
   if (nube.tipo === 'play') nube.puntaje(t.exp);
+}
+// Con el nombre registrado, el progreso también queda en nuestro servidor: así es el mismo en la PC y en el celular.
+let cuentaAt = 0,
+  cuentaDe = '', // con qué llave se leyó lo que había allá
+  cuentaVa = null,
+  cuentaTexto = '';
+function alServidor() {
+  if (!perfil.nom || cuentaVa) return cuentaVa || Promise.resolve(false);
+  cuentaAt = performance.now();
+  return (cuentaVa = conServidor().catch(() => false).finally(() => (cuentaVa = null)));
+}
+async function conServidor() {
+  const llave = perfil.nom.k,
+    antes = expDe(perfil);
+  let otro = cuentaDe === llave ? '' : await cuenta.traer(llave);
+  for (let i = 0; i < 4; i++) {
+    // De una versión más nueva o dañado: no se le escribe encima.
+    if (otro && !juntar([otro])) return false;
+    cuentaDe = llave;
+    if (otro) {
+      const text = empacar(perfil);
+      if (pone(CLAVE, text)) escrito = text;
+    }
+    const va = empacar(perfil);
+    if (va === cuentaTexto && !otro) return true;
+    if ((otro = await cuenta.guardar(llave, va))) continue;
+    cuentaTexto = va;
+    break;
+  }
+  if (!otro && !lee('c17.cuenta')) pone('c17.cuenta', '1'), avisar('aviso', 'Ahora tu progreso también se guarda con tu nombre: podés seguir en la PC o en el celular desde RANGO, GUARDADO.');
+  const ahora = expDe(perfil);
+  if (ahora > antes) avisar('cambio'), avisar('aviso', 'Progreso sincronizado: ' + avance(ahora).rango.nombre + '.');
+  return !otro;
 }
 let listo = !nube.tipo;
 // Suma copias al perfil. Devuelve si se entendieron todas.
@@ -232,6 +268,22 @@ export const progreso = {
     sucio = true;
     guardar(true);
   },
+  // ---------- La cuenta: el mismo progreso en todos los equipos ----------
+  cuenta,
+  alServidor,
+  // Usa en este equipo la cuenta de otro, con el código que muestra. Se juntan los dos progresos.
+  async vincular(codigo) {
+    const r = await cuenta.usar(codigo),
+      era = perfil.nom?.k,
+      antes = expDe(perfil);
+    if (r.dato && !juntar([r.dato])) throw Error('Ese progreso es de una versión más nueva. Actualizá el juego.');
+    cuentaDe = r.llave;
+    this.nombrar({ n: r.nombre, k: r.llave });
+    // El nombre que tenía este equipo queda libre: su progreso ya está sumado.
+    if (era && era !== r.llave && (await alServidor())) ask('nombre-soltar', { llave: era }).catch(() => {});
+    avisar('cambio');
+    return { nombre: r.nombre, suma: expDe(perfil) - antes, pase: r.pase };
+  },
   // ---------- Llevar a otro equipo ----------
   codigo: () => codigoDe(perfil),
   importar(text) {
@@ -261,5 +313,6 @@ const avanceDesde = (n, modo = 'permanente') => {
   return p[Math.min(p.length, Math.max(1, n)) - 1];
 };
 if (nube.tipo) setTimeout(sincronizar, 600);
+setTimeout(alServidor, 2500);
 // Play Juegos terminó de iniciar sesión (tarda un momento después de abrir la app).
 alCambiar((m) => m.que === 'sesion' && sincronizar());

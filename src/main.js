@@ -1,6 +1,7 @@
 import { boardingClearance } from './boarding-camera.js';
 import { makeRecoil } from './recoil.js';
-import {practice} from './practice.js';
+import {practice, preparar} from './practice.js';
+import hiloPractica from 'practica-hilo';
 import {obstacleDistance} from './collision.js';
 import { load } from './openings.js';
 import { haulArms, boardArms } from './haul.js';
@@ -18,6 +19,7 @@ import { makeVoices } from './voces.js';
 import { feet, FEET } from './pasto.js';
 import { vehicleDetail, prepare } from './lejos.js';
 import { battleView, shadowInterval, poseTime } from './render-budget.js';
+import { ajuste, carga } from './alivio.js';
 import { part, plateShadows, shadowPace, tieShadow, shadowsDrawn } from './ahorro.js';
 import * as T from 'three';
 import { blenderModel } from './modelos.js';
@@ -38,7 +40,7 @@ import { cloth, ownTeam } from './gloves.js';
 import { jeep, drivingHands, hideHands, handsShown, wheelArms, updateJeep, deformJeep, trimDetail } from './jeep.js';
 import { quad, updateQuad } from './quad.js';
 import { armor, updateArmor, fireArmor } from './armor.js';
-import { devPanel, acts, online } from './dev.js';
+import { devPanel, acts, online, unlocked } from './dev.js';
 import { cancelNade, $, ctl, SIGHTS, touch, bind, controlPacket, rest, lock, handHeld } from './controls.js';
 import { wireSpawn, matchCard, hud, events, wipe, note, dist, spotted } from './hud.js';
 import { buildDeploy } from './deploy.js';
@@ -416,6 +418,7 @@ function applyGraphics() {
   if (!settings.autoRes) (detail = 1), (relief = 0);
   const [, grass, down] = RELIEF[relief],
     poor = scant();
+  carga.flojo = touch && (poor || relief > 2 || settings.quality === 0);
   setTier(settings.quality === -1 ? max(0, autoTier - down) : wanted());
   world.lean(settings.grass * grass * (poor ? 0.45 : 1));
   world.reach(settings.reach * (poor ? 0.6 : 1));
@@ -1249,6 +1252,7 @@ $('join').onsubmit = (e) => {e.preventDefault(); NET ? connect(false) : $('pract
 // Práctica: primero se eligen las tropas y la dificultad de los bots.
 $('practice').onclick=()=>{
   if (!$('name').value.trim()) { $('status').textContent = 'Elegí un nombre.'; return; }
+  if (!unlocked()) preparar(hiloPractica, mapId);
   openPracticeSetup((bots)=>bots.map && bots.map!==mapId ? changeMap(bots.map,{name:$('name').value.trim(),bots}) : connect(true,bots));
 };
 // Mismo wifi: uno crea la partida y los demás la encuentran.
@@ -1378,7 +1382,7 @@ function connect(solo,bots,lan){
     INTERP = web?.visit ? (web.visit.url ? 0.13 : 0.15) : 0.1;
     if (web) (ws = web.host ? hostOnline(web.host) : enterRoom(web.visit)), (bots = null);
     else if (lan === 'host') ({ socket: ws, at: lanAt } = hostRoom(name, bots));
-    else ws = solo ? practice(acts.step) : new WebSocket(lan || endpoint(addr));
+    else ws = solo ? practice(acts.step, unlocked() ? {} : { codigo: hiloPractica, mapa: mapId }) : new WebSocket(lan || endpoint(addr));
   } catch (err) {
     if (lan) return void ($('status').textContent = err.message || 'No se pudo abrir la partida.');
     $('status').textContent = addr ? 'Dirección inválida. Ingresá IP:puerto o wss://servidor.' : err.message;
@@ -3711,10 +3715,9 @@ function matchFrame(t, dt) {
 }
 let frames = 0,
   slow = 0,
-  fast = 0,
   since = 0,
-  matchAt = 0, // cuándo empezó a dibujarse esta partida
-  ceiling = 0; // hasta cuándo no volver a pedir más: recién se probó y no llegó
+  matchAt = 0; // cuándo empezó a dibujarse esta partida
+const alivio = ajuste(RELIEF.length - 1);
 let frameAt = 0,
   shownAt = 0,
   shownFrames = 0;
@@ -3736,6 +3739,7 @@ function frame(now) {
       shownFrames = 0;
     }
   }
+  const now0 = performance.now();
   let dt = min(0.115, max(0.001, (now - lastTime) * 0.001)),
     t = now * 0.001;
   lastTime = now;
@@ -3745,30 +3749,9 @@ function frame(now) {
   else if (!armory.isOpen) menuScene(t, dt);
   $('boot').hidden = true;
   if (touch && state) {
-    if (!since) since = t;
-    matchAt ||= t;
-    frames++;
-    if (t - since > 3) {
-      const fps = frames / (t - since);
-      // Al empezar todavía se están armando las texturas: esos cuadros no cuentan.
-      if (t - matchAt > 9) {
-        const goal = settings.fpsCap ? min(60, settings.fpsCap) : 60;
-        // Los últimos escalones se notan mucho en la imagen: solo si no llega ni a 30.
-        slow = fps < min(relief < 4 ? 40 : 30, goal * 0.86) ? slow + (fps < 24 ? 2 : 1) : 0;
-        fast = fps > min(56, goal * 0.94) ? fast + 1 : 0;
-        if (slow >= 2 && settings.autoRes && relief < RELIEF.length - 1) {
-          if (fast === 0 && t < ceiling) ceiling = t + 90;
-          setRelief(relief + 1);
-          slow = 0;
-        } else if (fast >= 4 && relief > 0 && t > ceiling) {
-          setRelief(relief - 1);
-          ceiling = t + 14;
-          fast = 0;
-        }
-      }
-      frames = 0;
-      since = t;
-    }
+    if (!matchAt) (matchAt = t), alivio.empieza(t);
+    const va = alivio.cuadro(t, performance.now() - now0, relief, settings.fpsCap ? min(60, settings.fpsCap) : 60);
+    if (va !== relief && settings.autoRes) setRelief(va);
   } else if (!touch && state && settings.quality === -1 && autoTier > 0 && document.hasFocus()) {
     // Calidad automática en PC: si dos tramos seguidos no llegan a 40 cuadros, baja un nivel.
     if (!since) since = t;
@@ -3785,7 +3768,7 @@ function frame(now) {
       since = t;
     }
   } else {
-    since = frames = matchAt = slow = fast = 0;
+    since = frames = matchAt = slow = 0;
   }
 }
 leave();

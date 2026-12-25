@@ -1,6 +1,7 @@
 // Banderas de tela. Cada una es una malla de partículas con peso, tomada de la driza, y un viento que cambia de
 // fuerza y de rumbo: con poco viento cuelga y se pliega, con una ráfaga se estira y flamea. Mientras se toma un
 // punto se arría la que está y se iza la del otro bando. Las explosiones la sacuden y las balas la agujerean.
+import { carga } from './alivio.js';
 import * as T from 'three';
 
 const { sin, cos, min, max, abs, sqrt, floor, PI, random } = Math,
@@ -615,7 +616,9 @@ export function flags(scene, spots, { mobile = false, lightDir, color = 0xffdca4
         f.owed = min(f.owed + dt, 0.1);
         const h = far < 70 ? 1 / 120 : 1 / 75;
         if (far > 70 && (f.skip = !f.skip)) return;
-        const n = min(12, floor(f.owed / h)),
+        // En un equipo justo, las que se ven chicas ondean con menos cálculo: de lejos no se distingue.
+        if (carga.flojo && far > 45 && (f.turno = (f.turno + 1) % (far > 140 ? 6 : 3) || 0)) return void (f.owed = min(f.owed, 2 * h));
+        const n = min(carga.flojo ? (far > 45 ? 2 : 6) : 12, floor(f.owed / h)),
           top = spot.y + LOW + (f.high - LOW) * f.up;
         for (let k = 0; k < n; k++) cloth.step(h, f.rx, top, f.rz, breeze.x, breeze.z, f.pole);
         f.owed -= n * h;

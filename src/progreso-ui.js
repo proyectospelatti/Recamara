@@ -196,6 +196,11 @@ const CSS = `
 .pgSec output.mal{color:#ff9e71}
 .pgLuz{display:inline-block;transform:none;opacity:1;width:.65rem;height:.65rem;margin-right:.5rem;border-radius:50%;background:#7fe07f;box-shadow:0 0 .6rem #7fe07f}
 .pgLuz.no{background:#8f9a92;box-shadow:none}
+.pgClave{display:grid;gap:.35rem;margin:.6rem 0;padding:.9rem 1rem;background:#060b0c;border-left:4px solid var(--gold);animation:pgClave .35s cubic-bezier(.2,1.3,.4,1)}
+.pgClave[hidden]{display:none}
+.pgClave b{font:800 3.2rem/1 Narrow;letter-spacing:.09em;color:var(--gold);user-select:text}
+.pgClave small{font:700 .95rem Narrow;letter-spacing:.05em;color:#cfd6ce}
+@keyframes pgClave{from{opacity:0;transform:translateY(10px)}}
 /* ---------- Cierre de partida ---------- */
 .pgCierre{display:grid;grid-template-columns:20.5rem 1fr 17.5rem;gap:1.4rem;height:100%}
 .pgCierre .pgYo{align-content:center}
@@ -606,24 +611,32 @@ export function buildProgreso(deps) {
   }
   function guarda(box) {
     const n = P.nube,
-      e = n.estado();
+      e = n.estado(),
+      nom = P.perfil.nom,
+      luz = (si, t) => '<p><i class="pgLuz' + (si ? '' : ' no') + '"></i>' + t + '</p>';
     box.className = 'pgGuarda';
     box.innerHTML =
-      '<div class="pgSec"><h4>DÓNDE SE GUARDA</h4><p><i class="pgLuz"></i>En este equipo, con una copia de respaldo.</p>' +
+      '<div class="pgSec"><h4>DÓNDE SE GUARDA</h4>' +
+      luz(nom, nom ? 'En tu cuenta, como <b>' + esc(nom.n) + '</b>: el mismo progreso en la PC y en el celular.' : 'Registrá tu nombre para tener el mismo progreso en la PC y en el celular.') +
+      luz(1, 'En este equipo, con una copia de respaldo.') +
       (n.tipo === 'play'
-        ? '<p><i class="pgLuz' + (e.sesion ? '' : ' no') + '"></i>' + (e.sesion ? 'En Google Play Juegos' + (e.jugador ? ', como <b>' + esc(e.jugador) + '</b>' : '') + '. Si cambiás de celular, vuelve solo.' : 'Google Play Juegos está sin conectar. Conectalo para no perder tu progreso si cambiás de celular.') + '</p><div class="fila">' + (e.sesion ? '<button type="button" data-a="sync">SINCRONIZAR AHORA</button>' + (e.logros ? '<button type="button" data-a="logros">LOGROS</button>' : '') + (e.tabla ? '<button type="button" data-a="tabla">POSICIONES</button>' : '') : '<button type="button" class="si" data-a="entrar">CONECTAR</button>') + '</div>'
+        ? luz(e.sesion, e.sesion ? 'En Google Play Juegos' + (e.jugador ? ', como <b>' + esc(e.jugador) + '</b>' : '') + '.' : 'Google Play Juegos está sin conectar. Si lo conectás, tu cuenta vuelve sola al cambiar de celular.')
         : n.tipo === 'archivo'
-          ? '<p><i class="pgLuz"></i>También en un archivo del juego en esta PC: sigue ahí aunque cambies de navegador.</p>'
-          : '<p><i class="pgLuz no"></i>' + (window.C17Red ? 'El guardado en Google Play Juegos todavía no está activo en esta versión.' : 'Si borrás los datos del navegador se pierde: guardá tu código.') + '</p>') +
-      '<output aria-live="polite"></output><h4 style="margin-top:.5rem">TRAER DE OTRO EQUIPO</h4><textarea class="otro" spellcheck="false" autocomplete="off" autocapitalize="characters" placeholder="Pegá acá el código" aria-label="Código del otro equipo"></textarea><div class="fila"><button type="button" data-a="traer">TRAER PROGRESO</button></div><output aria-live="polite"></output></div>' +
-      '<div class="pgSec"><h4>PASAR EL PROGRESO A OTRO EQUIPO</h4><p>Copiá este código y pegalo en el otro. Se juntan los dos progresos: no se pierde nada y repetirlo no suma de más.</p><textarea class="mio" readonly spellcheck="false" aria-label="Tu código"></textarea><div class="fila"><button type="button" class="si" data-a="copiar">COPIAR CÓDIGO</button></div><output aria-live="polite"></output></div>';
-    const [out1, out3, out2] = box.querySelectorAll('output'),
+          ? luz(1, 'También en un archivo del juego en esta PC.')
+          : '') +
+      '<div class="fila">' + (nom ? '<button type="button" data-a="sync">SINCRONIZAR AHORA</button>' : '') + (n.tipo === 'play' ? (e.sesion ? (e.logros ? '<button type="button" data-a="logros">LOGROS</button>' : '') + (e.tabla ? '<button type="button" data-a="tabla">POSICIONES</button>' : '') : '<button type="button" class="si" data-a="entrar">CONECTAR</button>') : '') + '</div><output aria-live="polite"></output></div>' +
+      '<div class="pgSec">' +
+      (nom
+        ? '<h4>USAR EN OTRO EQUIPO</h4><p>Pedí un código acá y escribilo en el otro, en <b>Ya juego en otro equipo</b> o en esta misma pantalla. Se juntan los dos progresos.</p><div class="pgClave" hidden><b></b><small></small></div><div class="fila"><button type="button" class="si" data-a="codigo">MOSTRAR CÓDIGO</button></div>'
+        : '<h4>PASAR EL PROGRESO A OTRO EQUIPO</h4><p>Copiá este código y pegalo en el otro. No se pierde nada y repetirlo no suma de más.</p><textarea class="mio" readonly spellcheck="false" aria-label="Tu código"></textarea><div class="fila"><button type="button" class="si" data-a="copiar">COPIAR CÓDIGO</button></div>') +
+      '<output aria-live="polite"></output><h4 style="margin-top:.8rem">TRAER DE OTRO EQUIPO</h4><textarea class="otro" spellcheck="false" autocomplete="off" autocapitalize="characters" placeholder="Escribí o pegá acá el código" aria-label="Código del otro equipo"></textarea><div class="fila"><button type="button" data-a="traer">TRAER PROGRESO</button></div><output aria-live="polite"></output></div>';
+    const [out1, out2, out3] = box.querySelectorAll('output'),
       mio = box.querySelector('.mio'),
       di = (o, t, mal) => ((o.textContent = t), o.classList.toggle('mal', !!mal));
-    mio.value = P.codigo();
-    mio.onfocus = () => mio.select();
+    if (mio) (mio.value = P.codigo()), (mio.onfocus = () => mio.select());
     box.onclick = async (ev) => {
-      const a = ev.target.closest('[data-a]')?.dataset.a;
+      const boton = ev.target.closest('[data-a]'),
+        a = boton?.dataset.a;
       if (!a) return;
       audio.uiClick();
       if (a === 'copiar') {
@@ -639,11 +652,44 @@ export function buildProgreso(deps) {
           } catch {}
         }
         di(out2, ok ? 'Copiado. Pegalo en el otro equipo.' : 'Mantené apretado el código para copiarlo.', !ok);
+      } else if (a === 'codigo') {
+        const clave = box.querySelector('.pgClave');
+        boton.disabled = true;
+        di(out2, 'Pidiendo el código…');
+        try {
+          // Primero sube lo último: el otro equipo tiene que encontrar todo.
+          await P.alServidor();
+          const r = await P.cuenta.codigo(nom.k),
+            c = r.codigo.toUpperCase();
+          clave.firstChild.textContent = c.slice(0, 4) + '-' + c.slice(4);
+          clave.lastChild.textContent = 'SIRVE UNA VEZ, POR 10 MINUTOS. NO SE LO PASES A NADIE.';
+          clave.hidden = false;
+          boton.textContent = 'OTRO CÓDIGO';
+          di(out2, '');
+        } catch (x) {
+          di(out2, x.message, true);
+        }
+        boton.disabled = false;
       } else if (a === 'traer') {
-        const r = P.importar(box.querySelector('.otro').value);
+        const text = box.querySelector('.otro').value,
+          corto = P.cuenta.limpio(text);
+        if (corto) {
+          boton.disabled = true;
+          di(out3, 'Buscando tu cuenta…');
+          try {
+            const r = await P.vincular(corto);
+            aviso('Este equipo ya usa la cuenta de <b>' + esc(r.nombre) + '</b>' + (r.suma > 0 ? ': sumaste ' + mil(r.suma) + ' de experiencia.' : '.'));
+            pagina();
+          } catch (x) {
+            di(out3, x.message, true);
+            boton.disabled = false;
+          }
+          return;
+        }
+        const r = P.importar(text);
         if (r.error) return di(out3, r.error, true);
         di(out3, r.suma ? 'Listo: sumaste ' + mil(r.suma) + ' de experiencia.' : 'Listo: ya tenías todo lo de ese equipo.');
-        mio.value = P.codigo();
+        if (mio) mio.value = P.codigo();
       } else if (a === 'entrar') {
         di(out1, 'Conectando…');
         const r = await n.entrar();
@@ -652,7 +698,8 @@ export function buildProgreso(deps) {
         pagina();
       } else if (a === 'sync') {
         di(out1, 'Sincronizando…');
-        const ok = await P.sincronizar();
+        if (n.tipo === 'play' && n.estado().sesion) P.sincronizar();
+        const ok = await P.alServidor();
         di(out1, ok ? 'Todo al día.' : 'No se pudo. Se reintenta solo.', !ok);
       } else n.ver(a);
     };

@@ -1,3 +1,4 @@
+import { carga } from './alivio.js';
 import { countdownTick } from './sound.js';
 import { WEAPONS, isShort, weaponOf as built, WOUND, wrapTime } from './shared.js';
 import * as T from 'three';
@@ -646,7 +647,7 @@ export function hud(state, p, cam, ping, ads) {
   const game = $('game'),
     yaw = cam?.rotation?.y ?? p.yaw ?? 0;
   // Los números y textos se revisan unas veinte veces por segundo; la mira, los golpes y los carteles, en cada cuadro.
-  const full = t - fullAt > 45,
+  const full = t - fullAt > (carga.flojo ? 80 : 45),
     step = Math.min(0.2, (t - fullAt) / 1000);
   if (full) {
   fullAt = t;

@@ -15,6 +15,7 @@ const MAL = {
   ocupado: 'Ya lo tiene otra persona.',
 };
 let pase = '',
+  paseDe = '', // de qué llave es
   caja = null,
   hecho = () => {},
   pintar = () => {};
@@ -30,6 +31,7 @@ async function confirmar() {
   try {
     const r = await ask('nombre-mio', { llave: m.k });
     pase = r.pase;
+    paseDe = m.k;
     if (r.nombre !== m.n) progreso.nombrar({ n: r.nombre, k: m.k });
     pintar(r.nombre);
   } catch (e) {
@@ -53,7 +55,7 @@ export async function iniciarNombre({ poner, sugerido, libre }) {
     if (!mio()) return;
     pintar(mio().n);
     if (caja && !caja.dataset.cambia) cerrar(), confirmar();
-    else if (!pase) confirmar();
+    else if (!pase || paseDe !== mio().k) confirmar();
   });
   // Con Play Juegos se espera un momento: puede traer el nombre solo.
   if (!mio() && progreso.nube.tipo === 'play') await new Promise((r) => setTimeout(r, 3500));
@@ -79,7 +81,7 @@ export function pedirNombre(propuesto = '', luego = () => {}) {
     '<div class="cuelga"><div class="chapa"><i class="ojal"></i><span class="fila">COTA 17<b>WINGLAY</b></span>' +
     '<input id="nombreIn" maxlength="16" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="done" aria-describedby="nombreE" aria-label="Nombre de jugador"><span class="fila baja"><em class="cuenta">0/16</em><b class="serie"></b></span><i class="brillo"></i></div><svg class="cadena" viewBox="0 0 120 200" aria-hidden="true"><path d="M60 197C44 188 34 120 12 0M60 197C76 188 86 120 108 0"/></svg></div>' +
     '<div class="estado" id="nombreE" role="status"><i></i><span></span></div><div class="ideas"></div>' +
-    '<div class="pie"><button type="submit" class="cta" disabled>CONFIRMAR</button><button type="button" class="no">' + (m ? 'VOLVER' : 'JUGAR SIN REGISTRARLO') + '</button>' + (m ? '<button type="button" class="borra">Borrar mi nombre</button>' : '') + '</div></form>';
+    '<div class="pie"><button type="submit" class="cta" disabled>CONFIRMAR</button><button type="button" class="no">' + (m ? 'VOLVER' : 'JUGAR SIN REGISTRARLO') + '</button>' + (m ? '<button type="button" class="borra">Borrar mi nombre</button>' : '<button type="button" class="trae">Ya juego en otro equipo</button>') + '</div></form>';
   document.body.append(box);
   const q = (s) => box.querySelector(s),
     campo = q('input'),
@@ -138,6 +140,8 @@ export function pedirNombre(propuesto = '', luego = () => {}) {
     if (!m && n.length >= 3) pintar(n);
     cerrar();
   };
+  const trae = q('.trae');
+  if (trae) trae.onclick = () => (cerrar(), pedirCodigo(() => pedirNombre(propuesto, luego)));
   const borra = q('.borra');
   if (borra)
     borra.onclick = async () => {
@@ -177,4 +181,47 @@ export function pedirNombre(propuesto = '', luego = () => {}) {
   campo.value = limpio(propuesto || m?.n);
   mirar(300);
   if (!touch) campo.focus(), campo.select();
+}
+// Traer la cuenta de otro equipo con el código corto que se muestra allá. volver(): si se arrepiente.
+export function pedirCodigo(volver = () => {}, luego = () => {}) {
+  if (caja) return;
+  const box = (caja = document.createElement('section'));
+  box.id = 'nombre17';
+  box.dataset.cambia = 1;
+  box.setAttribute('role', 'dialog');
+  box.setAttribute('aria-labelledby', 'nombreT');
+  box.innerHTML =
+    '<form novalidate><div class="dice"><small>UNA SOLA CUENTA</small><h2 id="nombreT">TRAER MI PROGRESO</h2><p>En el otro equipo tocá tu <b>rango</b>, después <b>GUARDADO</b> y <b>USAR EN OTRO EQUIPO</b>. Escribí acá el código que aparece.</p></div>' +
+    '<div class="cuelga"><div class="chapa"><i class="ojal"></i><span class="fila">COTA 17<b>WINGLAY</b></span><input id="nombreIn" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done" aria-describedby="nombreE" aria-label="Código del otro equipo" placeholder="····-····"><span class="fila baja"><em>CÓDIGO</em><b class="serie">10 MINUTOS</b></span><i class="brillo"></i></div><svg class="cadena" viewBox="0 0 120 200" aria-hidden="true"><path d="M60 197C44 188 34 120 12 0M60 197C76 188 86 120 108 0"/></svg></div>' +
+    '<div class="estado" id="nombreE" role="status"><i></i><span></span></div><div class="ideas"></div><div class="pie"><button type="submit" class="cta" disabled>TRAER</button><button type="button" class="no">VOLVER</button></div></form>';
+  document.body.append(box);
+  const q = (s) => box.querySelector(s),
+    campo = q('input'),
+    boton = q('.cta'),
+    decir = (que, t) => ((box.dataset.es = que), (q('.estado span').textContent = t), (boton.disabled = que !== 'bien'));
+  campo.style.setProperty('--n', 9);
+  decir('', 'Se juntan los dos progresos: no se pierde nada.');
+  campo.oninput = () => {
+    const c = campo.value.toUpperCase().replace(/[^A-Z2-9]/g, '').slice(0, 8);
+    campo.value = c.length > 4 ? c.slice(0, 4) + '-' + c.slice(4) : c;
+    progreso.cuenta.limpio(c) ? decir('bien', 'Tocá TRAER.') : decir('', 'Son ocho letras y números.');
+  };
+  q('.no').onclick = () => (cerrar(), volver());
+  q('form').onsubmit = async (e) => {
+    e.preventDefault();
+    if (boton.disabled) return;
+    decir('mira', 'Buscando tu cuenta…');
+    try {
+      const r = await progreso.vincular(progreso.cuenta.limpio(campo.value));
+      (pase = r.pase), (paseDe = mio().k);
+      pintar(r.nombre);
+      campo.blur();
+      decir('listo', '¡Listo, ' + r.nombre + '! ' + (r.suma > 0 ? 'Tu progreso ya está acá.' : 'Este equipo ya usa tu cuenta.'));
+      setTimeout(() => caja === box && (cerrar(), luego()), 1900);
+    } catch (x) {
+      decir('mal', x.message);
+      boton.disabled = false;
+    }
+  };
+  if (!touch) campo.focus();
 }

@@ -25,6 +25,8 @@ const WHY = {
   version: 'El anfitrión tiene otra versión del juego.',
   muchos: 'Demasiados pedidos seguidos. Esperá un minuto.',
   bloqueado: 'El dueño del juego bloqueó este equipo en las partidas por internet.',
+  codigo: 'Ese código no existe o ya venció. Pedí uno nuevo en el otro equipo.',
+  nadie: 'Primero registrá tu nombre.',
   lleno: 'No entran más partidas en la lista. Probá en un rato.',
 };
 export async function ask(what, m = {}, ms = 9000) {

@@ -27,6 +27,18 @@ const sonidosVehiculos = {
     });
   },
 };
+const comun = { bundle: true, write: false, format: 'iife', minify: true, target: ['chrome95', 'safari15'], loader: { '.bin': 'binary', '.webp': 'binary', '.mp3': 'binary', '.ogg': 'binary', '.wav': 'binary' } };
+// La partida de práctica se arma aparte y entra al juego como texto: corre en su propio hilo (practice.js).
+const hilo = {
+  name: 'practica-hilo',
+  setup(b) {
+    b.onResolve({ filter: /^practica-hilo$/ }, (q) => ({ path: q.path, namespace: 'hilo' }));
+    b.onLoad({ filter: /.*/, namespace: 'hilo' }, async () => {
+      const r = await build({ ...comun, entryPoints: ['src/practica-hilo.js'], legalComments: 'none' });
+      return { contents: r.outputFiles[0].text, loader: 'text' };
+    });
+  },
+};
 const result = await build({
   entryPoints: ['src/main.js'],
   bundle: true,
@@ -36,7 +48,7 @@ const result = await build({
   target: ['chrome95', 'safari15'],
   legalComments: 'inline',
   loader: { '.bin': 'binary', '.webp': 'binary', '.mp3': 'binary', '.ogg': 'binary', '.wav': 'binary' },
-  plugins: [sonidosVehiculos],
+  plugins: [sonidosVehiculos, hilo],
 });
 const font = (f, n, w) =>
   '@font-face{font-family:' +

@@ -4755,3 +4755,5 @@ body #join:has(#jugarYa:not([hidden])) #otros #onlineOpen { border-color: #efb85
 #slam.now::after { animation: slamDust 2.6s cubic-bezier(0.2, 0.6, 0.3, 1) both; }
 @keyframes slamDust { from { transform: translateY(-9%) scale(1.02); } to { transform: translateY(11%) scale(1.14); } }
 @media (prefers-reduced-motion: reduce) { #slam.now::after { animation: none; } }
+
+#nombre17 .pie .trae { flex: 1 0 100%; min-height: 2.6rem; padding: 0; text-align: left; font: 600 1.08rem Barlow; letter-spacing: 0; color: #84d5fa; background: none; border: 0; text-decoration: underline; text-underline-offset: 0.25em; }
