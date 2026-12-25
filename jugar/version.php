@@ -33,7 +33,7 @@ if ($hay) {
     if (($hay['espera'] ?? '') !== $nueva) $hay = ['espera' => $nueva, 'desde' => time()] + $hay;
     try {
         require_once dirname(__DIR__) . '/salas/_base.php';
-        $tarde = array_filter(oficiales(), fn($o) => version_compare($o['version'] ?? $nueva, $nueva, '<'));
+        $tarde = array_filter(oficiales(600), fn($o) => version_compare($o['version'] ?? $nueva, $nueva, '<'));
     } catch (Throwable) { $tarde = []; }
     if ($tarde && time() - $hay['desde'] < 1800) $da($guarda($hay));
 }
