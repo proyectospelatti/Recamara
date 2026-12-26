@@ -6,7 +6,7 @@ ini_set('display_errors', '0');
 date_default_timezone_set('America/Argentina/Buenos_Aires');
 const DIAS = 90;
 const TIPOS = ['traba' => 'SE TRABÓ', 'grafico' => 'SE VE MAL', 'control' => 'NO RESPONDE', 'juego' => 'JUEGA RARO', 'idea' => 'IDEA'];
-const MAPAS = ['valle' => ['Valle Norte', 530, 407], 'quebrada' => ['Quebrada Roja', 530, 407], 'istmo' => ['El Istmo', 1150, 1150]];
+const MAPAS = ['valle' => ['Valle Norte', 530, 407], 'quebrada' => ['Quebrada Roja', 530, 407], 'istmo' => ['El Istmo', 1150, 1150], 'ceniza' => ['Ciudad Ceniza', 265, 203.5]];
 const ESTADOS = ['nuevo' => 'NUEVO', 'curso' => 'EN CURSO', 'listo' => 'RESUELTO'];
 function datos(string $sub = ''): string {
     $d = getenv('C17_DATOS') ?: dirname(rtrim((string) $_SERVER['DOCUMENT_ROOT'], '/')) . '/cota17-datos';

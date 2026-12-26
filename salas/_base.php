@@ -19,7 +19,7 @@ const RESTO = 60;     // segundos sin latido y se borra
 const CARTA = 90;     // segundos que espera una carta o una visita sin terminar
 const SALAS = 400;    // salas vivas a la vez
 const LETRAS = 8000;  // largo máximo de una carta
-const MAPAS = ['valle' => 'Valle Norte', 'quebrada' => 'Quebrada Roja', 'istmo' => 'El Istmo'];
+const MAPAS = ['valle' => 'Valle Norte', 'quebrada' => 'Quebrada Roja', 'istmo' => 'El Istmo', 'ceniza' => 'Ciudad Ceniza'];
 const TOCA = 3 * 86400; // segundos que se guardan los errores del servidor
 const ENTRADAS = ['entro', 'lejos', 'bloqueado', 'tiempo', 'cortada', 'rechazo', 'carga'];
 const MODOS = ['juntos', 'bandos', 'personas'];
@@ -193,7 +193,7 @@ const SERVIDORES = 5; // los que aguanta el VPS a la vez (MAX_SALAS)
 function servidores(): array {
     $r = pedir('SELECT n, dato FROM c17_ajustes WHERE nombre = ?', ['servidores'])->fetch();
     if ($r) return ['n' => (int) $r['n'], 'salas' => (array) json_decode($r['dato'], true)];
-    return ['n' => -1, 'salas' => array_map(fn($m) => ['id' => $m . '1', 'nombre' => MAPAS[$m] . ' 1', 'mapa' => $m, 'modo' => 'bandos', 'tropas' => 16, 'nivel' => 1, 'tope' => 32, 'vehiculos' => [], 'norma' => ['vista' => 0, 'clases' => [], 'armas' => [], 'piezas' => [], 'granadas' => false]], array_keys(MAPAS))];
+    return ['n' => -1, 'salas' => array_map(fn($m) => ['id' => $m . '1', 'nombre' => MAPAS[$m] . ' 1', 'mapa' => $m, 'modo' => 'bandos', 'tropas' => 16, 'nivel' => 1, 'tope' => 32, 'vehiculos' => [], 'norma' => ['vista' => 0, 'clases' => [], 'armas' => [], 'piezas' => [], 'granadas' => false]], ['valle', 'quebrada', 'istmo'])];
 }
 function guardarServidores(array $salas): void {
     $dato = json_encode(array_values($salas), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
