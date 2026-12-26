@@ -6,7 +6,7 @@
 //   progress: 0 a 1. life: 0 a 1. ruin: segundos que quedan de los restos. job: { v, k, left, total, by } un pedido en curso.
 import { lotes, obras as piezasDe, vehicles as garages, points, height } from '../map.js';
 import { DT, ROLES, kindOf, garageKind, zoneRadius } from '../shared.js';
-import { OBRAS, PEDIDOS, ARSENAL, alLote, enMarco, enMundo } from './lotes.js';
+import { OBRAS, PEDIDOS, ARSENAL, lugar, alLote, enMarco, enMundo } from './lotes.js';
 import { SUPPLY } from './suministros.js';
 import { costoEquipo, basico } from './costos.js';
 const { min, max, abs, hypot } = Math;
@@ -32,6 +32,8 @@ export const etapa = (progress) => (progress >= 1 ? 3 : progress >= ETAPAS[1] ? 
 // Cuánto lleva armado de una etapa (0 a 1).
 export const parte = (progress, k) => max(0, min(1, (progress - (k ? ETAPAS[k - 1] : 0)) / (ETAPAS[k] - (k ? ETAPAS[k - 1] : 0))));
 export const nueva = () => ({ progress: 0, life: 1, ruin: 0, job: null });
+// Cómo arranca cada lote: vacío, salvo los de las bases, que ya están hechos.
+export const inicial = (l) => (l.base === undefined ? nueva() : { ...nueva(), progress: 1 });
 export const lista = (ob) => ob.progress >= 1;
 // Pone o saca los cajones de choque de una obra según cómo está. La llaman el servidor y la página.
 export function plantar(i, ob) {
@@ -81,7 +83,7 @@ export function noSePuede(s, team, i, k) {
     ob = s.obras?.[i],
     q = PEDIDOS[k];
   if (!l || !ob || !q || q.obra !== l.kind || !lista(ob)) return 'NO HAY TALLER';
-  const pt = s.points[l.point];
+  const pt = lugar(s, l);
   if (pt.owner !== team) return 'EL SECTOR NO ES TUYO';
   if (pt.contested) return 'SECTOR EN DISPUTA';
   if (ob.job) return 'YA HAY UN PEDIDO EN CURSO';
@@ -94,8 +96,8 @@ export function noSePuede(s, team, i, k) {
 export function noHayArsenal(s, team, i) {
   const l = lotes[i];
   if (!l || l.kind !== ARSENAL || !lista(s.obras?.[i] || nueva())) return 'NO HAY ARSENAL';
-  if (s.points[l.point].owner !== team) return 'EL SECTOR NO ES TUYO';
-  if (s.points[l.point].contested) return 'SECTOR EN DISPUTA';
+  if (lugar(s, l).owner !== team) return 'EL SECTOR NO ES TUYO';
+  if (lugar(s, l).contested) return 'SECTOR EN DISPUTA';
   return null;
 }
 // Dónde se arma el vehículo adentro del taller (metros desde el centro, hacia el fondo).
@@ -105,7 +107,7 @@ export const DANO = { granada: 300, cohete: 480, canon: (load) => load.carDamage
 
 export const construccion = {
   resetObras() {
-    this.obras = lotes.map(nueva);
+    this.obras = lotes.map(inicial);
     this.crew = new Map();
     this.obras.forEach((ob, i) => plantar(i, ob));
     for (const c of this.clients.values()) c.spawnAt = -1;
@@ -130,7 +132,7 @@ export const construccion = {
     const p = c.p;
     p.build = false;
     if (!input.build || this.phase !== 'playing' || p.hp <= 0 || p.vehicle >= 0 || p.drag || p.ko > 0 || p.ragdoll > 0 || p.wrap > 0 || p.throwing > 0 || !p.ground) return;
-    const i = obraEn(p.x, p.z, OBRA.reach, false, (l) => this.points[l.point].owner === p.team && trabajo(this.obras[l.i]));
+    const i = obraEn(p.x, p.z, OBRA.reach, false, (l) => lugar(this, l).owner === p.team && trabajo(this.obras[l.i]));
     if (i < 0) return;
     if (!this.crew.has(i)) this.crew.set(i, []);
     this.crew.get(i).push(c);
@@ -143,7 +145,7 @@ export const construccion = {
     const l = lotes[i],
       ob = this.obras[i],
       o = OBRAS[l.kind],
-      pt = this.points[l.point],
+      pt = lugar(this, l),
       team = crew[0].p.team,
       speed = min(OBRA.most, 1 + OBRA.crew * (crew.length - 1)),
       fixing = ob.progress >= 1;
@@ -215,7 +217,7 @@ export const construccion = {
     let hits = 0;
     for (const l of lotes) {
       const ob = this.obras[l.i];
-      if (!ob.progress || abs(l.x - x) > 24 || abs(l.z - z) > 24) continue;
+      if (l.base !== undefined || !ob.progress || abs(l.x - x) > 24 || abs(l.z - z) > 24) continue;
       const d = hypot(alLote(l, x, z, false), max(0, y - l.y - 4.6));
       if (d >= reach) continue;
       ob.life -= (amount * (1 - d / reach) ** 0.7) / (OBRAS[l.kind].hp * max(0.3, ob.progress));
@@ -256,7 +258,7 @@ export const construccion = {
     const q = PEDIDOS[k],
       id = cupo(this.vehicles, p.team, k).free,
       [x, z] = enMundo(l, 0, FOSA[l.kind]);
-    this.points[l.point].supply -= q.cost;
+    lugar(this, l).supply -= q.cost;
     this.vehicles[id] = Object.assign(this.newVehicle({ ...garages[id], extra: false, x, z, yaw: l.giro }, id), { prep: q.time });
     this.parked[id] = 0;
     this.obras[i].job = { v: id, k, left: q.time, total: q.time, by: p.id };
@@ -298,22 +300,23 @@ export const construccion = {
     if (i < 0) return no('ACERCATE AL ARSENAL');
     if (m.nade === true) return this.buyNade(c, i);
     const was = [c.nextKit, c.nextRole, c.nextPrimary, c.nextSecondary],
-      pt = this.points[lotes[i].point];
+      pt = lugar(this, lotes[i]);
     this.setKit(c, m.kit, { role: m.role, primary: m.primary, secondary: m.secondary });
-    const cost = costoEquipo({ role: c.nextRole, primary: c.nextPrimary, secondary: c.nextSecondary, kit: c.nextKit }, { role: c.role, primary: c.primary, secondary: c.secondary, kit: c.mounted || 0 }) + (c.nextRole !== c.role ? OBRA.role : 0);
-    if (pt.supply < cost) {
+    const cost = costoEquipo({ role: c.nextRole, primary: c.nextPrimary, secondary: c.nextSecondary, kit: c.nextKit }, { role: c.role, primary: c.primary, secondary: c.secondary, kit: c.mounted || 0 }) + (c.nextRole !== c.role ? OBRA.role : 0),
+      pago = lotes[i].base === undefined ? cost : 0; // en la base el equipo no se cobra
+    if (pt.supply < pago) {
       [c.nextKit, c.nextRole, c.nextPrimary, c.nextSecondary] = was;
       return no('FALTAN SUMINISTROS');
     }
-    pt.supply -= cost;
+    pt.supply -= pago;
     this.mount(c);
     p.reload = 0;
-    this.tell(c, { kind: 'arsenal', ok: true, i, cost });
+    this.tell(c, { kind: 'arsenal', ok: true, i, cost: pago });
     return true;
   },
   // Las granadas no se reponen solas en ningún lado: acá se piden de a una y se pagan.
   buyNade(c, i) {
-    const pt = this.points[lotes[i].point],
+    const pt = lugar(this, lotes[i]),
       why = c.p.grenades >= ROLES[c.role].grenades ? 'YA LLEVÁS TODAS LAS GRANADAS' : pt.supply < OBRA.nade ? 'FALTAN SUMINISTROS' : null;
     if (why) return this.tell(c, { kind: 'arsenal', ok: false, why }), false;
     pt.supply -= OBRA.nade;
@@ -325,7 +328,7 @@ export const construccion = {
   refillAt(c) {
     if (!(c.p.hp > 0) || c.p.vehicle >= 0) return null;
     const i = this.arsenalAt(c.p);
-    return i >= 0 && this.points[lotes[i].point].supply >= OBRA.refill ? this.points[lotes[i].point] : null;
+    return i >= 0 && lugar(this, lotes[i]).supply >= OBRA.refill ? lugar(this, lotes[i]) : null;
   },
   // ---------- Reaparecer ----------
   // Cuánto sale volver en un sector con el equipo elegido; los bots pagan solo el lugar.

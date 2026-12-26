@@ -6,7 +6,7 @@ const { points, bases, solids, lotes, obras, vehicles, height, roadDistance, dep
 const { kindOf, zoneRadius, onHatch, GRENADE } = await import('../src/shared.js');
 const { Match } = await import('../src/match.js');
 const { SUPPLY } = await import('../src/liberation/suministros.js');
-const { OBRAS, PEDIDOS, LIVIANO, PESADO, ARSENAL, enMundo, alLote } = await import('../src/liberation/lotes.js');
+const { OBRAS, PEDIDOS, LIVIANO, PESADO, ARSENAL, enMundo, enMarco, alLote } = await import('../src/liberation/lotes.js');
 const { OBRA, ETAPAS, etapa, cupo, noSePuede, plantar } = await import('../src/liberation/obras.js');
 const { costoEquipo, basico, COSTO_PIEZA } = await import('../src/liberation/costos.js');
 const { ZONES } = await import('../src/armory-data.js');
@@ -37,11 +37,11 @@ const done = (m, l, progress = 1) => (Object.assign(m.obras[l.i], { progress, li
 const side = (l) => OBRAS[l.kind].lote.w + 1;
 
 test('los lotes están libres, nivelados, en seco y fuera del camino, en los trece sectores', () => {
-  assert.equal(new Set(lotes.map((l) => l.point)).size, points.length);
+  assert.equal(new Set(lotes.filter((l) => l.base === undefined).map((l) => l.point)).size, points.length);
   assert.equal(obras.length, lotes.length);
   for (const l of lotes) {
     const { w, atras, frente, playa } = OBRAS[l.kind].lote,
-      name = points[l.point].name + ' ' + OBRAS[l.kind].key;
+      name = (points[l.point]?.name ?? 'Base ' + l.base) + ' ' + OBRAS[l.kind].key;
     let lo = 1e9, hi = -1e9;
     for (let a = -w; a <= w; a += w / 8)
       for (let b = -frente - playa; b <= atras; b += 0.7) {
@@ -270,10 +270,37 @@ test('en una partida nueva vuelve todo a cero', () => {
   const { m, c } = game(), l = lote(4, PESADO);
   own(m, 4, 0), done(m, l), put(c, l, side(l) - 1, -8), m.order(c, l.i, 5), m.setSpawn(c, 4), (m.port = [900, 20]), (m.vehicles.find((v) => v.cargo).load = 80);
   m.reset();
-  assert.ok(m.obras.every((ob) => !ob.progress && !ob.job && !ob.ruin && ob.life === 1));
+  assert.ok(m.obras.every((ob, i) => ob.progress === (lotes[i].base === undefined ? 0 : 1) && !ob.job && !ob.ruin && ob.life === 1));
   assert.ok(m.points.every((pt) => pt.supply === 0 && pt.owner === -1));
   assert.deepEqual([m.port, m.scores, c.spawnAt], [[SUPPLY.start, SUPPLY.start], [0, 0], -1]);
   assert.ok(m.vehicles.every((v, i) => !v.load && !!vehicles[i].extra === !!v.absent));
-  assert.ok(solids.every((s) => s.obra === undefined || s.fallen), 'no quedan choques de obras');
+  assert.ok(solids.every((s) => s.obra === undefined || lotes[s.obra].base !== undefined || s.fallen), 'no quedan choques de obras');
+});
+test('cada base trae su taller liviano y su arsenal: se piden 4×4, camioneta, cuatriciclo y camión, y no se rompen', () => {
+  for (const team of [0, 1]) {
+    const l = lotes.find((q) => q.base === team && q.kind === LIVIANO),
+      a = lotes.find((q) => q.base === team && q.kind === ARSENAL);
+    assert.ok(l && a && obras[l.i].partes[2].solids.length);
+    for (const k of [0, 1, 2, 3]) {
+      const { m, c, run } = game();
+      c.p.team = team;
+      m.port = [300, 300];
+      put(c, l, side(l) - 1, -8);
+      assert.ok(m.order(c, l.i, k), PEDIDOS[k].name);
+      assert.equal(m.port[team], 300 - PEDIDOS[k].cost);
+      const v = m.vehicles[m.obras[l.i].job.v];
+      run(PEDIDOS[k].time + 14);
+      const [, b] = enMarco(l, v.x, v.z);
+      assert.ok(v.hp > 0 && !v.prep && b < -OBRAS[LIVIANO].lote.frente, PEDIDOS[k].name + ' no salió: ' + b.toFixed(1));
+      m.hurtObras(l.x, l.y + 1, l.z, 9000, { id: 0, team: 1 - team });
+      assert.equal(m.obras[l.i].progress, 1);
+    }
+    const { m, c } = game();
+    c.p.team = team;
+    put(c, a, 0, -4.5);
+    const had = m.port[team];
+    assert.ok(m.arsenal(c, { kit: KIT.SUPP, role: 0, primary: 1, secondary: 4 }));
+    assert.deepEqual([c.primary, m.port[team]], [1, had], 'en la base el equipo no se cobra');
+  }
 });
 void ETAPAS;

@@ -3,7 +3,7 @@
 import { points, lotes, bases, height } from '../map.js';
 import { GRENADE, inBase } from '../shared.js';
 import { obstacleDistance } from '../collision.js';
-import { OBRAS, PEDIDOS, ARSENAL, LIVIANO, PESADO, alLote, enMundo } from './lotes.js';
+import { OBRAS, PEDIDOS, ARSENAL, lugar, LIVIANO, PESADO, alLote, enMundo } from './lotes.js';
 import { OBRA, trabajo, lista, noSePuede } from './obras.js';
 const { hypot, min, max, abs, atan2 } = Math;
 const dist = (p, q) => hypot(q.x - p.x, q.z - p.z);
@@ -24,9 +24,11 @@ export const siteBrain = {
         jobs = [];
       let busy = mine.filter((c) => c.bot.site && c.bot.site.what !== 'volar').length;
       const have = [0, 0, 0];
-      for (const l of lotes) if (m.points[l.point].owner === team && lista(m.obras[l.i])) have[l.kind]++;
+      for (const l of lotes) if (l.base === undefined && m.points[l.point].owner === team && lista(m.obras[l.i])) have[l.kind]++;
       for (const l of lotes) {
-        const pt = m.points[l.point],
+        // El taller de la base queda para la gente: los bots salen con los vehículos que ya están ahí.
+        if (l.base !== undefined) continue;
+        const pt = lugar(m, l),
           ob = m.obras[l.i],
           hands = mine.filter((c) => c.bot.site?.i === l.i).length;
         if (pt.owner !== team) {
@@ -72,7 +74,7 @@ export const siteBrain = {
       s = b.site,
       l = lotes[s.i],
       ob = m.obras[s.i],
-      own = m.points[l.point].owner === p.team,
+      own = lugar(m, l).owner === p.team,
       stop = () => ((b.site = null), false);
     if (time > s.until || time - b.hurtAt < 1.5) return stop();
     if (s.what === 'volar') {
@@ -112,7 +114,7 @@ export const siteBrain = {
       else setLook({ yaw: yawTo(v.x - p.x, v.z - p.z), pitch: 0 }), (out.crouch = true);
       return true;
     }
-    if (s.what === 'obra' && (!trabajo(ob) || (m.points[l.point].supply < 1 && time > (s.dry ||= time + 6)))) return stop();
+    if (s.what === 'obra' && (!trabajo(ob) || (lugar(m, l).supply < 1 && time > (s.dry ||= time + 6)))) return stop();
     const [x, z] = enMundo(l, ...s.at),
       d = hypot(x - p.x, z - p.z),
       close = s.what === 'obra' ? alLote(l, p.x, p.z, false) < OBRA.reach - 0.5 : alLote(l, p.x, p.z) < OBRA.menu - 0.6;
@@ -147,7 +149,7 @@ export const siteBrain = {
     v.siteAt = this.m.time + 1.5;
     v.siteAim = null;
     for (const l of lotes) {
-      if (this.m.points[l.point].owner !== 1 - v.team || !(this.m.obras[l.i].progress > 0.25) || abs(l.x - v.x) > 150 || abs(l.z - v.z) > 150) continue;
+      if (l.base !== undefined || this.m.points[l.point].owner !== 1 - v.team || !(this.m.obras[l.i].progress > 0.25) || abs(l.x - v.x) > 150 || abs(l.z - v.z) > 150) continue;
       const d = dist(v, l),
         y = v.y + 2.2,
         ty = l.y + 1.4;

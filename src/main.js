@@ -924,6 +924,8 @@ const deploy = buildDeploy({
   me: () => me,
   state: () => state,
   offer: oferta,
+  // Vivo y en Liberation, el equipo se cambia en un arsenal. aviso: además lo dice.
+  soloArsenal: (aviso) => (aviso && (audio.empty(0), deploy.toast('EL EQUIPO SE CAMBIA EN UN ARSENAL  ·  HAY UNO EN LA BASE', 'spot')), !!coast && !!state && me?.hp > 0),
   sinGranadas: () => !!norma?.granadas,
   squad: (squad) => ws?.readyState === 1 && ws.send(JSON.stringify({ t: 'squad', squad })),
   click: (on) => audio.attach(on),
@@ -1109,6 +1111,9 @@ function pause() {
   document.querySelector('#dialog h2').textContent = playing ? 'PAUSA' : 'CONTROL DEL VALLE';
   $('dialogKind').textContent = playing ? ' PARTIDA EN CURSO' : ' MANUAL DE CAMPO';
   $('reportPause').hidden = !playing;
+  // En Liberation el equipo se cambia en un arsenal, no desde la pausa.
+  $('openArmory').hidden = playing && !!coast;
+  $('openDeploy').textContent = playing && coast ? 'ESCUADRÓN' : 'CLASE · ESCUADRÓN';
   frozenShot = playing ? snapshot() : '';
   if (playing) refreshCard();
 }
@@ -1756,26 +1761,31 @@ function kickBack(gun, quiet) {
   audio.shot(null, { suppressed: quiet, gun });
   caldear(id, gun, quiet);
 }
-// Calor del caño de cada uno, en tiros. Pasados unos cuantos seguidos larga humo y sigue hasta que se enfría. El
-// silenciador junta los gases adentro: se calienta el doble de rápido y tarda más en dejar de humear.
-const HUMO = { desde: 10, tope: 30, frio: 2.7, cerca: 32 },
+// Calor del caño de cada uno, en tiros. Tirando no humea: si la ráfaga fue larga, al soltar el gatillo sale un hilo fino
+// que se apaga solo en tres segundos. El silenciador junta los gases adentro y se calienta el doble de rápido.
+const HUMO = { desde: 10, tope: 17, frio: 2.7, espera: 0.32, dura: 3, cerca: 32 },
   calor = new Map();
 function caldear(who, gun, quiet) {
   let c = calor.get(who);
-  if (!c || c.gun !== gun) calor.set(who, (c = { gun, k: 0, falta: 0 }));
-  c.quiet = !!quiet;
+  if (!c || c.gun !== gun) calor.set(who, (c = { gun, k: 0 }));
+  c.quieto = c.queda = c.falta = 0;
   c.k = min(HUMO.tope, c.k + (quiet ? 2.1 : gun === LMG ? 0.9 : 1.1));
 }
 function humear(dt) {
   for (const [who, c] of calor) {
-    c.k -= dt * (c.quiet ? HUMO.frio * 0.8 : HUMO.frio);
-    const p = who === id ? me : state?.players.find((q) => q.id === who);
-    if (c.k <= 0 || !p || p.hp <= 0 || p.gun !== c.gun) {
+    const p = who === id ? me : state?.players.find((q) => q.id === who),
+      antes = c.quieto;
+    c.quieto += dt;
+    if (antes < HUMO.espera && c.quieto >= HUMO.espera && c.k >= HUMO.desde - 1) c.queda = HUMO.dura;
+    c.k -= dt * HUMO.frio;
+    if (!p || p.hp <= 0 || p.gun !== c.gun || (c.k <= 0 && !(c.queda > 0))) {
       calor.delete(who);
       continue;
     }
-    if (c.k < HUMO.desde || (c.falta -= dt) > 0) continue;
-    const k = min(1, (c.k - HUMO.desde) / (HUMO.tope - HUMO.desde));
+    if (!(c.queda > 0)) continue;
+    c.queda -= dt;
+    if ((c.falta -= dt) > 0) continue;
+    const k = max(0, c.queda / HUMO.dura);
     let at = null;
     if (who === id) at = p.vehicle < 0 || p.seat > 0 ? ownMuzzle() : null;
     else {
@@ -1785,7 +1795,7 @@ function humear(dt) {
         if (f) f.updateWorldMatrix(true, false), (at = f.getWorldPosition(V()));
       }
     }
-    c.falta = (touch ? 0.085 : 0.055) + 0.05 * (1 - k);
+    c.falta = (touch ? 0.17 : 0.13) + 0.1 * (1 - k);
     if (at) fx.barrel(at, k, who === id && !fromBack());
   }
 }
@@ -3739,6 +3749,7 @@ function matchFrame(t, dt) {
   drawScene();
   // Mira 2×: una segunda cámara con el doble de aumento que el punto rojo se dibuja en una
   // textura que se ve solo dentro del ocular. Las sombras ya están calculadas en este cuadro.
+  world.lupa(scopeView > 0 ? 60 / scopeCam.fov : 1);
   scopeView = !armory.isOpen && scoped && shoot ? T.MathUtils.smoothstep(zoom, 0.45, 0.92) : 0;
   drawGun.scope.on = scopeView;
   if (scopeView > 0) {

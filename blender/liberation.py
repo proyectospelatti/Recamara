@@ -197,6 +197,17 @@ def aligerar(cupo):
         if k == 0 or k > left + 8: continue
         out.append(p[:3] + (me, p[4])); left -= k
     T.PIECES[:] = out
+def justos(diag, niv):
+    """La regla del juego (src/lod.js): cuántos triángulos le tocan a un objeto según su tamaño, de cerca y a media distancia."""
+    return min(9000, max(1800, 1900 * diag)) if niv == 0 else min(2200, max(260, 260 * diag))
+def repartir(cupo):
+    """Si el objeto se pasa, cada pieza cede en la misma proporción; las que ya son mínimas quedan como están."""
+    N = [tris(p[3]) for p in T.PIECES]; piso = [min(n, 12 if p[1] != 'calco' else n) for n, p in zip(N, T.PIECES)]
+    if sum(N) <= cupo * 1.05: return
+    lo, hi = .02, 1.
+    for _ in range(24):
+        r = (lo + hi) / 2; lo, hi = (r, hi) if sum(max(q, int(n * r)) for n, q in zip(N, piso)) <= cupo else (lo, r)
+    T.PIECES[:] = [p if n <= q else p[:3] + (decimar(p[3], max(q, int(n * lo))), p[4]) for p, n, q in zip(T.PIECES, N, piso)]
 def aligerar_medio(diag):
     """En el nivel liviano se van las piezas que a esa distancia no se ven."""
     def dim(me):
@@ -265,7 +276,9 @@ def armar(n, buf):
         E.niv = k; T.LITE = k > 0; E.R = campo.R = np.random.default_rng(zlib.crc32(n.encode())); E.tinte = False; E.clave = False; E.paso = 0; limpiar(); T.NODE = 'm'; p['f']()
         if k == 2: aligerar(p['lejos'])
         elif k == 1 and caja_: aligerar_medio(math.dist(*caja_))
-        r, bb = exportar(buf, n); fila.append(r); caja_ = caja_ or bb
+        caja_ = caja_ or exportar(bytearray(), n)[1]   # las medidas salen del modelo entero: con ellas se ubica en el mapa y se choca
+        if k < 2: repartir(justos(math.dist(*caja_), k))
+        r, _ = exportar(buf, n); fila.append(r)
     limpiar(); return fila, caja_, E.cols
 
 GRUPOS = ('base', 'costa', 'ciudad', 'campo', 'obras')

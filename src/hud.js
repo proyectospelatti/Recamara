@@ -8,6 +8,7 @@ import { settings } from './settings.js';
 import { $, touch, ctl, handHeld } from './controls.js';
 import { SUPPLY } from './liberation/suministros.js';
 import { iconoObra } from './liberation/obrador.js';
+import { lugar } from './liberation/lotes.js';
 import { lotes, city, docks, piers, coast, LETTERS, bounds, desert, pointLabels, points, bases, height } from './map.js';
 import { plate, SHEET } from './carto.js';
 import { doorNear } from './openings.js';
@@ -158,7 +159,7 @@ export function drawMap(state, p, big, otro) {
     if (state.obras)
       for (const l of lotes) {
         const ob = state.obras[l.i],
-          own = state.points[l.point].owner;
+          own = lugar(state, l).owner;
         if (!ob.progress || (own !== p.team && ob.progress < 1) || (!big && dist(l, p) > 230)) continue;
         x.save();
         x.translate(l.x, l.z);

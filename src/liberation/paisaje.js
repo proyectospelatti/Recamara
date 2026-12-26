@@ -5,6 +5,7 @@ import { height, solids, library, seeded, piers, depots } from '../map.js';
 import { barco } from '../barco.js';
 import { shipAt } from './suministros.js';
 import { SUPPLY } from './suministros.js';
+import { tenderSuelo, inclinacion } from '../suelo.js';
 import { SIZE, HALF, CELL, lakes, LAKE_Y, roadLines, roadNear, paved, waterAt, wild, forest, sectors, shore } from './terreno.js';
 import { broadleaf, needles, scales, broadCrown, pineCrown, cypressCrown, shrub, thicket, foliage, leafPhoto, trunk } from '../trees.js';
 import { bushes } from '../matorrales.js';
@@ -87,74 +88,18 @@ export function landscape(scene, H, mobile) {
     t.anisotropy = 4;
     return t;
   }
-  const soil = H.groundMaterial(land());
-  // Parches de 128 m. De lejos se dibujan con la mitad de puntos; una pollera tapa las juntas.
-  const PATCH = 128,
-    patches = [],
-    nrm = (x, z) => {
+  const nrm = (x, z) => {
       const a = height(x - 4, z) - height(x + 4, z),
         b = height(x, z - 4) - height(x, z + 4),
         f = 1 / sqrt(64 + a * a + b * b);
       return [a * f, 8 * f, b * f];
-    };
-  function patch(x0, z0, step, wide = PATCH) {
-    const n = wide / step,
-      pos = [],
-      nor = [],
-      uv = [],
-      ind = [];
-    const put = (x, y, z) => (pos.push(x, y, z), nor.push(...nrm(x, z)), uv.push((x + HALF) / SIZE, (z + HALF) / SIZE));
-    for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) put(x0 + i * step, height(x0 + i * step, z0 + j * step), z0 + j * step);
-    // Misma diagonal que la física: de (x, z+1) a (x+1, z).
-    for (let j = 0; j < n; j++)
-      for (let i = 0; i < n; i++) {
-        const k = j * (n + 1) + i;
-        ind.push(k, k + n + 1, k + 1, k + 1, k + n + 1, k + n + 2);
-      }
-    const rim = [];
-    for (let i = 0; i < n; i++) rim.push([i, 0]);
-    for (let j = 0; j < n; j++) rim.push([n, j]);
-    for (let i = n; i > 0; i--) rim.push([i, n]);
-    for (let j = n; j > 0; j--) rim.push([0, j]);
-    const s = pos.length / 3;
-    for (const [i, j] of rim) put(x0 + i * step, height(x0 + i * step, z0 + j * step) - 2.5, z0 + j * step);
-    rim.forEach(([i, j], q) => {
-      const [i2, j2] = rim[(q + 1) % rim.length],
-        a = j * (n + 1) + i,
-        b = j2 * (n + 1) + i2,
-        c = s + q,
-        d = s + ((q + 1) % rim.length);
-      ind.push(a, b, d, a, d, c);
-    });
-    const g = new T.BufferGeometry();
-    g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
-    g.setAttribute('normal', new T.Float32BufferAttribute(nor, 3));
-    g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
-    g.setIndex(ind);
-    return soltar(g);
-  }
-  for (let x = -HALF; x < HALF; x += PATCH)
-    for (let z = -HALF; z < HALF; z += PATCH) {
-      const lod = [patch(x, z, CELL), patch(x, z, CELL * 2)],
-        m = new T.Mesh(lod[1], soil);
-      m.receiveShadow = true;
-      m.matrixAutoUpdate = false;
-      m.renderOrder = 5; // el suelo, después de todo lo que lo tapa
-      scene.add(m);
-      patches.push({ m, lod, x: x + PATCH / 2, z: z + PATCH / 2, near: false });
-    }
-
-  // Muy lejos, cuatro parches en uno: la cuarta parte de los dibujos.
-  const blocks = [];
-  for (let x = -HALF; x < HALF; x += PATCH * 2)
-    for (let z = -HALF; z < HALF; z += PATCH * 2) {
-      const m = new T.Mesh(patch(x, z, CELL * 4, PATCH * 2), soil);
-      m.matrixAutoUpdate = m.visible = false;
-      m.receiveShadow = true;
-      m.renderOrder = 5;
-      scene.add(m);
-      blocks.push({ m, x: x + PATCH, z: z + PATCH, on: false, parts: patches.filter((q) => q.x > x && q.x < x + PATCH * 2 && q.z > z && q.z < z + PATCH * 2) });
-    }
+    },
+    PUNTOS = SIZE / CELL + 1,
+    normal = (i, j) => nrm(i * CELL - HALF, j * CELL - HALF);
+  // Donde hay camino dibujado encima, el piso casi no se puede correr: si no, lo taparía.
+  const piso = tenderSuelo(scene, H.groundMaterial(land(), inclinacion(PUNTOS, PUNTOS, normal), PUNTOS, PUNTOS), {
+    cols: PUNTOS, rows: PUNTOS, paso: CELL, lx: HALF, lz: HALF, height, normal, angulo: mobile ? 0.0014 : 0.001, cuida: (x, z) => (roadNear(x, z) < 7 ? 5 : 1),
+  });
 
   // ---------- Caminos ----------
   const ways = [];
@@ -685,6 +630,7 @@ export function landscape(scene, H, mobile) {
   const look = new T.Vector3();
   let zoomWas = 1;
   return {
+    piso,
     // Las sombras fijas ya se calcularon: las copias que solo servían para eso se van.
     baked() {
       for (const m of ghosts) m.removeFromParent(), m.dispose();
@@ -726,17 +672,6 @@ export function landscape(scene, H, mobile) {
       const p = cam.position,
         zoom = min(3, max(1, 60 / max(12, cam.fov)));
       cam.getWorldDirection(look);
-      for (const q of patches) {
-        const d = max(abs(q.x - p.x), abs(q.z - p.z)) - PATCH / 2,
-          on = d < (mobile ? low4 : 430) + (q.near ? 25 : 0);
-        if (on !== q.near) (q.near = on), (q.m.geometry = q.lod[on ? 0 : 1]);
-      }
-      for (const b of blocks) {
-        const on = max(abs(b.x - p.x), abs(b.z - p.z)) - PATCH > (mobile ? 330 : 700) * zoom - (b.on ? 30 : 0);
-        if (on === b.on) continue;
-        b.m.visible = b.on = on;
-        for (const q of b.parts) q.m.visible = !on;
-      }
       for (const w of ways) w.m.visible = hypot(w.c.x - p.x, w.c.z - p.z) - w.r < (mobile ? 270 : 400);
       if (goal) {
         const go = (a, b) => a + max(-dt * 9, min(dt * 9, b - a));

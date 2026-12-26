@@ -8,7 +8,8 @@ const { mold, entero, nombres } = await import('../src/molds.js'),
   { coarse } = await import('../src/props.js'),
   { GRIDS } = await import('../src/bultos-datos.js'),
   { CARAS } = await import('../src/lod-datos.js'),
-  { props } = await import('../src/map.js');
+  { props } = await import('../src/map.js'),
+  { PROPS } = await import('../src/props-liberation.js');
 test('Cada objeto tiene versión liviana y los polígonos justos', () => {
   const mal = [];
   for (const k of nombres()) {
@@ -37,4 +38,17 @@ test('Los datos de lod-datos.js corresponden a los moldes actuales', () => {
 test('El mapa no usa objetos sin molde', () => {
   const hay = new Set(nombres());
   for (const p of props) assert.ok(hay.has(p.k), p.k);
+});
+test('Los objetos y las obras de Liberación también: de cerca, a media distancia y de lejos', () => {
+  const mal = [];
+  for (const [k, p] of Object.entries(PROPS)) {
+    if (!p.tris) continue;
+    const m = Math.hypot(...p.medidas),
+      [a, b, c] = p.tris;
+    if (a > 9200 || a > Math.max(1800, 1900 * m) * 2) mal.push(`${k} de cerca: ${a}`);
+    if (b > 2300 || b > Math.max(260, 230 * m) * 2) mal.push(`${k} a media distancia: ${b}`);
+    if (a > 700 && b > a * 0.75) mal.push(`${k}: la versión liviana pesa casi igual (${b} de ${a})`);
+    if (c > 620) mal.push(`${k} de lejos: ${c}`);
+  }
+  assert.deepEqual(mal, []);
 });

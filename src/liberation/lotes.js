@@ -17,8 +17,8 @@ export const LIVIANO = 0,
 // Lo que se le pide a cada taller. cost: suministros; time: segundos de armado; max: cuántos puede tener el bando a la vez.
 export const PEDIDOS = [
   { key: 'quad', name: 'CUATRICICLO', nota: '2 lugares · explorar rápido', obra: LIVIANO, cost: 15, time: 8, max: 2, g: { kind: 0, quad: true } },
-  { key: 'jeep', name: '4×4', nota: '4 lugares · patrulla', obra: LIVIANO, cost: 30, time: 12, max: 2, g: { kind: 0 } },
-  { key: 'truck', name: 'CAMIONETA 12,7', nota: '3 lugares · ametralladora pesada', obra: LIVIANO, cost: 50, time: 15, max: 2, g: { kind: 0, truck: true } },
+  { key: 'jeep', name: 'JEEP 4×4', nota: '4 lugares · patrulla', obra: LIVIANO, cost: 30, time: 12, max: 2, g: { kind: 0 } },
+  { key: 'truck', name: 'JEEP ARTILLERO', nota: '3 lugares · ametralladora 12,7', obra: LIVIANO, cost: 50, time: 15, max: 2, g: { kind: 0, truck: true } },
   { key: 'cargo', name: 'CAMIÓN DE CARGA', nota: '2 lugares · lleva 100 suministros', obra: LIVIANO, cost: 40, time: 15, max: 1, g: { kind: 0, cargo: true } },
   { key: 'ifv', name: 'BLINDADO LIVIANO', nota: '2 lugares · cañón automático', obra: PESADO, cost: 110, time: 25, max: 2, g: { kind: 1, light: true } },
   { key: 'tank', name: 'TANQUE', nota: '3 lugares · cañón de 120', obra: PESADO, cost: 180, time: 40, max: 1, g: { kind: 1 } },
@@ -40,6 +40,9 @@ const PLANOS = {
   plaza: [[0, -10.5, -10.5, 3], [1, -24, -27, 0], [2, 12, -13.5, 2]],
   fabrica: [[0, 30, 4.5, 3], [1, -12, 47, 3], [2, 12, -13.5, 2]],
 };
+// Lo que cada puerto tiene hecho desde el principio, a metros del centro de la base (a, hacia el frente): un taller liviano
+// y el arsenal donde se cambia de equipo. No se rompen ni se capturan y gastan del depósito del puerto.
+const DE_BASE = [[0, 32, 28, 0], [2, 11, 16, 0]];
 for (const a in PARES) PLANOS[PARES[a]] = PLANOS[a].map(([k, x, z, q]) => [k, -x, -z, (q + 2) % 4]);
 // sectors: los de terreno.js; giro: el de las calles de la ciudad. Cada lote: { i, kind, point, sector, x, z, giro, c, s }.
 export function hacerLotes(sectors, giro) {
@@ -52,8 +55,28 @@ export function hacerLotes(sectors, giro) {
         out.push({ i: out.length, kind, point, sector: s.id, x: s.x + dx, z: s.z + dz, giro: g, c: Math.cos(g), s: Math.sin(g) });
       }
     });
+  for (const s of sectors.filter((s) => s.team !== undefined))
+    for (const [kind, a, b, q] of DE_BASE) {
+      const f = s.team ? -1 : 1,
+        g = ((q + (s.team ? 2 : 0)) * Math.PI) / 2;
+      out.push({ i: out.length, kind, point: -1, base: s.team, sector: s.id, x: s.x + a * f, z: s.z + b * f, giro: g, c: Math.cos(g), s: Math.sin(g) });
+    }
   return out;
 }
+// De quién es un lote y de dónde salen sus suministros: del sector o, en las bases, del puerto. s: partida o estado recibido.
+export const lugar = (s, l) =>
+  l.base === undefined
+    ? s.points[l.point]
+    : {
+        owner: l.base,
+        contested: false,
+        get supply() {
+          return s.port?.[l.base] ?? 0;
+        },
+        set supply(n) {
+          s.port[l.base] = n;
+        },
+      };
 // Del mundo al marco del lote y al revés.
 export const enMarco = (l, x, z) => [(x - l.x) * l.c - (z - l.z) * l.s, (x - l.x) * l.s + (z - l.z) * l.c];
 export const enMundo = (l, a, b) => [l.x + a * l.c + b * l.s, l.z - a * l.s + b * l.c];

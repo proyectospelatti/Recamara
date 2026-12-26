@@ -315,7 +315,10 @@ export function buildDeploy(deps) {
   });
 
   let editing = null;
+  // En Liberation el equipo se cambia en un arsenal: desde la pausa solo se mira.
+  const cerrada = () => mode === 'menu' && !!deps.soloArsenal?.();
   function editWeapon(slot) {
+    if (cerrada()) return deps.soloArsenal(true);
     editing = slot;
     root.inert = true;
     deps.customize(slot);
@@ -332,6 +335,7 @@ export function buildDeploy(deps) {
   }
   function pickRole(i) {
     const l = deps.getLoadout();
+    if (l.role !== i && cerrada()) return deps.soloArsenal(true);
     if (l.role === i || deps.offer?.({ type: 'role', role: i })?.locked) return;
     const picks = store.get();
     picks[l.role] = l.primary;
@@ -342,6 +346,7 @@ export function buildDeploy(deps) {
   }
   function pickGun(g) {
     const l = deps.getLoadout();
+    if (l.primary !== g && cerrada()) return deps.soloArsenal(true);
     if (l.primary === g || deps.offer?.({ type: 'gun', gun: g, slot: 'primary' })?.locked) return;
     const picks = store.get();
     picks[l.role] = g;
@@ -381,7 +386,7 @@ export function buildDeploy(deps) {
       '<p class="anim" style="animation-delay:.04s">' + d.text + '</p>' +
       '<div class="dpEdit">' +
       ['primary','secondary'].map((slot) => '<button type="button" data-edit="' + slot + '"><small>' +
-        (slot === 'primary' ? 'PRINCIPAL' : 'SECUNDARIA') + '</small><b>' + WEAPONS[l[slot]].name + '</b><span>MODIFICAR ›</span></button>').join('') +
+        (slot === 'primary' ? 'PRINCIPAL' : 'SECUNDARIA') + '</small><b>' + WEAPONS[l[slot]].name + '</b><span>' + (cerrada() ? 'SE CAMBIA EN UN ARSENAL' : 'MODIFICAR ›') + '</span></button>').join('') +
       '</div>' +
       '<div class="dpGuns anim" style="animation-delay:.08s">' +
       r.primaries

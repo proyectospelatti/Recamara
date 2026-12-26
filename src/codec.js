@@ -1,6 +1,6 @@
 import { seatCount } from './shared.js';
 import { coast, lotes as lots, vehicles as fleet } from './map.js';
-import { nueva } from './liberation/obras.js';
+import { inicial } from './liberation/obras.js';
 // Formato binario de la red. El estado completo con 32 jugadores ocupa ~1,5 kB
 // (antes ~3,6 kB en JSON). Posiciones con 2 cm de resolución.
 // En el istmo (±1024 m) no entra con 2 cm en 16 bits: ahí va con 3,3 cm.
@@ -25,7 +25,7 @@ export function encodeState(s) {
   // Los lugares libres de la flota para pedidos no viajan: del otro lado se completan.
   if (coast) s = { ...s, vehicles: s.vehicles.filter((v) => !(v.absent && fleet[v.id]?.extra)) };
   const grenades = s.grenades || [],
-    works = (s.obras || []).flatMap((ob, i) => (ob.progress || ob.ruin ? [i] : [])),
+    works = (s.obras || []).flatMap((ob, i) => ((lots[i]?.base === undefined ? ob.progress || ob.ruin : ob.job) ? [i] : [])),
     hands = s.obras ? s.players.flatMap((p, i) => (p.build ? [i] : [])) : [];
   const buf = new ArrayBuffer(
       HEAD + s.players.length * (PLAYER+13) + s.vehicles.length * (VEHICLE + 7) + s.vehicles.filter((v) => v.kind === 1).length * TANK + s.vehicles.length * 5 + s.vehicles.filter((v) => v.awake).length * 12 + 2 + s.points.length * POINT + grenades.length * GRENADE + s.players.length + s.players.filter((p) => p.trip > 0).length * TRIP + (s.port ? s.points.length * 2 + 6 + s.vehicles.length : 0) + (s.obras ? 2 + works.length * OBRA + hands.length : 0),
@@ -398,7 +398,7 @@ export function decodeState(buf, roster) {
   }
   let obras = null;
   if (coast && d.byteLength > o) {
-    obras = Array.from({ length: lots.length }, nueva);
+    obras = lots.map(inicial);
     for (let n = d.getUint8(o++); n > 0 && d.byteLength >= o + OBRA; n--, o += OBRA) {
       const ob = obras[d.getUint8(o)],
         v = d.getUint8(o + 4);

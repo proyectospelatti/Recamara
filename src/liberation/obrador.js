@@ -6,8 +6,8 @@ import { ROLES } from '../shared.js';
 import { materialLib, sombraCalada, moldeEnObra, cortarObra, LoteLib } from '../props-liberation-mallas.js';
 import { bandGeometry, setBand, CRUCE } from '../fundido.js';
 import { PROPS } from '../props-liberation.js';
-import { OBRAS, PEDIDOS, ARSENAL, PESADO, enMundo } from './lotes.js';
-import { OBRA, nueva, etapa, parte, plantar, trabajo, lista, obraEn, noSePuede, noHayArsenal, cupo } from './obras.js';
+import { OBRAS, PEDIDOS, ARSENAL, PESADO, lugar, enMundo } from './lotes.js';
+import { OBRA, inicial, etapa, parte, plantar, trabajo, lista, obraEn, noSePuede, noHayArsenal, cupo } from './obras.js';
 import { COSTO_ARMA, COSTO_PIEZA, costoEquipo } from './costos.js';
 import { SUPPLY } from './suministros.js';
 import { zoneOf } from '../armory-data.js';
@@ -164,7 +164,7 @@ export function makeObrador({ scene, ctl, touch, audio, note, toast, send, loado
   const btn = $('obraBtn'),
     card = $('obraCard'),
     menu = $('obraMenu');
-  let estado = lotes.map(nueva),
+  let estado = lotes.map(inicial),
     cerca = -1, // obra para trabajar
     pide = -1, // taller o arsenal para usar
     abierto = -1,
@@ -174,11 +174,11 @@ export function makeObrador({ scene, ctl, touch, audio, note, toast, send, loado
     modo = -1; // armería abierta desde este arsenal
   const txt = (el, s) => el.textContent !== s && (el.textContent = s);
   const nombre = (i) => OBRAS[lotes[i].kind].name;
-  const sitio = (i) => points[lotes[i].point].name.toUpperCase();
+  const sitio = (i) => (lotes[i].base === undefined ? points[lotes[i].point].name.toUpperCase() : 'BASE');
   const pideArsenal = () => costoEquipo({ ...loadout() }, arsenal.puesto()) + (loadout().role !== arsenal.puesto().role ? OBRA.role : 0);
   function entradas(i) {
     const l = lotes[i],
-      pt = state.points[l.point];
+      pt = lugar(state, l);
     if (l.kind === ARSENAL) {
       const why = noHayArsenal(state, me.team, i),
         full = me.grenades >= ROLES[me.role || 0].grenades;
@@ -215,7 +215,7 @@ export function makeObrador({ scene, ctl, touch, audio, note, toast, send, loado
   function pintarMenu() {
     const i = abierto,
       list = entradas(i),
-      pt = state.points[lotes[i].point],
+      pt = lugar(state, lotes[i]),
       job = estado[i].job,
       key = [i, Math.floor(pt.supply), job ? Math.ceil(job.left) : '', ...list.map((o) => o.off + o.nota + o.extra)].join('|');
     ctl.menu = (n) => {
@@ -248,7 +248,7 @@ export function makeObrador({ scene, ctl, touch, audio, note, toast, send, loado
   };
   function interfaz() {
     const live = me && me.hp > 0 && me.vehicle < 0 && !(me.trip > 0) && !(me.ko > 0) && !me.drag && state.phase === 'playing',
-      mio = (l) => state.points[l.point].owner === me.team;
+      mio = (l) => lugar(state, l).owner === me.team;
     cerca = live ? obraEn(me.x, me.z, OBRA.reach, false, (l) => mio(l) && trabajo(estado[l.i])) : -1;
     pide = live ? obraEn(me.x, me.z, OBRA.menu, true, (l) => mio(l) && lista(estado[l.i])) : -1;
     if (abierto >= 0 && (pide !== abierto || !live)) cerrar();
@@ -270,7 +270,7 @@ export function makeObrador({ scene, ctl, touch, audio, note, toast, send, loado
     const ob = estado[i],
       l = lotes[i],
       o = OBRAS[l.kind],
-      pt = state.points[l.point],
+      pt = lugar(state, l),
       done = lista(ob);
     txt(card.children[0], o.name);
     txt(card.children[1], '■ ' + Math.floor(pt.supply));
@@ -336,7 +336,7 @@ export function makeObrador({ scene, ctl, touch, audio, note, toast, send, loado
     },
     olvidar() {
       for (const f of fichas) f.key = '';
-      estado = lotes.map(nueva);
+      estado = lotes.map(inicial);
       lotes.forEach((l) => plantar(l.i, estado[l.i]));
       cerrar();
       modo = -1;
@@ -419,6 +419,7 @@ export function makeObrador({ scene, ctl, touch, audio, note, toast, send, loado
     // ---------- Armería con precios ----------
     // Mientras está abierta desde un arsenal: cada arma y pieza muestra lo que cuesta ponérsela.
     precio(o) {
+      if (lotes[modo]?.base !== undefined) return 0;
       if (o.type === 'gun') return COSTO_ARMA[o.gun] || 0;
       return COSTO_PIEZA[o.zone]?.cost[zoneOf(o.zone).options.findIndex((q) => q.key === o.option)] || 0;
     },
@@ -428,7 +429,8 @@ export function makeObrador({ scene, ctl, touch, audio, note, toast, send, loado
     total: pideArsenal,
     notaArsenal() {
       const n = pideArsenal(),
-        have = state ? Math.floor(state.points[lotes[modo]?.point]?.supply || 0) : 0;
+        have = state && lotes[modo] ? Math.floor(lugar(state, lotes[modo]).supply) : 0;
+      if (lotes[modo]?.base !== undefined) return 'EN LA BASE EL EQUIPO NO SE COBRA';
       return n > have ? 'CUESTA ■ ' + n + '  ·  EL SECTOR TIENE ■ ' + have : n ? 'CONFIRMAR CUESTA ■ ' + n + ' DE ■ ' + have : 'LO QUE LLEVÁS PUESTO NO SE PAGA';
     },
     // Al cerrar la armería: confirma y paga, o deja todo como estaba.

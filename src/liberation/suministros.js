@@ -1,7 +1,7 @@
 // Suministros de Liberation: cada bando recibe barcos en su puerto, un camión lleva la carga a los sectores
 // propios y con esa carga se reaparece ahí. Solo cuentas: lo usan el servidor (match.js), los bots y el dibujo.
 export const SUPPLY = {
-  start: 300, // lo que hay en cada puerto al empezar
+  start: 500, // lo que hay en cada puerto al empezar
   port: 1500, // lo más que entra en un puerto
   ship: 200, // lo que descarga cada barco
   every: 150, // segundos entre barcos

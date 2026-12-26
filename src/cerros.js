@@ -1,5 +1,5 @@
 // Los cerros que rodean el campo, afuera del terreno jugable: la misma cuenta para dibujarlos (world.js) y para que
-// las balas y los proyectiles peguen donde se los ve. Cuarenta y ocho anillos de 256 puntos, cada vez más separados.
+// las balas y los proyectiles peguen donde se los ve. Cuarenta y nueve anillos de 256 puntos, cada vez más separados.
 import { height, ground, desert, coast, seeded } from './map.js';
 const { abs, min, max, floor } = Math;
 const clamp = (x) => max(0, min(1, x)),
@@ -18,7 +18,7 @@ export function noise(x, z) {
   return mix(mix(field[p + i], field[p + j], a), mix(field[q + i], field[q + j], a), b);
 }
 export const AROUND = 256,
-  RINGS = 47;
+  RINGS = 48; // múltiplo de 16, para poder aliviarlos (relieve.js)
 const FAR = 853,
   outOf = (k) => FAR * (k / RINGS) ** 1.46;
 // Punto i del anillo k, con los ruidos que usa el dibujo para el color.

@@ -1,14 +1,16 @@
-import {stoneVertices} from './stone.js';
+import { stoneVertices, stoneFar } from './stone.js';
 import * as T from 'three';
 import { trunk, palm, broadCrown, pineCrown, cypressCrown, shrub, thicket, foliage, leafPhoto, broadleaf, needles, scales } from './trees.js';
 import { photosReady } from './fotos.js';
 import { unaVez, enPlaca } from './memoria.js';
 import { bushes } from './matorrales.js';
 import { closeBushes, rustling, FLAT_TRIM } from './matas.js';
+import { crearRelieve } from './relieve.js';
+import { tenderSuelo, inclinacion, LEE_NORMAL, USA_NORMAL } from './suelo.js';
 import { noise, field, hillPoint, AROUND, RINGS } from './cerros.js';
 import { rankLeaves, thinning, parte } from './fundido.js';
 import { life } from './vida.js';
-import { height, smoothHeight, objects, solids, points, bases, vehicles, road, flank, outer, roadDistance, laneDistance, seeded, desert, coast, city, CALLES, PLAZA, calzada, pavimento, LETTERS, bounds, inside, soil, MILL, millHole, millOpen, library } from './map.js';
+import { CELL, height, smoothHeight, objects, solids, points, bases, vehicles, road, flank, outer, roadDistance, laneDistance, seeded, desert, coast, city, CALLES, PLAZA, calzada, pavimento, LETTERS, bounds, inside, soil, MILL, millHole, millOpen, library } from './map.js';
 import { flags } from './banderas.js';
 import { furnish } from './props.js';
 import { landscape, surfaceOf } from './liberation/paisaje.js';
@@ -387,7 +389,8 @@ function landTexture() {
   return tex;
 }
 let soilMap = null; // color del suelo, también para el pasto
-const groundMaterial = (map) => {
+// inclina: la inclinación de cada punto del terreno (suelo.js), de cols × rows.
+const groundMaterial = (map, inclina, cols, rows) => {
   soilMap = map;
   // Tres materiales mezclados por altura: el del lugar (pasto o arena), tierra en caminos y patios
   // y roca en las laderas. Cada uno con su grano, su relieve y dos escalas para que no se repita.
@@ -397,8 +400,10 @@ const groundMaterial = (map) => {
       sh.vertexShader = 'uniform highp sampler2DArray surf;varying float vWide;\n' + sh.vertexShader.replace('#include <fog_vertex>', '#include <fog_vertex>\nvWide=mix(.72,1.3,clamp(.533+.66*(textureLod(surf,vec3(vWp.xz*.043+.4,16.),6.).a-.466),0.,1.))*mix(.9,1.1,clamp(.86+.66*(textureLod(surf,vec3(vWp.zx*.017,10.),5.).a-.517),0.,1.));');
       sh.fragmentShader = 'varying float vWide;\n' + sh.fragmentShader;
     }
+    sh.uniforms.inclina = { value: inclina };
     sh.fragmentShader =
       `#define TIER ${shadeTier}
+      uniform sampler2D inclina;vec3 gWn;
       uniform vec3 surfMean[${COUNT}];
       vec3 surfT=vec3(0.);float surfK=0.;
       // Cada foto dividida por su color medio (surfMean, ya calculado): queda solo el dibujo.
@@ -408,6 +413,7 @@ const groundMaterial = (map) => {
         .replace(
           '#include <map_fragment>',
           `
+      ${LEE_NORMAL(`(vMapUv*vec2(${cols - 1}.,${rows - 1}.)+.5)/vec2(${cols}.,${rows}.)`)}
       vec4 biome=texture2D(map,vMapUv,-1.1);
       vec2 gp=vWp.xz;float far=distance(vWp,cameraPosition);
       const int LA=${desert ? '10' : '24'};
@@ -429,7 +435,7 @@ const groundMaterial = (map) => {
       lit=smoothstep(.50,.62,lit)*.8*smoothstep(130.,50.,far);
       if(lit>0.){vec4 L=lay(gp/SURF_SIZE[25],25);A=mix(A,vec4(L.rgb*vec3(1.18,.92,.86),L.a),smoothstep(.35,.65,lit*.9+.4*(L.a-A.a)));}
       #endif`}
-      float slope=smoothstep(.80,.62,vWn.y);
+      float slope=smoothstep(.80,.62,gWn.y);
       float kb=clamp((biome.a-.5)*2.4+.5+(B.a-A.a)*1.1,0.,1.);
       vec3 det=mix(A.rgb,B.rgb,kb);
       // Variación grande, para que el dibujo no se note repetido.
@@ -488,71 +494,117 @@ const groundMaterial = (map) => {
       #endif
     `,
         )
+        .replace('#include <normal_fragment_begin>', USA_NORMAL)
         .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + BUMP);
   });
 };
-function ground(scene) {
-  const mat = groundMaterial(landTexture());
-  for (let i = -X; i < X; i += 168)
-    for (let j = -Z; j < Z; j += 168) {
-      const geo = new T.PlaneGeometry(168, 168, 48, 48);
-      geo.rotateX(-PI / 2);
-      geo.translate(i + 84, 0, j + 84);
-      const p = geo.attributes.position,
-        n = geo.attributes.normal,
-        uv = geo.attributes.uv;
-      for (let k = 0; k < p.count; k++) {
-        const x = p.getX(k),
-          z = p.getZ(k);
-        p.setY(k, height(x, z));
-        const a = smoothHeight(x - 1, z) - smoothHeight(x + 1, z),
-          b = smoothHeight(x, z - 1) - smoothHeight(x, z + 1);
-        const f = 1 / sqrt(4 + a * a + b * b);
-        n.setXYZ(k, a * f, 2 * f, b * f);
-        uv.setXY(k, (x + X) / (2 * X), (z + Z) / (2 * Z));
-      }
-      const m = new T.Mesh(geo, mat);
-      m.receiveShadow = true;
-      m.renderOrder = 5; // el suelo, después de todo lo que lo tapa
-      scene.add(m);
-    }
+function ground(scene, mobile) {
+  const cols = (2 * X) / CELL + 1,
+    rows = (2 * Z) / CELL + 1,
+    normal = (i, j) => {
+      const x = i * CELL - X,
+        z = j * CELL - Z,
+        a = smoothHeight(x - 1, z) - smoothHeight(x + 1, z),
+        b = smoothHeight(x, z - 1) - smoothHeight(x, z + 1),
+        f = 1 / sqrt(4 + a * a + b * b);
+      return [a * f, 2 * f, b * f];
+    };
+  return tenderSuelo(scene, groundMaterial(landTexture(), inclinacion(cols, rows, normal), cols, rows), { cols, rows, paso: CELL, lx: X, lz: Z, height, normal, angulo: mobile ? 0.0012 : 0.0009 });
 }
 
+// Los cerros de alrededor: se guardan todos sus puntos en dos texturas (color e inclinación) y la malla lleva solo los
+// que hacen falta para la silueta, según lo más cerca que se los puede mirar. No cambia nunca: se arma una vez.
 function hills(scene) {
-  const p = [],
-    col = [],
+  const N = AROUND,
+    K = RINGS,
+    cols = N + 1,
+    full = new T.BufferGeometry(),
+    p = [],
     ind = [],
-    N = AROUND,
-    K = RINGS;
-  for (let k = 0; k <= K; k++) {
+    lejos = [],
+    tono = new Uint16Array(N * (K + 1) * 4);
+  for (let k = 0; k <= K; k++)
     for (let i = 0; i < N; i++) {
-      const { x, y, z, out, n1, n2, n3, range } = hillPoint(k, i);
+      const { x, y, z, out, n1, n2, n3, range } = hillPoint(k, i),
+        q = k * N + i;
       p.push(x, y, z);
+      lejos.push(out);
       const c = new T.Color(0x707646).lerp(new T.Color(0x223b2f), smooth(out / 85) * (0.34 + n3 * 0.56));
       c.lerp(new T.Color(0x566376), range).multiplyScalar(0.69 + n1 * 0.77);
       if (desert) c.set(0xc08a5c).lerp(new T.Color(0x9a5a3c), n2 * 0.9).multiplyScalar(0.8 + n1 * 0.35);
-      col.push(c.r, c.g, c.b);
+      [c.r, c.g, c.b, 1].forEach((v, a) => (tono[q * 4 + a] = T.DataUtils.toHalfFloat(v)));
       if (k < K) {
-        const j = k * N + i,
-          b = k * N + ((i + 1) % N);
-        ind.push(j, b, b + N, j, b + N, j + N);
+        const b = k * N + ((i + 1) % N);
+        ind.push(q, b, b + N, q, b + N, q + N);
       }
     }
+  full.setAttribute('position', new T.Float32BufferAttribute(p, 3));
+  full.setIndex(ind);
+  full.computeVertexNormals();
+  const nor = full.attributes.normal,
+    colores = new T.DataTexture(tono, N, K + 1, T.RGBAFormat, T.HalfFloatType);
+  colores.minFilter = colores.magFilter = T.LinearFilter;
+  colores.wrapS = T.RepeatWrapping;
+  colores.needsUpdate = true;
+  const pos = new Float32Array(cols * (K + 1) * 3),
+    uv = new Float32Array(cols * (K + 1) * 2);
+  for (let k = 0, q = 0; k <= K; k++)
+    for (let i = 0; i < cols; i++, q++) {
+      for (let a = 0; a < 3; a++) pos[q * 3 + a] = p[(k * N + (i % N)) * 3 + a];
+      uv[q * 2] = (i + 0.5) / N;
+      uv[q * 2 + 1] = (k + 0.5) / (K + 1);
+    }
+  const v = (q, a) => pos[q * 3 + a],
+    [ix, n] = crearRelieve({
+      cols,
+      rows: K + 1,
+      vuelta: true,
+      otra: true,
+      // Pegado al campo van todos, que ahí también pegan las balas; más afuera, lo que se corre visto desde el borde.
+      desvio: (q, a, b) => {
+        const out = lejos[((q / cols) | 0) * N + ((q % cols) % N)];
+        if (out < 45) return 9;
+        return Math.hypot(...[0, 1, 2].map((e) => v(q, e) - (v(a, e) + v(b, e)) / 2)) / (0.002 * (out + 20));
+      },
+    }).elegir();
+  // En ocho gajos: los que quedan a la espalda no se dibujan. Miran al revés que el suelo: los anillos van hacia afuera.
+  const mat = hillMaterial({ colores, inclina: inclinacion(N, K + 1, (i, k) => [nor.getX(k * N + i), 0, nor.getZ(k * N + i)], true) }),
+    P = new T.BufferAttribute(pos, 3),
+    U = new T.BufferAttribute(uv, 2),
+    gajos = Array.from({ length: 8 }, () => []);
+  for (let i = 0; i < n; i += 3) gajos[min(7, (((ix[i] % cols) + (ix[i + 1] % cols) + (ix[i + 2] % cols)) / 3 / N) * 8 | 0)].push(ix[i + 2], ix[i + 1], ix[i]);
+  const caja = new T.Box3(),
+    punto = new T.Vector3();
+  for (const g of gajos) {
+    const geo = new T.BufferGeometry();
+    geo.setAttribute('position', P);
+    geo.setAttribute('uv', U);
+    geo.setIndex(new T.BufferAttribute(Uint16Array.from(g), 1));
+    caja.makeEmpty();
+    for (const q of g) caja.expandByPoint(punto.fromBufferAttribute(P, q));
+    geo.boundingSphere = caja.getBoundingSphere(new T.Sphere());
+    const m = new T.Mesh(geo, mat);
+    m.renderOrder = 6;
+    m.name = 'cerros';
+    m.matrixAutoUpdate = false;
+    scene.add(m);
   }
-  const geo = new T.BufferGeometry();
-  geo.setAttribute('position', new T.Float32BufferAttribute(p, 3));
-  geo.setAttribute('color', new T.Float32BufferAttribute(col, 3));
-  geo.setIndex(ind);
-  geo.computeVertexNormals();
-  const range = new T.Mesh(geo, hillMaterial());
-  range.renderOrder = 6;
-  scene.add(range);
 }
-function hillMaterial() {
+// mapas: color e inclinación en texturas (los cerros aliviados); sin eso, los colores van en cada punto.
+function hillMaterial(mapas) {
   const slopes = cloudNoise();
-  const mat = new T.MeshLambertMaterial({ vertexColors: true });
+  const mat = new T.MeshLambertMaterial({ vertexColors: !mapas });
+  mat.customProgramCacheKey = () => 'cerro' + !!mapas;
   mat.onBeforeCompile = (s) => {
     s.uniforms.slopes = { value: slopes };
+    if (mapas) {
+      s.uniforms.colores = { value: mapas.colores };
+      s.uniforms.inclina = { value: mapas.inclina };
+      s.vertexShader = 'varying vec2 vPt;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvPt=uv;');
+      s.fragmentShader =
+        'varying vec2 vPt;uniform sampler2D colores;uniform sampler2D inclina;vec3 gWn;\n' +
+        s.fragmentShader.replace('#include <color_fragment>', LEE_NORMAL('vPt') + 'diffuseColor.rgb*=texture2D(colores,vPt).rgb;').replace('#include <normal_fragment_begin>', USA_NORMAL);
+    }
     s.vertexShader =
       'varying vec3 location;\n' +
       s.vertexShader.replace(
@@ -630,7 +682,9 @@ export function makeWorld(scene, renderer, quality = 2) {
     );
   const shoreline = coast ? landscape(scene, { skin, triplanar, plants, leaves, noise, field, dataTexture, cloudNoise, hillMaterial, groundMaterial, cards, indoors, lightDir, tier: () => shadeTier }, mobile) : null;
   const urbana = city ? vestir(scene, { skin, celular: mobile }) : null;
-  if (!coast) hills(scene), ground(scene);
+  if (!coast) hills(scene);
+  const piso = coast ? null : ground(scene, mobile);
+  let lupa = 1;
   const structures = buildVillage(scene);
   const furniture = furnish(scene, lightDir, mobile);
   const alive = life(scene, furniture.mat, mobile, scene.fog?.color ?? (desert ? 0xd9b48c : 0xa9bcc6));
@@ -720,6 +774,8 @@ export function makeWorld(scene, renderer, quality = 2) {
     setTier,
     sparse: (on) => furniture.sparse(on),
     lean: (k) => grass.lean(k),
+    // Cuánto acerca la lente de la mira: el terreno lejano se afina en la misma medida.
+    lupa: (k) => (lupa = k),
     reach: (k) => grass.reach(k),
     shadows(level) {
       if (level === shade) return;
@@ -750,6 +806,12 @@ export function makeWorld(scene, renderer, quality = 2) {
       horizon(t, camera.position);
       banners.update(t, dt, camera, points);
       structures(t, camera);
+      const zoom = min(3, max(1, 60 / max(12, camera.fov))) * lupa;
+      camera.getWorldDirection(look);
+      const yaw = Math.atan2(-look.x, -look.z),
+        ancho = (360 / PI) * Math.atan(Math.tan((camera.fov * PI) / 360) * camera.aspect);
+      (piso || shoreline?.piso)?.update(camera.position, yaw, zoom, ancho);
+      grass.piedras(camera.position, yaw, zoom, ancho);
       shoreline?.update(t, dt, camera);
       urbana?.update(t, camera.position);
       furniture.update(t, dt, camera);
@@ -2512,21 +2574,66 @@ function vegetation(scene, mobile) {
       if (thinned) sectors.push({ stand, limbs, full: shape.leaves, sparse, small: k === 3 ? 210 : k === 6 ? 460 : 0, far: null });
     }
   }
+  // Piedras: cerca, la misma forma con la que se choca; de lejos, una de 28 caras (stone.js); las que quedan atrás o miden
+  // menos de un par de píxeles no se mandan. La de la sombra fija va entera y no se dibuja.
   const stones = objects.filter((o) => o.kind === 'rock'),
-    boulder = new T.BufferGeometry();
-  boulder.setAttribute('position',new T.Float32BufferAttribute(stoneVertices,3));boulder.computeVertexNormals();
-  const rock = new T.InstancedMesh(
-    boulder,
-    triplanar(new T.MeshLambertMaterial(), 'roca', 17, 2.6, desert ? 1.45 : 1.0),
-    stones.length,
-  );
+    corte = (v) => {
+      const g = new T.BufferGeometry();
+      g.setAttribute('position', new T.Float32BufferAttribute(v, 3));
+      g.computeVertexNormals();
+      return g;
+    },
+    piel = triplanar(new T.MeshLambertMaterial(), 'roca', 17, 2.6, desert ? 1.45 : 1.0),
+    boulder = corte(stoneVertices),
+    rock = new T.InstancedMesh(boulder, piel, stones.length),
+    piedras = [boulder, corte(stoneFar)].map((g) => {
+      const m = new T.InstancedMesh(g, piel, stones.length);
+      m.instanceMatrix.setUsage(T.DynamicDrawUsage);
+      m.receiveShadow = true;
+      m.frustumCulled = false;
+      m.count = 0;
+      m.name = 'piedras';
+      scene.add(m);
+      return m;
+    });
+  piedras[0].castShadow = true;
   stones.forEach(({ x, y, z, w, h, d, phase }, i) => {
     instance(rock, i, x, y + h * 0.27, z, w * 0.53, h, d * 0.55, phase * 0.93 - 0.46);
     desert ? tint.setRGB(0.92, 0.6, 0.4).multiplyScalar(0.62 + phase * 0.45) : tint.setScalar(0.55 + phase * 0.36);
     rock.setColorAt(i, tint);
   });
-  rock.castShadow = rock.receiveShadow = rock.userData.fixed = true;
+  if (stones.length) for (const m of piedras) m.instanceColor = new T.InstancedBufferAttribute(new Float32Array(stones.length * 3), 3).setUsage(T.DynamicDrawUsage);
+  rock.castShadow = rock.userData.fixed = true;
+  rock.visible = false;
   scene.add(rock);
+  const mirada = { x: 1e9, z: 0, yaw: 9, zoom: 0, abre: 0 };
+  const elegirPiedras = (p, yaw, zoom, abre) => {
+    const giro = Math.atan2(sin(yaw - mirada.yaw), cos(yaw - mirada.yaw));
+    if (Math.hypot(p.x - mirada.x, p.z - mirada.z) < 4 && abs(giro) < 0.2 && abs(zoom - mirada.zoom) < 0.2 && abs(abre - mirada.abre) < 12) return;
+    Object.assign(mirada, { x: p.x, z: p.z, yaw, zoom, abre });
+    const n = [0, 0],
+      dx = -sin(yaw),
+      dz = -cos(yaw),
+      borde = cos(min(PI, (abre * PI) / 360 + 0.32));
+    stones.forEach((s, i) => {
+      const x = s.x - p.x,
+        z = s.z - p.z,
+        d = Math.hypot(x, z),
+        size = max(s.w, s.h, s.d);
+      if (d > 60 && x * dx + z * dz < borde * d - size) return;
+      if (d > size * 520 * zoom) return;
+      const k = d > max(60, size * 72 * zoom) ? 1 : 0,
+        m = piedras[k],
+        q = n[k]++;
+      m.instanceMatrix.array.set(rock.instanceMatrix.array.subarray(i * 16, i * 16 + 16), q * 16);
+      m.instanceColor.array.set(rock.instanceColor.array.subarray(i * 3, i * 3 + 3), q * 3);
+    });
+    piedras.forEach((m, k) => {
+      m.count = n[k];
+      m.visible = n[k] > 0;
+      m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = true;
+    });
+  };
 
   // ---------- Pasto ----------
   const meadow = { skin },
@@ -2749,5 +2856,6 @@ function vegetation(scene, mobile) {
     grassRings[2]?.size(R[2] * k, R[1] * k * 0.75, 0.4, R[2]);
     grassRings[3]?.size(R[0] * k * 1.2, -9, 0.4, R[0] * 1.2);
   }
+  update.piedras = elegirPiedras;
   return update;
 }

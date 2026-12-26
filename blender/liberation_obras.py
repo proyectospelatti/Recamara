@@ -48,7 +48,7 @@ def tacho_herramientas(x, z, ry=0, col=0xa8402f):
             for b in (-1, 1): torno('goma', NEGRO, [(a * .27 - .025, .07), (a * .27 + .025, .07)], (.07, b * .15), 10, 'x')
 def tablon(x0, x1, y, z, w, e=.05, col=None, mat='wood'): caja(mat, col or uno((MAD, MAD2, MAD3, 0x94795a)), ((x0 + x1) / 2, y, z), (abs(x1 - x0), e, w), (0, an(.006), 0), b=.008)
 
-TRAZOS = dict(T='0525 5150', A='0004 0425 2545 4440 0242', L='0500 0040', E='0500 0040 0232 0545', R='0005 0535 3544 4433 3302 2240', S='4534 3514 1403 0332 3241 4130 3000', N='0005 0540 4045')
+TRAZOS = dict(T='0545 2520', A='0004 0425 2545 4440 0242', L='0500 0040', E='0500 0040 0232 0545', R='0005 0535 3544 4433 3302 2240', S='4534 3514 1403 0332 3241 4130 3000', N='0005 0540 4045')
 def letrero(texto, x, y, z, h, col=0xe8dfc4):
     """Letras pintadas a mano con trazos rectos. Miran hacia -z; el texto se lee desde el frente."""
     if E.niv == 2: return
@@ -385,7 +385,7 @@ def ta_red():
     for i in range(3): paño('red', lambda u, v: (lambda x, z: Vector((x, max(.95, _alto(x, z)), z)))((u - .5) * 8.0, -3.3 + (i + v) * 2.2), 16, 6, 'calado', 3, 1); paso()
     for s in (-1, 1): _tirante((s * 3.6, 2.0, -2.9), (s * 4.0, 0, -3.3)); _tirante((s * 3.5, 1.7, 2.9), (s * 4.0, 0, 3.35))
     cano('goma', NEGRO, [(0, 2.72, 2.4), (.05, 2.55, 1.2), (0, 2.4, .1)], .01, 5, 3); torno('paint', OLIVA2, [(2.18, .17), (2.2, .16), (2.32, .05), (2.42, .03)], (0, .1), 14, 'y'); torno('glow', 0xffe2a8, [(2.13, .02), (2.16, .06), (2.21, .06)], (0, .1), 10, 'y'); punto('luz', 0, 2.1, .1)
-    if E.niv < 2: caja('wood', 0x8f8468, (0, 2.42, -2.42), (1.7, .38, .035), b=.012); letrero('ARSENAL', 0, 2.42, -2.445, .2)
+    if E.niv < 2: caja('wood', 0x8f8468, (0, 2.30, -2.98), (1.7, .38, .035), b=.012); letrero('ARSENAL', 0, 2.30, -3.005, .2)
     for x, z, g in ((-1.95, 1.9, .42), (0, 2.25, 0), (1.95, 1.9, -.42)): c_caja((x, .95, z), (1.6, 1.8, .42), g)
     c_caja((-1.2, .5, -1.35), (2.9, .86, .62)); c_caja((2.35, .85, -.9), (.36, 1.6, 1.3), mat='tela'); c_caja((2.5, .33, .78), (.5, .55, 1.0)); c_caja((-2.73, .33, .68), (.5, .55, 1.0)); c_caja((0, 2.62, 0), (6.4, .3, 5.0), mat='tela')
     punto('uso', .9, 0, -.4)

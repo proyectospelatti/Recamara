@@ -11,7 +11,7 @@ const FILES = ['codec', 'enlace', 'shared', 'match', 'map', 'entorno', 'collisio
 // b1bf216741: v149 y v150 (lo que cambia es de cada servidor: acomodo de muebles y no apuntar arrastrándose).
 // cedaf2e278 y 98ae0d726b: v151 a v153. Desde la v154 a pie se camina con peso, pero solo quien lo pide (input.peso).
 // cae87c8ebe: v142 a v148 (se agrega un mapa; los otros tres, la red y el movimiento quedan igual).
-export const SIRVE = ['b1bf216741', 'cae87c8ebe', '2f8e680dc9', '301541dee0', 'b673e8fb93', 'cedaf2e278', '98ae0d726b', 'cff5ed1958', '908ef57b77'];
+export const SIRVE = ['b1bf216741', 'cae87c8ebe', '2f8e680dc9', '301541dee0', 'b673e8fb93', 'cedaf2e278', '98ae0d726b', 'cff5ed1958', '908ef57b77', 'c16bf76dd9'];
 // Desde la v156 El Istmo tiene lotes para construir: otro terreno y más datos por la red. Las de arriba siguen entrando a
 // los demás mapas, pero las salas del Istmo solo se le muestran a la misma versión y a estas.
 export const SIRVE_ISTMO = [];

@@ -207,7 +207,7 @@ export function crearDespliegue({ costo, dibujar, mandar, tomar, soltar, clase, 
     ficha.style.setProperty('--c', no && dueno === me.team ? '#ffb45a' : TINT[dueno] || '#d8dbd0');
     pone($('.vvEst'), no || (i < 0 ? 'Siempre disponible, sin gastar suministros' : 'Tuyo. Volver acá gasta ' + (costo?.() ?? SUPPLY.spawn) + ' suministros'));
     // Lo que ya hay construido: ahí se piden vehículos o se cambia el equipo.
-    const hay = state.obras ? lotes.filter((l) => l.point === i && dueno === me.team && state.obras[l.i].progress >= 1).map((l) => OBRAS[l.kind].name) : [],
+    const hay = state.obras ? lotes.filter((l) => l.point === i && (i >= 0 || l.base === me.team) && dueno === me.team && state.obras[l.i].progress >= 1).map((l) => OBRAS[l.kind].name) : [],
       caja = $('.vvObras');
     if (caja.dataset.k !== hay.join()) (caja.dataset.k = hay.join()), caja.replaceChildren(...hay.map((n) => Object.assign(document.createElement('span'), { textContent: n })));
     pone(datos[0], String(Math.floor((i < 0 ? state.port?.[me.team] : dueno === me.team ? pt.supply : 0) || 0)));

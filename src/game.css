@@ -4845,3 +4845,9 @@ body #join:has(#jugarYa:not([hidden])) #otros #onlineOpen { border-color: #efb85
   #game #obraBtn { bottom: 11.2rem; }
 }
 #game #use:not([hidden]) ~ #obraBtn { transform: translateY(-4.6rem); animation: none; }
+/* Pantallas bajas: el menú del taller en dos columnas, para ver todos los vehículos sin deslizar. */
+@media (max-height: 520px) and (min-width: 560px) {
+  #game #obraMenu { width: min(40rem, 74vw); max-height: 92vh; display: grid; grid-template-columns: 1fr 1fr; gap: 0 0.5rem; }
+  #game #obraMenu[hidden] { display: none; }
+  #obraMenu header, #obraMenu footer, #obraMenu p { grid-column: 1 / -1; }
+}

@@ -590,20 +590,24 @@ export function makeFx(scene) {
     return dir.clone().add(v).normalize();
   }
   // ojo: el arma está en las manos, en primera persona; ahí el fuego lo dibuja la propia arma (rifle.js).
+  let bocanada = 0; // último tiro propio: en ráfaga el humo no se amontona delante de la vista
   function muzzle(pos, dir, near, own, ojo) {
     if (!ojo) llamas.add(pos, dir, 0.4, 0.055);
     // Chispas de pólvora con estela
     for (let i = 0; i < many(ojo ? 3 : near ? 5 : 2); i++)
       glow.add({ pos, vel: cone(dir, 0.38).multiplyScalar(rnd(16, 34)), life: rnd(0.06, 0.17), size: [0.013, 0.008], stretch: 0.28, color: 0xffe0a8, frame: STREAK, drag: 4, cool: 1 });
-    // Humo y bocanada de gases que queda flotando
-    for (let i = 0; i < many(near ? 3 : 1); i++)
+    // Humo y bocanada de gases. Del arma propia, en plena ráfaga, apenas un velo que se va enseguida: no tapa lo que se apunta.
+    const now = performance.now(),
+      sigue = own && now - bocanada < 260;
+    if (own) bocanada = now;
+    for (let i = 0; i < (sigue ? 1 : many(near ? (own ? 2 : 3) : 1)); i++)
       dust.add({
         pos: pos.clone().addScaledVector(dir, rnd(0.05, 0.34)),
-        vel: dir.clone().multiplyScalar(rnd(0.9, 2.2)).add(V(rnd(-0.22, 0.22), rnd(0.25, 0.65), rnd(-0.22, 0.22))),
-        life: rnd(0.9, 1.75),
-        size: [0.07, rnd(0.5, 0.85)],
+        vel: dir.clone().multiplyScalar(own ? rnd(2.4, 4.2) : rnd(0.9, 2.2)).add(V(rnd(-0.22, 0.22), rnd(0.25, 0.65), rnd(-0.22, 0.22))),
+        life: own ? rnd(0.25, 0.45) : rnd(0.9, 1.75),
+        size: [0.07, own ? rnd(0.3, 0.5) : rnd(0.5, 0.85)],
         color: i === 0 ? 0xd8d2c6 : 0xb8b2a6,
-        alpha: own ? 0.22 : 0.35,
+        alpha: own ? (sigue ? 0.08 : 0.16) : 0.35,
         frame: SMOKE,
         drag: 1.8,
         spin: rnd(-1.1, 1.1),
@@ -1132,10 +1136,10 @@ export function makeFx(scene) {
     dust.add({
       pos: p.clone().add(V(rnd(-0.006, 0.006), 0.008, rnd(-0.006, 0.006))),
       vel: V(0.09 + w, rnd(0.34, 0.5) + 0.16 * k, 0.05 - w),
-      life: rnd(0.8, 1.15) + 0.6 * k,
-      size: [own ? 0.012 : 0.02, rnd(0.1, 0.17) + 0.1 * k],
+      life: rnd(0.6, 0.85) + 0.2 * k,
+      size: [own ? 0.012 : 0.02, rnd(0.07, 0.12) + 0.05 * k],
       color: 0xd6d2ca,
-      alpha: (own ? 0.2 : 0.26) + 0.2 * k,
+      alpha: (own ? 0.22 : 0.24) + 0.13 * k,
       frame: SMOKE,
       drag: 0.7,
       spin: rnd(-1.6, 1.6),
@@ -1289,7 +1293,7 @@ export function makeFx(scene) {
         // Con silenciador apenas un destello en la punta y un hilo de humo.
         if (dist < 120) {
           glow.add({ pos: a, life: 0.04, size: [0.06, 0.1], color: 0xffc888, alpha: own ? 0.25 : 0.4, frame: GLOW });
-          dust.add({ pos: a.clone().addScaledVector(dir, 0.05), vel: dir.clone().multiplyScalar(0.5).add(V(0, 0.25, 0)), life: rnd(0.6, 1.1), size: [0.04, 0.22], color: 0xc9c3b6, alpha: own ? 0.12 : 0.2, frame: SMOKE, drag: 1.6, fadeIn: 0.05 });
+          if (!own || performance.now() - bocanada > 260) (bocanada = own ? performance.now() : bocanada), dust.add({ pos: a.clone().addScaledVector(dir, 0.05), vel: dir.clone().multiplyScalar(own ? 1.4 : 0.5).add(V(0, 0.25, 0)), life: own ? rnd(0.3, 0.5) : rnd(0.6, 1.1), size: [0.04, 0.22], color: 0xc9c3b6, alpha: own ? 0.1 : 0.2, frame: SMOKE, drag: 1.6, fadeIn: 0.05 });
         }
       } else if (dist < 320) muzzle(a, dir, dist < 70, own, own && dist < 1.3);
       if (dist < 90) sweep(a, dir, (quiet ? 0.45 : 1) * (m.pellet ? 0 : 1), own, !!roomAt(a));
