@@ -10,11 +10,12 @@ const FILES = ['codec', 'enlace', 'shared', 'match', 'map', 'entorno', 'collisio
 // 2f8e680dc9: v141 (se suma la bocina, que quien no la conoce ignora, y la mira de punto rojo).
 // b1bf216741: v149 y v150 (lo que cambia es de cada servidor: acomodo de muebles y no apuntar arrastrándose).
 // cedaf2e278 y 98ae0d726b: v151 a v153. Desde la v154 a pie se camina con peso, pero solo quien lo pide (input.peso).
+// 603160ee3f: v157 (se suman los prismáticos: quien no los conoce no ve esa pose y nada más).
 // cae87c8ebe: v142 a v148 (se agrega un mapa; los otros tres, la red y el movimiento quedan igual).
-export const SIRVE = ['b1bf216741', 'cae87c8ebe', '2f8e680dc9', '301541dee0', 'b673e8fb93', 'cedaf2e278', '98ae0d726b', 'cff5ed1958', '908ef57b77', 'c16bf76dd9'];
+export const SIRVE = ['b1bf216741', 'cae87c8ebe', '2f8e680dc9', '301541dee0', 'b673e8fb93', 'cedaf2e278', '98ae0d726b', 'cff5ed1958', '908ef57b77', 'c16bf76dd9', '603160ee3f'];
 // Desde la v156 El Istmo tiene lotes para construir: otro terreno y más datos por la red. Las de arriba siguen entrando a
 // los demás mapas, pero las salas del Istmo solo se le muestran a la misma versión y a estas.
-export const SIRVE_ISTMO = [];
+export const SIRVE_ISTMO = ['603160ee3f'];
 export function seal() {
   const h = createHash('sha256');
   for (const f of FILES) h.update(readFileSync(new URL('src/' + f + '.js', import.meta.url)));

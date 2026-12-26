@@ -4851,3 +4851,20 @@ body #join:has(#jugarYa:not([hidden])) #otros #onlineOpen { border-color: #efb85
   #game #obraMenu[hidden] { display: none; }
   #obraMenu header, #obraMenu footer, #obraMenu p { grid-column: 1 / -1; }
 }
+/* ---------- Prismáticos ×10 ---------- */
+#touch #larga { right: calc(var(--pad) + 11.4rem); bottom: 17.9rem; width: 4.5rem; height: 4.5rem; }
+#touch #larga svg { width: 2.5rem; height: 2.5rem; }
+#touch #larga.active { background: #efb85ce0; border-color: #fff; color: #14100a; }
+#touch #larga.active svg { stroke: #14100a; color: #14100a; opacity: 1; filter: none; }
+#touch.driving #larga { display: none; }
+#larga10 { position: absolute; inset: 0; z-index: 0; pointer-events: none; --r: calc(47vmin * var(--k)); --d: calc(33vmin * var(--k));
+  background: radial-gradient(circle at 50% 50%, transparent 55%, #0a141055 100%); }
+#larga10::before { content: ''; position: absolute; inset: 0; background: #020303;
+  -webkit-mask: linear-gradient(#000, #000), radial-gradient(circle at calc(50% - var(--d)) 50%, #000 calc(var(--r) - 1.2vmin), transparent var(--r)), radial-gradient(circle at calc(50% + var(--d)) 50%, #000 calc(var(--r) - 1.2vmin), transparent var(--r)); -webkit-mask-composite: xor, source-over;
+  mask: linear-gradient(#000, #000), radial-gradient(circle at calc(50% - var(--d)) 50%, #000 calc(var(--r) - 1.2vmin), transparent var(--r)), radial-gradient(circle at calc(50% + var(--d)) 50%, #000 calc(var(--r) - 1.2vmin), transparent var(--r)); mask-composite: exclude, add; }
+#larga10[hidden] { display: none; }
+#larga10 .lgMira { position: absolute; left: 50%; top: 50%; width: 74vmin; height: 74vmin; transform: translate(-50%, -50%); fill: #0b0f0c; stroke: #0b0f0ccc; stroke-width: 0.28; opacity: var(--k); }
+#larga10 .lgDatos { position: absolute; left: 50%; top: calc(50% + 27vmin); transform: translateX(-50%); display: flex; gap: 1.1rem; align-items: baseline; font: 800 1.15rem Narrow; letter-spacing: 0.1em; color: #ffb27a; text-shadow: 0 0 0.5rem #ff5a1a99; opacity: var(--k); white-space: nowrap; }
+#larga10 .lgDatos b { min-width: 4.4rem; text-align: right; }
+#larga10 .lgDatos i { font-style: normal; color: #ffd9b8; }
+#game.largavista :is(#aim, #tip, #dirs, #obraBtn, #obraCard, #shoot, #shoot2, #reload, #jump, #toss, #laser, #ads, #launcher, #cycleGun, #viewFoot) { display: none; }

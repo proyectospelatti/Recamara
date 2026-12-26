@@ -50,14 +50,24 @@ function armRun(on, k = 0) {
 }
 const allow = () => !document.body.classList.contains('devOpen') && !$('game').hidden && $('dialog').hidden && $('mapPanel').hidden && $('settings').hidden && $('volver')?.hidden !== false && $('deploy')?.hidden !== false;
 function look(dx, dy) {
-  let sensitivity = (touch ? 3.35 / pantalla.w : 0.00235) * settings.sens * (ctl.tank && ctl.gunner ? 1.15 / SIGHTS[ctl.sight] : ctl.ads && !ctl.tank ? settings.adsSens * ctl.zoomSens : 1);
+  let sensitivity = (touch ? 3.35 / pantalla.w : 0.00235) * settings.sens * (ctl.tank && ctl.gunner ? 1.15 / SIGHTS[ctl.sight] : ctl.largaU > 0.72 ? 0.14 : ctl.ads && !ctl.tank ? settings.adsSens * ctl.zoomSens : 1);
   ctl.yaw -= dx * sensitivity;
   ctl.look -= dx * sensitivity;
   const pitch = Math.max(-1.38, Math.min(1.38, ctl.pitch - dy * sensitivity * (settings.invert ? -1 : 1)));
   ctl.lift += pitch - ctl.pitch;
   ctl.pitch = pitch;
 }
+// Prismáticos: se levantan y se bajan con la misma tecla o botón. Cualquier otra cosa que pida las manos los baja.
+function larga(on) {
+  if (!!ctl.larga === on || (on && !ctl.canLarga)) return;
+  ctl.larga = on;
+  $('larga').classList.toggle('active', on);
+  ctl.onLarga?.(on);
+}
+export const bajarLarga = () => larga(false);
 function action(k) {
+  if (k === 'larga') return larga(!ctl.larga);
+  if (/^(ads|reload|use|laser|launcher|cycleGun|bandage|drag|viewFoot)$/.test(k)) larga(false);
   if(k==='sight'){pickSight(ctl.sight+1);return}
   if(k==='viewTank'||k==='viewFoot'){ctl.changeView?ctl.changeView():(ctl.gunner=!ctl.gunner);return}
   if(k==='shellBtn'){ctl.pickShell?.();return}
@@ -85,6 +95,7 @@ function action(k) {
 // Granada: mantener apretado la prepara y muestra dónde cae; al soltar se lanza. Apuntar mientras
 // tanto alterna entre el tiro largo y el corto, y disparar la guarda.
 function prime() {
+  larga(false);
   if (ctl.nade || (ctl.canToss && !ctl.canToss())) return;
   ctl.nade = performance.now();
   ctl.soft = false;
@@ -103,6 +114,7 @@ export const handHeld = () => !!(keys.Space || ctl.hand);
 export function rest() {
   ctl.look = ctl.lift = 0;
   ctl.fire = ctl.ads = ctl.coax = ctl.hand = ctl.prone = ctl.crouch = right = false;
+  larga(false);
   unprime(false);
   keys = {};
   tap = {};
@@ -176,6 +188,9 @@ export function controlPacket(seq) {
     ...tap,
   };
   tap = {};
+  if (ctl.larga && (m.sprint || m.fire || m.ads)) larga(false);
+  // Con los prismáticos en las manos se camina despacio y no se tira; el arma vuelve recién cuando se guardan.
+  if (ctl.larga || ctl.largaU > 0.4) Object.assign(m, { larga: !!ctl.larga, f: m.f * 0.45, s: m.s * 0.45, sprint: false, ads: false, fire: false });
   if (m.build) Object.assign(m, { f: 0, s: 0, sprint: false, ads: false, fire: false, jump: false });
   return m;
 }
@@ -254,7 +269,7 @@ export function bind(pause) {
       if(ctl.tank && /^Digit[12]$/.test(code))ctl.pickShell?.(+code.slice(-1)-1);
       else if(ctl.tank && code==='KeyQ')ctl.pickShell?.();
       else if(/^Digit[1-4]$/.test(code))ctl.changeGun?.(+code.slice(-1)-1);
-      let k = { KeyZ:'prone',KeyV:'viewTank',KeyT:ctl.tank&&ctl.gunner?'sight':null,KeyC: 'crouch', Space: 'jump', KeyR: 'reload', KeyE: 'use', KeyL: 'laser', KeyF: 'swap', KeyX: 'drag', KeyB: 'bandage', KeyH: 'horn' }[code];
+      let k = { KeyZ:'prone',KeyV:'viewTank',KeyT:ctl.tank?(ctl.gunner?'sight':null):'larga',KeyC: 'crouch', Space: 'jump', KeyR: 'reload', KeyE: 'use', KeyL: 'laser', KeyF: 'swap', KeyX: 'drag', KeyB: 'bandage', KeyH: 'horn' }[code];
       if (code === 'KeyN' && !ctl.downed) ctl.cambiarModo?.();
       // Caído: R es rendirse. Médico con un caído al lado: E se mantiene para reanimar.
       if (ctl.downed) k = code === 'KeyR' ? (ctl.choosing ? null : 'giveup') : null;

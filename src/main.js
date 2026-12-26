@@ -43,7 +43,8 @@ import { jeep, drivingHands, hideHands, handsShown, wheelArms, updateJeep, defor
 import { quad, updateQuad } from './quad.js';
 import { armor, updateArmor, fireArmor } from './armor.js';
 import { devPanel, acts, online, unlocked } from './dev.js';
-import { cancelNade, $, ctl, SIGHTS, touch, bind, controlPacket, rest, lock, handHeld } from './controls.js';
+import { cancelNade, $, ctl, SIGHTS, touch, bind, controlPacket, rest, lock, handHeld, bajarLarga } from './controls.js';
+import { AUMENTO, MIRANDO, SUBIR, enLosOjos, enManos, OJOS, prismaticos, visor } from './prismaticos.js';
 import { drawMap, matchCard, hud, events, wipe, note, dist, spotted } from './hud.js';
 import { buildDeploy } from './deploy.js';
 import { crearDespliegue } from './despliegue.js';
@@ -653,6 +654,11 @@ const camWas = V(),
 let glideT = 1,
   glideTime = 0.5;
 let viewWas = 'eyes';
+// Prismáticos: cuánto subieron (0 a 1), los míos y la máscara de adentro.
+let largaU = 0,
+  largaAt = 0,
+  misLentes = null;
+const visor10 = visor($('game'));
 const fromBack = () => backK > 0.5 && !!backBody?.root.visible;
 // Desde los ojos también se ve el cuerpo propio: el tronco, las piernas y los pies.
 const ownEyes = () => settings.ownBody && !(backK > 0.02) && !!me && me.hp > 0 && me.vehicle < 0 && !(me.trip > 0) && !(me.ragdoll > 0) && !(me.ko > 0) && !ctl.downed;
@@ -724,6 +730,24 @@ function ownPort() {
   if (!gun) return null;
   gun.updateWorldMatrix(true, false);
   return gun.localToWorld(V(0.04, 0.05, -0.08));
+}
+// Prismáticos de otro soldado, o los míos vistos de afuera: las manos los llevan a los ojos.
+function susLentes(o, p, ip, own, dt, near) {
+  const u = (o.larga = own ? largaU : max(0, min(1, (o.larga || 0) + (p.larga && p.hp > 0 ? dt : -dt * 1.25) / SUBIR)));
+  if (!(u > 0) || p.vehicle >= 0 || p.hp <= 0 || (own && !fromBack())) {
+    if (o.lentes) o.lentes.visible = false;
+    return null;
+  }
+  if (!o.lentes) scene.add((o.lentes = prismaticos()));
+  const cara = o.root.userData.face;
+  return enManos(o.lentes, cara.localToWorld(V(...OJOS)), ip, u, near);
+}
+// Los míos desde los ojos: se ven subir hasta que tapan la vista.
+function misManos() {
+  const ver = largaU > 0 && largaU <= MIRANDO && !car && !fromBack();
+  if (ver && !misLentes) scene.add((misLentes = prismaticos()));
+  if (misLentes) misLentes.visible = ver;
+  return ver ? enLosOjos(misLentes, cam, largaU) : null;
 }
 function ownMuzzle() {
   const f = seenBody() && part(seenBody(), 'flash');
@@ -1808,6 +1832,7 @@ try {
 const modo = (g = me?.gun ?? 0) => (modosDe(g).includes(selector[g]) ? selector[g] : modosDe(g)[0]);
 const NOMBRE_MODO = ['AUTOMÁTICO', 'TIRO A TIRO', 'RÁFAGA DE 3'];
 ctl.modo = modo;
+ctl.onLarga = () => audio.aim();
 ctl.cambiarModo = () => {
   const g = me?.gun,
     hay = modosDe(g);
@@ -2262,6 +2287,7 @@ function sync(s) {
   if (old && !snap && me.vehicle === old.vehicle && me.seat === old.seat && !me.tripOut === !old.tripOut && old.vehicle >= 0 && me.trip > (old.trip || 0) && me.trip - (old.trip || 0) < 0.25) me.trip = old.trip || 0;
   for (let [k, other] of others) {
     if (!s.players.some((q) => q.id === k && q.team === other.team)) {
+      other.lentes?.removeFromParent();
       discard(other);
       others.delete(k);
     }
@@ -2836,7 +2862,7 @@ function animatePlayers(t, dt) {
       wrapU: p.wrap > 0 ? progress('w' + p.id, wrapTime(p.role || 0, p.wrapMate), serverNow()) : 0,
       down: o.lie > 0 ? o.lie : 0,
       fall: p.fall,
-      grab: ride ? grabOf(ip, ride, trip) : p.build && obrador && (p.id !== id || fromBack()) ? obrador.manos(p, ip.x, ip.y, ip.z, ip.yaw, t) : null,
+      grab: ride ? grabOf(ip, ride, trip) : p.build && obrador && (p.id !== id || fromBack()) ? obrador.manos(p, ip.x, ip.y, ip.z, ip.yaw, t) : susLentes(o, p, ip, own, dt, near),
       board,
       tired: p.tired ?? null,
       prop: o.prop > 0.01 && !v && !trip ? o.prop : 0,
@@ -2932,8 +2958,8 @@ const eyeAt = V(),
   hitAt = V(),
   ownDir = V(),
   rq = new T.Quaternion();
-function raycastLaser(origin, dir, playerId, vehicleId, out) {
-  let range = obstacleDistance(origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, 300);
+function raycastLaser(origin, dir, playerId, vehicleId, out, lejos = 300) {
+  let range = obstacleDistance(origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, lejos);
   for (const v of state.vehicles) if (v.id !== vehicleId)
     range = min(range, vehicleHit(v, origin.x, origin.y, origin.z, dir.x, dir.y, dir.z).t);
   for (const q of state.players) if (q.id !== playerId && q.hp > 0 && q.vehicle < 0) {
@@ -3189,8 +3215,13 @@ function matchFrame(t, dt) {
     armored = car?.kind === 1 && !mg,
     trip = me.trip > 0 && me.hp > 0,
     building = !!(obrador && me.build && me.hp > 0),
+    lentes = !building && !car && !trip && me.hp > 0 && !me.drag && !(me.wrap > 0) && !(me.reload > 0) && !(me.throwing > 0) && !(me.ragdoll > 0) && !(koLeft > 0) && state.phase === 'playing',
     shoot = !building && me.hp > 0 && (me.seat !== 0 || trip) && stow < 0.98 && !armored && !mg && !me.drag && !(me.ragdoll > 0) && !(koLeft > 0);
   if (mg) ctl.gunner = false;
+  ctl.canLarga = lentes;
+  if (!lentes) bajarLarga();
+  ctl.largaU = largaU = max(0, min(1, largaU + (ctl.larga ? dt : -dt * 1.25) / SUBIR));
+  $('larga').hidden = !!car || me.hp <= 0;
   stow = trip ? min(1, stow + dt / 0.2) : max(0, stow - dt / 0.3);
   // El artillero suelta las empuñaduras para vendarse.
   const mgTies = mg && me.hp > 0 && me.wrap > 0;
@@ -3387,7 +3418,7 @@ function matchFrame(t, dt) {
 
   }
   // Cámara al hombro a pie. Al apuntar vuelve a los ojos, para usar la mira de verdad.
-  const wantBack = onBack && !car && me.hp > 0 && !(koLeft > 0) && !(me.ragdoll > 0) ? 1 - T.MathUtils.smoothstep(zoom, 0.05, 0.7) : 0;
+  const wantBack = onBack && !car && !ctl.larga && me.hp > 0 && !(koLeft > 0) && !(me.ragdoll > 0) ? 1 - T.MathUtils.smoothstep(zoom, 0.05, 0.7) : 0;
   backK = Math.abs(backK - wantBack) < 0.004 ? wantBack : mix(backK, wantBack, 1 - Math.exp(-dt * 11));
   // Al bajar de un vehículo visto de afuera no pasa por los ojos: sigue afuera.
   if (wantBack && /car3|tank/.test(viewWas)) (backK = wantBack), (camReach = null);
@@ -3624,6 +3655,21 @@ function matchFrame(t, dt) {
   const adsFov = settings.fov;
   // Con la mira 2× la vista de alrededor acerca poco: el aumento está dentro de la lente.
   cam.fov = optic?sightFov(sightX):mg?mix(settings.fov, settings.fov * 0.55, zoom):mix(settings.fov + 3 * dash, scoped ? settings.fov * 0.66 : adsFov, zoom) - recoil.zoom;
+  // Prismáticos: con los ojos en el vidrio todo está diez veces más cerca, y el pulso se nota diez veces más.
+  const porLentes = largaU > MIRANDO && !car;
+  if (porLentes) {
+    cam.fov = sightFov(AUMENTO);
+    const pulso = 0.0011 * (me.prone ? 0.16 : me.crouch ? 0.5 : 1) * (1 + 2.2 * min(1.2, gait) * bob + 1.6 * (me.tired || 0));
+    cam.rotateY(pulso * (sin(t * 1.3) + 0.45 * sin(t * 3.1 + 1)));
+    cam.rotateX(pulso * (sin(t * 1.9 + 2) + 0.4 * sin(t * 4.3)));
+    if (t > largaAt) {
+      largaAt = t + 0.16;
+      const d = cam.getWorldDirection(V());
+      visor10.datos(raycastLaser(cam.position, d, id, -1, V(), 900).distanceTo(cam.position), ctl.yaw);
+    }
+  }
+  visor10.ver(car ? 0 : largaU);
+  $('game').classList.toggle('largavista', porLentes);
   cam.updateProjectionMatrix();
   wearBody(dt);
   treadGrass();
@@ -3742,14 +3788,14 @@ function matchFrame(t, dt) {
   // Los brazos van entre paso y paso, igual que la vista; con la cámara ya afuera del blindado no se dibujan.
   const outside = seatK > 0.1 && ridden?.kind === 1 && me.seat !== gunSeat(ridden),
     now_ = ridden && { ...me, trip: max(0, me.trip - min(lag, DT)) };
-  boardArms(scene, cam, ridden && viewWas === 'eyes' && !outside ? grabOf(now_, ridden, boarding(now_, ridden)) : building && !fromBack() ? obrador.manosPropias(cam, t) : null, t);
+  boardArms(scene, cam, ridden && viewWas === 'eyes' && !outside ? grabOf(now_, ridden, boarding(now_, ridden)) : building && !fromBack() ? obrador.manosPropias(cam, t) : misManos(), t);
   obrador?.terminar();
   obrador?.empezar();
   haulArms(scene, cam, load0 ? others.get(load0.id)?.root.position ?? load0 : null, dt, t, moving);
   drawScene();
   // Mira 2×: una segunda cámara con el doble de aumento que el punto rojo se dibuja en una
   // textura que se ve solo dentro del ocular. Las sombras ya están calculadas en este cuadro.
-  world.lupa(scopeView > 0 ? 60 / scopeCam.fov : 1);
+  world.lupa(scopeView > 0 ? 60 / scopeCam.fov : porLentes ? 4 : 1);
   scopeView = !armory.isOpen && scoped && shoot ? T.MathUtils.smoothstep(zoom, 0.45, 0.92) : 0;
   drawGun.scope.on = scopeView;
   if (scopeView > 0) {
@@ -3793,7 +3839,7 @@ function matchFrame(t, dt) {
   }
   sunNow = mix(sunNow, sunSeen, 1 - Math.exp(-dt * 7));
   drawGun.sunlight?.(ownDir.copy(world.lightDir).applyQuaternion(sunTurn.copy(cam.quaternion).invert()), sunNow);
-  if (!armory.isOpen && (shoot || mgTies) && !jeepThird && !fromBack())
+  if (!armory.isOpen && (shoot || mgTies) && largaU < 0.36 && !jeepThird && !fromBack())
     drawGun(
       renderer,
       aspect,
@@ -3806,7 +3852,7 @@ function matchFrame(t, dt) {
       ctl.look,
       progress('t' + id, 1.05, serverNow()),
       ctl.lift,
-      stow > 0 ? (trip ? 0.5 * stow : 1 - 0.5 * stow) : swapT,
+      stow > 0 ? (trip ? 0.5 * stow : 1 - 0.5 * stow) : largaU > 0 ? min(swapT, 1 - 1.4 * largaU) : swapT,
     );
   ctl.look = ctl.lift = 0;
   // Sonido: oyente en la cámara, motores, latidos con poca vida y ambiente.

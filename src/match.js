@@ -657,6 +657,7 @@ export class Match {
       bandage: m.bandage === true,
       revive: m.revive === true,
       build: m.build === true,
+      larga: m.larga === true,
       giveup: m.giveup === true,
       fire: m.fire === true,
       coax: m.coax === true,
@@ -2364,6 +2365,9 @@ export class Match {
       // Médico reanimando: agachado y quieto mientras mantiene apretado.
       if (input.revive && c.role === 1 && (c.helping || this.downNear(c))) Object.assign(input, { f: 0, s: 0, sprint: false, fire: false, ads: false, crouch: true, jump: false });
       if (coast) this.obrar(c, input);
+      // Prismáticos en los ojos: las dos manos ocupadas, el arma cuelga.
+      p.larga = !!input.larga && p.hp > 0 && p.vehicle < 0 && !p.drag && !p.build && !(p.ko > 0) && !(p.reload > 0) && !(p.wrap > 0) && !(p.ragdoll > 0);
+      if (p.larga) Object.assign(input, { sprint: false, ads: false, fire: false }), (c.pending = false);
       stepPlayer(p, input, DT, this.vehicles);
       if (p.vehicle >= 0 && p.tripOut && (!p.trip || (c.backing && atDoor(p, this.vehicles[p.vehicle])))) this.stepOff(c), (c.backing = false);
       else if (!p.tripOut) c.backing = false;
