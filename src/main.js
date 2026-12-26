@@ -47,6 +47,7 @@ import { cancelNade, $, ctl, SIGHTS, touch, bind, controlPacket, rest, lock, han
 import { drawMap, matchCard, hud, events, wipe, note, dist, spotted } from './hud.js';
 import { buildDeploy } from './deploy.js';
 import { crearDespliegue } from './despliegue.js';
+import { makeObrador } from './liberation/obrador.js';
 import { openPracticeSetup } from './practice-setup.js';
 import { openLan, lanReady, readyMap, hostRoom } from './red.js';
 import { contarme } from './presencia.js';
@@ -461,11 +462,15 @@ function resize() {
 }
 window.addEventListener('resize', resize);
 resize();
+// Obras de Liberation: solo en el istmo. armoryPaid: la armería se cerró con LISTO.
+let obrador = null,
+  armoryPaid = false;
 // Cambia la calidad en el momento, sin recargar.
 function setTier(q) {
   if (q === tier) return;
   tier = q;
   world.setTier(q);
+  obrador?.nivel([0.5, 0.65, 0.85, 1][q] * (touch ? 0.8 : 1));
   resize();
 }
 const pace = shadowPace(renderer), shadowStep = shadowInterval(), visibleSet = battleView();
@@ -732,7 +737,8 @@ const others = new Map(),
 // ---------- Armería ----------
 // kit: lo elegido en la armería. El servidor lo monta al reaparecer o en la base, y el
 // equipo real de cada uno llega en el estado (p.kit).
-let kit = loadKit(),
+let puesto = 0, // accesorios que el servidor me montó de verdad (Liberation cobra la diferencia)
+  kit = loadKit(),
   loadout = loadLoadout(),
   mounted = { ...loadout },
   worn = -1,
@@ -756,10 +762,16 @@ const elegir = (l) => {
   return norma ? cumplir(norma, kit, r).loadout : r;
 };
 const armory = buildArmory($('armory'), {
-  offer: oferta,
-  stamp: () => progreso.modo + progreso.tablas + progreso.rango() + JSON.stringify(norma),
+  // Desde un arsenal de campaña cada arma y pieza muestra además lo que cuesta.
+  offer: (q) => {
+    const r = oferta(q);
+    if (!obrador?.enArsenal || r?.locked) return r;
+    const c = obrador.precio(q);
+    return c ? { ...r, cost: '■ ' + c } : r;
+  },
+  stamp: () => progreso.modo + progreso.tablas + progreso.rango() + JSON.stringify(norma) + (obrador?.enArsenal ? 'a' : ''),
   paint: (gun) => pintar(gun, miPintura()),
-  onClose: () => deploy.returnFromArmory(),
+  onClose: () => (obrador?.salirArsenal(armoryPaid), (armoryPaid = false), deploy.returnFromArmory()),
   get: () => kit,
   getLoadout: () => loadout,
   set(k) {
@@ -779,7 +791,9 @@ const armory = buildArmory($('armory'), {
     deploy?.refresh();
   },
   note: () =>
-    !state || !me
+    obrador?.enArsenal
+      ? obrador.notaArsenal()
+      : !state || !me
       ? 'En la práctica con bots podés probar todo, sin candados'
       : me.kit === gunKit(me.gun, kit) && mounted.primary === loadout.primary && mounted.secondary === loadout.secondary
         ? me.gun === 5
@@ -794,6 +808,7 @@ const armory = buildArmory($('armory'), {
     document.exitPointerLock?.();
   },
 });
+$('armoryDone').addEventListener('click', () => (armoryPaid = true), true);
 $('armoryOpen').onclick = $('openArmory').onclick = () => armory.open();
 // ---------- Rangos y equipo de cada situación ----------
 // Hay tres equipos guardados por separado: el de siempre (limitado por el rango permanente), el de la práctica
@@ -1489,6 +1504,7 @@ function connect(solo,bots,lan){
     }
     if (m.t === 'welcome') {
       load(m);
+      obrador?.olvidar();
       world.mend();
       for (const b of new Set(solids.filter((q) => q.fallen && q.soft).map((q) => q.soft[0]))) world.smash(b);
       world.glass();
@@ -1512,6 +1528,7 @@ function connect(solo,bots,lan){
     }
     if (m.t === 'loadout') {
       mounted = cleanLoadout(m);
+      puesto = m.kit || 0;
       armory.refresh();
       deploy.refresh();
     }
@@ -1659,11 +1676,29 @@ ctl.changeGun = (index) => {
   const gun = index === undefined ? order[(order.indexOf(me.gun) + 1) % order.length] : order[index];
   if (gun !== undefined) ws.send(JSON.stringify({ t: 'weapon', gun }));
 };
+if (coast) {
+  obrador = makeObrador({
+    scene, ctl, touch, audio, note,
+    toast: (text, kind) => deploy.toast(text, kind),
+    send: (m) => ws?.readyState === 1 && ws.send(JSON.stringify(m)),
+    loadout: () => ({ ...loadout, kit }),
+    arsenal: {
+      abrir: () => armory.open(),
+      cerrar: () => armory.isOpen && armory.close(),
+      abierta: () => armory.isOpen,
+      puesto: () => ({ ...mounted, kit: puesto }),
+      pedido: () => ({ kit, role: loadout.role, primary: loadout.primary, secondary: loadout.secondary }),
+    },
+  });
+  ctl.spawnCost = () => obrador.costoReaparecer();
+  obrador.nivel([0.5, 0.65, 0.85, 1][tier] * (touch ? 0.8 : 1));
+}
 // Istmo: pallets a la vista en cada depósito y dónde reaparecer.
 const piles = [],
   istmo = coast;
 const volver = istmo
   ? crearDespliegue({
+      costo: () => ctl.spawnCost?.(),
       dibujar: (s, p, c) => drawMap(s, p, true, c),
       mandar: (o) => ws?.readyState === 1 && ws.send(JSON.stringify({ t: 'spawn', ...o })),
       tomar: lock,
@@ -1866,6 +1901,13 @@ function onEvent(m) {
     coaxHeat = { heat: m.heat, hot: m.hot, at: performance.now() };
     return;
   }
+  if (obrador?.evento(m)) {
+    if (m.what === 'destruida') {
+      fx.explode({ x: m.x, y: m.y + 0.6, z: m.z, type: 1, yaw: 0, seed: m.i * 7919 }, cam);
+      shake = max(shake, 1.5 * (1 - Math.hypot(m.x - cam.position.x, m.z - cam.position.z) / 45));
+    }
+    return;
+  }
   events(m, state, id);
   if (m.kind === 'reset' || m.kind === 'start') talk.reset();
   talk.event(m.kind === 'shot' ? { ...m, sniper: m.gun === SNIPER } : m, state);
@@ -1992,6 +2034,7 @@ function onEvent(m) {
   if (m.kind === 'reset') {
     piles.length = 0;
     load();
+    obrador?.olvidar();
     world.mend();
     world.glass();
   }
@@ -2783,7 +2826,7 @@ function animatePlayers(t, dt) {
       wrapU: p.wrap > 0 ? progress('w' + p.id, wrapTime(p.role || 0, p.wrapMate), serverNow()) : 0,
       down: o.lie > 0 ? o.lie : 0,
       fall: p.fall,
-      grab: ride ? grabOf(ip, ride, trip) : null,
+      grab: ride ? grabOf(ip, ride, trip) : p.build && obrador && (p.id !== id || fromBack()) ? obrador.manos(p, ip.x, ip.y, ip.z, ip.yaw, t) : null,
       board,
       tired: p.tired ?? null,
       prop: o.prop > 0.01 && !v && !trip ? o.prop : 0,
@@ -3135,7 +3178,8 @@ function matchFrame(t, dt) {
     mg = manning(),
     armored = car?.kind === 1 && !mg,
     trip = me.trip > 0 && me.hp > 0,
-    shoot = me.hp > 0 && (me.seat !== 0 || trip) && stow < 0.98 && !armored && !mg && !me.drag && !(me.ragdoll > 0) && !(koLeft > 0);
+    building = !!(obrador && me.build && me.hp > 0),
+    shoot = !building && me.hp > 0 && (me.seat !== 0 || trip) && stow < 0.98 && !armored && !mg && !me.drag && !(me.ragdoll > 0) && !(koLeft > 0);
   if (mg) ctl.gunner = false;
   stow = trip ? min(1, stow + dt / 0.2) : max(0, stow - dt / 0.3);
   // El artillero suelta las empuñaduras para vendarse.
@@ -3580,6 +3624,7 @@ function matchFrame(t, dt) {
     cam,
     state.points,
   );
+  obrador?.update(state, me, cam, t, dt, fx, vehicles);
   if (istmo && state.port) {
     world.sail(state.seaTime, t, dt, cam.position);
     state.points.forEach((pt, i) => {
@@ -3687,7 +3732,9 @@ function matchFrame(t, dt) {
   // Los brazos van entre paso y paso, igual que la vista; con la cámara ya afuera del blindado no se dibujan.
   const outside = seatK > 0.1 && ridden?.kind === 1 && me.seat !== gunSeat(ridden),
     now_ = ridden && { ...me, trip: max(0, me.trip - min(lag, DT)) };
-  boardArms(scene, cam, ridden && viewWas === 'eyes' && !outside ? grabOf(now_, ridden, boarding(now_, ridden)) : null, t);
+  boardArms(scene, cam, ridden && viewWas === 'eyes' && !outside ? grabOf(now_, ridden, boarding(now_, ridden)) : building && !fromBack() ? obrador.manosPropias(cam, t) : null, t);
+  obrador?.terminar();
+  obrador?.empezar();
   haulArms(scene, cam, load0 ? others.get(load0.id)?.root.position ?? load0 : null, dt, t, moving);
   drawScene();
   // Mira 2×: una segunda cámara con el doble de aumento que el punto rojo se dibuja en una

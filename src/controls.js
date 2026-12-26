@@ -171,9 +171,12 @@ export function controlPacket(seq) {
     fire: ctl.fire,
     beam: ctl.beam,
     revive: !!(ctl.canRevive && (ctl.revive || keys.KeyE)),
+    // CONSTRUIR o REPARAR (Liberation): se mantiene apretado y deja quieto.
+    build: !!(ctl.canBuild && (ctl.building || keys.KeyH)),
     ...tap,
   };
   tap = {};
+  if (m.build) Object.assign(m, { f: 0, s: 0, sprint: false, ads: false, fire: false, jump: false });
   return m;
 }
 function moveJoy(e) {
@@ -246,6 +249,8 @@ export function bind(pause) {
     if (!allow()) return;
     keys[code] = true;
     if (!e.repeat) {
+      if (code === 'KeyH' && !ctl.downed) ctl.obra?.();
+      if (ctl.menu && /^Digit[1-9]$/.test(code)) return void ctl.menu(+code.slice(-1) - 1);
       if(ctl.tank && /^Digit[12]$/.test(code))ctl.pickShell?.(+code.slice(-1)-1);
       else if(ctl.tank && code==='KeyQ')ctl.pickShell?.();
       else if(/^Digit[1-4]$/.test(code))ctl.changeGun?.(+code.slice(-1)-1);
@@ -310,6 +315,12 @@ export function bind(pause) {
       ctl.revive = true;
       drag.set(id, { x: e.clientX, y: e.clientY, revive: true });
       $('reviveBtn').classList.add('active');
+    } else if (button === 'obraBtn') {
+      // CONSTRUIR se mantiene; con el taller listo, abre el menú.
+      ctl.building = true;
+      ctl.obra?.();
+      drag.set(id, { x: e.clientX, y: e.clientY, build: true });
+      $('obraBtn').classList.add('active');
     } else if (button === 'toss') {
       // Se mantiene y se arrastra para apuntar la trayectoria.
       prime();
@@ -375,6 +386,10 @@ export function bind(pause) {
     if (p?.revive) {
       ctl.revive = false;
       $('reviveBtn')?.classList.remove('active');
+    }
+    if (p?.build) {
+      ctl.building = false;
+      $('obraBtn').classList.remove('active');
     }
     if (p?.hand) {
       ctl.hand = false;

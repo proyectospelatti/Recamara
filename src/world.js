@@ -14,7 +14,7 @@ import { furnish } from './props.js';
 import { landscape, surfaceOf } from './liberation/paisaje.js';
 import { vestir, pieza } from './ciudad-dibujo.js';
 import { grassMaterial, Ring, plant } from './pasto.js';
-import { waterAt, HALF } from './liberation/terreno.js';
+import { waterAt, HALF, enLote } from './liberation/terreno.js';
 import { surfaceArray, surfU, meanU, COUNT, SURF_PARS, LAYERS } from './materials.js';
 
 // Valle Norte y Quebrada Roja. Superficies, vegetación y cielo se generan acá, sin archivos.
@@ -2536,6 +2536,8 @@ function vegetation(scene, mobile) {
   const grows = (x, z, seed, gap) => {
     if (indoors(x, z) || (gap && (indoors(x + gap, z) || indoors(x - gap, z) || indoors(x, z + gap) || indoors(x, z - gap)))) return false;
     if (coast && height(x, z) < waterAt(x, z) + (waterAt(x, z) ? 0.7 : 2.3) + field[seed ^ 77]) return false;
+    // El lote de una obra está pisado: tierra pelada, con el borde comido.
+    if (coast && enLote(x, z, gap * 0.8 + field[seed ^ 77] * 0.9)) return false;
     const dist = roadDistance(x, z);
     if (dist < 2.93 + gap * 0.6) return false;
     if (coast ? (abs(x) > 700 && bases.some((b) => (b.x - x) ** 2 + (b.z - z) ** 2 < 3000)) || (abs(x) < 215 && dist < 5) : abs(z) < 55 && (abs(x) > bases[1].x - 23 || abs(x) < 149))

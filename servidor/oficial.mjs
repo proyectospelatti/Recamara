@@ -7,7 +7,7 @@ import { readFileSync, statfsSync } from 'node:fs';
 import os from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { WebSocketServer } from 'ws';
-import { seal, SIRVE } from '../sello.mjs';
+import { seal, SIRVE, SIRVE_ISTMO } from '../sello.mjs';
 import { GARAGE } from '../src/shared.js';
 import { limpiaNorma, carteles } from '../src/normas.js';
 const TITLES = { valle: 'Valle Norte', quebrada: 'Quebrada Roja', istmo: 'El Istmo', ceniza: 'Ciudad Ceniza' };
@@ -219,7 +219,7 @@ export function start(env = process.env) {
   function sheet(end) {
     const busy = load() > 0.75;
     return {
-      puesto: post, version, sello: mark, sirve: SIRVE, cfg, saliendo: leaving ? 1 : 0, fin: end ? 1 : 0, equipo: machine(), hechas: done.splice(0), errores: faults.splice(0, 10),
+      puesto: post, version, sello: mark, sirve: SIRVE, sirveIstmo: SIRVE_ISTMO, cfg, saliendo: leaving ? 1 : 0, fin: end ? 1 : 0, equipo: machine(), hechas: done.splice(0), errores: faults.splice(0, 10),
       salas: [...rooms.values()].map((r) => ({ id: 'of-' + post + '-' + r.id, nombre: r.name, mapa: r.spec.map, modo: r.spec.n > 1 ? (r.spec.together ? 'juntos' : 'bandos') : 'personas', reglas: [...(r.spec.off ? [r.spec.off.length === Object.keys(GARAGE).length ? 'SIN VEHÍCULOS' : 'VEHÍCULOS LIMITADOS'] : []), ...carteles(r.spec.norma)], tropas: r.spec.n, nivel: r.spec.level, gente: r.guests.size, tope: r.spec.max, zona: zone, url: base + '/' + r.id, abierta: r.open && r.info && !busy ? 1 : 0, paso: r.info?.paso || 0, ahora: r.info?.ahora })),
     };
   }

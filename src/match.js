@@ -76,6 +76,7 @@ import { LEAP, WAYS, doorstep, inner, corners, tripTime, toWorld, toLocal, kindN
 import { encodeState, encodeShot } from './codec.js';
 import { Bots } from './bots.js';
 import { supplies, SUPPLY } from './liberation/suministros.js';
+import { construccion, OBRA, DANO } from './liberation/obras.js';
 import { blockedAt } from './nav.js';
 import { Libro } from './libro.js';
 
@@ -106,7 +107,8 @@ export const say = (ws, msg) => {
   if (ws.hear) return ws.hear(msg);
   if (ws.readyState === 1 && ws.bufferedAmount < 256 * 1024) ws.send(JSON.stringify(msg));
 };
-export const newVehicle = (g, id) => settle({
+export const newVehicle = (g, id) => (g.extra ? Object.assign(fresh(g, id), { absent: true, hp: 0, lost: 255, respawn: 255, y: -60 }) : fresh(g, id));
+const fresh = (g, id) => settle({
   ...g,
   id,
   y: height(g.x, g.z),
@@ -176,7 +178,7 @@ export class Match {
     this.vehicles = garages.map(newVehicle);
     this.parked = garages.map(() => 0);
     this.points = points.map(newPoint);
-    if (coast) this.stockSupplies(this.points);
+    if (coast) this.stockSupplies(this.points), this.resetObras();
     this.flights=[]; this.grenades = [];
     this.nextGrenade = 1;
     this.stock();
@@ -305,6 +307,7 @@ export class Match {
     c.primary=cleanPrimary(c.nextPrimary,c.role);
     c.secondary=cleanSecondary(c.nextSecondary);
     this.letGo(c);c.p.hauled=c.p.drag=false;
+    if(coast)this.thrift(c);
     c.wrap=null;c.p.wrap=0;c.p.wrapMate=false;c.p.wound=0;c.gash=c.clot=0;c.p.bandages=WOUND.kits[c.role];
     c.hold=c.sale=false;c.heldAt=undefined;c.p.role=c.role;c.reviving=0;c.p.down=false;c.p.revive=0;c.p.stun=0;c.p.ko=0;c.p.bag=0;c.p.tired=0;c.p.spent=false;c.koNext=0;c.helping=null;c.p.blown=false;
     const { p } = c,
@@ -373,7 +376,7 @@ export class Match {
       lastFire: -Infinity,
       serial: p.seq,
     });
-    say(c.ws, { t: 'loadout', role: c.role, primary: c.primary, secondary: c.secondary });
+    say(c.ws, { t: 'loadout', role: c.role, primary: c.primary, secondary: c.secondary, kit: c.mounted });
   }
   // ---------- Reaparición adelantada (istmo) ----------
   // Elige dónde volver: -1 la base, o el número de un sector propio con suministros.
@@ -403,17 +406,19 @@ export class Match {
       home = bases[team];
     let best = null;
     for (let k = 0; k < 40; k++) {
-      const a = Math.random() * 6.283,
+      // La mitad de los intentos, al lado de una obra del sector: ahí se vuelve a pedir un vehículo o equipo.
+      const by = k % 2 ? this.nearObra(i) : null,
+        a = Math.random() * 6.283,
         r = 5 + Math.random() * (R - 6),
-        x = at.x + Math.cos(a) * r,
-        z = at.z + Math.sin(a) * r;
+        x = by ? by.x : at.x + Math.cos(a) * r,
+        z = by ? by.z : at.z + Math.sin(a) * r;
       if (blockedAt(x, z) || depthAt(x, z) > 0.2 || occupied.some((o) => dist({ x, z }, o) < 1.4) || this.vehicles.some((v) => v.hp > 0 && dist({ x, z }, v) < kindOf(v).d + 1)) continue;
       const near = min(80, ...foes.map((o) => dist({ x, z }, o))),
-        score = near - dist({ x, z }, home) * 0.02;
+        score = near - dist({ x, z }, home) * 0.02 + (by ? 14 : 0);
       if (!best || score > best.score) best = { x, z, score };
     }
     if (!best) return null;
-    this.points[i].supply -= SUPPLY.spawn;
+    this.points[i].supply -= this.spawnCost(c);
     const foe = bases[1 - team];
     return { ...best, yaw: Math.atan2(best.x - foe.x, best.z - foe.z) };
   }
@@ -439,7 +444,7 @@ export class Match {
       if (off && !v.absent) {
         for (const id of [...v.seats]) if (this.clients.has(id)) this.unseat(this.clients.get(id).p);
         Object.assign(v, { absent: true, hp: 0, lost: 255, speed: 0, respawn: 255, x: (v.team ? 1 : -1) * (bounds.x - 2), z: -bounds.z + 2, y: -60 });
-      } else if (!off && v.absent) (this.vehicles[i] = newVehicle(garages[i], i)), (this.parked[i] = 0);
+      } else if (!off && v.absent && !garages[i].extra) (this.vehicles[i] = newVehicle(garages[i], i)), (this.parked[i] = 0);
     });
   }
   addBots(options, human) {
@@ -594,8 +599,8 @@ export class Match {
     const full = weaponOf(p.gun, p.kit).mag;
     if (p.ammo > full) (p.reserve = min(255, p.reserve + p.ammo - full)), (p.ammo = full);
     if (!(p.kit & (KIT.LASER | KIT.LIGHT))) p.beam = false;
-    if (oldPrimary !== c.primary || oldSecondary !== c.secondary || oldRole !== c.role) {
-      say(c.ws, { t: 'loadout', role: c.role, primary: c.primary, secondary: c.secondary });
+    if (coast || oldPrimary !== c.primary || oldSecondary !== c.secondary || oldRole !== c.role) {
+      say(c.ws, { t: 'loadout', role: c.role, primary: c.primary, secondary: c.secondary, kit: c.mounted });
     }
   }
   leave(c) {
@@ -651,6 +656,7 @@ export class Match {
       // Mantener apretado REANIMAR (médico) y rendirse estando caído.
       bandage: m.bandage === true,
       revive: m.revive === true,
+      build: m.build === true,
       giveup: m.giveup === true,
       fire: m.fire === true,
       coax: m.coax === true,
@@ -1317,6 +1323,7 @@ export class Match {
       }
       this.event('blast', { id: p.id, x: tx, y: ty, z: tz, rocket: true, dx, dy: ddy, dz });
       const r = this.explode(tx, ty, tz, p.id, p.team, ROCKET.radius, ROCKET.damage, ROCKET.carRadius, ROCKET.carDamage, car);
+      if (coast) hits += this.hurtObras(tx, ty, tz, DANO.cohete, p);
       hits += r.hits;
       kills += r.kills;
       if (hits) say(c.ws, { t: 'event', kind: 'hit', id: p.id, target: -1, damage: 0, head: false, kill: kills > 0 });
@@ -1637,6 +1644,7 @@ export class Match {
       kills++;
     }
     const r = this.explode(tx, ty, tz, p.id, p.team, load.radius, load.damage, load.carRadius, load.carDamage, car, 2);
+    if (coast) hits += this.hurtObras(tx, ty, tz, DANO.canon(load), p);
     hits += r.hits;
     kills += r.kills;
     if (hits) say(c.ws, { t: 'event', kind: 'hit', id: p.id, target: -1, damage: 0, head: false, kill: kills > 0 });
@@ -1798,8 +1806,9 @@ export class Match {
     this.event('blast', { id: g.owner, x: g.x, y: g.y, z: g.z });
     if (this.phase !== 'playing') return;
     const owner = this.clients.get(g.owner);
-    const { hits, kills } = this.explode(g.x, g.y, g.z, g.owner, g.team, GRENADE.radius, GRENADE.damage, GRENADE.carVsRadius, GRENADE.carDamage);
-    if (owner && hits) say(owner.ws, { t: 'event', kind: 'hit', id: g.owner, target: -1, damage: 0, head: false, kill: kills > 0 });
+    const { hits, kills } = this.explode(g.x, g.y, g.z, g.owner, g.team, GRENADE.radius, GRENADE.damage, GRENADE.carVsRadius, GRENADE.carDamage),
+      built = coast ? this.hurtObras(g.x, g.y, g.z, DANO.granada, owner?.p ?? { id: g.owner, team: g.team }) : 0;
+    if (owner && hits + built) say(owner.ws, { t: 'event', kind: 'hit', id: g.owner, target: -1, damage: 0, head: false, kill: kills > 0 });
   }
   // Vidrios que se rompen: por una bala, una explosión o alguien que salta por la ventana.
   shatter(list, x, y, z) {
@@ -2184,7 +2193,7 @@ export class Match {
     this.event('revive', { id: medic.p.id, to: p.id });
   }
   capture() {
-    if (coast) this.stepSupplies(DT, { places: points, zoneRadius, docks, isCargo }), this.showPiles();
+    if (coast) this.stepSupplies(DT, { places: points, zoneRadius, docks, isCargo }), this.stepObras(), this.showPiles();
     this.scoreTimer = countdown(this.scoreTimer);
     for (const [i, pt] of this.points.entries()) {
       const count = [0, 0];
@@ -2200,10 +2209,11 @@ export class Match {
         if (pt.owner !== -1 && pt.owner !== team && pt.progress * sign >= -1e-8) pt.owner = -1;
         if (pt.progress * sign > 1 - 1e-8 && pt.owner !== team) {
           pt.owner = team;
-          // Lo que quedó en el depósito se salva a medias; y siempre hay algo para reaparecer ahí enseguida.
-          if (coast) pt.supply = max(SUPPLY.stash, Math.floor(pt.supply * SUPPLY.loot));
+          // El que captura se queda con todo el depósito (y con las obras, que son del sector); y siempre hay algo para reaparecer ahí enseguida.
+          if (coast) pt.supply = max(SUPPLY.stash, pt.supply * SUPPLY.loot);
           pt.progress = sign;
           this.event('capture', { point: i, team });
+          if (coast) for (const c of this.clients.values()) if (c.p.team === team && c.p.hp > 0 && dist(c.p, points[i]) <= zoneRadius(points[i])) this.merit(c, 'capturar', OBRA.capturar, 0, { point: i });
         }
       }
       if (pt.owner !== -1 && !pt.contested && !this.scoreTimer) this.scores[pt.owner]++;
@@ -2225,7 +2235,7 @@ export class Match {
     for (v.fill = (v.fill || 0) + supply * DT; v.fill >= 1; v.fill--) kinds.forEach((k, i) => (v.shells[i] = min(k.stock, v.shells[i] + 1)));
   }
   updateVehicle(v) {
-    if (v.absent) return;
+    if (v.absent || (v.prep > 0 && v.hp > 0)) return;
     if (v.respawn > 0) v.respawn = countdown(v.respawn);
     // La munición que se estaba cocinando termina de detonar.
     if (v.popAt && this.time >= v.popAt) (v.popAt = 0), !v.hp && (v.lost |= 1);
@@ -2257,6 +2267,11 @@ export class Match {
     if ((!v.hp && !v.respawn) || (v.hp > 0 && this.parked[v.id] >= 60)) {
       const spawn = garages[v.id],
         k = kindOf(v);
+      // Los pedidos en un taller no vuelven a la base: su lugar queda libre para otro.
+      if (spawn.extra) {
+        if (!v.hp || (this.parked[v.id] >= OBRA.lost && ![...this.clients.values()].some(({ p }) => p.hp > 0 && dist(p, v) < 50))) this.retire(v);
+        return;
+      }
       // No aparecer encima de nadie.
       const blocked = [...this.clients.values()].some(
         ({ p }) => p.hp > 0 && p.vehicle < 0 && abs(p.x - spawn.x) < k.d + 0.6 && abs(p.z - spawn.z) < k.d + 0.6,
@@ -2269,7 +2284,8 @@ export class Match {
       if (!v.hp) v.respawn = 1;
     }
     if (v.hp > 0) {
-      stepVehicle(v, driver && !(driver.p.trip > 0) ? driver.input : driver ? {} : { hand: abs(v.speed) < 1.5 }, DT, this.vehicles);
+      if (driver) v.leaving = null;
+      stepVehicle(v, v.leaving ? this.rollOut(v) : driver && !(driver.p.trip > 0) ? driver.input : driver ? {} : { hand: abs(v.speed) < 1.5 }, DT, this.vehicles);
       if (v.awake) this.bumps(v, driver);
       if (driver && abs(v.speed) > 1.5) this.runOver(v, driver);
     } else if (v.awake) stepVehicle(v, {}, DT, this.vehicles); // los restos siguen rodando hasta frenarse
@@ -2347,6 +2363,7 @@ export class Match {
       }
       // Médico reanimando: agachado y quieto mientras mantiene apretado.
       if (input.revive && c.role === 1 && (c.helping || this.downNear(c))) Object.assign(input, { f: 0, s: 0, sprint: false, fire: false, ads: false, crouch: true, jump: false });
+      if (coast) this.obrar(c, input);
       stepPlayer(p, input, DT, this.vehicles);
       if (p.vehicle >= 0 && p.tripOut && (!p.trip || (c.backing && atDoor(p, this.vehicles[p.vehicle])))) this.stepOff(c), (c.backing = false);
       else if (!p.tripOut) c.backing = false;
@@ -2363,8 +2380,10 @@ export class Match {
         c.rest -= home ? 0.04 : 0.1;
       }
       if (home && ((c.nextKit !== undefined && c.mounted !== c.nextKit) || c.role !== cleanRole(c.nextRole) || c.primary !== cleanPrimary(c.nextPrimary, c.nextRole) || c.secondary !== cleanSecondary(c.nextSecondary))) this.mount(c);
-      c.supply = home ? countdown(c.supply) : 1;
+      const stock = coast && !home && (p.reserve < WEAPON.reserve || p.bandages < WOUND.kits[c.role] || c.inventory?.[LAUNCHER]?.reserve < 1) ? this.refillAt(c) : null;
+      c.supply = home || stock ? countdown(c.supply) : 1;
       if (!c.supply) {
+        if (stock) stock.supply -= OBRA.refill;
         p.reserve = min(WEAPON.reserve, p.reserve + WEAPON.mag);
         p.bandages = min(WOUND.kits[c.role], p.bandages + 1);
         // El lanzacohetes guardado también se repone en la base, de a un cohete.
@@ -2434,6 +2453,7 @@ export class Match {
       vehicles: this.vehicles,
       points: this.points,
       port: this.port,
+      obras: this.obras,
       seaTime: this.seaTime,
       grenades: this.grenades,
       left: this.left,
@@ -2447,4 +2467,4 @@ export class Match {
     }
   }
 }
-Object.assign(Match.prototype, supplies);
+Object.assign(Match.prototype, supplies, construccion, { say: (ws, msg) => say(ws, msg), newVehicle: (g, id) => newVehicle(g, id) });

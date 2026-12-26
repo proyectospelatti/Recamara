@@ -17,6 +17,7 @@ import base from './base.bin';
 import costa from './costa.bin';
 import ciudad from './ciudad.bin';
 import campo from './campo.bin';
+import obrasBin from './obras.bin';
 import calcos from './calcos.webp';
 const { min, max, abs, floor, hypot, sin, cos, sqrt, PI } = Math;
 const clamp = (x) => max(0, min(1, x)),
@@ -585,12 +586,14 @@ export function landscape(scene, H, mobile) {
   }
 
   // ---------- Objetos de Blender ----------
-  for (const g of [base, costa, ciudad, campo]) abrirGrupo(g);
+  for (const g of [base, costa, ciudad, campo, obrasBin]) abrirGrupo(g);
+  // Las piezas de las obras las dibuja obrador.js según cómo va cada una.
+  const fijos = library.filter((o) => o.obra === undefined);
   abrirCalcos(new Blob([calcos], { type: 'image/webp' }));
-  const lot = new LoteLib(scene, library, { alcance: mobile ? 0.62 : 1, sombras: mobile ? 1 : 2 }),
+  const lot = new LoteLib(scene, fijos, { alcance: mobile ? 0.62 : 1, sombras: mobile ? 1 : 2 }),
     copyOf = new Map(),
     count = new Map();
-  for (const o of library) {
+  for (const o of fijos) {
     const i = count.get(o.k) || 0;
     count.set(o.k, i + 1);
     const c = lot.tipos.find((t) => t.k === o.k).copias[i];

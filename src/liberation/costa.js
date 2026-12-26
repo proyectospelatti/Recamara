@@ -2,20 +2,22 @@
 // Lo llama map.js una sola vez, en el servidor y en cada jugador, y siempre arma lo mismo (azar con semilla).
 // Todo se pone de a pares, girado media vuelta: los dos bandos encuentran los mismos reparos a la misma distancia.
 import { colocador } from './poner.js';
-import { sectors, roadLines, build, shore, lakeAt, slope, forest, urbano, waterAt, lakes, fbm } from './terreno.js';
+import { sectors, roadLines, build, shore, lakeAt, slope, forest, urbano, waterAt, lakes, fbm, lotes, enLote } from './terreno.js';
 const { abs, min, max, hypot, sin, cos, atan2, round, floor, ceil, PI } = Math;
 const TURN = PI / 2;
 export function poblar(map) {
   build();
-  const { height, clear, solids, library, add, house, drums, barrier, roadDistance, bases, points, soil, seeded, piers, depots } = map,
+  const { height, clear, solids, library, add, house, drums, barrier, roadDistance, bases, points, soil, seeded, piers, depots, obras } = map,
     rnd = seeded(20482048);
   const at = (id) => sectors.find((s) => s.id === id);
   const calzada = (x, z) => roadDistance(x, z) - 2.6; // al borde del camino; negativo encima
   const both = (f) => (f(1), f(-1));
-  const poner = colocador(map, { calzada, agua: waterAt });
+  // Los lotes de las obras quedan libres: nada de lo que se pone después puede caer adentro (se miran las puntas y el centro).
+  const pisaLote = (x, z, w, d) => [[0, 0], [-1, -1], [1, -1], [-1, 1], [1, 1], [0, 1], [0, -1], [1, 0], [-1, 0]].some(([a, b]) => enLote(x + (a * w) / 2, z + (b * d) / 2, 0.4));
+  const poner = colocador(map, { calzada, agua: waterAt, pisa: pisaLote });
   // Una construcción chica de las que ya había (galpón, contenedor, bolsas), con lugar para el camino.
-  const obra = (kind, x, z, w, d, h, v = 0, pad = 0.4) => calzada(x, z) > min(w, d) / 2 + 1 && height(x, z) > waterAt(x, z) + 0.5 && add(kind, x, z, w, d, h, v, pad);
-  const casa = (x, z, w, d, floors, style) => calzada(x, z) > max(w, d) / 2 + 1.6 && calzada(x - w / 2, z - d / 2) > 1.4 && calzada(x + w / 2, z + d / 2) > 1.4 && calzada(x - w / 2, z + d / 2) > 1.4 && calzada(x + w / 2, z - d / 2) > 1.4 && height(x, z) > waterAt(x, z) + 1 && house(x, z, w, d, floors, style);
+  const obra = (kind, x, z, w, d, h, v = 0, pad = 0.4) => !pisaLote(x, z, w, d) && calzada(x, z) > min(w, d) / 2 + 1 && height(x, z) > waterAt(x, z) + 0.5 && add(kind, x, z, w, d, h, v, pad);
+  const casa = (x, z, w, d, floors, style) => !pisaLote(x, z, w, d) && calzada(x, z) > max(w, d) / 2 + 1.6 && calzada(x - w / 2, z - d / 2) > 1.4 && calzada(x + w / 2, z + d / 2) > 1.4 && calzada(x - w / 2, z + d / 2) > 1.4 && calzada(x + w / 2, z - d / 2) > 1.4 && height(x, z) > waterAt(x, z) + 1 && house(x, z, w, d, floors, style);
 
   // ---------- Bases en la costa ----------
   both((f) => {
@@ -170,7 +172,9 @@ export function poblar(map) {
         w = 1.6 + rnd() * 3.6,
         x = S.x + cos(a) * r,
         z = S.z + sin(a) * r;
-      if (calzada(x, z) > w) add('rock', x, z, w, w * 0.8, 0.8 + rnd() * w * 0.6, 0, 0.6);
+      if (!(calzada(x, z) > w)) continue;
+      const h = 0.8 + rnd() * w * 0.6;
+      if (!pisaLote(x, z, w * 1.6, w * 1.6)) add('rock', x, z, w, w * 0.8, h, 0, 0.6);
     }
     soil.push({ x: S.x, z: S.z, w: 110, d: 110, tone: 'burnt', round: true });
   }
@@ -180,7 +184,7 @@ export function poblar(map) {
       p = (k, a, b, g = 0, o) => poner(k, S.x + a * f, S.z + b * f, g + (f < 0 ? PI : 0), o);
     if (f > 0) add('radio', S.x + 8, S.z - 10, 4.1, 4.1, 33), casa(S.x - 14, S.z - 14, 11, 8, 1, 2);
     else casa(S.x + 14, S.z + 14, 12, 9, 2, 2);
-    p('torre_vigilancia', 22, 14, 0), p('nido_ametralladora', -20, 18, PI), p('nido_ametralladora', 24, -8, -TURN), p('antena', -4, -22), p('generador', 2, -18), p('red_camuflaje', 14, 24), p('carpa_chica', 10, 20, 0.4), p('carpa_chica', 16, 27, 1.2);
+    p('torre_vigilancia', 22, 14, 0), p('nido_ametralladora', -20, 18, PI), p('nido_ametralladora', 24, -8, -TURN), p('antena', -4, -22), p('generador', 2, -18), p('red_camuflaje', -9.5, 21), p('carpa_chica', -12, 18, 0.4), p('carpa_chica', -7, 24, 1.2);
     for (let i = 0; i < 20; i++) {
       const a = (i / 20) * 6.283;
       p('hesco_recto', cos(a) * 31, sin(a) * 31, -a + TURN, { way: 1.4 });
@@ -262,6 +266,7 @@ export function poblar(map) {
         const x = s.x + cos(a) * r,
           z = s.z + sin(a) * r,
           c = calzada(x, z);
+        if (enLote(x, z, 5)) continue;
         if (c > 3.6 && c < 24 && slope(x, z) < 0.16 && height(x, z) > waterAt(x, z) + 0.8 && clear(x, z, 7.5, 5, 0.3)) best = { x, z };
       }
     best ??= { x: s.x + 6, z: s.z + 6 };
@@ -282,7 +287,7 @@ export function poblar(map) {
       h = 0.5 + w * rnd() * 0.6,
       s = shore(x, z),
       steep = slope(x, z);
-    if (s < -14 || calzada(x, z) < 3 + w) continue;
+    if (s < -14 || calzada(x, z) < 3 + w || enLote(x, z, w)) continue;
     if (!(s < 14 || steep > 0.3 || rnd() < 0.16)) continue;
     if (sectors.some((q) => hypot(q.x - x, q.z - z) < q.flat * 0.9)) continue;
     add('rock', x, z, w, d, h, 0, 0.8);
@@ -302,7 +307,7 @@ export function poblar(map) {
       const lone = F < 0.05 && c < 0.012 && shore(x, z) > 45 && lakeAt(x, z) > 1.12 && slope(x, z) < 0.5 && !sectors.some((q) => q.kind !== 'ciudad' && q.kind !== 'pueblo' && hypot(q.x - x, q.z - z) < 70);
       if (!lone && c > F * 0.86) continue;
       if (height(x, z) < waterAt(x, z) + 0.45) continue;
-      if (calzada(x, z) < 4.5) continue;
+      if (calzada(x, z) < 4.5 || enLote(x, z, 2.5)) continue;
       const y = height(x, z),
         // Pinos en lo alto y en las sierras; robles abajo.
         pines = 0.12 + 0.75 * min(1, max(0, (y - 26) / 26)) + 0.35 * (fbm(x / 120, z / 120, 501, 2) - 0.5),
@@ -314,4 +319,23 @@ export function poblar(map) {
       const g = min(y, height(x - w, z - w), height(x + w, z + w)) - 0.09;
       solids.push({ x, z, w, d: w, y: g, h: h + y - g, kind: 'tree', variant: k, phase: (a * 31.7 + b * 17.3) % 1 });
     }
+  // ---------- Obras ----------
+  // Las piezas de cada obra ya están en el mapa, sacadas: obras.js las pone y las saca a medida que se construye.
+  for (const l of lotes) {
+    const nivel = { y: l.y, free: true },
+      pieza = (k, a = 0, b = 0, g = 0) => {
+        const it = poner(k, l.x + a * l.c + b * l.s, l.z - a * l.s + b * l.c, l.giro + g, nivel);
+        it.obra = l.i;
+        for (const s of it.solids) {
+          (s.obra = l.i), (s.fallen = true);
+          // Lo que apoya en el piso se hunde un poco: el terreno de alrededor puede estar unos centímetros más abajo.
+          if (s.y < l.y + 0.35) (s.y -= 0.35), (s.h += 0.35);
+        }
+        return it;
+      },
+      [t, a, b, g] = [['tl', 3.75, -1.9, TURN], ['tp', 3.75, -3.2, TURN], ['ta', -2.1, -3.1, 0]][l.kind],
+      cubierta = { tl: 'tl_lona', tp: 'tp_techo', ta: 'ta_red' }[t];
+    obras.push({ partes: [pieza(t + '_piso'), pieza(t + '_marco'), pieza(cubierta)], ruina: pieza(t + '_ruina'), andamio: pieza('andamio', a, b, g), marca: pieza('lote_' + ['liviano', 'pesado', 'arsenal'][l.kind]) });
+    soil.push({ x: l.x, z: l.z, w: 15, d: 15, tone: 'burnt', round: true });
+  }
 }

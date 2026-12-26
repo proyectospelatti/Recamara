@@ -990,6 +990,7 @@ export function buildArmory(panel, deps) {
       panel.hidden = false;
       open = true;
       view = deps.getLoadout()[slot];
+      rackKey = shownList = ''; // los precios dependen de desde dónde se abre
       hint.textContent = matchMedia('(pointer: coarse)').matches ? 'Tocá una pieza para cambiarla' : 'Clic en una pieza, o arrastrá para girar';
       if (!renderer) build();
       size();

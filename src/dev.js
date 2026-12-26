@@ -62,7 +62,7 @@ export const acts = {
   },
   bring({ m, c }, type) {
     const p = c.p,
-      mine = garages.map((g, id) => ({ ...g, id })).filter((g) => garageKind(g) === type),
+      mine = garages.map((g, id) => ({ ...g, id })).filter((g) => !g.extra && garageKind(g) === type),
       pick = mine.filter((g) => m.vehicles[g.id].seats.every((s) => s === null)).sort((a, b) => (b.team === p.team) - (a.team === p.team))[0];
     if (!pick) return mine.length ? 'TODOS OCUPADOS' : 'NO HAY EN ESTE MAPA';
     const v = newVehicle(garages[pick.id], pick.id);

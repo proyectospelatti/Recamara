@@ -1,7 +1,7 @@
 // Matorrales para esconderse, como los de un campo de verdad: tapan la vista de los jugadores y también la de
 // los bots, pero no frenan ni al que pasa ni a las balas. Salen de una semilla: servidor y jugadores tienen los mismos.
 import { bounds, bases, points, vehicles, height, roadDistance, laneDistance, solids, inside, crops, seeded, desert, coast, city } from './map.js';
-import { waterAt, forest } from './liberation/terreno.js';
+import { waterAt, forest, enLote } from './liberation/terreno.js';
 const { abs, floor, max, min, hypot, sin, cos, PI } = Math;
 
 const GRID = 12,
@@ -28,6 +28,7 @@ const cells = new Map();
       if (abs(x) > bounds.x - 4 || abs(z) > bounds.z - 4) return false;
       if (roadDistance(x, z) < 2.6 + r || (desert && laneDistance(x, z) < 2.2 + r)) return false;
       if (bases.some((b) => hypot(b.x - x, b.z - z) < (coast ? 74 : 27)) || points.some((p) => hypot(p.x - x, p.z - z) < 7) || vehicles.some((v) => hypot(v.x - x, v.z - z) < 8)) return false;
+      if (coast && enLote(x, z, r + 1)) return false;
       const y = height(x, z);
       if (coast && y < waterAt(x, z) + 2.6) return false;
       if (hypot(height(x + 1.5, z) - height(x - 1.5, z), height(x, z + 1.5) - height(x, z - 1.5)) > 2.1) return false;

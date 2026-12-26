@@ -11,7 +11,7 @@ export const SUPPLY = {
   sector: 400, // lo más que guarda un sector
   spawn: 10, // cuánto cuesta reaparecer en un sector
   stash: 60, // reserva que queda al capturar: alcanza para seis reapariciones
-  loot: 0.5, // parte que se salva cuando cambia de manos
+  loot: 1, // parte que queda cuando cambia de manos: el que captura se lleva todo
   reach: 18, // a qué distancia del muelle de carga se llena un camión
   points: 5, // puntos por llevar un camión lleno
 };
@@ -66,7 +66,7 @@ export const supplies = {
       v.sent = (v.sent || 0) + n;
       if (v.sent >= SUPPLY.truck - 1e-6) {
         v.sent -= SUPPLY.truck;
-        this.scores[v.team] += SUPPLY.points;
+        this.merit(this.clients.get(v.seats[0]), 'abastecer', SUPPLY.points, SUPPLY.points, { point: i });
         this.event('delivery', { team: v.team, point: i, id: v.seats[0] ?? -1 });
       }
     }

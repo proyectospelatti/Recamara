@@ -7,7 +7,8 @@ import * as T from 'three';
 import { settings } from './settings.js';
 import { $, touch, ctl, handHeld } from './controls.js';
 import { SUPPLY } from './liberation/suministros.js';
-import { city, docks, piers, coast, LETTERS, bounds, desert, pointLabels, points, bases, height } from './map.js';
+import { iconoObra } from './liberation/obrador.js';
+import { lotes, city, docks, piers, coast, LETTERS, bounds, desert, pointLabels, points, bases, height } from './map.js';
 import { plate, SHEET } from './carto.js';
 import { doorNear } from './openings.js';
 import { placas } from './codec.js';
@@ -153,6 +154,19 @@ export function drawMap(state, p, big, otro) {
       if (a.owner === p.team) text(pt, '■ ' + Math.floor(a.supply || 0), 8.5, a.supply >= SUPPLY.spawn ? '#ffd98a' : '#8f978f', big ? (i === 9 ? -25 : i === 10 ? 45 : 39) : 25);
     });
     text({ x: bases[p.team].x, z: bases[p.team].z }, '■ ' + state.port[p.team], 9, '#ffd98a', 15);
+    // Obras: las propias siempre; las del rival, cuando están hechas.
+    if (state.obras)
+      for (const l of lotes) {
+        const ob = state.obras[l.i],
+          own = state.points[l.point].owner;
+        if (!ob.progress || (own !== p.team && ob.progress < 1) || (!big && dist(l, p) > 230)) continue;
+        x.save();
+        x.translate(l.x, l.z);
+        if (!big) x.rotate(-p.yaw);
+        x.scale(u * (big ? 0.95 : 1), u * (big ? 0.95 : 1));
+        iconoObra(x, l.kind, own < 0 ? '#c9cfc3' : color(own), ob);
+        x.restore();
+      }
   }
   bases.forEach((b, i) => {
     x.save();

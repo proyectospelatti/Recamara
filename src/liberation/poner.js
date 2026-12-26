@@ -9,7 +9,7 @@ const CRUSH = new Set(['pallet_cajones', 'caja_us', 'caja_ru', 'bidon', 'carpa_c
 // Tramos que se empalman: se tocan en las puntas.
 const CHAIN = new Set(['hesco_recto', 'concertina', 'alambrado', 'cerco_tablas', 'muelle_tramo', 'barrera_hormigon']);
 // calzada: metros hasta el borde del camino (negativo encima). agua: altura del agua en ese punto.
-export function colocador({ height, clear, solids, library }, { calzada, agua }) {
+export function colocador({ height, clear, solids, library }, { calzada, agua, pisa }) {
   // Pone un objeto de la biblioteca. free: no mira si el lugar está ocupado; way: metros que deja libres al camino.
   function poner(k, x, z, giro = 0, { y, free = false, way = 0.6, color } = {}) {
     const p = PROPS[k],
@@ -19,6 +19,7 @@ export function colocador({ height, clear, solids, library }, { calzada, agua })
       w = abs(c) * a + abs(s) * b,
       d = abs(s) * a + abs(c) * b;
     if (!free) {
+      if (pisa?.(x, z, w, d)) return null;
       if (y === undefined && (height(x, z) < agua(x, z) + 0.4 || calzada(x, z) < min(6, min(w, d) / 2) + way)) return null;
       if (CHAIN.has(k) ? !clear(x, z, w * 0.8, d * 0.8, 0) : !clear(x, z, w, d, 0.2)) return null;
     }

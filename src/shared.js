@@ -274,7 +274,7 @@ export const GUNNER = 1;
 // ¿Este jugador está parado en la ametralladora? (asoma entero: le pueden pegar en el cuerpo)
 // Tanque pesado: el tercer asiento es la escotilla de la torreta, con otra ametralladora pesada.
 export const HATCH = 2;
-export const onHatch = (p) => (p.vehicle === 4 || p.vehicle === 5) && p.seat === HATCH;
+export const onHatch = (p) => (p.vehicle === 4 || p.vehicle === 5 || (p.vehicle > 11 && fleet[p.vehicle]?.kind === 1 && !fleet[p.vehicle].light)) && p.seat === HATCH;
 export const mans = (p) => ((p.vehicle === 10 || p.vehicle === 11 || (p.vehicle > 11 && fleet[p.vehicle]?.truck)) && p.seat === GUNNER) || onHatch(p);
 // Asiento de la ametralladora pesada de cada vehículo (-1 si no lleva).
 export const gunSeat = (v) => (isTruck(v) ? GUNNER : heavyArmor(v) ? HATCH : -1);
@@ -1061,7 +1061,8 @@ export function rockBlocks(b, x, z, c, s, k, y, climb = 0.38) {
   return false;
 }
 // ¿Se puede subir a este vehículo? A los propios, y a los del otro bando que quedaron vacíos lejos de su base.
-export const mayBoard = (p, v) => !overturned(v) && !(v.raise > 0) && (v.team === p.team || (v.seats.every((s) => s === null) && !inBase(v, v.team, BASE_RADIUS + 6)));
+// prep: todavía lo están armando en un taller de Liberation.
+export const mayBoard = (p, v) => !(v.prep > 0) && !overturned(v) && !(v.raise > 0) && (v.team === p.team || (v.seats.every((s) => s === null) && !inBase(v, v.team, BASE_RADIUS + 6)));
 export function clearVehicle(v, x, z, yaw, vehicles = []) {
   const c = cos(yaw),
     s = sin(yaw),

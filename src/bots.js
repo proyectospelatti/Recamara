@@ -19,6 +19,7 @@ import { leavesBetween } from './matorrales.js';
 import { obstacleDistance } from './collision.js';
 import { vehicleHit } from './targets.js';
 import { crewBrain } from './crew.js';
+import { siteBrain } from './liberation/bots-obras.js';
 import { findPath, lineClear, blockedAt, coversNear, nearestFree, carFree, setParked, parkedOn, parkedAt } from './nav.js';
 import { houseAt, stepIn, doorFor, postsNear } from './refugio.js';
 
@@ -154,6 +155,7 @@ export class Bots {
       this.plan();
       this.planAt = time + 2.6;
     }
+    if (m.obras?.length) this.planSites();
     for (const list of this.intel) while (list.length && time - list[0].t > 4) list.shift();
     // Fuego de supresión: quien tiene un rival apuntándole y tirando se da cuenta y se cubre.
     const shooters = [];
@@ -211,7 +213,7 @@ export class Bots {
       stuckAt: this.m.time, stuckX: p.x, stuckZ: p.z, stuck: 0, unstickUntil: 0, strafe: random() < 0.5 ? 1 : -1, strafeUntil: 0,
       peekUntil: 0, crouchUntil: 0, glanceAt: 0, glance: 0, dodged: new Set(), rocketBack: 0, vehicle: null, ammoSeen: p.ammo,
       hurtAt: -9, pistol: false, stanceAt: 0, ride: null, post: null, suppressAt: -9, coaxUntil: 0, coaxRest: 0, stopAt: 0, revUntil: 0, carStuck: 0, carStuckAt: 0, carX: 0, carZ: 0, coverSince: 0, hull: -1, threat: null, nest: null, search: null, hitAt: -99, peekOut: false, parked: false, pathAt: -99, directAt: 0, directKey: "", flankUntil: 0, flank: 0, boundAt: 0, peeking: false, vis: false, lowOK: false, proneOK: false,
-      house: null, houseAt: 0, guard: null, scout: null, boardNear: 0,
+      site: null, house: null, houseAt: 0, guard: null, scout: null, boardNear: 0,
     });
   }
 
@@ -351,8 +353,10 @@ export class Bots {
     const m = this.m,
       time = m.time,
       mine = this.list.filter((c) => c.p.team === team && m.clients.has(c.p.id));
-    const rank = (v) => (isCargo(v) ? (v.id % 4 < 2 ? 0.5 : 3.5) : v.kind === 1 ? (lightArmor(v) ? 1 : 0) : isQuad(v) ? 4 : isTruck(v) ? 2 : 3);
-    const order = m.vehicles.filter((v) => v.team === team && v.hp > 0).sort((a, b) => rank(a) - rank(b) || a.id - b.id);
+    // Con el puerto lleno los camiones van primero: sin suministros adelante no se construye ni se reaparece.
+    const full = (m.port?.[team] || 0) > 150;
+    const rank = (v) => (isCargo(v) ? (full ? -1 : v.id % 4 < 2 ? 0.5 : 3.5) : v.kind === 1 ? (lightArmor(v) ? 1 : 0) : isQuad(v) ? 4 : isTruck(v) ? 2 : 3);
+    const order = m.vehicles.filter((v) => v.team === team && v.hp > 0 && !(v.prep > 0) && !v.leaving).sort((a, b) => rank(a) - rank(b) || a.id - b.id);
     const need = [3, 5, 7, 10, 12, 14];
     const free = (c, v, r) => c.p.hp > 0 && c.p.vehicle < 0 && !c.bot.ride && !(m.time < c.bot.restAt) && !(c.bot.target && dist(c.p, c.bot.target.p) < 45) && dist(c.p, v) < r;
     order.forEach((v, i) => {
@@ -386,7 +390,7 @@ export class Bots {
     });
     // Los del otro bando que quedaron vacíos: el que está cerca y sin pelear se lo lleva.
     for (const v of m.vehicles) {
-      if (v.team === team || v.absent || v.hp < kindOf(v).hp * 0.4 || isCargo(v) || abs(v.speed) > 1 || mine.length < 3) continue;
+      if (v.team === team || v.absent || v.hp < kindOf(v).hp * 0.4 || v.prep > 0 || isCargo(v) || abs(v.speed) > 1 || mine.length < 3) continue;
       if (mine.some((c) => c.bot.ride?.id === v.id)) continue;
       const thief = mine.filter((c) => c.role !== 1 && !c.bot.target && free(c, v, 26) && mayBoard(c.p, v)).sort((a, b) => dist(a.p, v) - dist(b.p, v))[0];
       if (thief) thief.bot.ride = { id: v.id, seat: 0, at: time };
@@ -1503,6 +1507,7 @@ export class Bots {
       this.lookAround(c, b, setLook, b.alert);
       return;
     }
+    if (b.site && this.doSite(c, b, out, setMove, setLook, setSprint)) return;
     // Recién peleó desde una ventana: aguanta ahí un rato, vigilando, antes de volver a salir.
     if (b.house) {
       const w = b.house.post;
@@ -1969,4 +1974,4 @@ export class Bots {
     return { x, z };
   }
 }
-Object.assign(Bots.prototype, crewBrain);
+Object.assign(Bots.prototype, crewBrain, siteBrain);

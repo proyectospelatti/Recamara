@@ -2,7 +2,8 @@
 // Mientras el mapa está abierto el servidor espera la orden (hold); al tocar DESPLEGAR sale apenas se cumple la espera.
 import { MEDIC, zoneRadius } from './shared.js';
 import { SUPPLY } from './liberation/suministros.js';
-import { points, bases, bounds, LETTERS } from './map.js';
+import { points, bases, bounds, LETTERS, lotes } from './map.js';
+import { OBRAS } from './liberation/lotes.js';
 
 const TINT = ['#84d5fa', '#ff9e71'],
   dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z),
@@ -44,6 +45,9 @@ const CSS = `
 @keyframes vvCambia{from{opacity:0;transform:translateX(.7rem)}}
 #volver .vvNom{margin:0;font:800 1.85rem/1 Narrow;letter-spacing:.03em;text-transform:uppercase}
 #volver .vvEst{font:700 .84rem/1.2 Barlow;color:var(--c)}
+#volver .vvObras{display:flex;flex-wrap:wrap;gap:.3rem}
+#volver .vvObras:empty{display:none}
+#volver .vvObras span{padding:.16rem .5rem;font:800 .74rem/1.1 Narrow;letter-spacing:.06em;color:#17120a;background:#ffd98a;clip-path:polygon(0 0,100% 0,calc(100% - .35rem) 100%,0 100%)}
 #volver dl{margin:0;display:grid;grid-template-columns:repeat(3,auto);justify-content:space-between;gap:.4rem}
 #volver dt{font:600 .7rem/1.1 Barlow;color:#aab2a8}
 #volver dd{margin:.1rem 0 0;font:800 1.3rem/1 Narrow}
@@ -63,7 +67,7 @@ const CSS = `
 @media (prefers-reduced-motion:reduce){#volver *{animation-duration:.01s!important}}
 `;
 
-export function crearDespliegue({ dibujar, mandar, tomar, soltar, clase, tapado, clic }) {
+export function crearDespliegue({ costo, dibujar, mandar, tomar, soltar, clase, tapado, clic }) {
   const style = document.createElement('style');
   style.textContent = CSS;
   document.head.append(style);
@@ -73,7 +77,7 @@ export function crearDespliegue({ dibujar, mandar, tomar, soltar, clase, tapado,
   root.setAttribute('aria-label', 'Elegir dónde volver');
   root.innerHTML = `<div class="vvMapa"><canvas width="${touch ? 760 : 1000}" height="${touch ? 760 : 1000}"></canvas></div>
  <div class="vvLado"><div class="vvTit">ELEGÍ DÓNDE VOLVER</div><div class="vvPor"></div>
- <div class="vvFicha"><h3 class="vvNom"></h3><div class="vvEst"></div><dl><div><dt>Suministros</dt><dd></dd></div><div><dt>Compañeros</dt><dd></dd></div><div><dt>De donde caíste</dt><dd></dd></div></dl></div>
+ <div class="vvFicha"><h3 class="vvNom"></h3><div class="vvEst"></div><div class="vvObras"></div><dl><div><dt>Suministros</dt><dd></dd></div><div><dt>Compañeros</dt><dd></dd></div><div><dt>De donde caíste</dt><dd></dd></div></dl></div>
  <div class="vvBot"><button type="button" class="vvEspera">ESPERAR AL MÉDICO</button><button type="button" class="vvClase">CAMBIAR CLASE</button><button type="button" class="vvIr"><u></u><span></span></button></div></div>`;
   document.getElementById('game').after(root);
   const $ = (s) => root.querySelector(s),
@@ -201,7 +205,11 @@ export function crearDespliegue({ dibujar, mandar, tomar, soltar, clase, tapado,
       pone($('.vvNom'), i < 0 ? 'Base' : points[i].name);
     }
     ficha.style.setProperty('--c', no && dueno === me.team ? '#ffb45a' : TINT[dueno] || '#d8dbd0');
-    pone($('.vvEst'), no || (i < 0 ? 'Siempre disponible, sin gastar suministros' : 'Tuyo. Volver acá gasta ' + SUPPLY.spawn + ' suministros'));
+    pone($('.vvEst'), no || (i < 0 ? 'Siempre disponible, sin gastar suministros' : 'Tuyo. Volver acá gasta ' + (costo?.() ?? SUPPLY.spawn) + ' suministros'));
+    // Lo que ya hay construido: ahí se piden vehículos o se cambia el equipo.
+    const hay = state.obras ? lotes.filter((l) => l.point === i && dueno === me.team && state.obras[l.i].progress >= 1).map((l) => OBRAS[l.kind].name) : [],
+      caja = $('.vvObras');
+    if (caja.dataset.k !== hay.join()) (caja.dataset.k = hay.join()), caja.replaceChildren(...hay.map((n) => Object.assign(document.createElement('span'), { textContent: n })));
     pone(datos[0], String(Math.floor((i < 0 ? state.port?.[me.team] : dueno === me.team ? pt.supply : 0) || 0)));
     pone(datos[1], String(state.players.filter((q) => q.team === me.team && q.id !== me.id && q.hp > 0 && dist(q, at) < R).length));
     pone(datos[2], Math.round(dist(at, caida || me)) + ' m');

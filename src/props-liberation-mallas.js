@@ -96,7 +96,29 @@ export function moldeLib(k, nivel = 0) {
   g.setIndex(new T.BufferAttribute(ind, 1));
   if (ns) g.addGroup(0, ns, 0);
   if (nc) g.addGroup(ns, nc, 1);
+  // Obras: hasta qué índice llega cada paso del armado, en lo macizo y en lo calado.
+  if (f.niveles[nivel][6]) g.userData.pasos = f.niveles[nivel].slice(6);
   return (f.hechas[nivel] = g);
+}
+// El mismo molde, pero con su propio corte: sirve para mostrar una obra a medio hacer sin copiar los vértices.
+export function moldeEnObra(k, nivel = 0) {
+  const m = moldeLib(k, nivel),
+    g = new T.BufferGeometry();
+  for (const a in m.attributes) g.setAttribute(a, m.attributes[a]);
+  g.setIndex(m.index);
+  g.boundingSphere = (m.boundingSphere || m.computeBoundingSphere(), m.boundingSphere);
+  g.userData.pasos = m.userData.pasos;
+  g.userData.entero = m.groups;
+  g.groups = m.groups.map((q) => ({ ...q }));
+  return g;
+}
+// t: 0 a 1. Corta en un paso entero, así las piezas aparecen de a una y no por la mitad. Devuelve el paso.
+export function cortarObra(g, t) {
+  const [a, b] = g.userData.pasos || [[1], [1]],
+    n = a.length,
+    p = Math.max(0, Math.min(n, Math.round(t * n)));
+  g.groups.forEach((q, i) => (q.count = !g.userData.pasos || p === n ? g.userData.entero[i].count : p ? (q.materialIndex ? b : a)[p - 1] : 0));
+  return p;
 }
 
 // Terminaciones, en el orden de MAT en blender/liberation.py:
