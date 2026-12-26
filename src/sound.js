@@ -1068,6 +1068,10 @@ export function shot(pos = null, o = {}) {
     voice({ pos, dur: 0.026 + rnd(0, 0.012), freq: prof.crack * k, filter: 'highpass', q: 0.6, vol: prof.crackVol * punchScale, wet: own ? 0.08 : 0.18, ref: 18 });
   }
   if (own) {
+    // Lo que se siente en el pecho y en el hombro: aire grave que empuja y el golpe seco de la culata.
+    const peso = prof.subVol * (1 + 0.25 * same);
+    voice({ dur: 0.085 + 0.05 * prof.subVol, freq: 330 * k, sweep: 90, filter: 'lowpass', q: 0.8, vol: 0.85 * peso, wet: 0.02, important: true });
+    voice({ at: 0.004, dur: 0.022, freq: 900 * k, filter: 'bandpass', q: 0.9, vol: 0.42 * peso, wet: 0.02 });
     voice({ at: isShort(gun) ? 0.018 : 0.015, dur: 0.028, freq: prof.bolt * k, q: 2.6, vol: 0.34, wet: 0.03 });
   }
   // Lejos solo llega el "pop" grave.

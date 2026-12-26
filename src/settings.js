@@ -20,6 +20,7 @@ export const defaults = {
   autoRes: true,
   // Sangre al recibir un tiro, manchas y charcos.
   blood: true,
+  vibra: true,
   // Voces de los soldados (0 no, 1 solo mi bando, 2 todas) y su texto en pantalla.
   voices: 2,
   subs: true,
@@ -100,6 +101,7 @@ const groups = [
       { key: 'fov', label: 'Campo de visión', min: 60, max: 95, step: 1, fmt: (v) => v + '°' },
       { key: 'ownBody', label: 'Ver mi cuerpo en primera persona', type: 'toggle' },
       { key: 'blood', label: 'Sangre y manchas', type: 'toggle' },
+      { key: 'vibra', label: 'Vibración al disparar (celular)', type: 'toggle' },
       { key: 'uiSize', label: 'Escala de la interfaz', min: 0.6, max: 1.5, step: 0.05, fmt: (v) => Math.round(v * 100) + '%' },
       { key: 'marks', label: 'Letras de las zonas en el mapa', type: 'choice', options: [[0, 'NO'], [0.55, 'SUAVES'], [1, 'NORMALES']] },
       { key: 'showNet', label: 'Mostrar jugadores y ping', type: 'toggle' },

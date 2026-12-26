@@ -41,7 +41,8 @@ export function makeRecoil() {
     seen = null,
     roll = 0,
     rollV = 0,
-    zoom = 0;
+    zoom = 0,
+    temblor = 0; // el cimbronazo del tiro en la vista: se apaga en menos de una décima y no mueve la puntería
   const o = {
     get shots() {
       return n;
@@ -60,7 +61,10 @@ export function makeRecoil() {
       owedUp += a * r.back;
       owedSide += b * r.back * 0.7;
       rollV += (n % 2 ? -1 : 1) * r.roll * (0.7 + rnd() * 0.6) * 26;
-      zoom = max(zoom, r.zoom);
+      // El primero de la serie se siente más; en automático el cuerpo ya está afirmado.
+      const golpe = (n ? 1 : 1.45) * (pose.ads ? 0.85 : 1.15) * (pose.prone ? 0.7 : 1);
+      zoom = max(zoom, r.zoom * golpe + 0.12);
+      temblor = max(temblor, min(1.6, (0.28 + r.up * 26) * golpe) * (pose.ads ? 0.5 : 1));
       n++;
     },
     // Mueve la mira. interval: segundos entre tiros del arma, para saber cuándo dejó de tirar.
@@ -100,14 +104,18 @@ export function makeRecoil() {
         roll += rollV * h;
       }
       zoom *= exp(-dt * 13);
+      temblor *= exp(-dt * 24);
     },
     clear() {
-      n = up = side = owedUp = owedSide = roll = rollV = zoom = 0;
+      n = up = side = owedUp = owedSide = roll = rollV = zoom = temblor = 0;
       idle = 9;
       seen = null;
     },
     get roll() {
       return roll;
+    },
+    get temblor() {
+      return temblor;
     },
     get zoom() {
       return zoom;

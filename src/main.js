@@ -1,6 +1,6 @@
 import { arranque, liviano } from './arranque.js';
 import { boardingClearance } from './boarding-camera.js';
-import { makeRecoil } from './recoil.js';
+import { RECOIL, makeRecoil } from './recoil.js';
 import {practice, preparar} from './practice.js';
 import hiloPractica from 'practica-hilo';
 import {obstacleDistance} from './collision.js';
@@ -1716,6 +1716,8 @@ function kickBack(gun, quiet) {
   flash = 1;
   drawGun.gun.userData.lastRound = me.ammo - shotsOut.length <= 1;
   recoil.shot(gun, weaponOf(gun, me.kit).kick ?? 1, { ads: me.ads, crouch: me.crouch, prone: me.prone, moving: me.moving, stride: strideOf(me), braced: !!(weaponOf(gun, me.kit).brace && (me.crouch || me.prone)) }, touch ? 0.72 : 1);
+  // En la mano, según el arma: un toque seco, más largo cuanto más patea.
+  if (settings.vibra) navigator.vibrate?.(Math.round(min(38, 7 + 640 * (RECOIL[gun] || RECOIL[0]).up) * (quiet ? 0.7 : 1)));
   audio.shot(null, { suppressed: quiet, gun });
   caldear(id, gun, quiet);
 }
@@ -3616,6 +3618,13 @@ function matchFrame(t, dt) {
     cam.rotation.z += (Math.random() - 0.5) * 0.05 * shake;
     cam.position.y += (Math.random() - 0.5) * 0.08 * shake;
     shake *= Math.exp(-dt * 5);
+  }
+  // El tiro propio cimbra la vista un instante, según lo que patea el arma.
+  if (recoil.temblor > 0.02 && !fromBack()) {
+    const k = recoil.temblor;
+    cam.rotation.x += (Math.random() - 0.35) * 0.0052 * k;
+    cam.rotation.y += (Math.random() - 0.5) * 0.0036 * k;
+    cam.rotation.z += (Math.random() - 0.5) * 0.007 * k;
   }
   slamCamera(performance.now() * 0.001);
   // Lanzamiento propio: sonido del seguro y contador en el botón.
