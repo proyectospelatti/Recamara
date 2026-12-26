@@ -63,7 +63,9 @@ try {
                 if (!empty($o['saliendo'])) continue;
                 foreach ($o['salas'] as $x) {
                     if (empty($x['abierta'])) continue;
-                    if ($o['sello'] === $sello || in_array($sello, $o['sirve'] ?? [], true)) $of[] = array_diff_key($x, ['ahora' => 1, 'paso' => 1]) + ['oficial' => 1, 'clave' => 0, 'equipo' => 'pc', 'version' => $o['version']];
+                    // El Istmo cambia de terreno entre versiones: solo entra quien lo tiene igual.
+                    $vale = $x['mapa'] === 'istmo' && isset($o['sirveIstmo']) ? $o['sirveIstmo'] : ($o['sirve'] ?? []);
+                    if ($o['sello'] === $sello || in_array($sello, $vale, true)) $of[] = array_diff_key($x, ['ahora' => 1, 'paso' => 1]) + ['oficial' => 1, 'clave' => 0, 'equipo' => 'pc', 'version' => $o['version']];
                     else $otras++;
                 }
             }
@@ -155,7 +157,7 @@ try {
             $eq = is_array($c['equipo'] ?? null) ? $c['equipo'] : [];
             $equipo = [];
             foreach (['cpu', 'mem', 'memTotal', 'disco', 'discoTotal', 'sube', 'baja', 'carga', 'encendido', 'propia'] as $k) $equipo[$k] = is_int($eq[$k] ?? null) || is_float($eq[$k] ?? null) ? round(max(0, min(1e13, (float) $eq[$k])), 2) : null;
-            $dato = json_encode(['version' => preg_match('/\A[\w.]{1,16}\z/', (string) ($c['version'] ?? '')) ? $c['version'] : '', 'saliendo' => entero($c['saliendo'] ?? 0, 0, 1), 'sirve' => array_slice(array_values(array_filter(is_array($c['sirve'] ?? null) ? $c['sirve'] : [], fn($q) => is_string($q) && preg_match('/\A\w{4,16}\z/', $q))), 0, 8), 'equipo' => $equipo, 'salas' => $salas], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            $dato = json_encode(['version' => preg_match('/\A[\w.]{1,16}\z/', (string) ($c['version'] ?? '')) ? $c['version'] : '', 'saliendo' => entero($c['saliendo'] ?? 0, 0, 1), 'sirve' => array_slice(array_values(array_filter(is_array($c['sirve'] ?? null) ? $c['sirve'] : [], fn($q) => is_string($q) && preg_match('/\A\w{4,16}\z/', $q))), 0, 24), 'sirveIstmo' => array_slice(array_values(array_filter(is_array($c['sirveIstmo'] ?? null) ? $c['sirveIstmo'] : [], fn($q) => is_string($q) && preg_match('/\A\w{4,16}\z/', $q))), 0, 24), 'equipo' => $equipo, 'salas' => $salas], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
             if (pedir('UPDATE c17_oficiales SET sello = ?, hora = ?, visto = ?, dato = ? WHERE puesto = ?', [$v = preg_match('/\A\w{4,16}\z/', (string) ($c['sello'] ?? '')) ? $c['sello'] : '', $hora, time(), $dato, $puesto])->rowCount() < 1)
                 pedir('INSERT INTO c17_oficiales (puesto, sello, hora, visto, dato) VALUES (?, ?, ?, ?, ?)', [$puesto, $v, $hora, time(), $dato]);
             foreach (array_slice(is_array($c['errores'] ?? null) ? $c['errores'] : [], 0, 10) as $x) if (is_string($x)) pedir('INSERT INTO c17_hechos (fecha, texto) VALUES (?, ?)', [time(), mb_substr(preg_replace('/[^\P{C}\n]/u', '', $x) ?? '', 0, 400)]);
