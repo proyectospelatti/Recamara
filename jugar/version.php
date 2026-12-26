@@ -25,7 +25,29 @@ $pide = function ($url, $a = null, $seg = 8) {
     curl_close($c);
     return $r;
 };
-$nueva = json_decode((string) $pide(FUENTE . 'package.json'), true)['version'] ?? '';
+// Con el repositorio privado se lee por git, con una llave que solo puede leerlo (cota17-datos/llave, fuera de la carpeta
+// pública). Sin esa llave, o si falla, se prueba como cuando era público.
+$datos = getenv('C17_DATOS') ?: dirname(rtrim((string) $_SERVER['DOCUMENT_ROOT'], '/')) . '/cota17-datos';
+$copia = "$datos/juego.git";
+$git = function (array $a, $en = null, $seg = 25) use ($datos, $copia) {
+    $ssh = "ssh -F /dev/null -i '$datos/llave/repo' -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=6 -o StrictHostKeyChecking=yes -o UserKnownHostsFile='$datos/llave/github'";
+    $p = @proc_open(['timeout', (string) $seg, 'git', "--git-dir=$copia", ...$a], [['file', '/dev/null', 'r'], $en ?: ['pipe', 'w'], ['file', '/dev/null', 'w']], $t, null, ['PATH' => '/usr/local/bin:/usr/bin:/bin', 'HOME' => $datos, 'GIT_SSH_COMMAND' => $ssh, 'GIT_TERMINAL_PROMPT' => '0']);
+    if (!is_resource($p)) return false;
+    $s = $en ? '' : stream_get_contents($t[1]);
+    return proc_close($p) === 0 ? $s : false;
+};
+$porGit = false;
+if (is_file("$datos/llave/repo") && function_exists('proc_open')) {
+    if (!is_dir($copia)) {
+        $git(['init', '-q', '--bare']);
+        $git(['remote', 'add', 'origin', 'git@github.com:proyectospelatti/Recamara.git']);
+        $git(['config', 'remote.origin.promisor', 'true']);
+        $git(['config', 'remote.origin.partialclonefilter', 'blob:none']);
+    }
+    $porGit = $git(['fetch', '-q', '--depth', '1', '--filter=blob:none', 'origin', 'main']) !== false;
+}
+$paquete = $porGit ? $git(['show', 'FETCH_HEAD:package.json']) : $pide(FUENTE . 'package.json');
+$nueva = json_decode((string) $paquete, true)['version'] ?? '';
 if (!preg_match('/^\d+\.\d+\.\d+$/', $nueva) || ($hay && $nueva === $hay['v'])) $da($hay ? $guarda($hay) : null);
 // Los servidores oficiales se actualizan solos, hasta diez minutos después: si la página se adelanta, quien entra no ve
 // ninguno. Se espera a que estén en la misma versión; si en media hora no llegan, se sigue igual.
@@ -39,8 +61,9 @@ if ($hay) {
 }
 $crudo = tempnam(sys_get_temp_dir(), 'c17');
 $f = fopen($crudo, 'w');
-$ok = $pide(FUENTE . 'public/index.html', $f, 90);
+$ok = $porGit ? $git(['cat-file', 'blob', 'FETCH_HEAD:public/index.html'], $f, 100) !== false : $pide(FUENTE . 'public/index.html', $f, 90);
 fclose($f);
+clearstatcache();
 $inicio = (string) file_get_contents($crudo, false, null, 0, 400);
 $fin = trim((string) @file_get_contents($crudo, false, null, max(0, filesize($crudo) - 40)));
 if ($ok && str_contains($inicio, 'data-v="' . $nueva . '"') && str_ends_with($fin, '-->')) {
@@ -53,6 +76,8 @@ if ($ok && str_contains($inicio, 'data-v="' . $nueva . '"') && str_ends_with($fi
     rename("$dir/$archivo.nuevo", "$dir/$archivo");
     $antes = $hay['archivo'] ?? '';
     $hay = $guarda(['v' => $nueva, 'archivo' => $archivo, 'bytes' => filesize("$dir/$archivo")]);
+    // Cada versión pesa: la copia de git arranca de cero la próxima vez.
+    if ($porGit) @rename($copia, $viejo = "$datos/juego-" . time() . '.viejo') && array_map(fn($x) => $x->isDir() && !$x->isLink() ? @rmdir((string) $x) : @unlink((string) $x), iterator_to_array(new RecursiveIteratorIterator(new RecursiveDirectoryIterator($viejo, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::CHILD_FIRST), false)) && @rmdir($viejo);
     // Queda también la anterior, por si alguien la está bajando.
     foreach (glob("$dir/cota17-*") as $x) if (!in_array(basename($x), [$archivo, $antes], true)) @unlink($x);
 }
