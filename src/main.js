@@ -3124,12 +3124,14 @@ function matchFrame(t, dt) {
     ctl.ads = false;
     $('ads').classList.remove('active');
   }
+  // Arrastrándose el arma baja; al quedarse quieto vuelve a la cara si se sigue pidiendo apuntar.
+  const crawling = me.prone && me.moving && !car && me.hp > 0;
   propped(ownProp, me, t, dt);
   // Al agacharse o pararse el arma acompaña: baja, se ladea y se acomoda.
   const duckNow = poseOf(me) - (ownProp.last ?? poseOf(me));
   ownProp.last = poseOf(me);
   ownProp.duck = mix(ownProp.duck || 0, dt > 0 && !car && ownProp.prop < 0.2 ? max(-1, min(1, (duckNow / dt) * 0.42)) : 0, 1 - Math.exp(-dt * 11));
-  zoom = mix(zoom, +(ctl.ads && !tied && !(ownProp.prop > 0.25) && !ctl.nade && ((mg && me.hp > 0) || (shoot && shownGun !== 5 && !me.reload && swapT >= 0.85))), 1 - Math.exp(-dt * (scoped ? 10.5 : 16) * (1 - 0.65 * daze)));
+  zoom = mix(zoom, +(ctl.ads && !tied && !crawling && !(ownProp.prop > 0.25) && !ctl.nade && ((mg && me.hp > 0) || (shoot && shownGun !== 5 && !me.reload && swapT >= 0.85))), 1 - Math.exp(-dt * (scoped ? 10.5 : 16) * (1 - 0.65 * daze)));
   // En un servidor de solo primera persona, el tanque se maneja siempre por el visor.
   if (norma?.vista === 1 && armored && me.seat === 0) ctl.gunner = true;
   const optic=armored && me.seat===0 && ctl.gunner;
@@ -3154,8 +3156,8 @@ function matchFrame(t, dt) {
   $('launcher').classList.toggle('on', me.gun === 6);
   ctl.zoomSens = optic ? .32 : mg ? .55 : scoped ? ((me.kit & 8) ? .29 : .55) : 1;
   // Sonido del arma que sube a la cara al empezar a apuntar.
-  if (ctl.ads && shoot && !tied && !me.reload && !aimWas) audio.aim();
-  aimWas = ctl.ads && shoot && !tied && !me.reload;
+  if (ctl.ads && shoot && !tied && !crawling && !me.reload && !aimWas) audio.aim();
+  aimWas = ctl.ads && shoot && !tied && !crawling && !me.reload;
   // Caído: la cámara queda baja y apenas ladeada; muerto del todo, al piso.
   fall = mix(fall, me.hp > 0 ? 0 : me.down && me.respawn > 0.3 ? 0.14 : 1, 1 - Math.exp(-dt * 5));
   dazed(dt);

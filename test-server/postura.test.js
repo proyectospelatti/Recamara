@@ -31,3 +31,11 @@ test('Tirado dispersa menos que agachado, agachado menos que de pie, y cambiando
   assert.ok(at(2) < at(1) && at(1) < at(0));
   assert.ok(at(0.5) > at(0) && at(1.5) > at(0));
 });
+
+test('arrastrándose no se apunta; al quedarse quieto, sí', () => {
+  const p = { x: 0, z: 60, y: 0, vy: 0, vx: 0, vz: 0, hp: 100, vehicle: -1, ground: true, yaw: 0, pose: 2, prone: true };
+  const va = (f) => { for (let i = 0; i < 20; i++) stepPlayer(p, { f, s: 0, yaw: 0, pitch: 0, prone: true, ads: true }, 1 / 30, []); return p.ads; };
+  assert.equal(va(0), true);
+  assert.equal(va(1), false);
+  assert.equal(va(0), true);
+});

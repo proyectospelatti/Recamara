@@ -811,6 +811,8 @@ export function stepPlayer(p, input, dt, vehicles = []) {
     s = input.s || 0;
   const mag = hypot(f, s);
   p.moving = mag > 0.05;
+  // Arrastrándose las manos llevan el cuerpo: solo se apunta quieto.
+  if (p.prone && p.moving) p.ads = false;
   // Al dejar de correr el arma tarda RISE en volver al frente: mientras tanto no se vuelve a
   // correr y el servidor guarda el disparo para cuando el arma llega.
   const was = p.sprint,
