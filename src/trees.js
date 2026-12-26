@@ -444,6 +444,7 @@ export function palm(seed = 4127, dense = 1) {
     uv = [],
     col = [],
     ind = [],
+    half = [],
     r = seeded(seed),
     total = Math.round(30 * (0.65 + 0.35 * dense)),
     dead = 9;
@@ -477,6 +478,8 @@ export function palm(seed = 4127, dense = 1) {
       if (k < seg) {
         const q = b + k * 3;
         ind.push(q, q + 1, q + 4, q, q + 4, q + 3, q + 1, q + 2, q + 5, q + 1, q + 5, q + 4);
+        // La misma hoja con la mitad de los tramos, para teléfonos y de lejos.
+        if (k % 2 === 0) half.push(q, q + 1, q + 7, q, q + 7, q + 6, q + 1, q + 2, q + 8, q + 1, q + 8, q + 7);
       }
     }
   }
@@ -486,12 +489,12 @@ export function palm(seed = 4127, dense = 1) {
   g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
   g.setAttribute('color', new T.Float32BufferAttribute(col, 3));
   g.setIndex(ind);
+  g.userData.half = half;
   return { leaves: g, wood: null };
 }
 // Tronco: raíces que se abren en el suelo, vetas en relieve y una leve curva.
-export function trunk(palmy, sides = 12) {
-  const rows = palmy ? 14 : 8,
-    g = new T.CylinderGeometry(1, 1, 1, sides, rows).translate(0, 0.5, 0),
+export function trunk(palmy, sides = 12, rows = palmy ? 14 : 8) {
+  const g = new T.CylinderGeometry(1, 1, 1, sides, rows).translate(0, 0.5, 0),
     q = g.attributes.position;
   for (let i = 0; i < q.count; i++) {
     const y = q.getY(i),

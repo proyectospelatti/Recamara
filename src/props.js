@@ -18,6 +18,8 @@ const CROPS = new Set(['maiz', 'trigo', 'girasol']);
 // Tramos de 3 m que siguen la bajada del terreno de punta a punta.
 const RUN = { cerco: 1.5, palos: 1.5, concertina: 1.5, vid: 1.5, tranquera: 1.75 };
 const REACH = [0.5, 0.68, 0.85, 1];
+// Lo que está adentro de una casa solo se ve por una puerta o una ventana: de lejos no se dibuja.
+const ADENTRO = [26, 36, 55, 75];
 // Lo que frena balas se dibuja siempre, en cualquier nivel de calidad: si desapareciera a lo lejos, los
 // tiros pegarían contra algo que no se ve. Pasando MID va la versión de pocos triángulos.
 const SEEN = 340,
@@ -437,8 +439,9 @@ export function furnish(scene, light, mobile) {
       _s2.identity().elements[1] = (height(p.x + c * e, p.z - n * e) - height(p.x - c * e, p.z + n * e)) / (2 * e);
       m.multiply(_s2);
     }
-    const dim = p.k !== 'saco' && within(p.x, p.y + (p.k === 'lampara' ? -0.3 : 0.1), p.z) ? 0.74 : 1;
-    kinds.get(p.k).push({ x: p.x, y: p.y, z: p.z, m, c: p.c === undefined || p.k === 'cuadro' ? 0xffffff : p.k === 'cama' || p.k === 'catre' ? [0x7d3a34, 0x3f6480, 0x5d6b3a, 0xb8862f][p.c % 4] : p.c, dim, solid: p.solid });
+    const techado = p.k !== 'saco' && within(p.x, p.y + (p.k === 'lampara' ? -0.3 : 0.1), p.z) ;
+    const dim = techado ? 0.74 : 1;
+    kinds.get(p.k).push({ techado, x: p.x, y: p.y, z: p.z, m, c: p.c === undefined || p.k === 'cuadro' ? 0xffffff : p.k === 'cama' || p.k === 'catre' ? [0x7d3a34, 0x3f6480, 0x5d6b3a, 0xb8862f][p.c % 4] : p.c, dim, solid: p.solid });
   }
   const sets = [];
   const make = (name, count, lo, cast) => {
@@ -452,13 +455,20 @@ export function furnish(scene, light, mobile) {
     mesh.frustumCulled = false;
     mesh.castShadow = cast;
     mesh.receiveShadow = true;
+    mesh.name = name;
     scene.add(mesh);
     return mesh;
   };
   const thin = new Set(['alfombra', 'cuadro', 'tapiz', 'lampara', 'almohadon']);
   for (const [k, list] of kinds) {
     const cap = min(list.length, k === 'saco' ? (mobile ? 700 : 2200) : CROPS.has(k) ? (mobile ? 700 : 1700) : 260);
-    sets.push({ k, list, cap, hi: make(k, min(list.length, k === 'saco' ? 400 : CROPS.has(k) ? 320 : 60), false, !thin.has(k)), lo: make(k, cap, true, !thin.has(k) && !CROPS.has(k) && !(mobile && k === 'saco')), fa: GRIDS[k] ? make(k, list.length, 2, false) : null, far: FAR[k] ?? 60, near: k === 'trigo' && mobile ? 7.5 : (NEAR[k] ?? 11) });
+    sets.push({ k, list, cap, hi: make(k, min(list.length, k === 'saco' ? 400 : CROPS.has(k) ? 320 : 60), false, !thin.has(k)), lo: make(k, cap, true, !thin.has(k) && !CROPS.has(k) && !(mobile && k === 'saco')), fa: GRIDS[k] ? make(k, list.length, 2, false) : null, alto: 0, far: FAR[k] ?? 60, near: k === 'trigo' && mobile ? 7.5 : (NEAR[k] ?? 11) });
+  }
+  // Tamaño de cada cosa: una maceta a cien metros no llega a tres puntos en la pantalla de un teléfono.
+  for (const s of sets) {
+    const g = s.lo.geometry;
+    if (!g.boundingBox) g.computeBoundingBox();
+    s.alto = g.boundingBox.getSize(_v).length() * s.list.reduce((a, o) => max(a, o.m.getMaxScaleOnAxis()), 0);
   }
   // Puertas: dos hojas por vano. a: apertura actual (0 a 1).
   const leaves = [make('hoja', doors.length * 2 || 1, false, true), make('hoja', doors.length * 2 || 1, true, true)],
@@ -559,11 +569,15 @@ export function furnish(scene, light, mobile) {
       (lx = p.x), (lz = p.z), (lyaw = yaw), (last = t);
       const k = REACH[tier] * spare * zoom,
         fx = sin(yaw),
-        fz = cos(yaw);
+        fz = cos(yaw),
+        // Lo que queda fuera de la pantalla, con margen para el giro que falta para volver a contar. Mirando muy
+        // arriba o muy abajo entra más ancho.
+        lado = tier > 1 || abs(_v.y) > 0.5 ? 0.12 : max(0.12, cos(min(1.45, Math.atan(Math.tan((cam.fov * PI) / 360) * cam.aspect) + 0.3))),
+        dentro = ADENTRO[tier] * (spare < 1 ? 0.8 : 1) * zoom;
       for (const s of sets) {
-        const far = s.fa ? SEEN * max(1, zoom) : s.far * k,
-          near = s.near * (tier < 2 ? 0.6 : 1) * zoom,
-          mid = s.fa ? max(near, min(s.far, MID[tier] * zoom)) : far;
+        const far = s.fa ? min(SEEN, tier > 1 ? 1e9 : s.alto * (spare < 1 ? 85 : 130)) * max(1, zoom) : s.far * k,
+          near = s.near * (tier < 2 ? 0.6 : 1) * (spare < 1 ? 0.45 : 1) * zoom,
+          mid = s.fa ? max(near, min(s.far, MID[tier] * (spare < 1 ? 0.6 : 1) * zoom)) : far;
         let n = 0,
           m = 0,
           e = 0;
@@ -573,7 +587,7 @@ export function furnish(scene, light, mobile) {
           if (abs(dx) > far || abs(dz) > far) continue;
           const d = hypot(dx, dz);
           // Atrás de la cámara solo queda lo cercano, por la sombra.
-          if (d > far || (d > 14 && dx * fx + dz * fz < d * 0.12)) continue;
+          if (d > far || (d > 14 && dx * fx + dz * fz < d * lado) || (o.techado && d > dentro)) continue;
           if (d < near && n < s.hi.instanceMatrix.count) put(s.hi, n++, o);
           else if (d < mid && m < s.cap) put(s.lo, m++, o);
           else if (s.fa) put(s.fa, e++, o);

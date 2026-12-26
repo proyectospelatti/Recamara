@@ -1418,7 +1418,7 @@ function buildVillage(scene) {
       k = z + d * 0.5,
       a = x + w * 0.5,
       H = y + h;
-    const key = floor((x + bounds.x) / 128) + 100 * floor((z + bounds.z) / 128);
+    const key = floor((x + bounds.x) / 64) + 100 * floor((z + bounds.z) / 64);
     if (!cells.has(key)) cells.set(key, batch(material));
     const { box, rod, face, base } = cells.get(key);
     base(kind === 'villa' ? o.baseY + 0.2 : (o.base ?? min(height(u, j), height(a, k), height(u, k), height(a, j))));
@@ -1879,29 +1879,34 @@ function buildVillage(scene) {
       // Postes, cables, antenas y torres se recortan contra el cielo: quedan siempre.
       tall = (i) => !coast && a[ix[i] * 3 + 1] - height(a[ix[i] * 3], a[ix[i] * 3 + 2]) > 6.4;
     // Una caja (un escalón, una viga, un zócalo) queda entera o se va entera: quitarle caras sueltas
-    // la dejaba hueca y se veía a través.
-    for (let i = 0; i < ix.length; ) {
-      if (crates.has(i)) {
-        const faces = [0, 12, 24].map((k) => area(i + k)).sort((x, y) => y - x);
-        if (faces[0] > least || tall(i)) for (let k = 0; k < 36; k += 3) put(i + k);
-        i += 36;
-      } else {
-        if (area(i) > least || tall(i)) put(i);
-        i += 3;
-      }
-    }
-    const lite = new T.BufferGeometry();
-    for (const n in g.attributes) lite.setAttribute(n, g.attributes[n]);
-    lite.setIndex(enPlaca(new T.BufferAttribute(new Uint32Array(big), 1)));
+    // la dejaba hueca y se veía a través. Dos versiones: a media distancia sin lo chico, y de lejos solo el bulto.
     g.computeBoundingSphere();
-    lite.boundingSphere = g.boundingSphere;
-    lite.boundingBox = g.boundingBox;
-    return { m, full: g, lite, c: g.boundingSphere.center, r: g.boundingSphere.radius };
+    const [lite, bulk] = [least, 2.4].map((k) => {
+      big.length = 0;
+      for (let i = 0; i < ix.length; ) {
+        if (crates.has(i)) {
+          const faces = [0, 12, 24].map((k) => area(i + k)).sort((x, y) => y - x);
+          if (faces[0] > k || (k === least && tall(i))) for (let k = 0; k < 36; k += 3) put(i + k);
+          i += 36;
+        } else {
+          if (area(i) > k || tall(i)) put(i);
+          i += 3;
+        }
+      }
+      const out = new T.BufferGeometry();
+      for (const n in g.attributes) out.setAttribute(n, g.attributes[n]);
+      out.setIndex(enPlaca(new T.BufferAttribute(new Uint32Array(big), 1)));
+      out.boundingSphere = g.boundingSphere;
+      out.boundingBox = g.boundingBox;
+      return out;
+    });
+    return { m, full: g, lite, bulk, c: g.boundingSphere.center, r: g.boundingSphere.radius };
   });
   const run = (t, cam) => {
     for (const b of blocks) {
-      const zoom = max(1, 60 / max(12, cam.fov));
-      b.m.geometry = Math.hypot(b.c.x - cam.position.x, b.c.z - cam.position.z) - b.r * 0.7 > (tier > 1 ? 150 : coast ? 70 : 85) * zoom ? b.lite : b.full;
+      const zoom = max(1, 60 / max(12, cam.fov)),
+        d = (Math.hypot(b.c.x - cam.position.x, b.c.z - cam.position.z) - b.r * 0.7) / zoom;
+      b.m.geometry = tier > 1 ? (d > 150 ? b.lite : b.full) : d > 105 ? b.bulk : d > 38 ? b.lite : b.full;
     }
     if (rotor) rotor.rotation.z = 0.53 + t * 0.136;
   };
@@ -2307,7 +2312,8 @@ function vegetation(scene, mobile) {
   const geoTrunk = trunk(desert, mobile ? 9 : 13);
   const TRUNK = desert ? 0.9 : 0.59;
   const trees = coast ? [] : objects.filter((o) => o.kind === 'tree');
-  const slim = trunk(desert, 5),
+  const slim = trunk(desert, mobile ? 6 : 5),
+    palito = trunk(desert, 4, 3), // el de más lejos: a cien metros un tronco tiene tres puntos de ancho
     trunkMat = triplanar(new T.MeshLambertMaterial(), 'tronco', 9, desert ? 0.62 : 1.5, desert ? 2.0 : 1.7),
     SECT = mobile ? 190 : 137, // en el celular pesan más los dibujos que los puntos
     sectors = [];
@@ -2338,7 +2344,7 @@ function vegetation(scene, mobile) {
   });
   for (const m of stems.values()) {
     m.computeBoundingSphere();
-    sectors.push({ stand: m, full: geoTrunk, sparse: slim, small: false, far: null });
+    sectors.push({ stand: m, full: geoTrunk, sparse: slim, small: false, far: null, liso: mobile, palito });
   }
   // A belt of forest on the unplayable slopes, without extra colliders.
   if (!desert && !coast) for (let i = 0; i < 1500; i++) {
@@ -2457,6 +2463,14 @@ function vegetation(scene, mobile) {
       stand.computeBoundingSphere();
       if (limbs) limbs.boundingSphere = stand.boundingSphere;
       scene.add(stand);
+      if (palms && shape.leaves.userData.half) {
+        if (!shape.leaves.userData.ligera) {
+          const l = (shape.leaves.userData.ligera = new T.BufferGeometry());
+          for (const n in shape.leaves.attributes) l.setAttribute(n, shape.leaves.attributes[n]);
+          l.setIndex(shape.leaves.userData.half);
+        }
+        sectors.push({ stand, full: shape.leaves, sparse: shape.leaves.userData.ligera, small: 0, far: null, liso: mobile });
+      }
       if (thinned) sectors.push({ stand, limbs, full: shape.leaves, sparse, small: k === 3 ? 210 : k === 6 ? 460 : 0, far: null });
     }
   }
@@ -2631,14 +2645,14 @@ function vegetation(scene, mobile) {
     for (const q of sectors) {
       const c = q.stand.boundingSphere,
         d = Math.hypot(c.center.x - p.x, c.center.z - p.z) - c.radius;
-      const far = d > (q.far ? 52 : 60) * near;
+      const far = q.palito && mobile && d > (q.far === 2 ? 34 : 40) * (tier < 1 ? 0.7 : 2) ? 2 : (q.liso && tier < 1) || d > (q.far ? 52 : 60) * near ? 1 : 0;
       if (far !== q.far) {
         q.far = far;
-        q.stand.geometry = far ? q.sparse : q.full;
+        q.stand.geometry = far === 2 ? q.palito : far ? q.sparse : q.full;
       }
       if (q.small) q.stand.visible = d < q.small * near;
       // Las ramas de adentro de la copa no se ven de lejos.
-      if (q.limbs) q.limbs.visible = d < 95 * near;
+      if (q.limbs) q.limbs.visible = d < (mobile && tier < 1 ? 12 : 95) * near;
     }
     // Pocas por cuadro: al correr no se traba, y las que faltan están lejos, todavía sin crecer.
     let budget = started ? 700 : 1e9;
