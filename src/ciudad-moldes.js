@@ -2,7 +2,7 @@
 // superficies torneadas, blandas y de cantos redondeados. El origen está en el piso y el frente mira a +z.
 import { seeded } from './map.js';
 const { PI, sin, cos, abs } = Math;
-const PAINT = 0, WOOD = 1, CLOTH = 2, CLAY = 3, RUST = 4, STEEL = 5, GLOW = 7;
+const PAINT = 0, WOOD = 1, CLOTH = 2, CLAY = 3, RUST = 4, STEEL = 5, GLOW = 7, LOZA = 9;
 const oak = 0x8a623e, pine = 0xb48a5c, walnut = 0x5f4029, iron = 0x3a3b3a, white = 0xdfe0da, chrome = 0xaab0b0;
 const PACK = [0xb4402f, 0xd9a23a, 0x3f6a8c, 0x4f7d4a, 0xe0dccd, 0x8a4a6b, 0xd9803a, 0x5a5f63];
 const patas = (o, c, w, d, h, r = 0.016) => [-1, 1].forEach((i) => [-1, 1].forEach((j) => o.rod(c, [i * w, 0, j * d], [i * w, h, j * d], r, r, 8)));
@@ -184,18 +184,18 @@ export const CIUDAD = {
     o.as(STEEL).ring(chrome, [0, 0.44, 0.318], 0.2, 0.026, [0, 0, 0], 26), o.as(PAINT).e(0x1c2427, [0, 0.44, 0.31], [0.18, 0.18, 0.05], null, 20), o.e(0x51646b, [-0.05, 0.5, 0.35], [0.05, 0.035, 0.01], [0, 0, 0.6], 10);
   },
   inodoro(o) {
-    o.as(CLAY).turn(0xe2e2da, [[0.12, 0], [0.13, 0.03], [0.1, 0.12], [0.12, 0.24], [0.2, 0.36], [0.205, 0.4], [0.17, 0.4], [0.1, 0.28], [0, 0.24]], [0, 0, 0.08], 20), o.ring(0xeceae0, [0, 0.415, 0.08], 0.175, 0.024, [PI / 2, 0, 0], 22);
-    o.b(0xe2e2da, [0, 0.6, -0.22], [0.4, 0.36, 0.18], null, 0.04, 3), o.b(0xeceae0, [0, 0.79, -0.22], [0.42, 0.03, 0.2], null, 0.014), o.as(PAINT).soft(0xd8d3c2, [0, 0.62, -0.09], [0.36, 0.4, 0.03], [-0.16, 0, 0], 0.7, 12), o.as(STEEL).e(chrome, [0, 0.812, -0.22], [0.024, 0.01, 0.024], null, 10);
+    o.as(LOZA).turn(0xe2e2da, [[0.12, 0], [0.13, 0.03], [0.1, 0.12], [0.12, 0.24], [0.2, 0.36], [0.205, 0.4], [0.17, 0.4], [0.1, 0.28], [0, 0.24]], [0, 0, 0.08], 20), o.ring(0xeceae0, [0, 0.415, 0.08], 0.175, 0.024, [PI / 2, 0, 0], 22);
+    o.b(0xe2e2da, [0, 0.6, -0.22], [0.4, 0.36, 0.18], null, 0.04, 3), o.b(0xeceae0, [0, 0.79, -0.22], [0.42, 0.03, 0.2], null, 0.014), o.soft(0xe6e3d8, [0, 0.62, -0.09], [0.36, 0.4, 0.03], [-0.16, 0, 0], 0.7, 12), o.as(STEEL).e(chrome, [0, 0.812, -0.22], [0.024, 0.01, 0.024], null, 10);
   },
   lavabo(o) {
-    o.as(CLAY).turn(0xe2e2da, [[0.1, 0], [0.11, 0.02], [0.065, 0.1], [0.07, 0.6], [0.1, 0.68]], [0, 0, -0.06], 14), o.soft(0xe2e2da, [0, 0.77, 0], [0.54, 0.2, 0.42], null, 0.62, 18), o.e(0xb9bab2, [0, 0.862, 0.02], [0.19, 0.012, 0.13], null, 18);
+    o.as(LOZA).turn(0xe2e2da, [[0.1, 0], [0.11, 0.02], [0.065, 0.1], [0.07, 0.6], [0.1, 0.68]], [0, 0, -0.06], 14), o.soft(0xe2e2da, [0, 0.77, 0], [0.54, 0.2, 0.42], null, 0.62, 18), o.e(0xb9bab2, [0, 0.862, 0.02], [0.19, 0.012, 0.13], null, 18);
     o.as(STEEL).tube(chrome, [[0, 0.85, -0.15], [0, 0.98, -0.14], [0, 1.0, -0.06], [0, 0.95, -0.02]], 0.012, 12, 7);
-    o.b(0x9fb0b2, [0, 1.5, -0.2], [0.42, 0.56, 0.012], null, 0.004), o.as(PAINT);
+    o.as(LOZA).b(0x8fa6ab, [0, 1.5, -0.2], [0.42, 0.56, 0.012], null, 0.004), o.as(PAINT);
     for (const s of [-1, 1]) o.rod(0x8a8f8c, [s * 0.215, 1.22, -0.195], [s * 0.215, 1.78, -0.195], 0.01, 0.01, 6), o.rod(0x8a8f8c, [-0.215, 1.5 + s * 0.28, -0.195], [0.215, 1.5 + s * 0.28, -0.195], 0.01, 0.01, 6);
   },
   banadera(o) {
     // A lo largo de z, con patas y borde enrollado.
-    o.as(CLAY);
+    o.as(LOZA);
     const ring = [];
     for (let i = 0; i < 24; i++) ring.push([0.34 * Math.sign(cos(i * 0.2618)) * abs(cos(i * 0.2618)) ** 0.7, 0.57, 0.76 * Math.sign(sin(i * 0.2618)) * abs(sin(i * 0.2618)) ** 0.7]);
     o.tube(0xeceae0, [...ring, ring[0]], 0.028, 48, 7), o.soft(0xdadad2, [0, 0.36, 0], [0.68, 0.46, 1.52], null, 0.55, 20), o.e(0x8f918a, [0, 0.572, 0], [0.29, 0.02, 0.68], null, 20);

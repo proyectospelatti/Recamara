@@ -2,6 +2,7 @@
 // Lo llama map.js una sola vez, en el servidor y en cada jugador, y siempre arma lo mismo (azar con semilla).
 // Las manzanas, los reparos y las distancias son iguales para los dos bandos (media vuelta), pero cada edificio es
 // otro: adentro no hay dos iguales. Los muebles se modelan en ciudad-moldes.js y las calles las pinta world.js.
+import { acomodar, mamparas } from './acomodar.js';
 import { colocador } from './liberation/poner.js';
 import { BODY } from './entorno.js';
 const { sin, cos, abs, min, max, floor, ceil, round, hypot, sign, PI } = Math;
@@ -43,6 +44,7 @@ const CUERPO = {
 };
 
 export function ciudad(map) {
+  const quejas = (ciudad.quejas = []);
   const { height, solids, objects, props, prop, pane, door, rooms, inside, soil, library, add, seeded, points, calcos, humos } = map,
     rnd = seeded(70317),
     lib = colocador(map, { calzada: () => 99, agua: () => -1e9 }),
@@ -76,7 +78,7 @@ export function ciudad(map) {
       if (pw < 0.02 || ph < 0.004 || pd < 0.02) return null;
       const p = { x: X(a, b), y, z: Z(a, b), w: sw ? pd : pw, h: ph, d: sw ? pw : pd };
       if (m !== null) parts.push({ ...p, m, c, ...extra });
-      if (solid) solids.push({ ...p, kind: solid, house: list }), list.push(solids.at(-1));
+      if (solid) solids.push({ ...p, kind: solid, house: list }), list.push(solids.at(-1)), ocupa(p, a, b, pw, pd, solid);
       return p;
     };
     // Pieza inclinada arriba (o abajo, con dn): un tramo de pared rota. ua..ub a lo largo de la pared.
@@ -93,7 +95,26 @@ export function ciudad(map) {
         solids.push(p), list.push(p);
       }
     };
-    const mueble = (k, a, b, giro = 0, { y = F, s = 1, c, cuerpo } = {}) => {
+    // Los muebles se anotan mientras se levanta la casa y se acomodan al final, cuando ya se sabe dónde quedó cada pared,
+    // puerta, ventana y escalera (acomodar.js).
+    const cosas = [],
+      planta_ = Array.from({ length: n + 1 }, () => ({ muros: [], paso: [], ventana: [], fijo: [], hueco: [], borde: [-hw + T, hw - T, -hd + T, hd - T] })),
+      mueble = (k, a, b, giro = 0, { y = F, s = 1, c, cuerpo } = {}) => void cosas.push({ k, a, b, giro, y0: y, s, c, cuerpo });
+    const ocupa = (p, a, b, pw, pd, solid) => {
+      if (!['housecover', 'housewall', 'piedra', 'metalbox'].includes(solid)) return;
+      const k = floor((p.y - F + 0.35) / H);
+      if (planta_[k] && p.y - piso(k) < 1.6 && p.y + p.h - piso(k) > 0.15) planta_[k].fijo.push([a - pw / 2, a + pw / 2, b - pd / 2, b + pd / 2]);
+    };
+    const amueblar = () => {
+      for (let k = 0; k < n; k++) {
+        const aca = cosas.filter((t) => floor((t.y0 - F + 0.35) / H) === k);
+        for (const t of aca) t.y = t.y0 - piso(k);
+        for (const t of acomodar(planta_[k], aca, quejas)) pon(t.k, t.a, t.b, t.giro, { y: t.y0, s: t.s, c: t.c, cuerpo: t.cuerpo });
+        // Un inodoro no queda a la vista en medio de un cuarto: dos tabiques bajos lo separan.
+        for (const m of mamparas(planta_[k])) put(1, (m[0] + m[1]) / 2, piso(k), (m[2] + m[3]) / 2, m[1] - m[0], 1.95, m[3] - m[2], DENTRO, 'housewall');
+      }
+    };
+    const pon = (k, a, b, giro, { y, s, c, cuerpo }) => {
       prop(k, X(a, b), y, Z(a, b), YAW + giro, s, c);
       const B = cuerpo === undefined ? CUERPO[k] : cuerpo;
       if (B) {
@@ -121,6 +142,7 @@ export function ciudad(map) {
         const len = v - u,
           mid = (u + v) / 2;
         if (len < 0.02 || y1 - y0 < 0.02) return;
+        planta_[k]?.muros.push({ r: along ? [u, v, at - t / 2, at + t / 2] : [at - t / 2, at + t / 2, u, v], y0: y0 - y, y1: min(y1 - y, tope ? tope(mid) : 9) });
         if (tope && y1 >= y + alto - 0.01) {
           // Pared rota arriba: tramos cortos con la punta en diagonal.
           const m = max(1, round(len / 0.5));
@@ -152,6 +174,13 @@ export function ciudad(map) {
           Zc = along ? Z(v.c, at) : Z(at, v.c);
         tira(u, v.c - e, y, y + alto);
         u = v.c + e;
+        {
+          const libre = y0 < 0.3,
+            m = libre ? 0.05 : 0,
+            fondo = t / 2 + (libre ? 0.8 : 0.34),
+            r = along ? [v.c - e + m, v.c + e - m, at - fondo, at + fondo] : [at - fondo, at + fondo, v.c - e + m, v.c + e - m];
+          libre ? planta_[k]?.paso.push(r) : planta_[k]?.ventana.push({ r, y0 });
+        }
         if (v.t === 'b') {
           // Boquete: el borde de abajo se come hacia el medio y el de arriba cuelga en los costados.
           const m = max(4, round(v.w / 0.32)),
@@ -252,6 +281,7 @@ export function ciudad(map) {
     // Losa que cierra el piso k por arriba (k = n - 1: la del techo).
     function losa(k, huecos = [], techo = k === n - 1) {
       const y = piso(k) + H - SL;
+      if (!techo) for (const h of huecos) planta_[k + 1]?.fijo.push(h.slice(0, 4)), planta_[k + 1]?.hueco.push(h.slice(0, 4));
       for (const [a, b, c, e] of recorte(-hw, hw, -hd, hd, huecos)) {
         put(17, (a + b) / 2, y, (c + e) / 2, b - a, SL, e - c, techo ? 0x9b968c : 0xc9c4b8, 'slab');
         // Cielorraso claro.
@@ -295,6 +325,10 @@ export function ciudad(map) {
         Y = y + H,
         L = hueco[3] - hueco[2],
         mid = (hueco[2] + hueco[3]) / 2;
+      // Al pie y al llegar arriba, lugar para pasar.
+      planta_[k].fijo.push([a - ew / 2, a + ew / 2, min(z0, z1), max(z0, z1)]);
+      planta_[k].paso.push([a - ew / 2, a + ew / 2, min(z0, z0 - dir * 0.95), max(z0, z0 - dir * 0.95)]);
+      planta_[k + 1]?.paso.push([a - ew / 2, a + ew / 2, min(z1, z1 + dir * 0.95), max(z1, z1 + dir * 0.95)]);
       for (const s of [-1, 1]) if (s !== lado) baranda(a + s * (ew / 2 + 0.04), Y, mid, 0.07, L);
       if (!sigue) baranda(a, Y, h0 - dir * 0.04, ew, 0.07); // si arriba arranca otro tramo, queda abierto
       return hueco;
@@ -325,6 +359,7 @@ export function ciudad(map) {
       prop('bolsas', X(a + dx * 0.1, b + dz * 0.1), y, Z(a + dx * 0.1, b + dz * 0.1), YAW + giro, 0.9);
       put(null, a + dx * 0.1, y, b + dz * 0.1, 0.9, 0.55, 0.7, 0, 'housecover');
       prop('casquillos', X(a - dx * 0.75, b - dz * 0.75), y + 0.015, Z(a - dx * 0.75, b - dz * 0.75), rnd() * 6);
+      planta_[k].fijo.push([a - dz * 0.95 - 0.33, a - dz * 0.95 + 0.33, b + dx * 0.95 - 0.33, b + dx * 0.95 + 0.33]);
       prop('cajon', X(a - dz * 0.95, b + dx * 0.95), y, Z(a - dz * 0.95, b + dx * 0.95), YAW + giro + 0.3, [0.6, 0.38, 0.4]);
     };
     const suelto = (k, a, b, piso_ = 0, s = 1) => prop(k, X(a, b), piso(piso_) + 0.014, Z(a, b), rnd() * 6.28, s);
@@ -334,7 +369,17 @@ export function ciudad(map) {
     };
     const toldo = (a, y, tw, c, prof = 1.35) => parts.push({ m: 'toldo', c, A: [X(a - tw / 2, hd), Z(a - tw / 2, hd)], B: [X(a + tw / 2, hd), Z(a + tw / 2, hd)], C: [X(a + tw / 2, hd + prof), Z(a + tw / 2, hd + prof)], D: [X(a - tw / 2, hd + prof), Z(a - tw / 2, hd + prof)], y, baja: 0.55 });
     const afuera = (k, a, b, giro, o2 = {}) => lib(k, X(a, b), Z(a, b), YAW + giro, { free: true, y: G + VEREDA, ...o2 });
-    const adentro = (k, a, b, giro, kk = 0, o2 = {}) => lib(k, X(a, b), Z(a, b), YAW + giro, { free: true, y: piso(kk), ...o2 });
+    const adentro = (k, a, b, giro, kk = 0, o2 = {}) => {
+      const de = solids.length,
+        r = lib(k, X(a, b), Z(a, b), YAW + giro, { free: true, y: piso(kk), ...o2 });
+      for (const s of solids.slice(de)) {
+        const [dx, dz] = [s.x - x, s.z - z],
+          [pa, pb] = [[dx, -dz, -dx, dz][q], [dz, dx, -dz, -dx][q]],
+          [pw, pd] = sw ? [s.d, s.w] : [s.w, s.d];
+        planta_[kk]?.fijo.push([pa - pw / 2, pa + pw / 2, pb - pd / 2, pb + pd / 2]);
+      }
+      return r;
+    };
 
     // Zócalo y piso de abajo.
     put(3, 0, G - 0.3, 0, w + 0.08, F - G + 0.3, d + 0.08, 0xa9a498);
@@ -345,6 +390,7 @@ export function ciudad(map) {
       put(m, 0, F, 0, w - 2 * T, 0.012, d - 2 * T, c);
     }
     o.plano(e);
+    amueblar();
     // Umbrales: dos escalones donde la puerta da al terreno pelado.
     for (const dd of doors_(e)) if (pavimento(dd[0], dd[1]) > 0.1) put(17, dd[2], G - 0.2, dd[3], dd[4], 0.36, dd[5], 0xa9a498, 'housefloor');
     inside.push({ x, z, w: sw ? d : w, d: sw ? w : d });

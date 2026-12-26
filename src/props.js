@@ -240,6 +240,10 @@ export function surface(noise) {
             else if(k<5.5){float f=texture2D(grain,o.xz*3.+o.y*2.).g;diffuseColor.rgb*=.72+.42*big;sR=.34+.34*f;sM=.75;}
             else if(k<6.5){diffuseColor.rgb*=.75+.5*big;sR=.8;}
             else if(k<7.5){sE=1.;sR=.5;}
+            else if(k>8.5){
+              // Loza y espejo: lisos y con brillo, con mugre en los bajos y algún chorreado.
+              float f=texture2D(grain,vec2((o.x+o.z)*1.6,o.y*.22)).g;
+              diffuseColor.rgb*=mix(vec3(1.),vec3(.8,.72,.58),smoothstep(.56,.78,f)*.55)*(.93+.12*big);sR=.16+.2*f;}
             else{
               // Chapa quemada: tizne parejo, óxido fino hacia los bordes de abajo y restos de pintura.
               float f=texture2D(grain,o.xy*3.4+o.z*2.3).g,m=texture2D(grain,o.zy*1.15+o.x*.6).b,s=texture2D(grain,vec2((o.x+o.z)*5.,o.y*.4)).r;
@@ -258,10 +262,10 @@ export function surface(noise) {
             else if(k<3.5){ph=box(16.,o,1.6);ph.rgb/=.27;sB=.014;}
             else if(k<4.5){ph=box(20.,o,1.9);diffuseColor.rgb=mix(diffuseColor.rgb*4.,vec3(1.05,1.,.95),.6);sB=.007;}
             else if(k<5.5){ph=box(0.,o,1.3);ph.rgb/=.72;sB=.003;}
-            else if(k>7.5){ph=mix(box(20.,o,1.7),box(23.,o,1.4),smoothstep(.35,.6,big));diffuseColor.rgb=mix(diffuseColor.rgb*5.,vec3(.95,.9,.86),.6);sB=.01;}
-            if(k<5.5||k>7.5){diffuseColor.rgb*=clamp(ph.rgb,.12,2.4);sH=ph.a*sB*(1.-smoothstep(9.,26.,length(vViewPosition)));}
+            else if(k>7.5&&k<8.5){ph=mix(box(20.,o,1.7),box(23.,o,1.4),smoothstep(.35,.6,big));diffuseColor.rgb=mix(diffuseColor.rgb*5.,vec3(.95,.9,.86),.6);sB=.01;}
+            if(k<5.5||(k>7.5&&k<8.5)){diffuseColor.rgb*=clamp(ph.rgb,.12,2.4);sH=ph.a*sB*(1.-smoothstep(9.,26.,length(vViewPosition)));}
             // Colores gastados por el sol: menos saturados y un punto más bajos.
-            if(k<6.5||k>7.5){float l=dot(diffuseColor.rgb,vec3(.3,.59,.11));diffuseColor.rgb=mix(vec3(l),diffuseColor.rgb,k>1.5&&k<2.5?.7:.78)*.66;}
+            if(k<6.5||k>7.5){float l=dot(diffuseColor.rgb,vec3(.3,.59,.11));diffuseColor.rgb=mix(vec3(l),diffuseColor.rgb,k>1.5&&k<2.5?.7:.78)*(k>8.5?.82:.66);}
             // Mugre y sombra propia contra el piso.
             diffuseColor.rgb*=mix(.62,1.,smoothstep(-.02,.22,vObj.y+(vObj.y<-.03?1.:0.)))*vDim;
           }`,
