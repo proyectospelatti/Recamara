@@ -167,7 +167,8 @@ export const velocity=(gun,quiet)=>WEAPONS[gun||0].speed*(quiet?.95:1);
 export const KIT = { SUPP: 1, LASER: 2, SCOPE: 4, COMP: 32, GRIP: 64, EXT: 128, BIPOD: 256, TRACER: 512,
   // Linterna (sola, o junto al láser: módulo combinado) y diseños de cada pieza, que van de 0 a 3:
   // SV silenciador, GREEN láser verde, GV agarre, OV mira.
-  LIGHT: 1024, SV: 2048, GREEN: 8192, GV: 16384, OV: 65536 };
+  // RV mira del lanzacohetes (0 la de fábrica, 1 la 2×, 2 la 4×): aparte de la del fusil.
+  LIGHT: 1024, SV: 2048, GREEN: 8192, GV: 16384, OV: 65536, RV: 262144 };
 // Agarre que se toma en puño (el angulado no: la mano se apoya detrás).
 export const hasPost = (kit) => !!(kit & KIT.GRIP) && styleOf(kit, KIT.GV) !== 3;
 export const styleOf = (kit, unit) => Math.floor(kit / unit) & 3;
@@ -183,13 +184,15 @@ export const cleanKit = (k) => {
   // La mira 2× tiene dos cuerpos; la familia de punto rojo, tres; las otras, uno.
   const ov = styleOf(k, KIT.OV);
   if (ov <= (optic === 4 ? 1 : optic === 16 ? 2 : 0)) out |= ov * KIT.OV;
+  if (styleOf(k, KIT.RV) < 3) out |= k & (KIT.RV * 3);
   return out | (k & KIT.GRIP ? KIT.GRIP | (k & (KIT.GV * 3)) : k & KIT.BIPOD);
 };
 // El fusil conserva la configuración al pasar a pistola o cuchillo.
 export function gunKit(gun,selection){
   const k=cleanKit(selection);
   // El rifle del tirador lleva siempre su mira 4×.
-  if (gun===5 || gun===6) return 0;
+  if (gun === 5) return 0;
+  if (gun === LAUNCHER) return (k & (KIT.RV * 3)) | [0, 4, 12][styleOf(k, KIT.RV)];
   if (gun === REVOLVER) return k & (KIT.COMP | KIT.TRACER); // sin cargador ni rosca para silenciador
   if (isShort(gun)) return k & (KIT.SUPP | (k & KIT.SUPP ? KIT.SV * 3 : 0) | KIT.COMP | KIT.EXT | KIT.TRACER);
   // La AL-100, la RP-60 y el TP-8 ya traen bípode; las cortas de hombro no lo admiten.

@@ -104,12 +104,13 @@ export const PIEZAS = {
   mira: { hierro: [1, 1], tubo: [1, 2], reflex: [5, 3], holoc: [9, 4], x2: [12, 6], hololar: [17, 8], prisma: [19, 9], x4: [22, 11] },
   lateral: { vacio: [1, 1], linterna: [2, 2], laser: [3, 4], laserverde: [14, 8], combo: [20, 10] },
   boca: { apagallamas: [1, 1], compensador: [4, 3], silenciador: [6, 5], supcorto: [16, 8], supfunda: [21, 9], supmono: [25, 12] },
+  miratubo: { fabrica: [1, 1], x2: [5, 4], x4: [15, 8] },
   cargador: { estandar: [1, 1], ampliado: [8, 7] },
   inferior: { vacio: [1, 1], empunadura: [1, 3], vertical: [10, 5], bipode: [13, 7], corto: [18, 8], angulado: [23, 10] },
 };
 // Cada clase arranca con un arma pareja con el resto. El lanzacohetes, las granadas y el botiquín son de la
 // clase: nunca se bloquean. Clave: número del arma en WEAPONS.
-export const ARMAS = { 0: [1, 1], 2: [1, 1], 7: [1, 1], 8: [1, 1], 4: [1, 1], 15: [2, 2], 12: [3, 4], 10: [4, 3], 3: [6, 5], 11: [9, 8], 1: [11, 6], 14: [13, 7], 16: [15, 6], 13: [18, 9], 17: [21, 10] };
+export const ARMAS = { 6: [1, 1], 0: [1, 1], 2: [1, 1], 7: [1, 1], 8: [1, 1], 4: [1, 1], 15: [2, 2], 12: [3, 4], 10: [4, 3], 3: [6, 5], 11: [9, 8], 1: [11, 6], 14: [13, 7], 16: [15, 6], 13: [18, 9], 17: [21, 10] };
 // Una pieza o un arma que todavía no está en las tablas (recién agregada al juego) no queda regalada.
 const SIN_TABLA = { mira: [15, 7], boca: [15, 7], lateral: [15, 7], inferior: [15, 7], cargador: [8, 7], municion: [10, 6], arma: [15, 7] };
 const columna = (modo) => (modo === 'partida' ? 1 : 0);
@@ -142,6 +143,7 @@ export const proximo = (n, modo = 'permanente') => desbloqueos(modo).find((d) =>
 // ---------- Equipo permitido ----------
 // Qué pieza se parece más a otra: dentro de cada familia, de la más simple a la más especial.
 const FAMILIAS = {
+  miratubo: [['x2', 'x4']],
   mira: [['tubo', 'reflex', 'holoc', 'hololar', 'x2', 'prisma', 'x4']],
   boca: [['silenciador', 'supcorto', 'supfunda', 'supmono'], ['compensador']],
   lateral: [['laser', 'laserverde', 'combo'], ['linterna', 'combo']],

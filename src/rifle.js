@@ -900,12 +900,12 @@ export function firstPerson() {
     load.swap = swap;
     // Mantener el centro óptico sobre la línea de visión al apoyar la culata.
     if(ads>.4 && !toss && !reload && swap>=.85){
-      const eye=tube?V(-.078,.204,-.065):lens?lens.position:V(0,pistol?.12:holo?.194:IRONS[gun.userData.slot]??.174,holo?.039:.026);
+      const eye=lens?V(0,0,0).copy(lens.position).add(lens.parent.position):tube?V(-.078,.204,-.065):V(0,pistol?.12:holo?.194:IRONS[gun.userData.slot]??.174,holo?.039:.026);
       const projected=eye.clone().applyQuaternion(rig.quaternion).add(rig.position);
       const weight=T.MathUtils.smoothstep(ads,.4,.98);
       rig.position.x-=projected.x*weight;
       rig.position.y-=projected.y*weight;
-      if(tube)rig.position.z-=0.06*weight;
+      if(tube&&!lens)rig.position.z-=0.06*weight;
     }
     if(holo){
       rig.updateMatrixWorld();
@@ -948,6 +948,7 @@ export function firstPerson() {
       lens.material.uniforms.map.value = draw.scope.map;
       lens.material.uniforms.uOn.value = draw.scope.on;
       lens.material.uniforms.uRaw.value = draw.scope.raw ? 1 : 0;
+      lens.material.uniforms.uCaida.value = draw.scope.caida || 0;
     }
     if (gun.userData.kit & (LASER | LIGHT)) {
       eye = part(gun, 'laserEye');
@@ -1015,6 +1016,7 @@ export function firstPerson() {
     eyeIn = kit & SCOPE ? 0.14 : (kit & 24) === 16 ? [0.06, 0.15, 0.095][styleOf(kit, KIT.OV)] ?? 0.06 : kit & 16 ? 0.052 : 0;
     holo = kit&16 ? part(gun, 'holoDot') : null;
     lensMat.uniforms.uFour.value=kit&8?1:0;
+    lensMat.uniforms.uTubo.value = kit & (KIT.RV * 3) ? 1 : 0;
     lens = kit & SCOPE ? part(gun, 'scopeLens') : null;
     if (lens) lens.material = lensMat;
   };

@@ -11,14 +11,14 @@
 import * as T from 'three';
 import { rifle } from './rifle.js';
 import { SUPP, LASER, SCOPE, COMP, GRIP, EXT, BIPOD, TRACER, LIGHT, fitKit } from './kit.js';
-import { WEAPONS, gunKit, isShort, familyOf, ROLES, SHOTGUN, REVOLVER, LMG } from './shared.js';
+import { KIT, LAUNCHER, WEAPONS, gunKit, isShort, familyOf, ROLES, SHOTGUN, REVOLVER, LMG } from './shared.js';
 import { equip, IRONS } from './variants.js';
 import { applyEnv } from './parts.js';
 import { height, bounds } from './map.js';
 import { ZONES, STATS, GUN_INFO, zoneOf, chosen, withOption, blocked, closedZone, fixedPart, read, changes, rackFor, mountedNames } from './armory-data.js';
 
 const nodeFor = (bits) =>
-  bits & 28 ? 'kit-scope' : bits & SUPP ? 'kit-supp' : bits & (LASER | LIGHT) ? 'kit-laser' : bits & COMP ? 'kit-comp' : bits & GRIP ? 'kit-grip' : bits & BIPOD ? 'kit-bipod' : undefined;
+  bits & 28 || bits & (KIT.RV * 3) ? 'kit-scope' : bits & SUPP ? 'kit-supp' : bits & (LASER | LIGHT) ? 'kit-laser' : bits & COMP ? 'kit-comp' : bits & GRIP ? 'kit-grip' : bits & BIPOD ? 'kit-bipod' : undefined;
 // Desde dónde entra cada accesorio al encastrar.
 const ENTRY = { 'kit-supp': [0, 0, -0.14], 'kit-laser': [0.09, 0, 0], 'kit-comp': [0, 0, -0.12], 'kit-grip': [0, -0.09, 0], 'kit-bipod': [0, -0.09, 0], 'kit-scope': [0, 0.09, 0], sight: [0, 0.08, 0], mag: [0, -0.15, 0.02] };
 const ease = (x) => 1 + 2.4 * (x - 1) ** 3 + 1.4 * (x - 1) ** 2; // sale y se pasa un poquito
@@ -26,6 +26,7 @@ const ease = (x) => 1 + 2.4 * (x - 1) ** 3 + 1.4 * (x - 1) ** 2; // sale y se pa
 // cámara; span: metros de arma que entran a lo ancho.
 const VIEW = {
   mira: { yaw: 0.42, pitch: 0.2, span: 0.4 },
+  miratubo: { yaw: 0.62, pitch: 0.24, span: 0.42 },
   boca: { yaw: -0.62, pitch: 0.08, span: 0.44 },
   cargador: { yaw: -0.2, pitch: -0.05, span: 0.42 },
   municion: { yaw: 0.16, pitch: 0.12, span: 0.28 },
@@ -139,12 +140,15 @@ export function buildArmory(panel, deps) {
   const badge = (o) => (o ? (o.locked ? '<span class="amLock"' + (o.falta ? ' title="Faltan ' + o.falta.toLocaleString('es-AR') + ' de experiencia"' : '') + '><svg><use href="#lockIcon"/></svg><span>' + o.locked + (o.falta ? '<small>faltan ' + o.falta.toLocaleString('es-AR') + '</small>' : '') + '</span>' + (o.k !== undefined ? '<i style="--k:' + o.k.toFixed(3) + '"></i>' : '') + '</span>' : o.pide ? '<span class="amPide">' + o.pide + '</span>' : '') + (o.cost ? '<span class="amCost">' + o.cost + '</span>' : '') : '');
 
   // ---------- Carteles sobre el arma y pestañas ----------
+  // Las zonas que tiene el arma que se está mirando: el lanzacohetes solo cambia su mira.
+  const suya = (z) => (view === LAUNCHER ? z.gun === LAUNCHER : !z.gun),
+    zonas = () => ZONES.filter(suya);
   const hots = ZONES.map((z, i) => {
     const dot = el('button', 'amDot', '<i></i>'),
       tag = el('button', 'amTag', '<b>' + z.title + '</b><span></span>'),
       line = document.createElementNS('http://www.w3.org/2000/svg', 'polyline'),
       tab = el('button', 'amTab', '<b>' + z.title.split(' ').at(z.key === 'boca' ? 0 : -1) + '</b><span></span>');
-    tab.firstChild.textContent = { lateral: 'Lateral', inferior: 'Inferior' }[z.key] ?? tab.firstChild.textContent;
+    tab.firstChild.textContent = { lateral: 'Lateral', inferior: 'Inferior', miratubo: 'Mira' }[z.key] ?? tab.firstChild.textContent;
     dot.tabIndex = -1;
     dot.setAttribute('aria-hidden', 'true');
     tag.style.setProperty('--d', 0.25 + i * 0.05 + 's');
@@ -208,7 +212,7 @@ export function buildArmory(panel, deps) {
         box.setAttribute('aria-label', group.title);
         box.appendChild(el('h4', '', group.title + (group.slot === 'primary' ? '<small>' + ROLES[role].name.toLowerCase().replace(/^./, (c) => c.toUpperCase()) + '</small>' : '')));
         for (const id of group.guns) {
-          const o = offer({ type: 'gun', gun: id, slot: group.slot }),
+          const o = group.slot === 'tubo' ? null : offer({ type: 'gun', gun: id, slot: group.slot }),
             b = el('button', 'amGun', '<i></i><b>' + WEAPONS[id].name + '</b><span>' + GUN_INFO[id][2] + '</span>' + badge(o));
           b.setAttribute('role', 'radio');
           b.title = GUN_INFO[id][0] + ': ' + GUN_INFO[id][1];
@@ -222,7 +226,7 @@ export function buildArmory(panel, deps) {
       }
     }
     for (const g of guncells) {
-      g.b.classList.toggle('on', l[g.slot] === g.id);
+      g.b.classList.toggle('on', g.slot === 'tubo' || l[g.slot] === g.id);
       g.b.classList.toggle('view', view === g.id);
       g.b.setAttribute('aria-checked', l[g.slot] === g.id);
     }
@@ -241,7 +245,8 @@ export function buildArmory(panel, deps) {
       stamp = deps.stamp?.() ?? '';
     // Cambió lo que está habilitado: la tira y las opciones se arman de nuevo.
     if (stamp !== stampWas) (stampWas = stamp), (rackKey = shownList = '');
-    if (view !== l.primary && view !== l.secondary) view = l.primary;
+    if (view !== l.primary && view !== l.secondary && !(view === LAUNCHER && ROLES[l.role]?.launcher)) view = l.primary;
+    for (const h of hots) for (const e of [h.dot, h.tag, h.line, h.tab]) e.style.display = suya(h.z) ? '' : 'none';
     if (chips) {
       const names = mountedNames(kit).map((n) => n.toUpperCase());
       chips.textContent = [WEAPONS[l.primary].name, WEAPONS[l.secondary].name, names.length ? (names.length > 3 ? names.length + ' ACCESORIOS' : names.join(' · ')) : 'SIN ACCESORIOS'].join('  ·  ');
@@ -336,6 +341,7 @@ export function buildArmory(panel, deps) {
   function show(id) {
     if (view === id) return;
     view = id;
+    if (zone && !suya(zoneOf(zone))) leaveZone();
     was = peek = null;
     anims = [];
     enter = calm ? 1 : 0;
@@ -345,7 +351,7 @@ export function buildArmory(panel, deps) {
   }
   function pickGun(slot, id) {
     const l = deps.getLoadout();
-    if (l[slot] === id) return show(id);
+    if (slot === 'tubo' || l[slot] === id) return show(id);
     const before = { gun: l[slot], kit: deps.get() };
     deps.setLoadout({ ...l, [slot]: id });
     deps.click(true);
@@ -539,6 +545,7 @@ export function buildArmory(panel, deps) {
     const at = (b, fx, fy, fz) => new T.Vector3(b.min.x + (b.max.x - b.min.x) * fx, b.min.y + (b.max.y - b.min.y) * fy, b.min.z + (b.max.z - b.min.z) * fz);
     const sight = measure(child('kit-scope') || child('sight'));
     anchors.mira = child('kit-scope') && sight ? at(sight, 0.5, 0.72, 0.5) : sh || !sight ? new T.Vector3(0, 0.122, sh ? 0.03 : -0.02) : new T.Vector3(0, 0.16, 0.02);
+    anchors.miratubo = view === LAUNCHER && child('kit-scope') && sight ? at(sight, 0.5, 0.72, 0.5) : new T.Vector3(-0.078, 0.222, -0.062);
     const tip = measure(child('kit-supp') || child('kit-comp'));
     anchors.boca = tip ? at(tip, 0.5, 0.5, kit & SUPP ? 0.35 : 0.4) : new T.Vector3(0, 0.09, sh ? -0.205 : -0.6);
     const low = measure(child('kit-grip') || child('kit-bipod'));
@@ -639,7 +646,7 @@ export function buildArmory(panel, deps) {
       equip(proto, g);
       node = proto;
     } else {
-      fitKit(proto, z.bits[opt]); // aunque no vaya en esta arma, se muestra cómo es
+      fitKit(proto, z.gun ? gunKit(g, z.bits[opt]) : z.bits[opt]); // aunque no vaya en esta arma, se muestra cómo es
       equip(proto, g);
       const child = (n) => proto.children.find((c) => c.name === n && c.visible);
       if (zkey === 'municion') {
@@ -650,7 +657,8 @@ export function buildArmory(panel, deps) {
         dir = [1, 0.12, -0.5];
       } else {
         node = child(nodeFor(z.bits[opt]));
-        dir = zkey === 'mira' ? [1, 0.25, 0.75] : [1, 0.2, -0.6];
+        dir = z.gun ? [-1, 0.35, 0.8] : zkey === 'mira' ? [1, 0.25, 0.75] : [1, 0.2, -0.6];
+        if (!node && z.gun && (node = proto.getObjectByName('variant' + g))) crop = new T.Box3().setFromCenterAndSize(new T.Vector3(-0.07, 0.195, -0.06), new T.Vector3(0.09, 0.09, 0.09));
         if (!node && zkey === 'mira' && (node = child('sight'))) crop = new T.Box3().setFromCenterAndSize(new T.Vector3(0, 0.155, 0.02), new T.Vector3(0.04, 0.07, 0.05));
       }
       // Sin accesorio (o si esta arma no lo lleva): se ve el lugar vacío del arma.
@@ -901,7 +909,7 @@ export function buildArmory(panel, deps) {
     const pad = 10,
       gapX = 8;
     for (const row of ['top', 'bottom']) {
-      const items = hots.filter((h) => h.z.row === row);
+      const items = hots.filter((h) => h.z.row === row && suya(h.z));
       for (const h of items) {
         h.dot.classList.remove('on');
         h.line.style.display = '';
@@ -937,11 +945,11 @@ export function buildArmory(panel, deps) {
     const step = arrows[e.code],
       digit = /^(?:Digit|Numpad)([1-6])$/.exec(e.code);
     if (e.code === 'Escape' || e.code === 'Backspace') leaveZone();
-    else if (digit) enterZone(ZONES[digit[1] - 1].key);
+    else if (digit) zonas()[digit[1] - 1] && enterZone(zonas()[digit[1] - 1].key);
     else if (zone && (e.code === 'ArrowUp' || e.code === 'ArrowDown')) {
       const i = cards.findIndex((c) => c.b === document.activeElement);
       cards[i < 0 ? Math.max(0, cards.findIndex((c) => c.b.classList.contains('on'))) : (i + step + cards.length) % cards.length].b.focus();
-    } else if (zone && step) enterZone(ZONES[(ZONES.findIndex((z) => z.key === zone) + step + ZONES.length) % ZONES.length].key);
+    } else if (zone && step) enterZone(zonas()[(zonas().findIndex((z) => z.key === zone) + step + zonas().length) % zonas().length].key);
     else if (step) {
       // Flechas en la vista general: a los costados cambia el arma; arriba y abajo, primaria o secundaria.
       const l = deps.getLoadout(),

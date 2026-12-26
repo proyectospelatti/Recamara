@@ -533,7 +533,7 @@ export function makeTorch(scene) {
 // viñeta en el borde y el vidrio oscuro cuando el ojo no está en el ocular.
 export function scopeLensMaterial() {
   return new T.ShaderMaterial({
-    uniforms: { map: { value: null }, uOn: { value: 0 }, uFour: { value: 0 }, uRaw: { value: 0 } },
+    uniforms: { map: { value: null }, uOn: { value: 0 }, uFour: { value: 0 }, uRaw: { value: 0 }, uTubo: { value: 0 }, uCaida: { value: 0 } },
     vertexShader: `
 varying vec2 vUv;
 void main() {
@@ -542,7 +542,7 @@ void main() {
 }`,
     fragmentShader: `
 uniform sampler2D map;
-uniform float uOn;uniform float uFour;uniform float uRaw;
+uniform float uTubo;uniform float uCaida;uniform float uOn;uniform float uFour;uniform float uRaw;
 varying vec2 vUv;
 float seg(vec2 p, vec2 a, vec2 b) {
   vec2 pa = p - a, ba = b - a;
@@ -558,7 +558,21 @@ void main() {
   c *= smoothstep(1.0, 0.68, r);
   c += vec3(0.16, 0.06, 0.22) * smoothstep(0.82, 0.97, r) * smoothstep(1.0, 0.95, r) * 0.6;
   // Retículo: postes gruesos afuera, hilos finos adentro y marcas de distancia abajo
-  if(uFour>.5){
+  if (uTubo > .5) {
+    // Lanzacohetes: el cohete cae mucho. Una raya por distancia (50, 100, 150, 200 y 300 m) en el lugar exacto.
+    // El trazo nunca baja de un píxel: en un teléfono la lente mide poco.
+    float t = max(.0024, fwidth(p.y) * .6);
+    float ink = step(abs(p.x), t) * step(p.y, -.02) * step(-uCaida * 300. - .01, p.y);
+    ink = max(ink, step(abs(p.y), t) * step(.06, abs(p.x)));
+    ink = max(ink, step(abs(p.x), t) * step(.06, p.y));
+    ink = max(ink, max(step(abs(p.y), .01) * step(.3, abs(p.x)), step(abs(p.x), .01) * step(.3, p.y)));
+    for (int j = 0; j < 5; j++) {
+      float m = j < 4 ? 50. * float(j + 1) : 300., w = j == 1 || j > 2 ? .07 : .035;
+      ink = max(ink, step(abs(p.y + uCaida * m), t) * step(abs(p.x), w));
+    }
+    c = mix(c, vec3(.01), ink * .95);
+    c = mix(c, vec3(.35, 1., .3), 1. - smoothstep(.007, .012, r * .5));
+  }else if(uFour>.5){
     vec2 q=abs(p);
     float ink=1.0-smoothstep(.001,.003,min(q.x,q.y));
     for(int j=1;j<8;j++){

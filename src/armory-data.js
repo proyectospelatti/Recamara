@@ -1,9 +1,9 @@
 // Armería, la parte que no dibuja: zonas del arma, opciones de cada una, por qué una pieza no va
 // en un arma y qué cambia al ponerla. Los números salen de weaponOf y gunKit, los mismos que usa
 // el servidor: lo que dice la armería es lo que pasa.
-import { KIT, SUPP_STYLE, styleOf, WEAPONS, weaponOf, gunKit, isShort, ROLES, SECONDARIES, LMG, SNIPER, SHOTGUN, REVOLVER } from './shared.js';
+import { LAUNCHER, ROCKET, KIT, SUPP_STYLE, styleOf, WEAPONS, weaponOf, gunKit, isShort, ROLES, SECONDARIES, LMG, SNIPER, SHOTGUN, REVOLVER } from './shared.js';
 import { KICK } from './gunplay.js';
-const { SUPP, LASER, SCOPE, COMP, GRIP, EXT, BIPOD, TRACER, LIGHT, GREEN, SV, GV, OV } = KIT;
+const { SUPP, LASER, SCOPE, COMP, GRIP, EXT, BIPOD, TRACER, LIGHT, GREEN, SV, GV, OV, RV } = KIT;
 
 // Tipo, una línea de carácter y el tipo corto que entra en la tira de armas.
 export const GUN_INFO = {
@@ -21,6 +21,7 @@ export const GUN_INFO = {
   4: ['Pistola .45', 'Pesada y contundente', '.45'],
   15: ['Pistola 9 mm', 'Muchos tiros, fácil de llevar', '9 mm'],
   16: ['Revólver .357', 'Seis tiros que pesan', 'Revólver'],
+  6: ['Lanzacohetes', 'Un tiro contra blindados', 'Antitanque'],
   17: ['Pistola automática', 'Para salir de un apuro', 'Automática'],
 };
 
@@ -86,6 +87,15 @@ export const ZONES = [
       { key: 'bipode', name: 'Bípode', text: 'Agachado o cuerpo a tierra casi no se mueve.' },
     ],
   },
+  {
+    // Solo del lanzacohetes: su mira no es la del fusil.
+    key: 'miratubo', title: 'Mira del lanzacohetes', bits: [0, RV, RV * 2], row: 'top', dx: -2.7, gun: LAUNCHER,
+    options: [
+      { key: 'fabrica', name: 'De fábrica', text: 'Anillo abierto con marcas de caída. Rápida.' },
+      { key: 'x2', name: 'Mira 2×', text: 'Doble aumento, con marcas de 50 a 300 m.' },
+      { key: 'x4', name: 'Mira 4×', text: 'Para blindados lejanos. Tarda más en subir.' },
+    ],
+  },
 ];
 export const zoneOf = (key) => ZONES.find((z) => z.key === key);
 const maskOf = (zone) => zone.bits.reduce((a, b) => a | b, 0);
@@ -100,6 +110,7 @@ export function blocked(gun, zone, i) {
     got = gunKit(gun, bits) & maskOf(zone);
   if (got === bits) return null;
   const name = WEAPONS[gun].name;
+  if (zone.gun || gun === LAUNCHER) return 'No va en ' + name + '.';
   switch (zone.key) {
     case 'mira':
       return gun === SNIPER ? name + ' viene con su mira 4× fija.' : 'Las armas cortas no tienen riel para miras.';
@@ -136,7 +147,7 @@ const coma = (v, d = 1) => (Math.round(v * 10 ** d) / 10 ** d).toFixed(d).replac
 // get: número real; bar: 0 a 10 para la barra; good: 1 conviene que suba, -1 que baje, 0 da igual.
 // side: solo aparece cuando cambia (no ocupa lugar fijo en el tablero).
 export const STATS = [
-  { key: 'dano', name: 'Daño', good: 1, get: (g, k, w) => w.damage * (w.pellets || 1), text: (v, w) => (w.pellets ? w.pellets + '×' + w.damage : String(v)), bar: (v, w) => (v / 100) * (w.pellets ? 7.4 : 10) },
+  { key: 'dano', name: 'Daño', good: 1, get: (g, k, w) => (g === LAUNCHER ? ROCKET.direct : w.damage * (w.pellets || 1)), text: (v, w) => (w.pellets ? w.pellets + '×' + w.damage : String(v)), bar: (v, w) => (v / 100) * (w.pellets ? 7.4 : 10) },
   { key: 'cadencia', name: 'Tiros/min', good: 1, get: (g, k, w) => w.rpm, text: String, bar: (v) => v / 90 },
   { key: 'cargador', name: 'Cargador', good: 1, get: (g, k, w) => w.mag, text: String, bar: (v) => 1 + Math.sqrt(v) * 0.88 },
   { key: 'recarga', name: 'Recarga', good: -1, get: (g, k, w) => w.reload, text: (v) => coma(v) + ' s', bar: (v) => 11.4 - v * 2 },
@@ -175,6 +186,7 @@ export function changes(a, b) {
 export const rackFor = (role) => [
   { slot: 'primary', title: 'Primaria', guns: ROLES[role]?.primaries ?? ROLES[0].primaries },
   { slot: 'secondary', title: 'Secundaria', guns: SECONDARIES },
+  ...(ROLES[role]?.launcher ? [{ slot: 'tubo', title: 'Lanzacohetes', guns: [LAUNCHER] }] : []),
 ];
 // Nombres de lo que está puesto (para el resumen del menú).
 export const mountedNames = (kit) =>

@@ -3621,6 +3621,8 @@ function matchFrame(t, dt) {
     // adentro se ve exactamente 2× (o 4×) más cerca que lo que la rodea.
     scopeCam.fov = scopeFov(360/PI*Math.atan(Math.tan(cam.fov*PI/360)*(me.kit&8?.028/.0955:.0205/.1172)/Math.tan(drawGun.fov*PI/360)),me.kit&8?4:2);
     scopeCam.updateProjectionMatrix();
+    // Cuánto baja el cohete por metro, medido en la lente (marcas de distancia).
+    drawGun.scope.caida = me.gun === 6 ? ROCKET.gravity / (2 * ROCKET.speed ** 2) / (2 * Math.tan((scopeCam.fov * PI) / 360)) : 0;
     scopeShot();
     drawGun.scope.map = scopeTarget.texture;
   }
