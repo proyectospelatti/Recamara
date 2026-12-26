@@ -20,6 +20,9 @@ export const HOLD = 24 * DT;
 // equipo encima. decel: m/s² con que frena (de 7,4 m/s a cero en ~0,4 s, ~1,4 m de envión);
 // prone: tirarse cuerpo a tierra corta el envión más rápido. time: tope de la ventana.
 // Fuera de esa ventana caminar, trotar y cambiar de dirección siguen siendo instantáneos.
+// A pie el cuerpo pesa: arranca de a poco (gain, m/s²), frena y dobla con más fuerza (turn). De costado y para atrás se
+// camina más lento que de frente. Solo para quien manda peso: las versiones viejas se siguen moviendo como antes.
+export const PASO = { gain: 15, turn: 27, prone: 9, side: 0.74, back: 0.8 };
 export const BRAKE = { time: 0.6, decel: 19, prone: 32 };
 // Duración de cada partida, en segundos: gana quien tenga más puntos cuando se acaba el tiempo.
 export const MATCH_TIME = coast ? 60 * 60 : 15 * 60;
@@ -527,6 +530,8 @@ const { min, max, abs, cos, sin, hypot } = Math;
 const clamp = (n, a, b) => min(b, max(a, n));
 // Postura continua: 0 de pie, 1 agachado, 2 cuerpo a tierra. Cambiarla lleva tiempo (POSE, en
 // segundos por tramo): bajar o levantarse no es instantáneo y mientras tanto se apunta peor.
+// Se arrastra: con los codos en el piso no apunta ni dispara.
+export const crawling = (p) => !!(p.prone && p.moving && p.vehicle < 0);
 export const POSE = { duck: 0.42, rise: 0.5, drop: 0.72, lift: 0.85, grip: 0.12 }; // grip: lo que tarda la mano en volver del piso al arma
 export const poseOf = (p) => p.pose ?? (p.prone ? 2 : p.crouch ? 1 : 0);
 // Arranca y termina suave: el cuerpo tiene peso.
@@ -815,7 +820,7 @@ export function stepPlayer(p, input, dt, vehicles = []) {
   const mag = hypot(f, s);
   p.moving = mag > 0.05;
   // Arrastrándose las manos llevan el cuerpo: solo se apunta quieto.
-  if (p.prone && p.moving) p.ads = false;
+  if (crawling(p)) p.ads = false;
   // Al dejar de correr el arma tarda RISE en volver al frente: mientras tanto no se vuelve a
   // correr y el servidor guarda el disparo para cuando el arma llega.
   const was = p.sprint,
@@ -826,6 +831,8 @@ export function stepPlayer(p, input, dt, vehicles = []) {
   breathe(p, dt);
   p.rise = was && !p.sprint ? RISE : tick(rise);
   if (propped) p.rise = max(p.rise, POSE.grip);
+  // Arrastrándose va sobre los codos con el arma de costado: al frenar tarda un instante en volver al frente.
+  if (crawling(p)) p.rise = max(p.rise, 0.2);
   // Con el gatillo apretado se mantiene la posición de tiro; si el arma todavía sale del pique,
   // la espera cuenta desde que llega al frente y dispara.
   p.calm = input.fire ? max(tick(calm), p.rise + HOLD) : tick(calm);
@@ -833,8 +840,11 @@ export function stepPlayer(p, input, dt, vehicles = []) {
   // de inercia; volver a correr la cierra.
   p.brake = p.sprint ? 0 : was ? BRAKE.time : tick(p.brake || 0);
   const speed = (p.drag ? DRAG.speed : (p.prone ? 0.92 : p.crouch ? 2.15 : p.sprint ? RUN : p.ads ? 2.4 : 4.4) * (p.wrap > 0 ? WOUND.walk : 1) * (p.stun > 0 ? 0.6 : 1)) / max(1, mag);
-  const inDx = (-sin(p.yaw) * f + cos(p.yaw) * s) * speed;
-  const inDz = (-cos(p.yaw) * f - sin(p.yaw) * s) * speed;
+  const peso = !!input.peso,
+    vf = peso && f < 0 ? f * PASO.back : f,
+    vs = peso ? s * PASO.side : s;
+  const inDx = (-sin(p.yaw) * vf + cos(p.yaw) * vs) * speed;
+  const inDz = (-cos(p.yaw) * vf - sin(p.yaw) * vs) * speed;
   let dx, dz;
   if (p.ground && p.brake > 0 && Number.isFinite(p.vx) && Number.isFinite(p.vz)) {
     // Con la inercia la velocidad va hacia la pedida a ritmo limitado: frena (y gira) con peso.
@@ -851,6 +861,19 @@ export function stepPlayer(p, input, dt, vehicles = []) {
       p.vz = inDz;
       p.brake = 0;
     }
+    dx = p.vx;
+    dz = p.vz;
+  } else if (p.ground && peso && Number.isFinite(p.vx) && Number.isFinite(p.vz)) {
+    const ex = inDx - p.vx,
+      ez = inDz - p.vz,
+      gap = hypot(ex, ez),
+      had = hypot(p.vx, p.vz),
+      want = hypot(inDx, inDz),
+      // Tomando velocidad hacia donde ya iba (o desde quieto) empuja de a poco; lo demás es frenar o doblar.
+      gains = want > had && (had < 0.4 || inDx * p.vx + inDz * p.vz > 0.8 * want * had),
+      cap = (p.prone ? PASO.prone : gains ? PASO.gain : PASO.turn) * dt;
+    if (gap > cap) (p.vx += (ex * cap) / gap), (p.vz += (ez * cap) / gap);
+    else (p.vx = inDx), (p.vz = inDz);
     dx = p.vx;
     dz = p.vz;
   } else if (p.ground) {

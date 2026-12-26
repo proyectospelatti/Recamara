@@ -94,3 +94,36 @@ test('cada sector tiene su depósito con tres pallets y cada bando su muelle, y 
   assert.equal(piers.length, 2);
   for (const id of vehicles.keys()) if (vehicles[id].cargo) assert.ok(clearVehicle(newVehicle(vehicles[id], id), docks[vehicles[id].team].x + (vehicles[id].team ? -9 : 9), docks[vehicles[id].team].z, vehicles[id].yaw, []));
 });
+
+test('con el mapa abierto se espera la orden de salir; sin tocar nada, a los 45 segundos sale igual', () => {
+  const { m, c, r, run } = game();
+  m.points[0].owner = 0;
+  m.points[0].supply = 50;
+  m.kill(c, r, 0);
+  m.setSpawn(c, 0, { hold: true });
+  run(24);
+  assert.equal(c.p.hp, 0);
+  m.setSpawn(c, 0, { go: true });
+  run(0.2);
+  assert.ok(c.p.hp > 0 && Math.hypot(c.p.x - points[0].x, c.p.z - points[0].z) < zoneRadius(points[0]));
+  assert.equal(m.points[0].supply, 50 - SUPPLY.spawn);
+  m.kill(c, r, 0);
+  m.setSpawn(c, -1, { hold: true });
+  run(60);
+  assert.equal(c.p.hp, 0);
+  run(8);
+  assert.ok(c.p.hp > 0);
+  // Una versión vieja, que no avisa, vuelve sola como siempre.
+  m.kill(c, r, 0);
+  run(21);
+  assert.ok(c.p.hp > 0);
+});
+test('herido, DESPLEGAR lo saca a los pocos segundos en lugar de esperar a desangrarse', () => {
+  const { m, c, r, run } = game();
+  m.kill(c, r, 0);
+  m.setSpawn(c, -1, { hold: true });
+  run(1);
+  m.setSpawn(c, -1, { go: true });
+  run(6);
+  assert.ok(c.p.hp > 0);
+});

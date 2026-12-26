@@ -7,6 +7,18 @@ const FUENTE = 'https://raw.githubusercontent.com/proyectospelatti/Recamara/main
 $dir = __DIR__ . '/v';
 @mkdir($dir, 0755, true);
 $ficha = "$dir/version.json";
+// Cada vez que cambia el sitio, el alojamiento arma esta carpeta de cero y se perdía el juego bajado: la página tomaba la
+// última versión sin esperar a los servidores. Queda una copia (el mismo archivo enlazado) en cota17-datos.
+$datos = getenv('C17_DATOS') ?: dirname(rtrim((string) $_SERVER['DOCUMENT_ROOT'], '/')) . '/cota17-datos';
+$resguardo = "$datos/web";
+$pasa = function ($de, $a) {
+    if (!is_file("$de/version.json") || (!is_dir($a) && !@mkdir($a, 0755, true))) return;
+    $x = json_decode((string) @file_get_contents("$de/version.json"), true)['archivo'] ?? '';
+    if (!preg_match('/^cota17-[\d.]+\.bin$/', $x) || !is_file("$de/$x")) return;
+    if (!is_file("$a/$x") && !@link("$de/$x", "$a/$x")) @copy("$de/$x", "$a/$x.nuevo") && @rename("$a/$x.nuevo", "$a/$x");
+    @copy("$de/version.json", "$a/version.json.r") && @rename("$a/version.json.r", "$a/version.json");
+};
+if (!is_file($ficha)) $pasa($resguardo, $dir);
 $lee = fn() => is_file($ficha) && ($e = json_decode((string) @file_get_contents($ficha), true)) && is_file("$dir/{$e['archivo']}") ? $e : null;
 $da = function ($e) { http_response_code($e ? 200 : 503); exit(json_encode($e ? ['v' => $e['v'], 'archivo' => 'v/' . $e['archivo'], 'bytes' => $e['bytes']] : ['error' => 'sin-juego'])); };
 $hay = $lee();
@@ -27,7 +39,6 @@ $pide = function ($url, $a = null, $seg = 8) {
 };
 // Con el repositorio privado se lee por git, con una llave que solo puede leerlo (cota17-datos/llave, fuera de la carpeta
 // pública). Sin esa llave, o si falla, se prueba como cuando era público.
-$datos = getenv('C17_DATOS') ?: dirname(rtrim((string) $_SERVER['DOCUMENT_ROOT'], '/')) . '/cota17-datos';
 $copia = "$datos/juego.git";
 $git = function (array $a, $en = null, $seg = 25) use ($datos, $copia) {
     $ssh = "ssh -F /dev/null -i '$datos/llave/repo' -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=6 -o StrictHostKeyChecking=yes -o UserKnownHostsFile='$datos/llave/github'";
@@ -82,4 +93,8 @@ if ($ok && str_contains($inicio, 'data-v="' . $nueva . '"') && str_ends_with($fi
     foreach (glob("$dir/cota17-*") as $x) if (!in_array(basename($x), [$archivo, $antes], true)) @unlink($x);
 }
 @unlink($crudo);
+if ($hay) {
+    $pasa($dir, $resguardo);
+    foreach (glob("$resguardo/cota17-*") as $x) if (basename($x) !== $hay['archivo']) @unlink($x);
+}
 $da($hay);

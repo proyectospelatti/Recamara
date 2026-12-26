@@ -68,8 +68,9 @@ function letterOf(s, size, color) {
   letters.set(key, c);
   return c;
 }
-function drawMap(state, p, big) {
-  let c = big ? $('map') : $('mini'),
+// otro: lienzo del mapa de despliegue, que pone sus propios carteles encima.
+export function drawMap(state, p, big, otro) {
+  let c = otro || (big ? $('map') : $('mini')),
     x = c.getContext('2d'),
     k = big ? (coast ? Math.min(c.width, c.height) / (2.06 * bounds.x) : city ? Math.min(c.width / (2.14 * bounds.x), c.height / (2.14 * bounds.z)) : 1.4634) : coast ? 0.8 : city ? 1.6 : 1.13,
     em = big ? 1.25 : 1,
@@ -135,6 +136,7 @@ function drawMap(state, p, big) {
       x.arc(0, 0, zoneRadius(pt), -1.5708, -1.5708 + Math.abs(a.progress) * 6.2832);
       x.stroke();
     }
+    if (otro) return void x.restore();
     x.scale(u, u);
     x.rotate(0.7854);
     x.fillStyle = '#10171a';
@@ -145,7 +147,7 @@ function drawMap(state, p, big) {
     text(pt, LETTERS[i], 13 / em, '#10171a', 4.5);
     if (big) text(pt, pt.name.toUpperCase(), 9, white, coast && i === 9 ? -13 : coast && i === 10 ? 34 : 28);
   });
-  if (coast && state.port) {
+  if (coast && state.port && !otro) {
     points.forEach((pt, i) => {
       const a = state.points[i];
       if (a.owner === p.team) text(pt, '■ ' + Math.floor(a.supply || 0), 8.5, a.supply >= SUPPLY.spawn ? '#ffd98a' : '#8f978f', big ? (i === 9 ? -25 : i === 10 ? 45 : 39) : 25);
@@ -161,7 +163,7 @@ function drawMap(state, p, big) {
     x.arc(b.x, b.z, 20, 0, 6.2832);
     x.stroke();
     x.restore();
-    text(b, 'BASE', 9, color(i), 3);
+    if (!otro || i !== p.team) text(b, 'BASE', 9, color(i), 3);
   });
   for (let v of state.vehicles)
     if (v.hp > 0 && v.team === p.team) {
@@ -451,50 +453,6 @@ function replay(el, c) {
   el.classList.add(c);
 }
 // ---------- Suministros (istmo) ----------
-// Elegir dónde reaparecer: la base o un sector propio con carga. Con número en PC, tocando en el celular.
-let spawnAt = -1,
-  spawnList = [],
-  spawnKey = '',
-  tellSpawn = () => {};
-const choose = (n) => {
-  const o = spawnList[n];
-  if (!o || o.off) return;
-  spawnAt = o.i;
-  spawnKey = '';
-  tellSpawn(spawnAt);
-};
-export const wireSpawn = (send) => ((tellSpawn = send), choose);
-function spawnPanel(state, p, open) {
-  const box = $('spawnPick');
-  show(box, open);
-  if (!open) return void (spawnKey = '');
-  // Los propios que ahora no sirven (vacíos o en disputa) se muestran apagados, con el motivo.
-  const mine = state.points.map((pt, i) => ({ i, pt, off: pt.contested ? 'EN DISPUTA' : pt.supply < SUPPLY.spawn ? 'SIN SUMINISTROS' : '' })).filter(({ pt }) => pt.owner === p.team),
-    can = mine.filter((o) => !o.off);
-  can.sort((a, b) => dist(points[a.i], p) - dist(points[b.i], p));
-  const room = touch ? 4 : 6;
-  spawnList = [{ i: -1 }, ...can.slice(0, room)];
-  // El elegido se perdió: vuelve a la base.
-  if (spawnAt >= 0 && !can.some((o) => o.i === spawnAt)) (spawnAt = -1), tellSpawn(-1);
-  if (spawnAt >= 0 && !spawnList.some((o) => o.i === spawnAt)) spawnList[spawnList.length - 1] = can.find((o) => o.i === spawnAt);
-  spawnList.push(...mine.filter((o) => o.off).slice(0, Math.max(0, room + 1 - spawnList.length)));
-  const key = spawnAt + '|' + spawnList.map((o) => o.i + ':' + (o.off || (o.pt ? Math.floor(o.pt.supply / 10) : ''))).join();
-  if (key === spawnKey) return;
-  spawnKey = key;
-  const row = box.lastElementChild;
-  row.replaceChildren(
-    ...spawnList.map((o, n) => {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = o.i === spawnAt ? 'on' : '';
-      b.disabled = !!o.off;
-      const far = Math.round(dist(o.i < 0 ? bases[p.team] : points[o.i], p));
-      b.innerHTML = (touch ? '' : '<kbd>' + (n + 1) + '</kbd>') + '<b>' + (o.i < 0 ? 'BASE' : points[o.i].name.toUpperCase()) + '</b><small>' + (o.off || (o.pt ? '■ ' + Math.floor(o.pt.supply) + '  ·  ' : '') + far + ' m') + '</small>';
-      b.onclick = () => choose(n);
-      return b;
-    }),
-  );
-}
 // Cartel del muelle de carga y del barco, y caja de carga del camión.
 const dockTag = document.createElement('div');
 dockTag.className = 'dockTag';
@@ -808,16 +766,15 @@ export function hud(state, p, cam, ping, ads) {
         if (q.team === p.team && q.id !== p.id && q.hp > 0 && (q.role ?? 0) === 1) medic = Math.min(medic, dist(q, p));
       txt($('medicNear'), p.hauled ? 'TE LLEVAN A CUBIERTO' : reviving ? 'NO TE MUEVAS' : medic < 120 ? 'MÉDICO A ' + Math.round(medic) + ' m  ·  AGUANTÁ' : 'NINGÚN MÉDICO CERCA');
       cls($('medicNear'), 'far', !reviving && medic >= 120);
-      const wait = Math.ceil(MEDIC.minRespawn - (MEDIC.bleed - left));
+      const wait = coast ? 0 : Math.ceil(MEDIC.minRespawn - (MEDIC.bleed - left));
       const gu = $('giveup');
       gu.disabled = wait > 0 || reviving;
-      txt(gu, wait > 0 ? 'REAPARECER EN ' + wait : (touch ? '' : tecla('KeyR') + '  ·  ') + 'REAPARECER EN ' + (spawnAt >= 0 ? points[spawnAt].name.toUpperCase() : 'LA BASE'));
+      txt(gu, wait > 0 ? 'REAPARECER EN ' + wait : (touch ? '' : tecla('KeyR') + '  ·  ') + (coast ? 'ABRIR EL MAPA' : 'REAPARECER EN LA BASE'));
     }
   } else {
     respawnMax = 1;
     if (live) fallen = null;
   }
-  if (coast) spawnPanel(state, p, p.hp <= 0 && !end);
   // Vida: número, barra segmentada y un rastro que baja con retraso (cuánto te sacaron).
   txt($('hpNum'), Math.ceil(Math.max(0, p.hp)));
   if (p.hp < hpWas) ghostHold = t + 450;

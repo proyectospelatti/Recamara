@@ -33,7 +33,7 @@ import { rideWrap, turnOf, BEAT } from './vendaje.js';
 import { makeWorld, vehicleSurface } from './world.js';
 import { camion, updateCamion } from './camion.js';
 import { depots, height, points, bases, vehicles as garages, roadDistance, mapId, MAPS, desert, coast, city, pavimento } from './map.js';
-import { FALL, fallHeight, clampSeat, stepVehicle, overturned, upOf, stepPlayer, braking, eyeHeight, strideOf, poseOf, POSE, DT, gunKit, loadoutOf, cleanLoadout, velocity, WEAPONS, weaponOf, familyOf, ROCKET, RUN, dizzy, aimTurret, CANNON, AUTOCANNON, COAX, knockTrees, felled, isQuad, isCargo, isTruck, GUNNER, looseOf, HMG, HMG_UP, hmgFloor, lightArmor, kindOf, wrapTime, KNIFE, gunSeat, gunYaw, gunPitch, gunPivot, gunFloor, heavyArmor, shellsOf, boarding } from './shared.js';
+import { FALL, fallHeight, clampSeat, stepVehicle, overturned, upOf, stepPlayer, crawling as arrastra, LMG, braking, eyeHeight, strideOf, poseOf, POSE, DT, gunKit, loadoutOf, cleanLoadout, velocity, WEAPONS, weaponOf, familyOf, ROCKET, RUN, dizzy, aimTurret, CANNON, AUTOCANNON, COAX, knockTrees, felled, isQuad, isCargo, isTruck, GUNNER, looseOf, HMG, HMG_UP, hmgFloor, lightArmor, kindOf, wrapTime, KNIFE, gunSeat, gunYaw, gunPitch, gunPivot, gunFloor, heavyArmor, shellsOf, boarding } from './shared.js';
 import { V, shadow, applyEnv } from './parts.js';
 import { rifle, firstPerson } from './rifle.js';
 import { truck, updateTruck, kickTruck, gunnerHands } from './truck.js';
@@ -44,8 +44,9 @@ import { quad, updateQuad } from './quad.js';
 import { armor, updateArmor, fireArmor } from './armor.js';
 import { devPanel, acts, online, unlocked } from './dev.js';
 import { cancelNade, $, ctl, SIGHTS, touch, bind, controlPacket, rest, lock, handHeld } from './controls.js';
-import { wireSpawn, matchCard, hud, events, wipe, note, dist, spotted } from './hud.js';
+import { drawMap, matchCard, hud, events, wipe, note, dist, spotted } from './hud.js';
 import { buildDeploy } from './deploy.js';
+import { crearDespliegue } from './despliegue.js';
 import { openPracticeSetup } from './practice-setup.js';
 import { openLan, lanReady, readyMap, hostRoom } from './red.js';
 import { contarme } from './presencia.js';
@@ -1661,7 +1662,18 @@ ctl.changeGun = (index) => {
 // Istmo: pallets a la vista en cada depósito y dónde reaparecer.
 const piles = [],
   istmo = coast;
-ctl.pickSpawn = wireSpawn((at) => ws?.readyState === 1 && ws.send(JSON.stringify({ t: 'spawn', at })));
+const volver = istmo
+  ? crearDespliegue({
+      dibujar: (s, p, c) => drawMap(s, p, true, c),
+      mandar: (o) => ws?.readyState === 1 && ws.send(JSON.stringify({ t: 'spawn', ...o })),
+      tomar: lock,
+      soltar: () => (rest(), document.exitPointerLock?.(), ($('mapPanel').hidden = true)),
+      clase: () => deploy.open('death'),
+      tapado: () => deploy.visible || armory.isOpen || !$('dialog').hidden || !$('settings').hidden,
+      clic: (on) => audio.attach(on),
+    })
+  : null;
+ctl.abrirMapa = () => volver?.reabrir();
 // Ayudas entre clases: curación, munición, reanimación y marcas del tirador.
 function aid(m) {
   const nick = (pid) => state?.players.find((q) => q.id === pid)?.name || 'Soldado';
@@ -1705,6 +1717,40 @@ function kickBack(gun, quiet) {
   drawGun.gun.userData.lastRound = me.ammo - shotsOut.length <= 1;
   recoil.shot(gun, weaponOf(gun, me.kit).kick ?? 1, { ads: me.ads, crouch: me.crouch, prone: me.prone, moving: me.moving, stride: strideOf(me), braced: !!(weaponOf(gun, me.kit).brace && (me.crouch || me.prone)) }, touch ? 0.72 : 1);
   audio.shot(null, { suppressed: quiet, gun });
+  caldear(id, gun, quiet);
+}
+// Calor del caño de cada uno, en tiros. Pasados unos cuantos seguidos larga humo y sigue hasta que se enfría. El
+// silenciador junta los gases adentro: se calienta el doble de rápido y tarda más en dejar de humear.
+const HUMO = { desde: 10, tope: 30, frio: 2.7, cerca: 32 },
+  calor = new Map();
+function caldear(who, gun, quiet) {
+  let c = calor.get(who);
+  if (!c || c.gun !== gun) calor.set(who, (c = { gun, k: 0, falta: 0 }));
+  c.quiet = !!quiet;
+  c.k = min(HUMO.tope, c.k + (quiet ? 2.1 : gun === LMG ? 0.9 : 1.1));
+}
+function humear(dt) {
+  for (const [who, c] of calor) {
+    c.k -= dt * (c.quiet ? HUMO.frio * 0.8 : HUMO.frio);
+    const p = who === id ? me : state?.players.find((q) => q.id === who);
+    if (c.k <= 0 || !p || p.hp <= 0 || p.gun !== c.gun) {
+      calor.delete(who);
+      continue;
+    }
+    if (c.k < HUMO.desde || (c.falta -= dt) > 0) continue;
+    const k = min(1, (c.k - HUMO.desde) / (HUMO.tope - HUMO.desde));
+    let at = null;
+    if (who === id) at = p.vehicle < 0 || p.seat > 0 ? ownMuzzle() : null;
+    else {
+      const o = others.get(who);
+      if (o?.root.visible && dist(p, me) < HUMO.cerca && !ragdollOf(o.root)) {
+        const f = part(o.root, 'flash');
+        if (f) f.updateWorldMatrix(true, false), (at = f.getWorldPosition(V()));
+      }
+    }
+    c.falta = (touch ? 0.085 : 0.055) + 0.05 * (1 - k);
+    if (at) fx.barrel(at, k, who === id && !fromBack());
+  }
 }
 function ownTrigger(dt) {
   const gun = me.gun,
@@ -1713,7 +1759,7 @@ function ownTrigger(dt) {
   while (shotsOut.length && now - shotsOut[0] > 450 + ping * 2) shotsOut.shift();
   if (gun !== lastGun) (lastGun = gun), (cocked = 0.33), (shotsOut.length = 0), (held = false);
   const w = weaponOf(gun, me.kit),
-    can = me.hp > 0 && !(koLeft > 0) && gun !== KNIFE && !w.rocket && !me.drag && !(me.ragdoll > 0) && !(me.reload > 0) && !(me.wrap > 0) && me.seat !== 0 && !(me.trip > 0) && !(car && (car.kind === 1 || manning())) && me.ammo > shotsOut.length && swapT >= 0.5;
+    can = me.hp > 0 && !(koLeft > 0) && gun !== KNIFE && !w.rocket && !me.drag && !arrastra(me) && !(me.ragdoll > 0) && !(me.reload > 0) && !(me.wrap > 0) && me.seat !== 0 && !(me.trip > 0) && !(car && (car.kind === 1 || manning())) && me.ammo > shotsOut.length && swapT >= 0.5;
   if (!can) held = false;
   else if (trigger && me.rise > 0) held = true;
   if (can && (trigger || held) && !(me.rise > 0) && cocked <= 0) {
@@ -1834,6 +1880,7 @@ function onEvent(m) {
         }
         other.low = min(other.low, 0.25);
       }
+      if (m.gun !== 9 && me && dist(me, m) < HUMO.cerca + 8) caldear(m.id, m.gun, m.quiet);
       audio.shot({ x: m.x, y: m.y, z: m.z }, { suppressed: m.quiet, gun:m.gun, who: m.id });
       // ¿La bala pasó cerca de mi cabeza? Chasquido y silbido antes de oír el disparo.
       if (me && me.hp > 0) {
@@ -3596,6 +3643,7 @@ function matchFrame(t, dt) {
     lasers.set('own', ownEye, ownHit, 1, cam, !worldGun, (worn & (GREEN | LIGHT)) === GREEN);
   }
   lasers.sweep();
+  humear(dt);
   fx.update(dt, cam);
   wrecks.update(dt);
   rockets.update(dt, cam);
@@ -3634,6 +3682,8 @@ function matchFrame(t, dt) {
   drawGun.reloadTime = weaponOf(me.gun, me.kit).reload;
   drawGun.duck = ownProp.duck || 0;
   drawGun.prop = car ? 0 : ownProp.prop || 0;
+  drawGun.crawl = ownProp.crawl = mix(ownProp.crawl || 0, crawling ? 1 : 0, 1 - Math.exp(-dt * (crawling ? 9 : 14)));
+  drawGun.codo = stride * PI;
   if (drawGun.prop > 0.01) {
     // Dónde apoya la mano, visto desde los ojos: en el piso, adelante y a la izquierda.
     const lx = -0.24,
@@ -3808,13 +3858,15 @@ function matchFrame(t, dt) {
   // Caído se puede arrastrar y ver si viene un médico: el despliegue espera a que se rinda o a
   // que falten pocos segundos para reaparecer.
   const bleeding = me.down && me.respawn > 5.5;
-  if (me.hp <= 0 && !bleeding && state.phase === 'playing' && deathSeen !== me.deaths && !(blownSince && performance.now() - blownSince < 1900)) {
+  const volando = !!(blownSince && performance.now() - blownSince < 1900);
+  volver?.cuadro(state, me, !volando);
+  if (!volver && me.hp <= 0 && !bleeding && state.phase === 'playing' && deathSeen !== me.deaths && !volando) {
     deathSeen = me.deaths;
     if (!deploy.visible && $('dialog').hidden) deploy.open('death');
   }
   if (me.hp > 0 && deploy.visible && deploy.mode === 'death') deploy.close();
   deploy.frame();
-  if (deploy.visible) $('death').hidden = true;
+  if (deploy.visible || volver?.visible) $('death').hidden = true;
   deploy.squadPanel(state, me);
 
 }

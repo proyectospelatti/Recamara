@@ -692,6 +692,17 @@ export function firstPerson() {
     rig.rotation.z += -0.2 * duck * free - 0.62 * prop;
     rig.rotation.x += 0.1 * duck * free + 0.16 * prop;
     rig.rotation.y += 0.05 * duck * free + 0.3 * prop;
+    // Arrastrándose: el arma va volcada sobre los antebrazos y se mece con cada codo.
+    const codos = draw.crawl || 0;
+    if (codos > 0.002) {
+      const vaiven = Math.sin(draw.codo || 0) * codos;
+      rig.position.x += -0.03 * codos + 0.03 * vaiven;
+      rig.position.y -= 0.045 * codos + 0.018 * Math.abs(vaiven);
+      rig.position.z += 0.05 * codos - 0.035 * vaiven;
+      rig.rotation.z += -1.05 * codos - 0.08 * vaiven;
+      rig.rotation.y += 0.5 * codos + 0.09 * vaiven;
+      rig.rotation.x += 0.05 * codos;
+    }
     rig.rotation.x += lagP - 0.05 * settle;
     rig.rotation.y += lagY;
     // Al frenar: menos al apuntar (los brazos lo sostienen), pero se nota igual.

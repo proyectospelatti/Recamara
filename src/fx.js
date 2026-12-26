@@ -1125,6 +1125,23 @@ export function makeFx(scene) {
     if (!m.bounce) pending.push({ at: len / CANNON_SPEED, p: b, dir, hit: { kind: 'shell', n: UP, shell: m.shell, light: m.vehicle >= 6 } });
   }
 
+  // Caño caliente después de una ráfaga larga: un hilo que sube, se ondula y se deshace. k: 0 a 1, cuánto calor le queda.
+  function barrel(p, k, own) {
+    const t = performance.now() * 0.001,
+      w = 0.07 * sin(t * 2.1) + 0.04 * sin(t * 5.3);
+    dust.add({
+      pos: p.clone().add(V(rnd(-0.006, 0.006), 0.008, rnd(-0.006, 0.006))),
+      vel: V(0.09 + w, rnd(0.34, 0.5) + 0.16 * k, 0.05 - w),
+      life: rnd(0.8, 1.15) + 0.6 * k,
+      size: [own ? 0.012 : 0.02, rnd(0.1, 0.17) + 0.1 * k],
+      color: 0xd6d2ca,
+      alpha: (own ? 0.2 : 0.26) + 0.2 * k,
+      frame: SMOKE,
+      drag: 0.7,
+      spin: rnd(-1.6, 1.6),
+      fadeIn: 0.05,
+    });
+  }
   // Motor dañado: humo que sube (más negro cuanto peor) y llamas al final.
   function damaged(p, k) {
     boom.haze(p.clone().add(V(rnd(-0.2, 0.2), 0, rnd(-0.2, 0.2))), 0.75 + 0.35 * k, k > 0.6 ? 0x24201d : 0x6a655c, 0.35 + 0.4 * k, 1.5 + k);
@@ -1142,6 +1159,7 @@ export function makeFx(scene) {
 
   let shotCount = 0;
   return {
+    barrel,
     shatter,
     damaged(p, k) {
       damaged(V(p.x, p.y, p.z), k);

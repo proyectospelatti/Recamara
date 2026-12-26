@@ -39,3 +39,14 @@ test('arrastrándose no se apunta; al quedarse quieto, sí', () => {
   assert.equal(va(1), false);
   assert.equal(va(0), true);
 });
+
+test('a pie se arranca y se frena con peso, y de costado se va más lento', () => {
+  const p = { x: 0, z: 60, y: 0, vy: 0, vx: 0, vz: 0, hp: 100, vehicle: -1, ground: true, yaw: 0, pose: 0 },
+    va = (o, n) => { for (let i = 0; i < n; i++) stepPlayer(p, { f: 0, s: 0, yaw: 0, pitch: 0, peso: true, ...o }, 1 / 30, []); return Math.hypot(p.vx, p.vz); };
+  const uno = va({ f: 1 }, 2), frente = va({ f: 1 }, 20);
+  assert.ok(uno < 1.5 && Math.abs(frente - 4.4) < 0.01);
+  assert.ok(va({}, 1) > 3 && va({}, 10) === 0);
+  assert.ok(va({ s: 1 }, 30) < frente * 0.8);
+  // Las versiones viejas, que no lo piden, se mueven como antes.
+  assert.ok(Math.abs(va({ s: 1, peso: false }, 1) - 4.4) < 0.01);
+});

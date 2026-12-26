@@ -32,7 +32,7 @@ export function attend(match, ws, { free = true } = {}) {
     } else if (!client) return;
     else if (m.t === 'input') match.input(client, m);
     else if (m.t === 'weapon') match.changeGun(client, m.gun);
-    else if (m.t === 'spawn') match.setSpawn(client, m.at);
+    else if (m.t === 'spawn') match.setSpawn(client, m.at, m);
     else if (m.t === 'squad') match.setSquad(client, m.squad);
     else if (m.t === 'luce') match.libro.pinta(client, m);
     else if (m.t === 'bocina') bocina(match, client);

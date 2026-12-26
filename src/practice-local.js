@@ -37,7 +37,7 @@ export function local(devStep){
         else if(m.t==='luce')match.libro.pinta(player,m);
         else if(m.t==='bocina')bocina(match,player);
         else if(m.t==='squad')match.setSquad(player,m.squad);
-        else if(m.t==='spawn')match.setSpawn(player,m.at);
+        else if(m.t==='spawn')match.setSpawn(player, m.at, m);
         else if(m.t==='weapon')match.changeGun(player,m.gun);
       }
     },

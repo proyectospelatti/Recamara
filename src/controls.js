@@ -48,7 +48,7 @@ function armRun(on, k = 0) {
   $('runLock').classList.toggle('near', k > 0.02);
   $('runLock').style.setProperty('--k', k);
 }
-const allow = () => !document.body.classList.contains('devOpen') && !$('game').hidden && $('dialog').hidden && $('mapPanel').hidden && $('settings').hidden && $('deploy')?.hidden !== false;
+const allow = () => !document.body.classList.contains('devOpen') && !$('game').hidden && $('dialog').hidden && $('mapPanel').hidden && $('settings').hidden && $('volver')?.hidden !== false && $('deploy')?.hidden !== false;
 function look(dx, dy) {
   let sensitivity = (touch ? 3.35 / pantalla.w : 0.00235) * settings.sens * (ctl.tank && ctl.gunner ? 1.15 / SIGHTS[ctl.sight] : ctl.ads && !ctl.tank ? settings.adsSens * ctl.zoomSens : 1);
   ctl.yaw -= dx * sensitivity;
@@ -156,6 +156,7 @@ export function controlPacket(seq) {
   const walk = keys.ShiftLeft || keys.ShiftRight ? 1 : PACES[gait];
   let m = {
     t: 'input',
+    peso: true,
     seq,
     yaw: ctl.yaw,
     pitch: ctl.pitch,
@@ -221,6 +222,7 @@ export function lock() {
 }
 export function bind(pause) {
   $('radar').onclick = mapToggle;
+  $('giveup').onclick = () => (ctl.choosing ? ctl.abrirMapa?.() : action('giveup'));
   $('mapPanel').onclick = closeMap;
   window.oncontextmenu = (e) => e.preventDefault();
   document.addEventListener('keydown', (e) => {
@@ -238,13 +240,13 @@ export function bind(pause) {
     if (!allow()) return;
     keys[code] = true;
     if (!e.repeat) {
-      if (ctl.choosing && /^Digit[1-9]$/.test(code)) ctl.pickSpawn?.(+code.slice(-1) - 1);
-      else if(ctl.tank && /^Digit[12]$/.test(code))ctl.pickShell?.(+code.slice(-1)-1);
+      if(ctl.tank && /^Digit[12]$/.test(code))ctl.pickShell?.(+code.slice(-1)-1);
       else if(ctl.tank && code==='KeyQ')ctl.pickShell?.();
       else if(/^Digit[1-4]$/.test(code))ctl.changeGun?.(+code.slice(-1)-1);
       let k = { KeyZ:'prone',KeyV:'viewTank',KeyT:ctl.tank&&ctl.gunner?'sight':null,KeyC: 'crouch', Space: 'jump', KeyR: 'reload', KeyE: 'use', KeyL: 'laser', KeyF: 'swap', KeyX: 'drag', KeyB: 'bandage', KeyH: 'horn' }[code];
       // Caído: R es rendirse. Médico con un caído al lado: E se mantiene para reanimar.
-      if (ctl.downed) k = code === 'KeyR' ? 'giveup' : null;
+      if (ctl.downed) k = code === 'KeyR' ? (ctl.choosing ? null : 'giveup') : null;
+      if (ctl.downed && ctl.choosing && code === 'KeyR') ctl.abrirMapa?.();
       else if (k === 'use' && ctl.canRevive) k = null;
       if (k) action(k);
       if (code === 'KeyG' && !ctl.downed) prime();

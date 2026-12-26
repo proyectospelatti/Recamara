@@ -68,6 +68,7 @@ import {
   cleanKit, WOUND, KO, FINISH, wrapTime,
   seatSpot,
   FALL, fallDamage,
+  crawling,
 } from './shared.js';
 import { LEAP, WAYS, doorstep, inner, corners, tripTime, toWorld, toLocal, kindName, walkingUp, atDoor } from './subida.js';
 import { encodeState, encodeShot } from './codec.js';
@@ -303,7 +304,7 @@ export class Match {
     c.secondary=cleanSecondary(c.nextSecondary);
     this.letGo(c);c.p.hauled=c.p.drag=false;
     c.wrap=null;c.p.wrap=0;c.p.wrapMate=false;c.p.wound=0;c.gash=c.clot=0;c.p.bandages=WOUND.kits[c.role];
-    c.p.role=c.role;c.reviving=0;c.p.down=false;c.p.revive=0;c.p.stun=0;c.p.ko=0;c.p.bag=0;c.p.tired=0;c.p.spent=false;c.koNext=0;c.helping=null;c.p.blown=false;
+    c.hold=c.sale=false;c.heldAt=undefined;c.p.role=c.role;c.reviving=0;c.p.down=false;c.p.revive=0;c.p.stun=0;c.p.ko=0;c.p.bag=0;c.p.tired=0;c.p.spent=false;c.koNext=0;c.helping=null;c.p.blown=false;
     const { p } = c,
       gun = c.primary,
       w = weaponOf(gun, gunKit(gun, c.mounted)),
@@ -374,8 +375,20 @@ export class Match {
   }
   // ---------- Reaparición adelantada (istmo) ----------
   // Elige dónde volver: -1 la base, o el número de un sector propio con suministros.
-  setSpawn(c, at) {
+  // hold: tiene el mapa abierto y todavía no dio la orden de salir (se lo espera un rato); go: que salga.
+  setSpawn(c, at, m = {}) {
     if (Number.isInteger(at) && at >= -1 && at < points.length) c.spawnAt = at;
+    if (!coast || c.p.hp > 0) return;
+    if (m.go === true) c.hold = false;
+    else if (m.hold === true) c.hold = true;
+    if (m.go === true && c.p.down && !(c.reviving > 0)) c.input.giveup = c.sale = true;
+  }
+  // Muerto con el mapa abierto: la cuenta ya terminó pero sigue eligiendo. A los 45 segundos sale igual.
+  waits(c) {
+    if (!c.hold) return false;
+    c.p.down = false;
+    c.heldAt ??= this.time;
+    return this.time - c.heldAt < 45;
   }
   // Lugar despejado dentro del sector elegido, lejos de los rivales. Null: sale en la base.
   fieldSpawn(c, occupied) {
@@ -645,6 +658,7 @@ export class Match {
       soft: m.soft === true,
       // Momento del servidor que el jugador veía en pantalla (para rebobinar al disparar).
       vt: Number.isFinite(m.vt) ? m.vt : null,
+      peso: m.peso === true,
     });
     // Si la red acumula demasiados, se descarta el más viejo sin perder sus acciones únicas.
     while (c.queue.length > 3) {
@@ -928,6 +942,8 @@ export class Match {
     p.deaths++;
     // Queda caído en el lugar y se desangra hasta que un médico lo levante o se rinda.
     p.respawn = MEDIC.bleed;
+    c.hold = c.sale = false;
+    c.heldAt = undefined;
     p.down = true;
     // Contra una pared queda sentado; si no, una de varias posturas (la misma para todos).
     p.fall = chooseFall(p, p.deaths);
@@ -1029,7 +1045,7 @@ export class Match {
     const WEAPON=weaponOf(c.p.gun,c.p.kit), speed=velocity(c.p.gun,c.p.kit & KIT.SUPP), DROP=9.81/(2*speed**2);
     const p = c.p,
       ride = this.vehicles[p.vehicle];
-    if (p.ragdoll > 0 || p.drag) {
+    if (p.ragdoll > 0 || p.drag || crawling(p)) {
       c.pending = false;
       return;
     }
@@ -2264,18 +2280,18 @@ export class Match {
       if (c.queue.length) {
         c.input = c.queue.shift();
         p.seq = c.input.seq;
-      } else if (this.time - c.lastInput > 0.3) c.input = idle(p);
+      } else if (this.time - c.lastInput > 0.3) c.input = { ...idle(p), peso: c.input?.peso };
       if (p.hp <= 0) {
         // Rendirse: reaparece en la base, pero no antes de minRespawn desde que cayó.
-        if (c.input.giveup && p.down && !(c.reviving > 0)) {
+        if ((c.input.giveup || c.sale) && p.down && !(c.reviving > 0)) {
           p.respawn = min(p.respawn, max(DT, MEDIC.minRespawn - (this.time - (c.downAt ?? this.time))));
-          c.input.giveup = false;
+          c.input.giveup = c.sale = false;
         }
         // Mientras un médico lo reanima, la cuenta para reaparecer espera.
         // Arrastrado, un compañero le aprieta la herida: se desangra más lento.
         if (p.hauled) p.respawn = max(DT, p.respawn - DT * DRAG.bleed);
         else if (!(c.reviving > 0 && p.respawn <= DT * 2)) p.respawn = countdown(p.respawn);
-        if (!p.respawn) this.spawn(c);
+        if (!p.respawn && !this.waits(c)) this.spawn(c);
         continue;
       }
       // Noqueado: no hace nada hasta despertar.

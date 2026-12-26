@@ -2065,7 +2065,7 @@ export function makeSoldier(team, rifle, role = 0) {
         0.087 * fall +
         1.12 * crossed,
       0.054 + 0.6 * kick.side + 0.365 * sprint + 0.223 * exchange + 0.251 * fall + 0.814 * ready + 0.34 * rest + sideAim + 0.07 * sprint * drift - 0.2 * crawl * cos(phase) + 0.45 * crawl * low - 0.3 * jolted.x,
-      -0.053 - 0.085 * drift - 0.668 * exchange - 0.195 * sprint + 1.51 * fall - 0.115 * ready,
+      -0.053 - 0.085 * drift - 0.668 * exchange - 0.195 * sprint + 1.51 * fall - 0.115 * ready - 1.0 * crawl * (1 - fall),
       'YXZ',
     );
     if (rise > 0) {

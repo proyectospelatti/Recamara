@@ -9,8 +9,9 @@ const FILES = ['codec', 'enlace', 'shared', 'match', 'map', 'entorno', 'collisio
 // b673e8fb93: v133 a v140 (de dónde sale el tiro del acompañante lo calcula el servidor; la red y el movimiento no cambian).
 // 2f8e680dc9: v141 (se suma la bocina, que quien no la conoce ignora, y la mira de punto rojo).
 // b1bf216741: v149 y v150 (lo que cambia es de cada servidor: acomodo de muebles y no apuntar arrastrándose).
+// cedaf2e278 y 98ae0d726b: v151 a v153. Desde la v154 a pie se camina con peso, pero solo quien lo pide (input.peso).
 // cae87c8ebe: v142 a v148 (se agrega un mapa; los otros tres, la red y el movimiento quedan igual).
-export const SIRVE = ['b1bf216741', 'cae87c8ebe', '2f8e680dc9', '301541dee0', 'b673e8fb93', 'cedaf2e278'];
+export const SIRVE = ['b1bf216741', 'cae87c8ebe', '2f8e680dc9', '301541dee0', 'b673e8fb93', 'cedaf2e278', '98ae0d726b'];
 export function seal() {
   const h = createHash('sha256');
   for (const f of FILES) h.update(readFileSync(new URL('src/' + f + '.js', import.meta.url)));

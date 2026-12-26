@@ -460,7 +460,6 @@ footer {
 #cycleGun,#viewTank {left:var(--pad); bottom:17rem;font-size:1.2rem}
 #touch #viewFoot { left: calc(var(--pad) + 5.7rem); bottom: 17.6rem; }
 #touch #sight { left: var(--pad); bottom: 22.4rem; font: 800 1.35rem Narrow; color: var(--gold); border-color: #efb85ccc; }
-#spawnPick button:disabled { opacity: 0.5; filter: grayscale(1); }
 /* Lanzacohetes: arriba de ARMA; dorado mientras está en las manos */
 #launcher {left:var(--pad); bottom:22.4rem; transition:box-shadow .2s,color .2s}
 #launcher.on {color:var(--gold);box-shadow:0 0 0 2px var(--gold) inset}
@@ -4466,27 +4465,12 @@ article p {
 #tags > .dockTag[hidden] { display: none; }
 #tags > .dockTag span { margin: 0; color: #ffd98a; }
 #tags > .dockTag svg { width: 1.25rem; height: 1.25rem; filter: drop-shadow(0 1px 2px #000); }
-#spawnPick { display: flex; flex-direction: column; align-items: center; gap: 0.35rem; margin-top: 0.7rem; pointer-events: auto; animation: veil 0.5s 0.2s both; }
-#spawnPick[hidden] { display: none; }
-#spawnPick > span { font: 700 0.74rem Narrow; letter-spacing: 0.24em; color: #b9c0b7; }
-#spawnPick > div { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.35rem; max-width: min(92vw, 52rem); }
-#game #spawnPick button { position: relative; display: grid; grid-template-columns: auto auto; align-items: center; gap: 0 0.45rem; padding: 0.4rem 0.85rem 0.42rem; min-height: 2.6rem; border: 1px solid #ffffff30; background: #0f1718e6; color: #eef0e4; text-align: left; cursor: pointer; clip-path: polygon(0 0, calc(100% - 0.55rem) 0, 100% 0.55rem, 100% 100%, 0 100%); transition: border-color 0.2s, background 0.2s, transform 0.12s; }
-#game #spawnPick button:hover { background: #1c2829; }
-#game #spawnPick button:active { transform: scale(0.96); }
-#game #spawnPick button.on { border-color: #ffd98a; background: linear-gradient(90deg, #ffd98a33, #0f1718e6); box-shadow: inset 3px 0 0 #ffd98a; }
-#spawnPick kbd { grid-row: span 2; min-width: 1.25rem; padding: 0.12rem 0.2rem; border: 1px solid #ffffff40; font: 800 0.85rem Narrow; text-align: center; color: #ffd98a; }
-#spawnPick b { font: 800 0.98rem/1.05 Narrow; letter-spacing: 0.06em; }
-#spawnPick small { grid-column: -2 / -1; font: 700 0.7rem Narrow; letter-spacing: 0.08em; color: #ffd98acc; }
 @media (max-height: 520px), (pointer: coarse) {
   #cargoBox { bottom: 7.7rem; width: 11.5rem; padding: 0.25rem 0.7rem 0.3rem; }
   #cargoBox b { font-size: 1.1rem; }
-  #spawnPick { margin-top: 0.3rem; }
-  #game #spawnPick button { padding: 0.25rem 0.7rem; min-height: 2.7rem; }
   #game #death.bleed { padding-bottom: 1.2rem; }
 }
-/* Al elegir dónde reaparecer, la vida y las balas no hacen falta: dejan lugar a los sectores. */
 #vitals { transition: opacity 0.25s; }
-#game:has(#death:not([hidden]) #spawnPick:not([hidden])) :is(#vitals, #tip) { opacity: 0; pointer-events: none; }
 /* Sin juego en línea: el menú queda para un jugador, con la práctica como acción principal. */
 body.offline :is(#enter, #withBots, #join label:has(#server)) { display: none; }
 body.offline #join label:has(#name) { grid-column: 1 / -1; }
