@@ -8,14 +8,14 @@ $dir = __DIR__ . '/v';
 @mkdir($dir, 0755, true);
 $ficha = "$dir/version.json";
 // Cada vez que cambia el sitio, el alojamiento arma esta carpeta de cero y se perdía el juego bajado: la página tomaba la
-// última versión sin esperar a los servidores. Queda una copia (el mismo archivo enlazado) en cota17-datos.
+// última versión sin esperar a los servidores. Queda una copia en cota17-datos (enlazarla no: link() está desactivada en el alojamiento).
 $datos = getenv('C17_DATOS') ?: dirname(rtrim((string) $_SERVER['DOCUMENT_ROOT'], '/')) . '/cota17-datos';
 $resguardo = "$datos/web";
 $pasa = function ($de, $a) {
     if (!is_file("$de/version.json") || (!is_dir($a) && !@mkdir($a, 0755, true))) return;
     $x = json_decode((string) @file_get_contents("$de/version.json"), true)['archivo'] ?? '';
     if (!preg_match('/^cota17-[\d.]+\.bin$/', $x) || !is_file("$de/$x")) return;
-    if (!is_file("$a/$x") && !@link("$de/$x", "$a/$x")) @copy("$de/$x", "$a/$x.nuevo") && @rename("$a/$x.nuevo", "$a/$x");
+    if (!is_file("$a/$x")) @copy("$de/$x", "$a/$x.nuevo") && @rename("$a/$x.nuevo", "$a/$x");
     @copy("$de/version.json", "$a/version.json.r") && @rename("$a/version.json.r", "$a/version.json");
 };
 if (!is_file($ficha)) $pasa($resguardo, $dir);
