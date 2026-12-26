@@ -1127,25 +1127,19 @@ export function shellby(pos, at, closeness) {
     important: true,
   });
 }
-// Cambio de postura (agacharse, tirarse, pararse): el roce de la ropa y el equipo acompaña todo el
-// movimiento, que dura dur segundos, entra de a poco y termina con el apoyo suave de la bota, la
-// rodilla o el cuerpo. from y to: 0 de pie, 1 agachado, 2 cuerpo a tierra.
-export function posture(pos, from, to, dur) {
-  if (!a || (pos && far(pos) > 25)) return;
+// Cambio de postura (agacharse, tirarse, pararse, levantarse): grabaciones armadas con los tiempos de cada movimiento
+// (herramientas/sonidos/posturas.py): ropa y equipo, la rodilla o la mano que apoya y, al tirarse, el cuerpo contra el piso.
+// from y to: 0 de pie, 1 agachado, 2 cuerpo a tierra. surface: sobre qué cae.
+export function posture(pos, from, to, dur, surface = 'grass') {
+  if (!a || (pos && far(pos) > 28)) return;
   const down = to > from,
     floor = from > 1 || to > 1,
-    k = (pos ? 1.25 : 1) * (floor ? 1.15 : 0.85);
-  const cloth = take('mundo/venda-vuelta', 2);
-  if (cloth) clip(cloth, pos, 0.2 * k, rnd(0.72, 0.84) * (0.5 / Math.max(0.35, dur)) ** 0.25, 2, 25, 0.02);
-  // Tela: soplo grave que crece y se apaga a lo largo del movimiento.
-  voice({ pos, dur: dur * 1.05, attack: dur * 0.42, freq: down ? 620 : 430, sweep: down ? 330 : 640, q: 0.6, vol: 0.1 * k, wet: 0.02, range: 22, ref: 2 });
-  voice({ pos, at: dur * 0.3, dur: dur * 0.6, attack: dur * 0.24, freq: 1500, sweep: 900, q: 0.5, vol: 0.03 * k, range: 14, ref: 2 });
-  // Correas y cargadores que se acomodan, apenas.
-  sample(down ? crouchSound : standSound, pos, 0.1 * k, rnd(0.86, 0.95), 2, { wet: 0.02 });
-  setTimeout(() => {
-    const step = take('pasos/tierra', 6);
-    if (step) clip(step, pos, (floor && down ? 0.26 : 0.13) * k, floor && down ? rnd(0.6, 0.7) : rnd(0.78, 0.9), 2, 22, 0.02);
-  }, dur * (down ? 860 : 240));
+    s = take('cuerpo/' + (floor ? (down ? 'tirar' : 'levantar') : down ? 'agachar' : 'parar'), 3),
+    k = (pos ? 1.15 : 0.62) * (floor && down ? 1 : 0.62);
+  clip(s, pos, k * rnd(0.92, 1.05), rnd(0.96, 1.05), 2.2, 28, 0.03);
+  // Lo que hay debajo: pasto, tierra, piso duro.
+  const [base, n] = surface === 'hard' ? ['pasos/piedra', 4] : surface === 'gravel' ? ['pasos/tierra', 6] : ['pasos/pasto', 4];
+  if (down) clip(take(base, n), pos, (floor ? 0.3 : 0.12) * k, floor ? rnd(0.66, 0.76) : rnd(0.8, 0.9), 2.2, 24, 0.03, { at: dur * (floor ? 0.78 : 0.64) });
 }
 // Bala que pasa cerca. pos: el punto más cercano; at: cuándo pasa; closeness: 1 pegada, 0 a 5 m; o.dir: hacia dónde
 // va; o.speed. Las supersónicas rompen el aire: a menos de 5 m se oye el chasquido, y las que rozan además zumban.
@@ -1965,9 +1959,8 @@ export function pant(tired,pos){
   voice({at:.38,dur:.5,attack:.08,freq:930*rnd(.94,1.06),sweep:330,vol:.033*e*v,...far_});
   return 1.68-.13*e;
 }
-export function crawl(pos){
-  voice({pos,dur:.31,attack:.05,freq:rnd(480,780),sweep:240,vol:.24,range:15,ref:2});
-  voice({pos,at:.08,dur:.19,freq:2200,sweep:940,vol:.09,range:12,ref:2});
+export function crawl(pos) {
+  clip(take('cuerpo/arrastre', 3), pos, pos ? 0.6 : 0.32, rnd(0.92, 1.08), 2, 18, 0.02);
 }
 
 // ---------- Accesorios del arma ----------
@@ -2137,7 +2130,8 @@ function clip(s, pos, vol, rate, ref, range, wet = 0.12, o = {}) {
   node.connect(bus.combat.dry);
   const send = a.createGain();
   const boxed = d < 14 ? space(null) : 0;
-  send.gain.value = boxed > 0.4 ? 0.3 * boxed : wet;
+  // o.room: cuánto rebota en la pieza (los disparos con silenciador, tanto como los comunes).
+  send.gain.value = o.room > 0.01 && boxed > 0.4 ? o.room : boxed > 0.4 ? 0.3 * boxed : wet;
   node.connect(send).connect(boxed > 0.4 ? bus.combat.room : bus.combat.wet);
   voices++;
   let ended = false;
@@ -2189,7 +2183,17 @@ export function shotQuiet(pos = null, gun = 0) {
   const k = rnd(0.98, 1.02) * tune;
   const take = silTake(gun) || silTake(0);
   // Los ajenos cuentan como importantes: en un tiroteo no se pierden por el límite de voces.
-  const played = clip(take, pos, (own ? p.own : p.other) * rnd(0.94, 1.04), k, 5, p.range, own ? 0.05 : 0.08, { priority: own, important: !own, choke: own });
+  // Adentro rebota igual que un disparo común: las paredes devuelven el golpe, con la misma pieza y la misma cola.
+  const here = space(null),
+    there = own ? here : space(pos),
+    same = own ? there : far(pos) < 16 ? min(here, there) : 0;
+  tuneRoom();
+  const played = clip(take, pos, (own ? p.own : p.other) * (1 + 0.3 * same) * rnd(0.94, 1.04), k, 5, p.range, (own ? 0.05 : 0.08) * (1 - 0.8 * same), { priority: own, important: !own, choke: own, room: 3 * same });
+  if (played && same > 0.4) {
+    voice({ pos, dur: 0.26, freq: 460 * k, sweep: 120, filter: 'lowpass', vol: 0.95 * same, wet: 0, room: 1.5, ref: 9, important: true });
+    voice({ pos, tone: true, at: 0.005, dur: 0.2, freq: 98 * k, to: 50, vol: 0.55 * same, wet: 0, room: 0.5, ref: 9 });
+    voice({ pos, at: 0.011, dur: 0.07, freq: 1600 * k, q: 0.6, vol: 0.4 * same, wet: 0, room: 0.9, ref: 8 });
+  }
   if (played) {
     if (own && played !== true) {
       chokeOwn(lastOwn, played.t);

@@ -1257,7 +1257,8 @@ export function makeFx(scene) {
         dir = b.clone().sub(V(m.x, m.y, m.z)).normalize(),
         dist = a.distanceTo(cam.position);
       shotCount++;
-      if (!own) {
+      if (!own && m.boca) a.copy(m.boca);
+      else if (!own) {
         // Boca del arma de otro soldado: adelante, a la derecha y un poco abajo de los ojos.
         const right = dir.clone().cross(UP).normalize();
         a.addScaledVector(dir, quiet ? 0.95 : 0.78).addScaledVector(right, 0.1).add(V(0, -0.13, 0));

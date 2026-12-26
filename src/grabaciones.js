@@ -1,4 +1,19 @@
 // Grabaciones de armas, pasos y mundo (se arman con herramientas/sonidos/armar.py).
+import c0 from './sonidos/cuerpo/agachar-1.mp3';
+import c1 from './sonidos/cuerpo/agachar-2.mp3';
+import c2 from './sonidos/cuerpo/agachar-3.mp3';
+import c3 from './sonidos/cuerpo/parar-1.mp3';
+import c4 from './sonidos/cuerpo/parar-2.mp3';
+import c5 from './sonidos/cuerpo/parar-3.mp3';
+import c6 from './sonidos/cuerpo/tirar-1.mp3';
+import c7 from './sonidos/cuerpo/tirar-2.mp3';
+import c8 from './sonidos/cuerpo/tirar-3.mp3';
+import c9 from './sonidos/cuerpo/levantar-1.mp3';
+import c10 from './sonidos/cuerpo/levantar-2.mp3';
+import c11 from './sonidos/cuerpo/levantar-3.mp3';
+import c12 from './sonidos/cuerpo/arrastre-1.mp3';
+import c13 from './sonidos/cuerpo/arrastre-2.mp3';
+import c14 from './sonidos/cuerpo/arrastre-3.mp3';
 import s0 from './sonidos/armas/disparo-0.mp3';
 import s1 from './sonidos/armas/disparo-1.mp3';
 import s2 from './sonidos/armas/disparo-10.mp3';
@@ -153,6 +168,21 @@ export const GRABACIONES = {
   'mundo/tajo-2': s53,
   'mundo/venda-abre': s54,
   'mundo/venda-fin': s55,
+  'cuerpo/agachar-1': c0,
+  'cuerpo/agachar-2': c1,
+  'cuerpo/agachar-3': c2,
+  'cuerpo/parar-1': c3,
+  'cuerpo/parar-2': c4,
+  'cuerpo/parar-3': c5,
+  'cuerpo/tirar-1': c6,
+  'cuerpo/tirar-2': c7,
+  'cuerpo/tirar-3': c8,
+  'cuerpo/levantar-1': c9,
+  'cuerpo/levantar-2': c10,
+  'cuerpo/levantar-3': c11,
+  'cuerpo/arrastre-1': c12,
+  'cuerpo/arrastre-2': c13,
+  'cuerpo/arrastre-3': c14,
   'mundo/venda-vuelta-1': s56,
   'mundo/venda-vuelta-2': s57,
   'mundo/vidrio-1': s58,

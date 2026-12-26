@@ -705,7 +705,8 @@ function ownSoldier(dt) {
   const to = V(me.x, me.y, me.z);
   to.distanceTo(backAt) > 3 ? backAt.copy(to) : backAt.lerp(to, 1 - Math.exp(-dt * 23));
   backBody.fire = max(backBody.fire, flash);
-  if (flash > 0.5) backBody.shotAt = performance.now() * 0.001;
+  // Al tirar, el arma ya está arriba: si no, el fuego salía del cañón todavía bajo, a la altura de las piernas.
+  if (flash > 0.5) (backBody.shotAt = performance.now() * 0.001), (backBody.low *= 0.25);
   return backBody;
 }
 // Boca del arma propia en el mundo: la de primera persona o la del soldado si la cámara está atrás.
@@ -958,6 +959,8 @@ function leaveBody(o, p) {
   const seen = o.root.visible;
   o.left = true;
   if (!seen) return;
+  // Nadie queda muerto de pie: si no llegó a caer (murió recién, o se perdió el aviso), el cuerpo se afloja ahora.
+  if (!ragdollOf(o.root) && max(o.lie || 0, o.dead) < 0.98) slump(o.root, sin(p.yaw), 0, cos(p.yaw), p.id * 977 + 13);
   bodies.leave(o.root, o.team);
   o.root = fetchSoldier(o.team, p.role || 0);
   o.root.userData.setQuirk?.(p.id);
@@ -1823,6 +1826,13 @@ function onEvent(m) {
       if (other) {
         other.fire = 1;
         other.shotAt = performance.now() * 0.001;
+        // Boca real del arma que tiene en las manos, si ya la levantó; si no, donde la va a tener (fx.shot).
+        if (other.root.visible && me && dist(me, m) < 110 && other.low < 0.3 && !ragdollOf(other.root)) {
+          const f = part(other.root, 'flash');
+          if (f) f.updateWorldMatrix(true, false), (m.boca = f.getWorldPosition(V()));
+          if (m.boca && Math.hypot(m.boca.x - m.x, m.boca.y - m.y, m.boca.z - m.z) > 1.7) m.boca = null;
+        }
+        other.low = min(other.low, 0.25);
       }
       audio.shot({ x: m.x, y: m.y, z: m.z }, { suppressed: m.quiet, gun:m.gun, who: m.id });
       // ¿La bala pasó cerca de mi cabeza? Chasquido y silbido antes de oír el disparo.
@@ -2537,6 +2547,10 @@ function animatePlayers(t, dt) {
     // boca arriba. Rematado, se queda como estaba hasta que el cuerpo se suelta.
     const lying = !p.hauled && p.vehicle < 0 && ((p.hp === 0 && p.down) || p.ko > 0.25),
       gone = p.hp === 0 && !p.down && o.lie > 0;
+    // Rematado mientras todavía caía: la caída quedaba por la mitad, congelada de pie. Si el aviso que afloja el cuerpo no
+    // llega enseguida, se afloja solo.
+    o.stuck = gone && !own && o.lie < 0.98 && p.vehicle < 0 && !ragdollOf(root) ? (o.stuck || 0) + dt : 0;
+    if (o.stuck > 0.15 && root.visible) slump(root, sin(p.yaw), 0, cos(p.yaw), p.id * 977 + 13), (o.stuck = 0);
     if (!gone) o.lie = lying ? min(1, (o.lie || 0) + dt * 1.6) : max(0, (o.lie || 0) - dt * (p.hauled ? 3 : 1.7));
     o.dead = p.hauled ? min(1, o.dead + dt * 2.2) : p.hp > 0 ? 0 : lying || gone ? max(0, o.dead - dt * 2) : min(1, o.dead + dt * 1.65);
     o.fire = max(0, o.fire - dt * 10);
@@ -2768,7 +2782,7 @@ function poseSound(o, p, pos) {
   if (o.poseDir === leg) return;
   o.poseDir = leg;
   const from = dir > 0 ? (low ? 1 : 0) : low ? 2 : 1;
-  audio.posture(pos, from, from + dir, dir > 0 ? (low ? POSE.drop : POSE.duck) : low ? POSE.lift : POSE.rise);
+  audio.posture(pos, from, from + dir, dir > 0 ? (low ? POSE.drop : POSE.duck) : low ? POSE.lift : POSE.rise, surfaceAt(pos?.x ?? me.x, pos ? pos.y - 0.6 : me.y, pos?.z ?? me.z));
 }
 // Entre agachado y cuerpo a tierra se apoya en la mano izquierda: cuánto (0 a 1), entrando y saliendo suave.
 function propped(o, p, t, dt) {

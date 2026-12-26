@@ -13,8 +13,8 @@
 //    costado de cerca, retrocede herido, recarga a cubierto y tira granadas a quien se esconde.
 //  - Puntería humana: tarda en reaccionar, gira con velocidad limitada, arranca con error que se
 //    va cerrando y se abre al moverse, al recibir un tiro y con el retroceso de cada ráfaga.
-import { DT, WEAPONS, weaponOf, ROLES, CAPTURE_RADIUS, GRENADE, ROCKET, LAUNCHER, SNIPER, LMG, RP60, CANNON, eyeHeight, inBase, stepGrenade, kindOf, cleanKit, KIT, SUPP_STYLE, styleOf, isQuad, isTruck, isCargo, mayBoard, mans, onHatch, heavyArmor, freeSeat, HATCH, lightArmor, WOUND, MEDIC, seatAt, inArc } from './shared.js';
-import { points, bases, height, crops, vehicles as garages } from './map.js';
+import { BASE_RADIUS, DT, WEAPONS, weaponOf, ROLES, CAPTURE_RADIUS, GRENADE, ROCKET, LAUNCHER, SNIPER, LMG, RP60, CANNON, eyeHeight, inBase, stepGrenade, kindOf, cleanKit, KIT, SUPP_STYLE, styleOf, isQuad, isTruck, isCargo, mayBoard, mans, onHatch, heavyArmor, freeSeat, HATCH, lightArmor, WOUND, MEDIC, seatAt, inArc } from './shared.js';
+import { points, bases, height, crops, bounds, coast, vehicles as garages } from './map.js';
 import { leavesBetween } from './matorrales.js';
 import { obstacleDistance } from './collision.js';
 import { vehicleHit } from './targets.js';
@@ -56,6 +56,8 @@ const stance = (p) => (p.prone ? 2 : p.crouch ? 1 : 0);
 
 // Lleva el lanzacohetes: por su clase, y si las reglas del servidor lo permiten.
 const tubo = (c) => ROLES[c.role].launcher && !c.sinTubo;
+// Lados por los que puede avanzar un escuadrón: los bordes, a medio camino y por el centro.
+const SIDES = [-1, -0.5, 0, 0.5, 1];
 export class Bots {
   constructor(match, { allies = 0, enemies = 0, level = 1, humanTeam = 0 } = {}) {
     this.m = match;
@@ -269,10 +271,78 @@ export class Bots {
         });
         plans.set(k, best);
         taken[best]++;
+        this.lane(team, k, best);
       }
       void allies;
       this.crews(team);
     }
+  }
+  // Por qué lado del mapa va cada escuadrón: -1 a 1, de un borde al otro. Se reparten para no ir todos por el camino más
+  // corto, y si por un lado los vienen bajando, el siguiente intento es por otro.
+  lane(team, k, point) {
+    const m = this.m,
+      all = (this.lanes ??= [new Map(), new Map()])[team],
+      now = all.get(k),
+      dead = [...m.clients.values()].reduce((n, c) => n + (c.bot && c.p.team === team && (c.p.squad ?? 0) === k ? c.p.deaths || 0 : 0), 0);
+    if (now && now.point === point && dead - now.dead < 3) return now;
+    const weigh = SIDES.map((s) => {
+      let w = s ? 1 : 0.55;
+      for (const [q, o] of all) if (q !== k) w *= abs(o.side - s) < 0.1 ? 0.25 : abs(o.side - s) < 0.5 ? 0.7 : 1;
+      if (now && abs(now.side - s) < 0.1) w *= dead - now.dead >= 3 ? 0.08 : 0.5;
+      return w;
+    });
+    let q = random() * weigh.reduce((a, b) => a + b, 0),
+      i = 0;
+    while (i < SIDES.length - 1 && (q -= weigh[i]) > 0) i++;
+    const lane = { point, side: SIDES[i], dead, n: (now?.n ?? 0) + 1 };
+    all.set(k, lane);
+    return lane;
+  }
+  // Los puntos por los que da la vuelta este bot antes de encarar la zona. Se calculan al salir de la base o al cambiar
+  // de objetivo, y se dejan si algo los traba o si ya está cerca.
+  detour(c, b, goal) {
+    const p = c.p,
+      time = this.m.time,
+      lane = this.lanes?.[p.team].get(p.squad ?? 0);
+    if (!lane || goal.point === undefined || lane.point !== goal.point) return null;
+    const key = lane.n + ':' + goal.point + ':' + b.spawned;
+    if (b.viaKey !== key) {
+      b.viaKey = key;
+      b.vias = [];
+      const at = points[goal.point],
+        foe = bases[1 - p.team],
+        d = hypot(at.x - p.x, at.z - p.z),
+        // Alguno de cada escuadrón se abre solo: explora y cubre el costado.
+        side = c.role === 3 || b.phase < 0.14 ? SIDES[(b.phase * 97) % SIDES.length | 0] : lane.side,
+        add = (x, z) => {
+          x = max(-bounds.x + 8, min(bounds.x - 8, x + rand(-6, 6))), (z = max(-bounds.z + 8, min(bounds.z - 8, z + rand(-6, 6))));
+          if (hypot(x - foe.x, z - foe.z) < BASE_RADIUS + 14) return;
+          const f = nearestFree(x, z, 8);
+          if (f) b.vias.push(f);
+        };
+      if (coast) {
+        // Con 2 km de costa, los caminos llevan hasta cerca; lo que cambia es de qué lado se entra al sector.
+        if (d > 170 && side) {
+          const a = Math.atan2(p.z - at.z, p.x - at.x) + side * 1.7;
+          add(at.x + cos(a) * 115, at.z + sin(a) * 115);
+        }
+      } else if (d > min(70, bounds.x * 0.45)) {
+        const z = side * bounds.z * 0.8;
+        // Se abre temprano, recorre el costado y entra a la zona desde ahí.
+        if (abs(z - p.z) > 14) add(p.x + (at.x - p.x) * 0.24, p.z + (z - p.z) * 0.85);
+        add(p.x + (at.x - p.x) * 0.82, z);
+      }
+      b.viaUntil = 0;
+    }
+    while (b.vias.length) {
+      const v = b.vias[0],
+        d = hypot(v.x - p.x, v.z - p.z);
+      if (!b.viaUntil) b.viaUntil = time + 12 + d / 2.6;
+      if (d > 9 && time < b.viaUntil) return v;
+      b.vias.shift();
+      b.viaUntil = 0;
+    }
+    return null;
   }
   // Tripulaciones: con suficientes bots, el bando saca sus vehículos. Primero el blindado
   // pesado, después el liviano, los 4×4 (chofer y tirador) y el cuatriciclo. Si el jugador va en
@@ -1456,7 +1526,8 @@ export class Bots {
     const d = hypot(goal.x - p.x, goal.z - p.z);
     const alert = b.alert && time - b.alert.t < 3.5 ? b.alert : null;
     if (d > goal.radius) {
-      setMove(this.route(c, b, goal.x, goal.z, goal.key));
+      const via = this.detour(c, b, goal);
+      setMove(via ? this.route(c, b, via.x, via.z, 'por' + b.viaKey + b.vias.length) : this.route(c, b, goal.x, goal.z, goal.key));
       setSprint(!alert && d > 14 && time - b.hurtAt > 3);
       if (alert) this.lookAround(c, b, setLook, alert);
       else if (time > b.glanceAt) {
@@ -1466,7 +1537,8 @@ export class Bots {
         b.glanceUntil = time + rand(0.5, 1.1);
       }
       if (!alert && b.glance && time < b.glanceUntil && d > 8) {
-        const yaw = atan2(-(goal.x - p.x), -(goal.z - p.z)) + b.glance;
+        const to = via || goal,
+          yaw = atan2(-(to.x - p.x), -(to.z - p.z)) + b.glance;
         setLook({ yaw, pitch: -0.03 });
       }
       return;

@@ -476,7 +476,8 @@ export const best = (list) =>
 let freshAt = -1e9;
 async function fetchRooms() {
   const r = await ask('listar');
-  rooms = [...read(r.oficiales, true), ...(HOUSE_ONLY ? [] : read(r.salas))];
+  // Primero las partidas que abrió la gente; los servidores oficiales, siempre al final.
+  rooms = [...(HOUSE_ONLY ? [] : read(r.salas)), ...read(r.oficiales, true)];
   other = r.otras | 0;
   const list = cleanIce(r.hielo);
   if (list.length) ice = list;
