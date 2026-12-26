@@ -33,7 +33,7 @@ import { rideWrap, turnOf, BEAT } from './vendaje.js';
 import { makeWorld, vehicleSurface } from './world.js';
 import { camion, updateCamion } from './camion.js';
 import { depots, height, points, bases, vehicles as garages, roadDistance, mapId, MAPS, desert, coast, city, pavimento } from './map.js';
-import { FALL, fallHeight, clampSeat, stepVehicle, overturned, upOf, stepPlayer, crawling as arrastra, LMG, braking, eyeHeight, strideOf, poseOf, POSE, DT, gunKit, loadoutOf, cleanLoadout, velocity, WEAPONS, weaponOf, familyOf, ROCKET, RUN, dizzy, aimTurret, CANNON, AUTOCANNON, COAX, knockTrees, felled, isQuad, isCargo, isTruck, GUNNER, looseOf, HMG, HMG_UP, hmgFloor, lightArmor, kindOf, wrapTime, KNIFE, gunSeat, gunYaw, gunPitch, gunPivot, gunFloor, heavyArmor, shellsOf, boarding } from './shared.js';
+import { FALL, fallHeight, clampSeat, stepVehicle, overturned, upOf, stepPlayer, crawling as arrastra, LMG, modosDe, topeDe, braking, eyeHeight, strideOf, poseOf, POSE, DT, gunKit, loadoutOf, cleanLoadout, velocity, WEAPONS, weaponOf, familyOf, ROCKET, RUN, dizzy, aimTurret, CANNON, AUTOCANNON, COAX, knockTrees, felled, isQuad, isCargo, isTruck, GUNNER, looseOf, HMG, HMG_UP, hmgFloor, lightArmor, kindOf, wrapTime, KNIFE, gunSeat, gunYaw, gunPitch, gunPivot, gunFloor, heavyArmor, shellsOf, boarding } from './shared.js';
 import { V, shadow, applyEnv } from './parts.js';
 import { rifle, firstPerson } from './rifle.js';
 import { truck, updateTruck, kickTruck, gunnerHands } from './truck.js';
@@ -1752,6 +1752,25 @@ function humear(dt) {
     if (at) fx.barrel(at, k, who === id && !fromBack());
   }
 }
+// Selector de tiro: cada arma recuerda cómo quedó puesta.
+let selector = {},
+  salieron = 0;
+try {
+  selector = JSON.parse(read('modos')) || {};
+} catch {}
+const modo = (g = me?.gun ?? 0) => (modosDe(g).includes(selector[g]) ? selector[g] : modosDe(g)[0]);
+const NOMBRE_MODO = ['AUTOMÁTICO', 'TIRO A TIRO', 'RÁFAGA DE 3'];
+ctl.modo = modo;
+ctl.cambiarModo = () => {
+  const g = me?.gun,
+    hay = modosDe(g);
+  if (!me || me.hp <= 0 || hay.length < 2 || me.reload > 0 || (car && !(me.seat > 0 && car.kind !== 1 && !manning()))) return;
+  selector[g] = hay[(hay.indexOf(modo()) + 1) % hay.length];
+  write('modos', JSON.stringify(selector));
+  salieron = 9; // con el dedo todavía en el gatillo no sale otra
+  audio.selector();
+  note(NOMBRE_MODO[selector[g]]);
+};
 function ownTrigger(dt) {
   const gun = me.gun,
     now = performance.now();
@@ -1760,10 +1779,13 @@ function ownTrigger(dt) {
   if (gun !== lastGun) (lastGun = gun), (cocked = 0.33), (shotsOut.length = 0), (held = false);
   const w = weaponOf(gun, me.kit),
     can = me.hp > 0 && !(koLeft > 0) && gun !== KNIFE && !w.rocket && !me.drag && !arrastra(me) && !(me.ragdoll > 0) && !(me.reload > 0) && !(me.wrap > 0) && me.seat !== 0 && !(me.trip > 0) && !(car && (car.kind === 1 || manning())) && me.ammo > shotsOut.length && swapT >= 0.5;
-  if (!can) held = false;
-  else if (trigger && me.rise > 0) held = true;
-  if (can && (trigger || held) && !(me.rise > 0) && cocked <= 0) {
-    held = false;
+  const tope = topeDe(modo());
+  if (!trigger && !held) salieron = 0;
+  if (!can || salieron >= tope) held = false;
+  else if (trigger && (me.rise > 0 || (tope < Infinity && !salieron && cocked > 0 && cocked < 0.15))) held = true;
+  if (can && salieron < tope && (trigger || held) && !(me.rise > 0) && cocked <= 0) {
+    salieron++;
+    held = tope === 3 && salieron < 3 && me.ammo - shotsOut.length > 1;
     cocked = 60 / w.rpm + (cocked > -0.049 ? min(0, cocked) : 0);
     kickBack(gun, !!(me.kit & SUPP));
     shotsOut.push(now);
@@ -2221,6 +2243,7 @@ function tick() {
   // desde el asiento hasta lo que hay en el centro de la pantalla.
   if (car && me.seat && car.kind !== 1 && !manning() && !(me.trip > 0) && !me.tripOut) seatAim(m);
   trigger = m.fire;
+  m.modo = modo();
   ws.send(JSON.stringify(m));
   history.push(m);
   if (history.length > 30) history.shift();

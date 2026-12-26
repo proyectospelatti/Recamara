@@ -75,6 +75,12 @@ export const familyOf = (g) => WEAPONS[g]?.like ?? g;
 export const PRIMARIES = [0, 1, 2, 3, 7, 8, 10, 11, 12, 13, 14];
 export const SECONDARIES = [4, 15, 16, 17];
 export const KNIFE = 5;
+// Selector de tiro, como en las de verdad: 0 automático, 1 tiro a tiro, 2 ráfaga de tres. El primero es como viene puesta.
+// Una sola opción: el arma no tiene selector (pistolas, cerrojo, escopeta, semiautomáticos y lanzacohetes van de a uno;
+// la AL-100 y la PM-9, solo en automático). Cuántos tiros salen por apretada: tope.
+export const MODOS = { 0: [0, 2, 1], 1: [0, 1], 2: [0, 1], 3: [0, 1], 10: [0, 1], 12: [0, 2, 1], 14: [0, 1], 7: [0], 17: [0], 4: [1], 8: [1], 11: [1], 13: [1], 15: [1], 16: [1], 6: [1] };
+export const modosDe = (g) => MODOS[g] || [0];
+export const topeDe = (modo) => (modo === 1 ? 1 : modo === 2 ? 3 : Infinity);
 // Corriendo a fondo, en m/s (22 km/h: un soldado con todo el equipo encima).
 export const RUN = 6.2;
 // Cansancio (p.tired): 0 descansado, 1 sin aire. run: segundos que se aguanta a fondo; hop: lo que gasta un

@@ -4780,3 +4780,14 @@ body #join:has(#jugarYa:not([hidden])) #otros #onlineOpen { border-color: #efb85
 @keyframes teclaEspera { 50% { box-shadow: 0 0 0 4px #efb85c40; } }
 #join #controlsOpen svg { flex: none; width: 1.9rem; height: 1.9rem; color: #efb85c; }
 @media (min-width: 900px) and (pointer: fine) { #ctlPc { grid-template-columns: 0.9fr 1.1fr 1.1fr; } }
+
+/* Selector de tiro, en el tablero del arma. */
+#modoTiro { display: inline-flex; align-items: center; gap: 0.16rem; height: 1.05rem; padding: 0 0.4rem; border: 1px solid #ffffff40; background: #10181aa8; color: #eef0e4; }
+#modoTiro[hidden] { display: none; }
+#modoTiro i { width: 0.2rem; height: 0.62rem; border-radius: 0.1rem 0.1rem 0 0; background: #ffffff2e; transition: background 0.15s; }
+#modoTiro b { margin-left: 0.18rem; font: 800 0.72rem/1 Narrow !important; letter-spacing: 0.04em; }
+#modoTiro[data-m='1'] i:first-child, #modoTiro[data-m='2'] i, #modoTiro[data-m='0'] i { background: var(--gold); }
+#modoTiro[data-m='0'] i { box-shadow: 0 -0.14rem 0 -0.02rem var(--gold); }
+#modoTiro.cambia { animation: modoCambia 0.28s cubic-bezier(0.2, 1.4, 0.4, 1); }
+@keyframes modoCambia { 0% { transform: translateY(-0.35rem) scale(1.18); border-color: var(--gold); } }
+#game #gunBox.selector { pointer-events: auto; cursor: pointer; touch-action: none; }

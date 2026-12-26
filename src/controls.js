@@ -222,6 +222,12 @@ export function lock() {
 }
 export function bind(pause) {
   $('radar').onclick = mapToggle;
+  // En el celular el selector de tiro se toca en el tablero del arma.
+  $('gunBox').onpointerdown = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    ctl.cambiarModo?.();
+  };
   $('giveup').onclick = () => (ctl.choosing ? ctl.abrirMapa?.() : action('giveup'));
   $('mapPanel').onclick = closeMap;
   window.oncontextmenu = (e) => e.preventDefault();
@@ -244,6 +250,7 @@ export function bind(pause) {
       else if(ctl.tank && code==='KeyQ')ctl.pickShell?.();
       else if(/^Digit[1-4]$/.test(code))ctl.changeGun?.(+code.slice(-1)-1);
       let k = { KeyZ:'prone',KeyV:'viewTank',KeyT:ctl.tank&&ctl.gunner?'sight':null,KeyC: 'crouch', Space: 'jump', KeyR: 'reload', KeyE: 'use', KeyL: 'laser', KeyF: 'swap', KeyX: 'drag', KeyB: 'bandage', KeyH: 'horn' }[code];
+      if (code === 'KeyN' && !ctl.downed) ctl.cambiarModo?.();
       // Caído: R es rendirse. Médico con un caído al lado: E se mantiene para reanimar.
       if (ctl.downed) k = code === 'KeyR' ? (ctl.choosing ? null : 'giveup') : null;
       if (ctl.downed && ctl.choosing && code === 'KeyR') ctl.abrirMapa?.();

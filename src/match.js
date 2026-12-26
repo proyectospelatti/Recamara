@@ -69,6 +69,8 @@ import {
   seatSpot,
   FALL, fallDamage,
   crawling,
+  modosDe,
+  topeDe,
 } from './shared.js';
 import { LEAP, WAYS, doorstep, inner, corners, tripTime, toWorld, toLocal, kindName, walkingUp, atDoor } from './subida.js';
 import { encodeState, encodeShot } from './codec.js';
@@ -659,6 +661,7 @@ export class Match {
       // Momento del servidor que el jugador veía en pantalla (para rebobinar al disparar).
       vt: Number.isFinite(m.vt) ? m.vt : null,
       peso: m.peso === true,
+      modo: m.modo === 1 || m.modo === 2 ? m.modo : 0,
     });
     // Si la red acumula demasiados, se descarta el más viejo sin perder sus acciones únicas.
     while (c.queue.length > 3) {
@@ -1066,8 +1069,19 @@ export class Match {
       c.pending = true;
       return;
     }
-    if (c.shot > 1e-6) return;
-    c.pending = false;
+    // Selector de tiro (las versiones que no lo mandan siguen en automático). Al cumplir el tope hay que soltar y volver a
+    // apretar; la ráfaga sale entera aunque se suelte antes. Apretar un pelo antes de tiempo no se pierde.
+    const tope = topeDe(modosDe(p.gun).includes(c.input.modo) ? c.input.modo : 0);
+    if ((c.cuenta || 0) >= tope) {
+      c.pending = false;
+      return;
+    }
+    if (c.shot > 1e-6) {
+      if (tope < Infinity && !c.cuenta && c.shot < 0.15) c.pending = true;
+      return;
+    }
+    c.cuenta = (c.cuenta || 0) + 1;
+    c.pending = tope === 3 && c.cuenta < 3;
     // La cadencia no cae en pasos exactos del servidor: el resto pasa al tiro siguiente. Sin esto,
     // todas las automáticas terminaban tirando igual.
     c.shot = 60 / WEAPON.rpm + (c.shot > -DT + 1e-6 ? min(0, c.shot) : 0);
@@ -2280,7 +2294,7 @@ export class Match {
       if (c.queue.length) {
         c.input = c.queue.shift();
         p.seq = c.input.seq;
-      } else if (this.time - c.lastInput > 0.3) c.input = { ...idle(p), peso: c.input?.peso };
+      } else if (this.time - c.lastInput > 0.3) c.input = { ...idle(p), peso: c.input?.peso, modo: c.input?.modo };
       if (p.hp <= 0) {
         // Rendirse: reaparece en la base, pero no antes de minRespawn desde que cayó.
         if ((c.input.giveup || c.sale) && p.down && !(c.reviving > 0)) {
@@ -2382,7 +2396,10 @@ export class Match {
     this.openings();
     this.haul();
     this.roles();
-    for (const c of this.clients.values()) if (c.p.hp > 0 && (c.input.fire || c.pending)) this.fire(c);
+    for (const c of this.clients.values()) {
+      if (!c.input.fire && !c.pending) c.cuenta = 0;
+      if (c.p.hp > 0 && (c.input.fire || c.pending)) this.fire(c);
+    }
     for (const c of this.clients.values()) if (c.p.hp > 0 && c.input.coax) this.coax(c);
     for (const c of this.clients.values()) if (c.tossing && (this.time >= c.tossing.at || c.p.hp <= 0)) this.release(c);
     for (const g of this.grenades) {

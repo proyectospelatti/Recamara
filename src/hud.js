@@ -2,7 +2,7 @@ import { tecla } from './teclas.js';
 import { pantalla } from './pantalla.js';
 import { carga } from './alivio.js';
 import { countdownTick } from './sound.js';
-import { WEAPONS, isShort, weaponOf as built, WOUND, wrapTime } from './shared.js';
+import { WEAPONS, modosDe, isShort, weaponOf as built, WOUND, wrapTime } from './shared.js';
 import * as T from 'three';
 import { settings } from './settings.js';
 import { $, touch, ctl, handHeld } from './controls.js';
@@ -825,6 +825,19 @@ export function hud(state, p, cam, ping, ads) {
     const w = built(p.gun || 0, p.kit),
       knife = p.gun === 5;
     txt($('gunName'), w.name);
+    // Selector de tiro: una, tres o la tira de balas; se puede tocar solo si el arma tiene más de un modo.
+    const hay = modosDe(p.gun).length > 1,
+      mt = $('modoTiro');
+    show(mt, hay);
+    cls($('gunBox'), 'selector', hay);
+    if (hay) {
+      const k = ctl.modo?.() ?? 0;
+      if (mt.dataset.m !== '' + k) {
+        mt.dataset.m = k;
+        txt(mt.lastElementChild, ['AUTO', '1 TIRO', 'RÁFAGA'][k]);
+        replay(mt, 'cambia');
+      }
+    }
     txt($('mag'), knife ? '—' : p.ammo);
     txt($('res'), knife ? '' : '/ ' + p.reserve);
     const box = $('gunBox');

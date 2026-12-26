@@ -1127,19 +1127,17 @@ export function shellby(pos, at, closeness) {
     important: true,
   });
 }
-// Cambio de postura (agacharse, tirarse, pararse, levantarse): grabaciones armadas con los tiempos de cada movimiento
-// (herramientas/sonidos/posturas.py): ropa y equipo, la rodilla o la mano que apoya y, al tirarse, el cuerpo contra el piso.
+// Cambio de postura (agacharse, tirarse, pararse, levantarse): tomas reales de tela gruesa, correas y, al ir al piso, la
+// mano y el cuerpo que apoyan (herramientas/sonidos/posturas.py). Es un sonido chico: acompaña, no tapa.
 // from y to: 0 de pie, 1 agachado, 2 cuerpo a tierra. surface: sobre qué cae.
 export function posture(pos, from, to, dur, surface = 'grass') {
-  if (!a || (pos && far(pos) > 28)) return;
+  if (!a || (pos && far(pos) > 24)) return;
   const down = to > from,
     floor = from > 1 || to > 1,
-    s = take('cuerpo/' + (floor ? (down ? 'tirar' : 'levantar') : down ? 'agachar' : 'parar'), 3),
-    k = (pos ? 1.15 : 0.62) * (floor && down ? 1 : 0.62);
-  clip(s, pos, k * rnd(0.92, 1.05), rnd(0.96, 1.05), 2.2, 28, 0.03);
-  // Lo que hay debajo: pasto, tierra, piso duro.
-  const [base, n] = surface === 'hard' ? ['pasos/piedra', 4] : surface === 'gravel' ? ['pasos/tierra', 6] : ['pasos/pasto', 4];
-  if (down) clip(take(base, n), pos, (floor ? 0.3 : 0.12) * k, floor ? rnd(0.66, 0.76) : rnd(0.8, 0.9), 2.2, 24, 0.03, { at: dur * (floor ? 0.78 : 0.64) });
+    s = take('cuerpo/' + (floor ? (down ? 'tirar' : 'levantar') : down ? 'agachar' : 'parar'), 3);
+  clip(s, pos, (pos ? 1 : 0.62) * rnd(0.88, 1.04), rnd(0.96, 1.05), 1.8, 24, 0.02);
+  // Lo que cruje debajo al acostarse, apenas y a su tono.
+  if (down && floor) clip(surface === 'hard' ? take('pasos/piedra', 4) : take('pasos/pasto', 4), pos, pos ? 0.16 : 0.09, rnd(0.94, 1.04), 1.8, 18, 0.02, { at: dur * 0.8 });
 }
 // Bala que pasa cerca. pos: el punto más cercano; at: cuándo pasa; closeness: 1 pegada, 0 a 5 m; o.dir: hacia dónde
 // va; o.speed. Las supersónicas rompen el aire: a menos de 5 m se oye el chasquido, y las que rozan además zumban.
@@ -1959,8 +1957,13 @@ export function pant(tired,pos){
   voice({at:.38,dur:.5,attack:.08,freq:930*rnd(.94,1.06),sweep:330,vol:.033*e*v,...far_});
   return 1.68-.13*e;
 }
+// La palanquita del selector de tiro: dos toques secos y chicos.
+export function selector() {
+  voice({ dur: 0.018, freq: 3100, filter: 'bandpass', q: 3, vol: 0.16, wet: 0.02 });
+  voice({ at: 0.045, dur: 0.03, freq: 1900, filter: 'bandpass', q: 2.4, vol: 0.2, wet: 0.02 });
+}
 export function crawl(pos) {
-  clip(take('cuerpo/arrastre', 3), pos, pos ? 0.6 : 0.32, rnd(0.92, 1.08), 2, 18, 0.02);
+  clip(take('cuerpo/arrastre', 3), pos, pos ? 0.55 : 0.34, rnd(0.92, 1.08), 1.8, 16, 0.02);
 }
 
 // ---------- Accesorios del arma ----------

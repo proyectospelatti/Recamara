@@ -1,7 +1,7 @@
 // Teclas a gusto en PC. El juego sigue preguntando por la tecla de fábrica (KeyW, Space…); acá se traduce la que se
 // apretó de verdad. Si se elige una que ya usaba otra acción, se intercambian: nunca queda una acción sin tecla.
 const CLAVE = 'c17.teclas';
-export const DE_FABRICA = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ShiftLeft', 'Space', 'KeyC', 'KeyZ', 'KeyR', 'KeyG', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'KeyL', 'KeyB', 'KeyX', 'KeyE', 'KeyH', 'KeyV', 'KeyF', 'KeyQ', 'KeyM', 'KeyT'];
+export const DE_FABRICA = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ShiftLeft', 'Space', 'KeyC', 'KeyZ', 'KeyR', 'KeyG', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'KeyL', 'KeyN', 'KeyB', 'KeyX', 'KeyE', 'KeyH', 'KeyV', 'KeyF', 'KeyQ', 'KeyM', 'KeyT'];
 const TODAS = new Set(DE_FABRICA),
   // Del juego o del navegador: no se pueden elegir.
   VEDADAS = /^(Escape|F\d+|Meta.*|OS.*|ContextMenu|Enter|NumpadEnter|Tab|PrintScreen|Pause|ScrollLock|NumLock|CapsLock)$|^$/;

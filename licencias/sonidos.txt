@@ -8,6 +8,7 @@ Todas son de dominio público (CC0 1.0): se pueden usar y vender dentro del jueg
 - Colecciones CC0 de OpenGameArt, desde las copias github.com/zuujis-cc0/opengameart-sound-effect*:
   75 CC0 breaking / falling / hit sfx, 100 CC0 SFX, 100 CC0 metal and wood SFX, Fantozzi's Footsteps,
   Owlish Media Sound Effects, 150 Combat Sound Effects, 202 More Sound Effects, 58 Random Sound Effects,
+  Fantasy Weapons and Apparel SFX Library,
   Door & Lock Sounds, Fleshy Bone Break, Forest Bird Sounds, Misc SFX Pack, dull/mechanical explosion.
 
 Se mezclan y nivelan con herramientas/sonidos/armar.py.
