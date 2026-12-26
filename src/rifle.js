@@ -1,4 +1,5 @@
 import { cloth } from './gloves.js';
+import { enMano } from './fogonazo.js';
 import { part } from './ahorro.js';
 import { makeHand, gripOf } from './manos.js';
 import {sleeve} from './sleeve.js';
@@ -195,62 +196,8 @@ export function rifle(detail = false) {
   let flash = group();
   flash.name = 'flash';
   flash.position.set(0, 0.09, -0.624);
-  const flame = new T.MeshBasicMaterial({
-    color: 0xffdb82,
-    transparent: true,
-    blending: T.AdditiveBlending,
-    opacity: 0.92,
-    depthWrite: false,
-  });
-  for (let i = 0; i < 6; i++) {
-    let a = i * 2.4,
-      m = new T.Mesh(new T.ConeGeometry(0.026, 0.18 / (1 + i * 0.21), 6), flame);
-    m.position.z = -0.046;
-    m.rotation.set(-rad + Math.sin(a) * 0.43, 0, Math.cos(a) * 0.48);
-    flash.add(m);
-  }
-  if (detail) {
-    // Estrella frontal y halo: se giran y escalan distinto en cada disparo.
-    const c = document.createElement('canvas');
-    c.width = c.height = 128;
-    const x = c.getContext('2d');
-    x.translate(64, 64);
-    for (const [a, l, w] of [[0, 62, 9], [1.57, 44, 8], [3.14, 54, 9], [-1.57, 38, 7], [0.8, 28, 5], [-2.3, 30, 5]]) {
-      x.save();
-      x.rotate(a);
-      const g = x.createLinearGradient(0, 0, l, 0);
-      g.addColorStop(0, 'rgba(255,255,255,1)');
-      g.addColorStop(1, 'rgba(255,255,255,0)');
-      x.fillStyle = g;
-      x.beginPath();
-      x.moveTo(0, -w);
-      x.quadraticCurveTo(l / 2, -w / 2, l, 0);
-      x.quadraticCurveTo(l / 2, w / 2, 0, w);
-      x.fill();
-      x.restore();
-    }
-    const core = x.createRadialGradient(0, 0, 0, 0, 0, 30);
-    core.addColorStop(0, 'rgba(255,255,255,1)');
-    core.addColorStop(0.5, 'rgba(255,220,160,.5)');
-    core.addColorStop(1, 'rgba(255,200,120,0)');
-    x.fillStyle = core;
-    x.fillRect(-64, -64, 128, 128);
-    const tex = new T.CanvasTexture(c);
-    tex.colorSpace = T.SRGBColorSpace;
-    const star = new T.Mesh(
-      new T.PlaneGeometry(0.2, 0.2),
-      new T.MeshBasicMaterial({ map: tex, color: 0xffd08a, transparent: true, blending: T.AdditiveBlending, depthWrite: false }),
-    );
-    star.name = 'star';
-    star.position.z = -0.03;
-    flash.add(star);
-    const side = star.clone();
-    side.name = 'side';
-    side.rotation.y = Math.PI / 2;
-    side.scale.set(1.6, 0.55, 1);
-    side.position.z = -0.08;
-    flash.add(side);
-  }
+  // El fuego en sí: el de las manos se dibuja acá (fogonazo.js); el de los demás soldados, en fx.js.
+  if (detail) flash.add(enMano());
   flash.visible = false;
   root.add(flash);
   root.userData.detail = detail;
@@ -432,8 +379,7 @@ export function firstPerson() {
   sky.position.set(2, 1, -1);
   scene.add(sky);
   let flash = part(gun, 'flash'),
-    star = part(flash, 'star'),
-    side = part(flash, 'side'),
+    llama = part(flash, 'llama'),
     sway = 0,
     last = 0,
     kick = 0,
@@ -648,12 +594,7 @@ export function firstPerson() {
   const draw = function (renderer, aspect, t, ads, run, moving, fire, reload, dy, toss = 0, lift = 0, swap = 1) {
     if (fire > last + 0.3) {
       // Disparo nuevo: forma distinta cada vez y un pequeño golpe lateral.
-      star.rotation.z = Math.random() * Math.PI * 2;
-      const s = 0.8 + Math.random() * 0.55;
-      star.scale.set(s, s, 1);
-      side.scale.set(1.2 + Math.random() * 0.9, 0.45 + Math.random() * 0.25, 1);
-      side.rotation.x = Math.random() * Math.PI;
-      flash.rotation.z = Math.random() * Math.PI * 2;
+      llama.userData.tiro(quiet ? 0.4 : gun.userData.slot === 6 ? 1.7 : 1);
       kick = (Math.random() - 0.5) * 0.02;
       act.shotAt = t;
       act.lastRound = !!gun.userData.lastRound;
@@ -974,8 +915,9 @@ export function firstPerson() {
       holo.position.set(0,.194,.039).lerp(center,ads);
       holo.visible=ads>.4 && swap>=.85 && Math.abs(center.x)<holo.userData.win[0] && Math.abs(center.y-.194)<holo.userData.win[1];
     }
-    flash.visible = fire > 0.62;
-    star.material.opacity = Math.min(1, (fire - 0.62) * 4);
+    // Dos o tres cuadros: el golpe y los gases que se abren.
+    flash.visible = fire > 0.5;
+    if (flash.visible) llama.userData.paso((fire - 0.5) * 2);
     blaze.position.set(rig.position.x, rig.position.y + 0.05, rig.position.z - 0.55);
     blaze.intensity = fire > 0.55 ? (quiet ? 0.25 : 1.6) * fire * fire : 0;
     armR.visible=rh.visible;

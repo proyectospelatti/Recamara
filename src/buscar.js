@@ -102,7 +102,7 @@ const CSS = `
 #srv .foot .cta{display:flex;align-items:center;gap:.7rem;color:#14100a;border:0;background:linear-gradient(100deg,#ffd98a,var(--gold));clip-path:polygon(.7rem 0,100% 0,calc(100% - .7rem) 100%,0 100%);font-size:1.16rem;padding:0 1.8rem}
 #srv .foot .cta svg{width:1.3rem;height:1.3rem;fill:none;stroke:currentColor;stroke-width:2.6}
 #srv .make{display:grid;grid-template-columns:17rem minmax(0,1fr);gap:1.4rem;min-height:0}
-#srv .land{display:grid;grid-template-rows:repeat(3,minmax(0,1fr));gap:.5rem;min-height:0}
+#srv .land{display:grid;grid-template-rows:repeat(4,minmax(0,1fr));gap:.5rem;min-height:0}
 #srv .land button{position:relative;overflow:hidden;text-align:left;padding:0 .8rem .5rem;display:flex;align-items:flex-end;animation:srvRow .4s cubic-bezier(.2,.9,.25,1.1) backwards;animation-delay:var(--w)}
 #srv .land svg{position:absolute;inset:0;width:100%;height:100%;fill:#000;stroke:none;stroke-width:1;opacity:.45;filter:saturate(.5);transition:opacity .35s,filter .35s,transform .6s}
 #srv .land button:after{content:'';position:absolute;inset:0;background:linear-gradient(0deg,#0a1010ec,transparent 75%)}
@@ -172,7 +172,7 @@ const CSS = `
 @keyframes srvPack{0%{transform:translateX(0);opacity:0}15%,85%{opacity:1}100%{transform:translateX(232px);opacity:0}}
 @keyframes srvPulse{to{opacity:.45}}
 @media (pointer:coarse){#srv .room small{font-size:.95rem}#srv .room b{font-size:1.5rem}#srv .room .sig small{font-size:.8rem}#srv .room .crowd strong{font-size:1.1rem}#srv .room{grid-template-columns:7.4rem minmax(0,1fr) 9.4rem 7.6rem 2.4rem}#srv .sum{font-size:.98rem}#srv .cap{font-size:.84rem}#srv .modes small,#srv .step output small{font-size:.88rem}#srv .say{font-size:1rem}#srv .over p,#srv .none{font-size:1.1rem}#srv .maps button,#srv .flags button{min-height:3.5rem}#srv .radar{width:12.6rem;height:12.6rem}#srv .foot button,#srv .new{min-height:3.8rem}#srv .room,#srv .bone{height:5.1rem}#srv .opts button,#srv .step button,#srv .form input,#srv .pass button{min-height:3.5rem;height:3.5rem}#srv .modes{gap:.4rem}}
-@media (max-aspect-ratio:3/2){#srv .body{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}#srv .radar{display:none}#srv aside{display:grid;grid-template-columns:1fr 1fr}#srv .maps{grid-template-columns:repeat(4,1fr)}#srv .sum{white-space:normal}}
+@media (max-aspect-ratio:3/2){#srv .body{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}#srv .radar{display:none}#srv aside{display:grid;grid-template-columns:1fr 1fr}#srv .maps{grid-template-columns:repeat(5,1fr)}#srv .sum{white-space:normal}}
 /* Celulares chicos: el sello queda en ícono para que el nombre entre entero. */
 @media (max-width:700px){#srv .room{grid-template-columns:4.6rem minmax(0,1fr) 8.2rem 5rem 1.6rem;gap:0 .6rem;padding-right:.6rem}#srv .room .seal{font-size:0;gap:0;padding:.18rem .3rem}#srv .room b{font-size:1.2rem}}
 @media (prefers-reduced-motion:reduce){#srv *,#srv *:before,#srv *:after{animation:none!important;transition:none!important}}
@@ -229,7 +229,7 @@ function build() {
   root.innerHTML =
     '<div class="card"><div class="top"><h2></h2><div class="sum" aria-live="polite"></div><div class="tabs" role="tablist" hidden><button type="button" data-t="">PARTIDA</button><button type="button" data-t="1">REGLAS<small></small></button></div><button type="button" class="new"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>CREAR PARTIDA</button></div>' +
     '<div class="body"><aside><div class="radar" aria-hidden="true"><i></i><i></i><u></u><small style="top:33.500%">60</small><small style="top:17%">120 ms</small><div class="me"></div></div>' +
-    '<div class="cap">MAPA</div><div class="maps">' + [['', 'TODOS'], ['valle', 'VALLE'], ['quebrada', 'QUEBRADA'], ['istmo', 'ISTMO']].map(([k, n]) => '<button type="button" data-map="' + k + '">' + n + '</button>').join('') + '</div>' +
+    '<div class="cap">MAPA</div><div class="maps">' + [['', 'TODOS'], ['valle', 'VALLE'], ['quebrada', 'QUEBRADA'], ['istmo', 'ISTMO'], ['ceniza', 'CIUDAD']].map(([k, n]) => '<button type="button" data-map="' + k + '">' + n + '</button>').join('') + '</div>' +
     '<div class="flags"><button type="button" data-f="room">CON LUGAR</button><button type="button" data-f="open">SIN CLAVE</button></div></aside><div class="list"></div></div>' +
     '<div class="make" hidden><div class="land">' + Object.keys(MAPS).map((k, i) => '<button type="button" data-map="' + k + '" style="--w:' + i * 0.06 + 's">' + ART[k].replace(/id="a/g, 'id="s').replace(/url\(#a/g, 'url(#s') + '<b>' + MAPS[k].title + '</b></button>').join('') + '</div>' +
     '<div class="law" hidden></div><div class="form"><div><div class="cap">NOMBRE DEL SERVIDOR</div><input class="nm" maxlength="24" autocomplete="off" spellcheck="false" aria-label="Nombre del servidor"></div>' +

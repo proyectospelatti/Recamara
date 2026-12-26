@@ -1,9 +1,12 @@
 import * as T from 'three';
+import { aliviar } from './lod.js';
+import { CARAS } from './lod-datos.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { plate, loft, crown, wing } from './bodywork.js';
 import { seeded } from './map.js';
-import { isField, fieldMold } from './campo.js';
+import { fieldNames, isField, fieldMold } from './campo.js';
+import { CIUDAD } from './ciudad-moldes.js';
 // Muebles y objetos del mapa, esculpidos con superficies curvas (nada de cajas peladas).
 // El origen de cada molde está en el piso, al centro; el frente mira a +z.
 const { PI, sin, cos, abs, sign, max, min } = Math,
@@ -817,9 +820,17 @@ export const MOLDS = {
     o.as(STEEL).add(g, 0xffffff);
   },
 };
-export function mold(name, lo = false) {
-  if (!MOLDS[name] && isField(name)) return fieldMold(name, lo);
+// El molde tal como se modela, con todas sus caras.
+export function entero(name, lo = false) {
+  const make = MOLDS[name] || CIUDAD[name];
+  if (!make && isField(name)) return fieldMold(name, lo);
   const o = builder(lo);
-  MOLDS[name](o);
+  make(o);
   return o.end();
+}
+export const nombres = () => [...new Set([...Object.keys(MOLDS), ...Object.keys(CIUDAD), ...fieldNames()])];
+// El que se dibuja: con los polígonos justos (lod.js).
+export function mold(name, lo = false) {
+  const c = name + (lo ? '-' : '');
+  return aliviar(c, entero(name, lo && !CARAS[c]?.[2]));
 }

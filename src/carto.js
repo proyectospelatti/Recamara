@@ -1,12 +1,14 @@
 // Plancheta del terreno: relieve, caminos y casas. La comparten el radar, el mapa grande (hud.js) y
 // la tableta de los vehículos (cabin.js).
 import { roadLines, shore, lakeAt, forest } from './liberation/terreno.js';
-import { coast, solids, library, height, bases, road, flank, outer, lanes, objects, desert, bounds } from './map.js';
+import { city, CALLES, PLAZA, coast, solids, library, height, bases, road, flank, outer, lanes, objects, desert, bounds } from './map.js';
 // Medio ancho y medio alto, en metros. Sobra alrededor del campo para que el radar no se corte.
-export const SHEET = coast ? { x: 1150, z: 1150 } : { x: 530, z: 407 };
+export const SHEET = coast ? { x: 1150, z: 1150 } : city ? { x: 265, z: 203.5 } : { x: 530, z: 407 };
 export const plate = document.createElement('canvas');
-plate.width = coast ? 2300 : 4 * SHEET.x;
-plate.height = coast ? 2300 : 4 * SHEET.z;
+// Puntos por metro: la ciudad es chica y se dibuja al doble de detalle.
+const PPM = city ? 4 : 2;
+plate.width = coast ? 2300 : 2 * PPM * SHEET.x;
+plate.height = coast ? 2300 : 2 * PPM * SHEET.z;
 // El istmo: mar, playas, relieve con curvas de nivel, bosques, caminos y casas.
 function chart() {
   const ctx = plate.getContext('2d'),
@@ -61,7 +63,7 @@ function chart() {
 function cartography() {
   if (coast) return chart();
   let ctx = plate.getContext('2d');
-  ctx.setTransform(2, 0, 0, 2, 2 * SHEET.x, 2 * SHEET.z);
+  ctx.setTransform(PPM, 0, 0, PPM, PPM * SHEET.x, PPM * SHEET.z);
   for (let z = -SHEET.z; z < SHEET.z; z += 2)
     for (let x = -SHEET.x; x < SHEET.x; x += 2) {
       let h = height(x, z),
@@ -76,14 +78,27 @@ function cartography() {
         ctx.fillRect(x, z, 2, 2);
       }
     }
+  if (city) {
+    // Manzanas, veredas, calzada y plaza.
+    ctx.fillStyle = '#6f7263';
+    ctx.fillRect(-bounds.x - 13, -bounds.z - 15, 2 * bounds.x + 26, 2 * bounds.z + 30);
+    for (const [q, c] of [['v', '#8d8f88'], ['m', '#4d5150']])
+      for (const s of CALLES) {
+        ctx.fillStyle = c;
+        const a = Math.max(-SHEET.x, s.a), l = Math.min(SHEET.x, s.b) - a;
+        s.eje === 'x' ? ctx.fillRect(a, s.en - s[q], l, 2 * s[q]) : ctx.fillRect(s.en - s[q], a, 2 * s[q], l);
+      }
+    ctx.fillStyle = '#a39d88';
+    ctx.fillRect(-PLAZA.x, -PLAZA.z, 2 * PLAZA.x, 2 * PLAZA.z);
+  }
   ctx.strokeStyle = '#a59e80';
-  for (let f of [2, -2, 1, -1, 0]) {
+  for (let f of city ? [] : [2, -2, 1, -1, 0]) {
     ctx.lineWidth = f ? (f % 2 ? 2.25 : 1.9) : 4;
     ctx.beginPath();
     for (let x = -bases[1].x; x <= bases[1].x; x++) ctx.lineTo(x, !f ? road(x) : f % 2 ? flank(x, f) : outer(x, f / 2));
     ctx.stroke();
   }
-  for (const l of lanes) {
+  for (const l of city ? [] : lanes) {
     ctx.lineWidth = 2.6;
     ctx.beginPath();
     ctx.moveTo(l, -74);
@@ -91,9 +106,10 @@ function cartography() {
     ctx.stroke();
   }
   for (let b of objects) {
+    if (city && b.h < 0.6) continue; // cordones y veredas
     if (b.kind === 'adobe') {
       // Planta de la casa: gris si es ruina, clara si tiene techo, con la escalera marcada.
-      ctx.fillStyle = b.variant === 9 ? '#2b2118' : b.variant === 0 ? '#8d7759' : b.variant === 2 ? '#f0dcb6' : '#dcc398';
+      ctx.fillStyle = b.variant === 9 ? (city ? '#6b675c' : '#2b2118') : b.variant === 0 ? '#8d7759' : b.variant === 2 ? '#f0dcb6' : '#dcc398';
       ctx.fillRect(b.x - b.w / 2, b.z - b.d / 2, b.w, b.d);
       if (b.variant === 1 || b.variant === 2) {
         ctx.strokeStyle = '#5c4630';

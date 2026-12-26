@@ -7,7 +7,7 @@ import * as T from 'three';
 import { settings } from './settings.js';
 import { $, touch, ctl, handHeld } from './controls.js';
 import { SUPPLY } from './liberation/suministros.js';
-import { docks, piers, coast, LETTERS, bounds, desert, pointLabels, points, bases, height } from './map.js';
+import { city, docks, piers, coast, LETTERS, bounds, desert, pointLabels, points, bases, height } from './map.js';
 import { plate, SHEET } from './carto.js';
 import { doorNear } from './openings.js';
 import { placas } from './codec.js';
@@ -71,10 +71,10 @@ function letterOf(s, size, color) {
 function drawMap(state, p, big) {
   let c = big ? $('map') : $('mini'),
     x = c.getContext('2d'),
-    k = big ? (coast ? Math.min(c.width, c.height) / (2.06 * bounds.x) : 1.4634) : coast ? 0.8 : 1.13,
+    k = big ? (coast ? Math.min(c.width, c.height) / (2.06 * bounds.x) : city ? Math.min(c.width / (2.14 * bounds.x), c.height / (2.14 * bounds.z)) : 1.4634) : coast ? 0.8 : city ? 1.6 : 1.13,
     em = big ? 1.25 : 1,
     // En el istmo el mapa abarca mucho más: los signos se agrandan para leerse igual.
-    u = coast ? (big ? 2.6 : 1.35) : 1, // en el mapa grande los carteles y las flechas se agrandan
+    u = coast ? (big ? 2.6 : 1.35) : city ? (big ? 0.45 : 0.75) : 1, // en el mapa grande los carteles y las flechas se agrandan
     now = performance.now();
   x.setTransform(1, 0, 0, 1, 0, 0);
   x.fillStyle = '#121a18';

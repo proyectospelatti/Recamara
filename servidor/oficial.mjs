@@ -10,7 +10,7 @@ import { WebSocketServer } from 'ws';
 import { seal, SIRVE } from '../sello.mjs';
 import { GARAGE } from '../src/shared.js';
 import { limpiaNorma, carteles } from '../src/normas.js';
-const TITLES = { valle: 'Valle Norte', quebrada: 'Quebrada Roja', istmo: 'El Istmo' };
+const TITLES = { valle: 'Valle Norte', quebrada: 'Quebrada Roja', istmo: 'El Istmo', ceniza: 'Ciudad Ceniza' };
 export function start(env = process.env) {
   const port = Number(env.PUERTO ?? 8801),
     base = String(env.URL_BASE || 'ws://127.0.0.1:' + port).replace(/\/$/, ''), // wss://dominio/a

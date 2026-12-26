@@ -32,7 +32,7 @@ import { layDown } from './heridos.js';
 import { rideWrap, turnOf, BEAT } from './vendaje.js';
 import { makeWorld, vehicleSurface } from './world.js';
 import { camion, updateCamion } from './camion.js';
-import { depots, height, points, bases, vehicles as garages, roadDistance, mapId, MAPS, desert, coast } from './map.js';
+import { depots, height, points, bases, vehicles as garages, roadDistance, mapId, MAPS, desert, coast, city, pavimento } from './map.js';
 import { FALL, fallHeight, clampSeat, stepVehicle, overturned, upOf, stepPlayer, braking, eyeHeight, strideOf, poseOf, POSE, DT, gunKit, loadoutOf, cleanLoadout, velocity, WEAPONS, weaponOf, familyOf, ROCKET, RUN, dizzy, aimTurret, CANNON, AUTOCANNON, COAX, knockTrees, felled, isQuad, isCargo, isTruck, GUNNER, looseOf, HMG, HMG_UP, hmgFloor, lightArmor, kindOf, wrapTime, KNIFE, gunSeat, gunYaw, gunPitch, gunPivot, gunFloor, heavyArmor, shellsOf, boarding } from './shared.js';
 import { V, shadow, applyEnv } from './parts.js';
 import { rifle, firstPerson } from './rifle.js';
@@ -59,6 +59,7 @@ import { sane, saneRoster } from './sanear.js';
 import { ROLES, isShort, MEDIC, seatAt, SNIPER } from './shared.js';
 import * as audio from './sound.js';
 import { makeFx } from './fx.js';
+import { hornear } from './fogonazo.js';
 import { alAbrirPelicula } from './peliculas.js';
 import { armorEffects } from './armorfx.js';
 import { tankScreen } from './tankhud.js';
@@ -228,6 +229,7 @@ const world = makeWorld(scene, renderer, tier);
 let post = null;
 applyEnv(scene, renderer, false);
 alAbrirPelicula((t) => renderer.initTexture(t));
+hornear(renderer, touch);
 const fx = makeFx(scene);
 const onPlate = armorEffects(fx, () => ({ id, car }));
 const wrecks = makeWrecks(scene, fx),
@@ -246,7 +248,7 @@ const grenadeModel = (() => {
   return g;
 })();
 audio.setSpace(enclosure);
-audio.wildlife(!desert); // sin pájaros de bosque en el desierto
+audio.wildlife(!desert && !city); // sin pájaros de bosque en el desierto
 const grenadeMeshes = new Map();
 const arc = makeArc(scene),
   arcPath = [];
@@ -392,7 +394,7 @@ function dazed(dt) {
   } else if (was && me.hp > 0) deploy.toast('DESPERTASTE  ·  PONETE A CUBIERTO', 'heal');
   veil.hidden = !on;
 }
-const surfaceAt = (x, y, z) => (y > height(x, z) + 0.2 ? 'hard' : desert || roadDistance(x, z) < 3.2 ? 'gravel' : 'grass');
+const surfaceAt = (x, y, z) => (y > height(x, z) + (city ? 0.1 : 0.2) || (city && pavimento(x, z) < 0.2) ? 'hard' : desert || roadDistance(x, z) < 3.2 ? 'gravel' : 'grass');
 // Ruidos de piezas que la animación del arma dispara en su momento justo.
 function gunStage(slot, at, dry) {
   if (slot === 16 && at === 0.1) audio.mech('boltBack', slot);
@@ -542,7 +544,7 @@ function treadGrass() {
   for (const v of vehicles) if (v?.visible) add(v.position.x, v.position.y, v.position.z, 2.3, 1);
   // Onda de una explosión: acuesta el pasto en un instante y lo suelta de a poco; a las banderas las sacude.
   for (const q of fx.boom.shocks) {
-    if (!q.told) (q.told = true), world.flags.blast(q.x, q.y, q.z, 0.75 + 0.35 * q.k), stir(q.x, q.z, 1.6 + q.k, q.r * 1.5, 2.6);
+    if (!q.told) (q.told = true), world.flags.blast(q.x, q.y, q.z, 0.75 + 0.35 * q.k), stir(q.x, q.z, 1.6 + q.k, q.r * 1.5, 2.6), fx.hojarasca(q, q.k);
     const far = (q.x - cam.position.x) ** 2 + (q.z - cam.position.z) ** 2;
     if (far < 2500 && q.y - height(q.x, q.z) < 2.5) steps.push([far * 0.2, q.x, q.z, q.r * (1 - (1 - min(1, q.age / 0.22)) ** 2), 1 - T.MathUtils.smoothstep(q.age, 0.12, 0.9)]);
   }

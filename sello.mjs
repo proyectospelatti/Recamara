@@ -2,13 +2,14 @@
 // la partida. Lo usan build.mjs y servidor/.
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-const FILES = ['codec', 'enlace', 'shared', 'match', 'map', 'entorno', 'collision', 'cerros', 'matorrales', 'subida', 'tomas', 'kit', 'liberation/costa', 'liberation/terreno', 'liberation/suministros'];
+const FILES = ['codec', 'enlace', 'shared', 'match', 'map', 'entorno', 'collision', 'cerros', 'matorrales', 'subida', 'tomas', 'kit', 'liberation/costa', 'liberation/terreno', 'liberation/suministros', 'liberation/poner', 'ciudad'];
 // Versiones anteriores que pueden jugar igual en un servidor con esta: se anotan acá cuando el cambio no toca ni lo que
 // viaja por la red ni cómo se mueve cada uno. Si algo de eso cambia, esta lista se VACÍA.
 // 301541dee0: v131 y v132 (las reglas propias de cada servidor las hace cumplir el servidor).
 // b673e8fb93: v133 a v140 (de dónde sale el tiro del acompañante lo calcula el servidor; la red y el movimiento no cambian).
 // 2f8e680dc9: v141 (se suma la bocina, que quien no la conoce ignora, y la mira de punto rojo).
-export const SIRVE = ['2f8e680dc9', '301541dee0', 'b673e8fb93'];
+// cae87c8ebe: v142 a v148 (se agrega un mapa; los otros tres, la red y el movimiento quedan igual).
+export const SIRVE = ['cae87c8ebe', '2f8e680dc9', '301541dee0', 'b673e8fb93'];
 export function seal() {
   const h = createHash('sha256');
   for (const f of FILES) h.update(readFileSync(new URL('src/' + f + '.js', import.meta.url)));

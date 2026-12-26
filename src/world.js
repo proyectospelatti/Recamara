@@ -8,10 +8,11 @@ import { closeBushes, rustling, FLAT_TRIM } from './matas.js';
 import { noise, field, hillPoint, AROUND, RINGS } from './cerros.js';
 import { rankLeaves, thinning, parte } from './fundido.js';
 import { life } from './vida.js';
-import { height, smoothHeight, objects, solids, points, bases, vehicles, road, flank, outer, roadDistance, laneDistance, seeded, desert, coast, LETTERS, bounds, inside, soil, MILL, millHole, millOpen, library } from './map.js';
+import { height, smoothHeight, objects, solids, points, bases, vehicles, road, flank, outer, roadDistance, laneDistance, seeded, desert, coast, city, CALLES, PLAZA, calzada, pavimento, LETTERS, bounds, inside, soil, MILL, millHole, millOpen, library } from './map.js';
 import { flags } from './banderas.js';
 import { furnish } from './props.js';
 import { landscape, surfaceOf } from './liberation/paisaje.js';
+import { vestir, pieza } from './ciudad-dibujo.js';
 import { grassMaterial, Ring, plant } from './pasto.js';
 import { waterAt, HALF } from './liberation/terreno.js';
 import { surfaceArray, surfU, meanU, COUNT, SURF_PARS, LAYERS } from './materials.js';
@@ -21,8 +22,8 @@ const { abs, sin, cos, floor, min, max, sqrt, PI } = Math;
 const tau = 2 * PI,
   X = 420,
   Z = 336;
-const skyFog = desert ? 0xdcc6a4 : 0xd9d7c7;
-const lightDir = (desert ? new T.Vector3(-0.72, 0.62, -0.58) : new T.Vector3(-0.54, 0.58, -0.91)).normalize();
+const skyFog = desert ? 0xdcc6a4 : city ? 0xc9c3b4 : 0xd9d7c7;
+const lightDir = (desert ? new T.Vector3(-0.72, 0.62, -0.58) : city ? new T.Vector3(-0.72, 0.5, -0.46) : new T.Vector3(-0.54, 0.58, -0.91)).normalize();
 // ---------- Superficies compartidas ----------
 // tier: nivel de calidad (0 a 3). Los materiales del mundo leen de acá la textura por capas y la
 // sombra lejana, que se calcula una sola vez para todo el mapa.
@@ -271,7 +272,7 @@ function landTexture() {
   const w = X * 4,
     h = Z * 4,
     data = new Uint8ClampedArray(w * h * 4);
-  const yards = bases.concat(points, vehicles);
+  const yards = city ? [] : bases.concat(points, vehicles);
   for (let i = 0; i < w; i++) {
     const x = (i + 0.5) * 0.5 - X,
       r = road(x),
@@ -326,6 +327,15 @@ function landTexture() {
         data[k + 2] = mix(mix(115, 84, red) * v, 112 * q, dirt);
       }
       data[k + 3] = 255 * dirt;
+      if (city) {
+        // Calzada en gris parejo (el asfalto lo pone el shader); en los terrenos, tierra pisada con yuyos.
+        const p = pavimento(x, z),
+          borde = smooth((p - 26) / 40),
+          tierra = 1 - smooth((noise(x * 0.09 + 7, z * 0.09) * 0.7 + C * 0.4 + borde * 0.8 - 0.5) * 3),
+          v = 0.82 + 0.3 * B + grain * 0.2;
+        if (p < 0.15) (data[k] = data[k + 1] = data[k + 2] = 200), (data[k + 3] = 255);
+        else (data[k] = mix(96 + 40 * straw, 128, tierra) * v), (data[k + 1] = mix(98 + 22 * straw, 112, tierra) * v), (data[k + 2] = mix(58, 90, tierra) * v), (data[k + 3] = 255 * tierra);
+      }
     }
   }
   // Tierra arada con sus surcos, barro de corral y manchas quemadas de los cráteres.
@@ -356,6 +366,7 @@ function landTexture() {
       oak = tree && !o.variant;
     const sx = (o.x + X) * 2,
       sz = (o.z + Z) * 2;
+    if (o.name === 'calle') continue;
     const spread = tree ? (oak ? 8 : 6) : 3.5;
     const u = o.w + spread,
       v = o.d + spread;
@@ -443,6 +454,27 @@ const groundMaterial = (map) => {
         vec3 stone=mix(${desert ? 'vec3(.40,.235,.13),vec3(.33,.19,.115)' : 'vec3(.25,.215,.16),vec3(.20,.20,.185)'},smoothstep(.44,.6,hu))*mix(C.rgb,C2.rgb,.6)*mix(.62,1.38,smoothstep(.34,.6,vt));
         land=mix(land,stone,ks);}
       #endif
+      ${city ? `{
+        // Calles: distancia al borde de la calzada más cercana, y con eso asfalto gastado, parches, cordón sucio y marcas.
+        float cd=99.,eje=99.,largo=0.,ancho=0.;
+        ${CALLES.map((c) => { const [u, w] = c.eje === 'x' ? ['gp.x', 'gp.y'] : ['gp.y', 'gp.x']; return `{float w=${w}-(${c.en.toFixed(1)}),q=max(abs(w)-${c.m.toFixed(1)},max((${c.a.toFixed(1)})-${u},${u}-(${c.b.toFixed(1)})));if(q<cd){cd=q;eje=w;largo=${u};ancho=${c.m.toFixed(1)};}}`; }).join(' ')}
+        if(cd<.3){
+          vec4 g3=texture(surf,vec3(gp/1.3,7.)),g2=texture(surf,vec3(gp.yx*.09+.3,16.));
+          vec3 as=vec3(.088,.088,.09)*(.66+.8*g3.a)*(.76+.6*g2.a);
+          float parche=smoothstep(.56,.585,texture(surf,vec3(gp*.034,10.)).a);as*=mix(1.,.62,parche);
+          as=mix(as,vec3(.20,.175,.14)*(.7+.6*g2.a),smoothstep(-1.1,.0,cd+(g2.a-.466)*1.6)*.75);
+          #if TIER > 0
+          float gr=abs(texture(surf,vec3(gp*.11+.4,17.)).a-.5);as*=mix(.45,1.,smoothstep(.0,.022,gr+smoothstep(14.,40.,far)*.05));
+          #endif
+          float cruce=min(abs(abs(gp.x)-36.),abs(abs(gp.x)-74.));
+          float gasto=smoothstep(.40,.6,g3.a+.3*(g2.a-.45))*(1.-smoothstep(70.,150.,far));
+          float raya=smoothstep(.09,.06,abs(eje))*step(fract(largo/6.),.5)*step(5.5,ancho>4.?cruce:9.);
+          float senda=ancho>4.?step(abs(cruce-6.),1.1)*step(fract(eje/1.1),.5):0.;
+          as=mix(as,vec3(.56,.54,.47),max(raya,senda)*gasto*.8*step(cd,-.25));
+          as*=biome.rgb/surfLin(vec3(200./255.));
+          land=mix(as,land,smoothstep(.0,.25,cd));
+        }
+      }` : ''}
       diffuseColor.rgb*=land;
       #if TIER > 1
         float near=1.-smoothstep(9.,34.,far);
@@ -561,7 +593,7 @@ function hillMaterial() {
 // mismas cuentas que la textura del suelo (landTexture).
 export function vehicleSurface(x, y, z) {
   if (coast) return y > height(x, z) + 0.25 ? 'asfalto' : surfaceOf(x, z);
-  if (y > height(x, z) + 0.25) return 'asfalto';
+  if (city || y > height(x, z) + 0.25) return 'asfalto';
   const s = abs(z - road(x)),
     t = min(abs(z - flank(x, -1)), abs(z - flank(x, 1)));
   if (desert) return laneDistance(x, z) < 3 || s < 3 || Math.hypot(x * 0.8, z * 1.25) < 88 ? 'tierra' : 'tierra';
@@ -578,9 +610,9 @@ export function vehicleSurface(x, y, z) {
 export function makeWorld(scene, renderer, quality = 2) {
   tier = shadeTier = quality;
   scene.background = new T.Color(skyFog);
-  scene.fog = new T.FogExp2(desert ? 0xd8bf9b : 0xc5c8be, desert ? 0.00235 : coast ? 0.00092 : 0.00216);
-  const ambient = desert ? new T.HemisphereLight(0xcfe0f5, 0xc79a68, 1.55) : new T.HemisphereLight(0xd3e4ff, 0x9c8f6c, 1.5);
-  const sun = new T.DirectionalLight(desert ? 0xffd9a0 : 0xffdca4, desert ? 3.45 : 3.6);
+  scene.fog = new T.FogExp2(desert ? 0xd8bf9b : city ? 0xbdb8aa : 0xc5c8be, desert ? 0.00235 : city ? 0.0042 : coast ? 0.00092 : 0.00216);
+  const ambient = desert ? new T.HemisphereLight(0xcfe0f5, 0xc79a68, 1.55) : new T.HemisphereLight(0xd3e4ff, city ? 0xa39a88 : 0x9c8f6c, city ? 1.65 : 1.5);
+  const sun = new T.DirectionalLight(desert ? 0xffd9a0 : city ? 0xffd3a0 : 0xffdca4, desert ? 3.45 : 3.6);
   const mobile = matchMedia('(pointer: coarse)').matches;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = T.PCFSoftShadowMap;
@@ -597,6 +629,7 @@ export function makeWorld(scene, renderer, quality = 2) {
       { mobile, lightDir, color: desert ? 0xffd9a0 : 0xffdca4, masts: library.filter((o) => o.k.startsWith('mastil_')).map((o) => ({ x: o.x, y: o.y, z: o.z, us: o.k === 'mastil_us' })) },
     );
   const shoreline = coast ? landscape(scene, { skin, triplanar, plants, leaves, noise, field, dataTexture, cloudNoise, hillMaterial, groundMaterial, cards, indoors, lightDir, tier: () => shadeTier }, mobile) : null;
+  const urbana = city ? vestir(scene, { skin, celular: mobile }) : null;
   if (!coast) hills(scene), ground(scene);
   const structures = buildVillage(scene);
   const furniture = furnish(scene, lightDir, mobile);
@@ -656,6 +689,7 @@ export function makeWorld(scene, renderer, quality = 2) {
     grass.setTier(q);
     furniture.setTier(q);
     shoreline?.setTier(q);
+    urbana?.setTier(q);
     reshade(q);
   };
   farU.value = farShadow(scene, renderer, mobile ? 2048 : 4096);
@@ -682,7 +716,7 @@ export function makeWorld(scene, renderer, quality = 2) {
   sun.position.copy(lightDir).multiplyScalar(105);
   return {
     // Vista del menú: dónde se para la cámara en cada mapa.
-    view: coast ? { x: -168, z: 74, up: 7, yaw: -0.95 } : desert ? { x: -31, z: 9.4, up: 3.1, yaw: -1.22 } : { x: -68, z: 37, up: 4.65, yaw: -0.65 },
+    view: city ? { x: -26, z: 14, up: 3.4, yaw: -1.12 } : coast ? { x: -168, z: 74, up: 7, yaw: -0.95 } : desert ? { x: -31, z: 9.4, up: 3.1, yaw: -1.22 } : { x: -68, z: 37, up: 4.65, yaw: -0.65 },
     setTier,
     sparse: (on) => furniture.sparse(on),
     lean: (k) => grass.lean(k),
@@ -717,6 +751,7 @@ export function makeWorld(scene, renderer, quality = 2) {
       banners.update(t, dt, camera, points);
       structures(t, camera);
       shoreline?.update(t, dt, camera);
+      urbana?.update(t, camera.position);
       furniture.update(t, dt, camera);
       alive(t, dt, camera);
       camera.getWorldDirection(look);
@@ -1418,7 +1453,8 @@ function buildVillage(scene) {
       k = z + d * 0.5,
       a = x + w * 0.5,
       H = y + h;
-    const key = floor((x + bounds.x) / 64) + 100 * floor((z + bounds.z) / 64);
+    const LADO = city ? 38 : 64,
+      key = floor((x + bounds.x) / LADO) + 100 * floor((z + bounds.z) / LADO);
     if (!cells.has(key)) cells.set(key, batch(material));
     const { box, rod, face, base } = cells.get(key);
     base(kind === 'villa' ? o.baseY + 0.2 : (o.base ?? min(height(u, j), height(a, k), height(u, k), height(a, j))));
@@ -1445,6 +1481,7 @@ function buildVillage(scene) {
     };
     if (kind === 'adobe') {
       for (const p of o.parts) {
+        if (pieza(p, { face, box, rod })) continue;
         if (p.m === 24) {
           // Tambor: cilindro con sus dos aros.
           rod([p.x, p.y, p.z], [p.x, p.y + p.h, p.z], p.w / 2, p.w / 2, p.c, 0, 14, true);
@@ -1534,6 +1571,7 @@ function buildVillage(scene) {
         rise = min(2.75, d * 0.284),
         ridge = H + rise;
       for (const p of o.parts) {
+        if (p.m !== 'baranda' && pieza(p, { face, box, rod })) continue;
         if (p.m === 'baranda') {
           // Pasamanos con balaustres torneados.
           const long = p.w > p.d,
@@ -2347,11 +2385,11 @@ function vegetation(scene, mobile) {
     sectors.push({ stand: m, full: geoTrunk, sparse: slim, small: false, far: null, liso: mobile, palito });
   }
   // A belt of forest on the unplayable slopes, without extra colliders.
-  if (!desert && !coast) for (let i = 0; i < 1500; i++) {
+  if (!desert && !coast) for (let i = 0; i < (city ? 700 : 1500); i++) {
     let x = rnd() * 880 - 440,
-      z = (rnd() > 0.5 ? 1 : -1) * (bounds.z + 38 * rnd());
+      z = (rnd() > 0.5 ? 1 : -1) * ((city ? 250 : bounds.z) + 38 * rnd());
     if (i % 3 === 0) {
-      x = (rnd() > 0.5 ? 1 : -1) * (bounds.x + 2 + rnd() * 31);
+      x = (rnd() > 0.5 ? 1 : -1) * ((city ? 360 : bounds.x) + 2 + rnd() * 31);
       z = rnd() * 630 - 315;
     }
     forest.push({ x, z, h: 8 + rnd() * 13, y: height(x, z) - 2.4 });

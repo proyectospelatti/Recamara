@@ -1,7 +1,7 @@
 // Efectos de combate: fogonazos, trazadoras, impactos por material, humo, chispas,
 // casquillos, marcas de bala y la explosión del 4×4. Todo en pocas llamadas de dibujo.
 import * as T from 'three';
-import { desert, coast, height, ground as field, rooms, roadDistance, roofOf, roofTopAt, chimneyOf } from './map.js';
+import { desert, coast, city, pavimento, height, ground as field, rooms, roadDistance, roofOf, roofTopAt, chimneyOf } from './map.js';
 import { paved, roadNear } from './liberation/terreno.js';
 import { kindOf, nearby } from './shared.js';
 import { leavesOnRay } from './matorrales.js';
@@ -12,6 +12,8 @@ import { makeBlood } from './sangre.js';
 import { touch } from './controls.js';
 import * as audio from './sound.js';
 import { makeBoom } from './boom.js';
+import { Fogonazos } from './fogonazo.js';
+import { Hojarasca } from './hojarasca.js';
 
 const { random, min, max, sin, cos, abs, hypot, PI } = Math;
 const rnd = (a, b) => a + random() * (b - a);
@@ -567,6 +569,8 @@ export function makeFx(scene) {
   const light = new T.PointLight(0xffb565, 0, 16, 2);
   light.castShadow = false;
   scene.add(light);
+  const llamas = new Fogonazos(scene),
+    hojas = new Hojarasca(scene, touch);
   let lightLife = 0,
     lightPeak = 0,
     lightDur = 1;
@@ -585,26 +589,11 @@ export function makeFx(scene) {
     const v = V(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).normalize().multiplyScalar(spread);
     return dir.clone().add(v).normalize();
   }
-  function muzzle(pos, dir, near, own) {
-    // Núcleo blanco-incandescente, estrella y lenguas de fuego hacia adelante
-    glow.add({ pos, life: 0.04, size: [own ? 0.22 : 0.32, own ? 0.34 : 0.52], color: 0xfff8e6, alpha: 1, frame: GLOW, curve: 0.5 });
-    glow.add({ pos, life: 0.055, size: [own ? 0.34 : 0.45, own ? 0.5 : 0.72], color: 0xffe2a8, alpha: 1, frame: STAR, curve: 0.6 });
-    glow.add({ pos, life: 0.075, size: own ? [0.24, 0.5] : [0.55, 1.25], color: 0xff8d2e, alpha: own ? 0.38 : 0.6, frame: GLOW });
-    for (let i = 0; i < 4; i++) {
-      const d = cone(dir, 0.14);
-      glow.add({
-        pos: pos.clone().addScaledVector(d, 0.1 + i * 0.045),
-        dir: d,
-        life: 0.048,
-        size: [0.055, 0.075],
-        stretch: rnd(0.18, 0.34),
-        color: i === 0 ? 0xffe8b0 : 0xffb35a,
-        alpha: 0.92,
-        frame: STREAK,
-      });
-    }
+  // ojo: el arma está en las manos, en primera persona; ahí el fuego lo dibuja la propia arma (rifle.js).
+  function muzzle(pos, dir, near, own, ojo) {
+    if (!ojo) llamas.add(pos, dir, 0.4, 0.055);
     // Chispas de pólvora con estela
-    for (let i = 0; i < many(own ? 4 : 6); i++)
+    for (let i = 0; i < many(ojo ? 3 : near ? 5 : 2); i++)
       glow.add({ pos, vel: cone(dir, 0.38).multiplyScalar(rnd(16, 34)), life: rnd(0.06, 0.17), size: [0.013, 0.008], stretch: 0.28, color: 0xffe0a8, frame: STREAK, drag: 4, cool: 1 });
     // Humo y bocanada de gases que queda flotando
     for (let i = 0; i < many(near ? 3 : 1); i++)
@@ -633,7 +622,7 @@ export function makeFx(scene) {
     const now = performance.now(),
       burst = now - barrido < 260;
     barrido = now;
-    const hard = !room && coast && paved(a.x, a.z) && roadNear(a.x, a.z) < 0.3,
+    const hard = !room && (city ? pavimento(a.x, a.z) < 0.3 : coast && paved(a.x, a.z) && roadNear(a.x, a.z) < 0.3),
       road = !desert && !hard && (coast ? roadNear(a.x, a.z) < 0.6 : roadDistance(a.x, a.z) < 3.2),
       // El pasto agarra la tierra: sale menos polvo, y alguna brizna.
       loose = room ? 0.35 : hard ? 0.3 : desert ? 1.15 : road ? 1 : 0.75,
@@ -1164,20 +1153,11 @@ export function makeFx(scene) {
     // sale despedida. wheels: [{ x, y, z }], power de 0 a 1, along: dirección de avance.
     // Hojas que se sueltan de una mata: al rozarla o cuando la cruza una bala.
     leaves(p, dir, n = 5) {
-      for (let i = 0; i < n; i++)
-        dust.add({
-          pos: V(p.x + rnd(-0.25, 0.25), p.y + rnd(-0.2, 0.25), p.z + rnd(-0.25, 0.25)),
-          vel: V((dir?.x || 0) * rnd(0.4, 2.4) + rnd(-0.8, 0.8), rnd(0.2, 1.5), (dir?.z || 0) * rnd(0.4, 2.4) + rnd(-0.8, 0.8)),
-          life: rnd(0.9, 1.9),
-          size: [rnd(0.025, 0.055), rnd(0.02, 0.045)],
-          color: random() < 0.25 ? 0x8a7a3c : desert ? 0x77754f : 0x4f6a2c,
-          alpha: 1,
-          frame: SMOKE,
-          grav: 2.2,
-          drag: 2.4,
-          spin: rnd(-9, 9),
-          curve: 0.2,
-        });
+      hojas.soltar(p.x, p.y, p.z, 0.25, n, (dir?.x || 0) * 1.6, 0.8, (dir?.z || 0) * 1.6);
+    },
+    // Detonación: vuelan hojas de lo que haya alrededor.
+    hojarasca(p, k) {
+      hojas.onda(p, k, min(1, budget));
     },
     // Polvareda que dejan las ruedas y las orugas en la tierra: crece con la velocidad y queda flotando.
     trail(wheels, speed, surface, along, dt, big = 1) {
@@ -1288,7 +1268,7 @@ export function makeFx(scene) {
           glow.add({ pos: a, life: 0.04, size: [0.06, 0.1], color: 0xffc888, alpha: own ? 0.25 : 0.4, frame: GLOW });
           dust.add({ pos: a.clone().addScaledVector(dir, 0.05), vel: dir.clone().multiplyScalar(0.5).add(V(0, 0.25, 0)), life: rnd(0.6, 1.1), size: [0.04, 0.22], color: 0xc9c3b6, alpha: own ? 0.12 : 0.2, frame: SMOKE, drag: 1.6, fadeIn: 0.05 });
         }
-      } else if (dist < 320) muzzle(a, dir, dist < 70, own);
+      } else if (dist < 320) muzzle(a, dir, dist < 70, own, own && dist < 1.3);
       if (dist < 90) sweep(a, dir, (quiet ? 0.45 : 1) * (m.pellet ? 0 : 1), own, !!roomAt(a));
       if (m.tracer) trace(a, b, m.speed || 850, m.team || 0, dist);
       else tracer(a, b, false, m.speed);
@@ -1330,10 +1310,7 @@ export function makeFx(scene) {
     },
     // Fogonazo grande de la ametralladora pesada, con el polvo que levanta el estampido.
     blaze(pos, dir, own) {
-      glow.add({ pos, life: 0.05, size: [0.5, 0.95], color: 0xffd489, alpha: 0.95, frame: STAR, curve: 0.6 });
-      glow.add({ pos: pos.clone().addScaledVector(dir, 0.18), dir, life: 0.05, size: [0.16, 0.24], stretch: 0.7, color: 0xffb35a, alpha: 0.9, frame: STREAK });
-      const side = dir.clone().cross(UP).normalize();
-      for (const s of [-1, 1]) glow.add({ pos: pos.clone().addScaledVector(side, 0.08 * s), dir: side.clone().multiplyScalar(s), life: 0.045, size: [0.1, 0.15], stretch: 0.42, color: 0xff9a40, alpha: 0.8, frame: STREAK });
+      llamas.add(pos, dir, 0.66, 0.06);
       // El propio artillero no: el humo le taparía el alza.
       if (!own) dust.add({ pos: pos.clone().addScaledVector(dir, 0.3), vel: dir.clone().multiplyScalar(3).add(V(0, 0.4, 0)), life: rnd(0.7, 1.2), size: [0.16, 0.95], color: 0xcfc8ba, alpha: 0.2, frame: SMOKE, drag: 2.4, spin: rnd(-1, 1) });
     },
@@ -1361,6 +1338,8 @@ export function makeFx(scene) {
       }
       moveRounds(dt);
       boom.update(dt, cam);
+      llamas.update(dt);
+      hojas.update(dt);
       glow.update(dt);
       dust.update(dt);
       gore.update(dt);

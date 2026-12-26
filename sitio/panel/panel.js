@@ -2,7 +2,7 @@
 'use strict';
 const $ = (s) => document.getElementById(s),
   FICHA = $('tablero').dataset.ficha,
-  MAPA = { valle: 'Valle Norte', quebrada: 'Quebrada Roja', istmo: 'El Istmo' },
+  MAPA = { valle: 'Valle Norte', quebrada: 'Quebrada Roja', istmo: 'El Istmo', ceniza: 'Ciudad Ceniza' },
   MODO = { juntos: 'juntos contra bots', bandos: 'dos bandos', personas: 'solo personas' },
   TIPO = { traba: 'Se trabó', grafico: 'Se ve mal', control: 'No responde', juego: 'Juega raro', idea: 'Idea' },
   trail = {}; // últimos minutos de cada medida, para las líneas

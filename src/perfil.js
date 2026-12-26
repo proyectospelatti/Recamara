@@ -11,7 +11,7 @@ export const VERSION = 1;
 export const TOTALES = ['exp', 'segundos', 'partidas', 'ganadas', 'bajas', 'cabezas', 'muertes', 'asistencias', 'tiros', 'aciertos', 'curado', 'levantados', 'capturas', 'defensas', 'vehiculos', 'entregas', 'construidos'];
 // Cómo se llama cada uno en la ficha que manda el servidor (libro.js).
 const FICHA = { b: 'bajas', c: 'cabezas', m: 'muertes', a: 'asistencias', t: 'tiros', i: 'aciertos', h: 'curado', l: 'levantados', z: 'capturas', d: 'defensas', v: 'vehiculos', k: 'entregas', o: 'construidos', s: 'segundos', p: 'partidas', g: 'ganadas' };
-export const MAPAS = ['valle', 'quebrada', 'istmo'];
+export const MAPAS = ['valle', 'quebrada', 'istmo', 'ceniza'];
 const entero = (v, top = 1e9) => (Number.isFinite(+v) && +v > 0 ? Math.min(top, Math.floor(+v)) : 0);
 const idOk = (s) => typeof s === 'string' && /^[a-z0-9]{8,24}$/.test(s);
 export function idNuevo(azar = globalThis.crypto) {

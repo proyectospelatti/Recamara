@@ -157,6 +157,8 @@ const write = (k, v) => {
 };
 // Viñetas de cada mapa, dibujadas a mano: el molino del valle y la torre de la quebrada.
 export const ART = {
+  ceniza:
+    '<svg viewBox="0 0 320 90" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="ac" x2="0" y2="1"><stop stop-color="#6f7f88"/><stop offset="1" stop-color="#e0c39a"/></linearGradient></defs><rect width="320" height="90" fill="url(#ac)"/><path d="M212 40q-8-10 2-16t-2-14 12-12h34q-8 10-14 14t0 12-10 12-6 8z" fill="#3a3734" opacity=".55"/><path d="M0 58V44h16V34h20v12h14v-8h18v20zM252 58V38h14v-8h16v14h12V34h26v24z" fill="#8d8a80"/><path d="M58 90V30l8-4 6 5 9-7 7 6h14v60z" fill="#b5aa98"/><path d="M112 90V46h34l5 6 6-3 5 9 7 3v29z" fill="#a0604a"/><path d="M182 90V52h44v38z" fill="#c9b58c"/><path d="M178 53l26-13 26 13z" fill="#7d4433"/><path d="M66 40h8v10h-8zM82 40h8v10h-8zM66 58h8v10h-8zM82 58h8v10h-8zM120 56h9v10h-9zM136 56h9v10h-9zM190 62h9v10h-9zM209 62h9v10h-9z" fill="#262320"/><path d="M0 80q80-6 160-2t160-2v14H0z" fill="#4a4844"/><path d="M20 78l8-8h22l9 6 9 2v4H18zM238 80l6-7h16l5 5 10 1v5h-38z" fill="#2c2623"/><path d="M96 84l10-9 9 4 9-6 12 11zM150 85l8-6 7 3 8-5 9 8z" fill="#8f877a"/></svg>',
   istmo:
     '<svg viewBox="0 0 320 90" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="ai" x2="0" y2="1"><stop stop-color="#6f9db8"/><stop offset="1" stop-color="#e3dcc4"/></linearGradient><linearGradient id="am" x2="0" y2="1"><stop stop-color="#5d93a3"/><stop offset="1" stop-color="#1f4653"/></linearGradient></defs><rect width="320" height="90" fill="url(#ai)"/><path d="M0 52Q50 30 96 46T190 40T320 50V90H0z" fill="#7d8f88"/><path d="M0 60Q60 44 130 56T250 60L320 64V90H0z" fill="#4d6647"/><path d="M0 72Q90 58 176 68T320 66V90H0z" fill="url(#am)"/><path d="M0 74Q60 64 120 76T210 90H0z" fill="#c9b98c"/><path d="M259 66l4-46h10l4 46z" fill="#efe9d8"/><path d="M260.300 52h15.400l.9 8h-17z" fill="#a8432f"/><path d="M262 20v-7q6-5 12 0v7z" fill="#2c3638"/><path d="M274 15L320 4v19z" fill="#fff3c0" opacity=".45"/><path d="M40 62l12-7 12 7v9H40zM70 60l9-6 9 6v11H70z" fill="#e7d9bb"/><path d="M38 62l14-9 14 9zM68 60l11-8 11 8z" fill="#96482f"/><path d="M176 76h34l-5 7h-24zM190 76V62l10 12z" fill="#22312f"/></svg>',
   valle:
@@ -291,7 +293,6 @@ function refresh() {
     : 'PRÁCTICA EN SOLITARIO<span>Partida local contra bots que toman zonas, se cubren y te buscan.</span>';
   root.querySelectorAll('.psLocal,.psMaps').forEach((b) => (b.style.display = online && !(lan && window.C17Red) ? 'none' : ''));
   root.querySelectorAll('.psNet').forEach((b) => (b.style.display = online ? '' : 'none'));
-  root.querySelector('.psSize[data-n="1"]').style.display = online ? 'none' : '';
   root.querySelectorAll('.psSide').forEach((b) => b.classList.toggle('on', (b.dataset.t === '1') === together));
   if (online && size < 2) size = 8;
   root.classList.toggle('net', online);
@@ -301,7 +302,9 @@ function refresh() {
   ars.textContent = bloqueos ? 'ARSENAL: POR RANGO' : 'ARSENAL: TODO LIBRE';
   ars.setAttribute('aria-pressed', bloqueos);
   root.querySelectorAll('.psMap').forEach((b) => b.classList.toggle('on', b.dataset.map === map));
-  root.querySelectorAll('.psSize').forEach((b) => b.classList.toggle('on', Number(b.dataset.n) === size));
+  const mio = online && !(lan && window.C17Red) ? mapId : map;
+  root.querySelectorAll('.psSize').forEach((b) => (b.classList.toggle('on', Number(b.dataset.n) === size), (b.style.display = online && b.dataset.n === '1' ? 'none' : '')));
+  root.querySelector('.psCarsBtn').style.display = MAPS[mio].aPie ? 'none' : '';
   root.querySelectorAll('.psLevel').forEach((b) => {
     b.classList.toggle('on', Number(b.dataset.l) === level);
     b.disabled = size <= 1;

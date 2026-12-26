@@ -1,6 +1,7 @@
 // Reglas de una partida propia (CREAR PARTIDA → REGLAS): cámara, granadas, vehículos, clases, armas y accesorios.
 // Solo se puede sacar o limitar. Nadie que crea una partida puede regalar lo que se desbloquea con el rango: eso queda en
 // manos del dueño del juego, en su panel. Por eso las armas con las que se empieza no se pueden prohibir.
+import { MAPS } from './map.js';
 import { GARAGE, LAUNCHER, ROLES, SECONDARIES, WEAPONS, cleanGarage } from './shared.js';
 import { ZONES } from './armory-data.js';
 import { rangoArma } from './rangos.js';
@@ -88,13 +89,13 @@ export function dibujar(box, norma, garage, mapa, cambio) {
   de('GRANADAS', uno([[false, 'CON GRANADAS'], [true, 'SIN GRANADAS']], (v) => norma.granadas === v, (v) => (norma.granadas = v)));
   const cars = el('div', 'cars');
   for (const [k, d] of Object.entries(GARAGE)) {
-    if (k === 'cargo' && mapa !== 'istmo') continue;
+    if ((k === 'cargo' && mapa !== 'istmo') || MAPS[mapa]?.aPie) continue;
     const f = el('div'),
       cerca = RITMO.reduce((a, r) => (Math.abs(r[1](d) - garage[k]) < Math.abs(a[1](d) - garage[k]) ? r : a));
     f.append(el('b', '', AUTOS[k]), uno(RITMO.map((r) => [r, r[0]]), (r) => r === cerca, (r) => (garage[k] = r[1](d))));
     cars.append(f);
   }
-  de('VEHÍCULOS: CUÁNTO TARDAN EN VOLVER', cars);
+  if (cars.firstChild) de('VEHÍCULOS: CUÁNTO TARDAN EN VOLVER', cars);
   de('CLASES PERMITIDAS', fichas(norma.clases, ROLES.map((r, i) => [i, r.glyph + ' ' + r.name])));
   const vistas = new Set(),
     armas = ROLES.map((r) => {

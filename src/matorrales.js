@@ -1,6 +1,6 @@
 // Matorrales para esconderse, como los de un campo de verdad: tapan la vista de los jugadores y también la de
 // los bots, pero no frenan ni al que pasa ni a las balas. Salen de una semilla: servidor y jugadores tienen los mismos.
-import { bounds, bases, points, vehicles, height, roadDistance, laneDistance, solids, inside, crops, seeded, desert, coast } from './map.js';
+import { bounds, bases, points, vehicles, height, roadDistance, laneDistance, solids, inside, crops, seeded, desert, coast, city } from './map.js';
 import { waterAt, forest } from './liberation/terreno.js';
 const { abs, floor, max, min, hypot, sin, cos, PI } = Math;
 
@@ -64,7 +64,7 @@ const cells = new Map();
       clump(p.x + cos(a) * d, p.z + sin(a) * d);
     }
   // Y después por el campo: banquinas, orillas de bosque y manchones sueltos.
-  const total = coast ? 5200 : desert ? 520 : 1000;
+  const total = coast ? 5200 : city ? 90 : desert ? 520 : 1000;
   for (let i = 0; i < total; i++) {
     const x = (rnd() * 2 - 1) * (bounds.x - (coast ? 60 : 10)),
       z = (rnd() * 2 - 1) * (bounds.z - 6),

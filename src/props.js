@@ -12,6 +12,8 @@ const FAR = { auto: 260, tambor: 170, cajon: 190, tanque: 210, puesto: 190, carr
 const NEAR = { auto: 34, cajon: 13, puesto: 24, aljibe: 26, cantero: 9, saco: 14, maceta: 9, tanque: 26, carro: 22 };
 Object.assign(FAR, { tractor: 260, acoplado: 230, pila_fardos: 200, arado: 150, molino_agua: 420, aspas: 420, cerco: 130, tranquera: 170, cartel: 130, espantapajaros: 120, colmenas: 120, bebedero: 140, maiz: 125, trigo: 105, girasol: 110, vid: 130, ruina: 380, crater: 170, tanque_quemado: 340, camion_quemado: 320, helicoptero: 380, carpa: 320, toldo: 300, red_camuflaje: 230, erizo: 190, concertina: 110, garita: 260, cardon: 260, arbusto_seco: 95, neumaticos: 160, chatarra: 170, huesos: 90, palos: 150, apacheta: 200, catre: 90 });
 Object.assign(NEAR, { tractor: 26, acoplado: 24, pila_fardos: 24, arado: 18, molino_agua: 40, aspas: 60, cerco: 16, tranquera: 22, cartel: 24, espantapajaros: 20, colmenas: 18, bebedero: 26, maiz: 13, trigo: 11, girasol: 14, vid: 13, ruina: 55, crater: 26, tanque_quemado: 42, camion_quemado: 36, helicoptero: 48, carpa: 40, toldo: 40, red_camuflaje: 26, erizo: 30, concertina: 12, garita: 30, cardon: 34, arbusto_seco: 12, neumaticos: 18, chatarra: 18, huesos: 16, palos: 18, apacheta: 24 });
+Object.assign(FAR, { mostrador: 60, gondola: 60, vitrina: 50, butacas: 45, pupitre: 45, camilla: 50, barricada: 90, litera: 50, rack: 60, escritorio: 50, banco_iglesia: 70, altar: 80, heladera: 55, lockers: 50, archivero: 45, cajas: 50, casquillos: 16, papeles: 26, ladrillos: 60, viga: 110, hierros: 60, tubo: 40, pizarron: 45, res: 40, horno_pan: 60 });
+Object.assign(NEAR, { casquillos: 7, papeles: 10, ladrillos: 14, viga: 18, hierros: 12, butacas: 8, pupitre: 8, tubo: 7, gondola: 9, vitrina: 9, rack: 9 });
 // Sembrados: muchas matas livianas. Los tumba el paso de un vehículo.
 const CROPS = new Set(['maiz', 'trigo', 'girasol']);
 // Apoyan inclinados según la pendiente: distancia a la que se mide.
@@ -26,7 +28,7 @@ const SEEN = 340,
   MID = [24, 32, 50, 64];
 // Versión de lejos de un molde: los vértices que caen en el mismo cubito se juntan en uno, y las caras
 // que se quedaron sin superficie desaparecen. Las cosas finas (una torre de caños) piden más cubitos.
-function coarse(g) {
+export function coarse(g) {
   if ((g.index ? g.index.count : g.attributes.position.count) / 3 <= 460) return g.clone();
   let far;
   for (let n = 9; n < 27; n += 3) {
@@ -439,7 +441,7 @@ export function furnish(scene, light, mobile) {
       _s2.identity().elements[1] = (height(p.x + c * e, p.z - n * e) - height(p.x - c * e, p.z + n * e)) / (2 * e);
       m.multiply(_s2);
     }
-    const techado = p.k !== 'saco' && within(p.x, p.y + (p.k === 'lampara' ? -0.3 : 0.1), p.z) ;
+    const techado = p.k !== 'saco' && within(p.x, p.y + (p.k === 'lampara' || p.k === 'tubo' ? -0.3 : 0.1), p.z) ;
     const dim = techado ? 0.74 : 1;
     kinds.get(p.k).push({ techado, x: p.x, y: p.y, z: p.z, m, c: p.c === undefined || p.k === 'cuadro' ? 0xffffff : p.k === 'cama' || p.k === 'catre' ? [0x7d3a34, 0x3f6480, 0x5d6b3a, 0xb8862f][p.c % 4] : p.c, dim, solid: p.solid });
   }
@@ -459,7 +461,7 @@ export function furnish(scene, light, mobile) {
     scene.add(mesh);
     return mesh;
   };
-  const thin = new Set(['alfombra', 'cuadro', 'tapiz', 'lampara', 'almohadon']);
+  const thin = new Set(['casquillos', 'papeles', 'tubo', 'hierros', 'radiador', 'pizarron', 'cartelera', 'ladrillos', 'alfombra', 'cuadro', 'tapiz', 'lampara', 'almohadon']);
   for (const [k, list] of kinds) {
     const cap = min(list.length, k === 'saco' ? (mobile ? 700 : 2200) : CROPS.has(k) ? (mobile ? 700 : 1700) : 260);
     sets.push({ k, list, cap, hi: make(k, min(list.length, k === 'saco' ? 400 : CROPS.has(k) ? 320 : 60), false, !thin.has(k)), lo: make(k, cap, true, !thin.has(k) && !CROPS.has(k) && !(mobile && k === 'saco')), fa: GRIDS[k] ? make(k, list.length, 2, false) : null, alto: 0, far: FAR[k] ?? 60, near: k === 'trigo' && mobile ? 7.5 : (NEAR[k] ?? 11) });

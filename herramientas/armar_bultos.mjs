@@ -6,22 +6,26 @@
 //
 // Uso: node --import ./test-server/binarios.mjs herramientas/armar_bultos.mjs
 import { writeFileSync } from 'node:fs';
-import { mold } from '../src/molds.js';
+import { entero } from '../src/molds.js';
 import { cubitos, guardar } from './cubitos.mjs';
 
 // Lo blando, lo finito y lo que se aplasta con el pie no frena: telas, alambrados, plantas, huesos.
-// tope: hasta qué altura cuenta (arriba hay hojas o toldo).
+// c: lado del cubito, para lo hecho de caños finos. tope: hasta qué altura cuenta (arriba hay hojas o toldo).
 export const KINDS = {
   cocina: {}, mesa: {}, silla: {}, aparador: {}, sillon: {}, estante: {}, tinaja: {}, balde: {}, barril: {}, lena: {}, cama: {}, ropero: {},
   maceta: { tope: 0.26 }, cantero: { tope: 0.26 }, banco: {}, tambor: {}, farol: {}, aljibe: {}, cajon: {}, catre: {},
   volcada: {}, ratona: {}, bolsas: {}, horno: {}, tanque: {}, aire: {}, escombros: {}, puesto: { tope: 1.15 }, frutas: {}, auto: {}, carro: {},
   tractor: {}, acoplado: {}, pila_fardos: {}, arado: {}, molino_agua: {}, espantapajaros: {}, colmenas: {}, cartel: {}, garita: {},
+  // La ciudad (src/ciudad-moldes.js).
+  mostrador: {}, taburete: {}, heladera: {}, gondola: {}, vitrina: {}, vitrina_fria: {}, pupitre: {}, camilla: { c: 0.05 }, escritorio: {}, archivero: {}, lockers: {}, banco_iglesia: {}, altar: {},
+  butacas: {}, lavarropas: {}, inodoro: {}, lavabo: {}, banadera: {}, horno_pan: { tope: 1.95 }, rack: {}, televisor: { tope: 1.05 }, litera: {}, cuna: {}, barricada: {}, mesa_larga: {}, bolsa_box: { tope: 1.06 }, pesas: {}, piano: {},
+  cajas: {}, perchero: {}, maniqui: {}, proyector: {}, costura: {}, centralita: {}, canastos: {}, res: {}, radio: { tope: 0.96 }, carrito: { c: 0.045 }, viga: {},
   tanque_quemado: {}, camion_quemado: {}, helicoptero: {}, ruina: {}, bebedero: {}, erizo: {}, neumaticos: {}, chatarra: {}, cardon: {}, apacheta: {},
 };
 const { min, max } = Math;
 export function triangulos(k) {
   const { tope = 1e9 } = KINDS[k],
-    g = mold(k),
+    g = entero(k), // con todas sus caras: el alivio de polígonos no cambia por dónde pasa la bala
     p = g.attributes.position,
     ix = g.index,
     n = (ix ? ix.count : p.count) / 3,
@@ -44,7 +48,7 @@ for (const k of process.argv[1].endsWith('armar_bultos.mjs') ? Object.keys(KINDS
     hi = [-1e9, -1e9, -1e9];
   for (const v of tri) for (const q of v) for (let a = 0; a < 3; a++) (lo[a] = min(lo[a], q[a])), (hi[a] = max(hi[a], q[a]));
   const big = max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]),
-    c = big < 1.4 ? 0.07 : big < 2.6 ? 0.085 : big < 4 ? 0.1 : 0.13,
+    c = KINDS[k].c ?? (big < 1.4 ? 0.07 : big < 2.6 ? 0.085 : big < 4 ? 0.1 : 0.13),
     g3 = cubitos(tri, c);
   out[k] = guardar(c, g3);
   total += out[k].length;
